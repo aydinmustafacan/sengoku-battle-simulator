@@ -1,0 +1,174 @@
+use crate::defs::UnitDef;
+use crate::math::Vec2;
+use serde::{Deserialize, Serialize};
+
+pub type UnitId = u32;
+pub type SoldierId = u32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SoldierState {
+    Alive,
+    Dead,
+    Escaped,
+}
+
+#[derive(Clone, Debug)]
+pub struct Soldier {
+    pub unit: UnitId,
+    pub side: u8,
+    pub pos: Vec2,
+    pub vel: Vec2,
+    pub facing: Vec2,
+    pub hp: f32,
+    pub slot: u32,
+    pub state: SoldierState,
+    /// Enemy soldier this soldier is fighting in melee.
+    pub target: Option<SoldierId>,
+    pub cooldown: f32,
+    pub reload: f32,
+    pub ammo: u32,
+    pub stun: f32,
+    pub run_time: f32,
+    pub charge_ready: bool,
+    /// Seconds left during which the charge bonus applies.
+    pub charge_window: f32,
+    /// Animation timers for renderers (seconds remaining).
+    pub attack_anim: f32,
+    pub fire_anim: f32,
+    pub died_at: u64,
+    pub is_general: bool,
+    /// Personal offset used for loose order (rout, skirmish jitter).
+    pub loose_offset: Vec2,
+}
+
+impl Soldier {
+    #[inline]
+    pub fn alive(&self) -> bool {
+        self.state == SoldierState::Alive
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MoraleState {
+    Steady,
+    Wavering,
+    Routing,
+    Shattered,
+}
+
+impl MoraleState {
+    pub fn label(self) -> &'static str {
+        match self {
+            MoraleState::Steady => "Steady",
+            MoraleState::Wavering => "Wavering",
+            MoraleState::Routing => "Routing",
+            MoraleState::Shattered => "Shattered",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Order {
+    Idle,
+    Move { dest: Vec2, facing: Vec2, run: bool },
+    Attack { target: UnitId, run: bool },
+    Flee,
+}
+
+#[derive(Clone, Debug)]
+pub struct Unit {
+    pub id: UnitId,
+    pub side: u8,
+    pub def: usize,
+    pub name: String,
+    pub soldiers: Vec<SoldierId>,
+    pub initial: u32,
+    pub alive: u32,
+    pub escaped: u32,
+    /// Soldiers in the front rank.
+    pub files: u32,
+    /// Centre of the front rank of the formation.
+    pub anchor: Vec2,
+    pub facing: Vec2,
+    pub order: Order,
+    pub path: Vec<Vec2>,
+    /// The anchor is travelling along `path`.
+    pub marching: bool,
+    pub run: bool,
+    /// Soldiers seek individual melee opponents in the target unit.
+    pub engage: bool,
+    pub fire_at_will: bool,
+    pub missile_target: Option<UnitId>,
+    pub missile_blocked: bool,
+    pub morale: f32,
+    pub morale_state: MoraleState,
+    pub morale_breakdown: Vec<(&'static str, f32)>,
+    pub rout_count: u32,
+    pub rout_time: f32,
+    pub rally_progress: f32,
+    pub fatigue: f32,
+    pub shock: f32,
+    pub recent_losses: f32,
+    pub recent_kills: f32,
+    pub kills: u32,
+    pub in_melee: bool,
+    /// 0 = none, 1 = flank, 2 = rear.
+    pub flanked: u8,
+    pub under_fire: f32,
+    pub braced: bool,
+    pub is_general: bool,
+    pub rally_boost: f32,
+    pub rally_cooldown: f32,
+    pub centroid: Vec2,
+    pub radius: f32,
+    pub cohesion_err: f32,
+    pub repath_timer: f32,
+    pub path_goal: Vec2,
+    pub hidden: bool,
+    pub fired_recently: f32,
+}
+
+impl Unit {
+    /// Can fight and take orders.
+    pub fn is_active(&self) -> bool {
+        self.alive > 0 && !matches!(self.morale_state, MoraleState::Routing | MoraleState::Shattered)
+    }
+    pub fn is_routing(&self) -> bool {
+        matches!(self.morale_state, MoraleState::Routing | MoraleState::Shattered)
+    }
+    pub fn is_moving(&self) -> bool {
+        self.marching || matches!(self.order, Order::Move { .. }) || (self.engage && !self.in_melee)
+    }
+}
+
+/// Local offset (x = right, y = forward) of a formation slot relative to the
+/// anchor (centre of the front rank). Short last rank is centred.
+pub fn slot_offset(slot: u32, files: u32, count: u32, def: &UnitDef) -> Vec2 {
+    let count = count.max(1);
+    let files = files.clamp(1, count);
+    let rank = slot / files;
+    let file = slot % files;
+    let ranks = count.div_ceil(files);
+    let in_rank = if rank + 1 >= ranks { count - rank.min(ranks - 1) * files } else { files };
+    let x = (file as f32 - (in_rank.max(1) as f32 - 1.0) * 0.5) * def.spacing_x;
+    let y = -(rank as f32) * def.spacing_y;
+    Vec2::new(x, y)
+}
+
+/// Depth of a formation in metres.
+pub fn formation_depth(files: u32, count: u32, def: &UnitDef) -> f32 {
+    let files = files.clamp(1, count.max(1));
+    let ranks = count.max(1).div_ceil(files);
+    (ranks.saturating_sub(1)) as f32 * def.spacing_y
+}
+
+pub fn default_files(def: &UnitDef) -> u32 {
+    let ranks = if def.class.is_cavalry() {
+        2
+    } else if def.class.is_missile() {
+        3
+    } else {
+        4
+    };
+    def.soldiers.div_ceil(ranks).max(1)
+}

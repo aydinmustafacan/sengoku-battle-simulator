@@ -1,0 +1,736 @@
+//! 3D presentation of the same battle: terrain mesh, forests, water,
+//! instanced low-poly soldiers with LOD and procedural animation, banners,
+//! projectiles, smoke, dust, rain, weather and time-of-day lighting.
+use crate::input::{CursorSet, CursorWorld, DragState, ScriptCursor};
+use crate::meshes::*;
+use crate::state::*;
+use crate::terrain_tex::{ground_color, srgb_to_linear};
+use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
+use bevy::pbr::{CascadeShadowConfigBuilder, NotShadowCaster};
+use bevy::prelude::*;
+use bevy::render::mesh::{Indices, PrimitiveTopology};
+use bevy::asset::RenderAssetUsages;
+use bevy::window::PrimaryWindow;
+use bevy_egui::input::EguiWantsInput;
+use sim_core::mapgen::ValueNoise;
+use sim_core::*;
+use std::collections::HashMap;
+
+pub struct Render3dPlugin;
+
+#[derive(Resource, Default)]
+pub struct CamRig {
+    pub focus: Vec2,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub dist: f32,
+}
+
+#[derive(Component)]
+pub struct View3d;
+#[derive(Component)]
+struct Soldier3d {
+    idx: usize,
+    lod: bool,
+}
+#[derive(Component)]
+struct Banner3d(UnitId);
+#[derive(Component)]
+struct Proj3d(usize);
+#[derive(Component)]
+struct Puff {
+    age: f32,
+    life: f32,
+    grow: f32,
+    dust: bool,
+    stage: usize,
+}
+#[derive(Component)]
+struct RainDrop;
+
+#[derive(Resource, Default)]
+struct Scene3d {
+    spawned: bool,
+    near: HashMap<(u8, Kind), Handle<Mesh>>,
+    far: HashMap<(u8, Kind), Handle<Mesh>>,
+    proj_pool: usize,
+    arrow_mesh: Handle<Mesh>,
+    bullet_mesh: Handle<Mesh>,
+    arrow_mat: Handle<StandardMaterial>,
+    bullet_mat: Handle<StandardMaterial>,
+    puff_mesh: Handle<Mesh>,
+    smoke_mats: Vec<Handle<StandardMaterial>>,
+    dust_mats: Vec<Handle<StandardMaterial>>,
+    dust_timer: f32,
+}
+
+const LOD_DIST: f32 = 140.0;
+
+impl Plugin for Render3dPlugin {
+    fn build(&self, app: &mut App) {
+        let in_3d = in_state(AppState::Battle).and(in_state(ViewMode::ThreeD));
+        app.init_resource::<CamRig>()
+            .init_resource::<Scene3d>()
+            .add_systems(OnExit(ViewMode::ThreeD), despawn_3d)
+            .add_systems(OnExit(AppState::Battle), despawn_3d)
+            .add_systems(Update, spawn_scene.run_if(in_3d.clone()))
+            .add_systems(Update, (camera_3d, cursor_3d).chain().in_set(CursorSet).run_if(in_3d.clone()))
+            .add_systems(
+                Update,
+                (sync_soldiers, sync_banners, sync_projectiles, puffs, rain, gizmos_3d)
+                    .after(crate::bridge::SimSet)
+                    .run_if(in_3d),
+            );
+    }
+}
+
+fn w3(t: &Terrain, p: Vec2, lift: f32) -> Vec3 {
+    Vec3::new(p.x, t.height_at(p) + lift, -p.y)
+}
+
+fn despawn_3d(mut commands: Commands, q: Query<Entity, With<View3d>>, mut scene: ResMut<Scene3d>) {
+    for e in &q {
+        commands.entity(e).despawn();
+    }
+    scene.spawned = false;
+    scene.proj_pool = 0;
+}
+
+fn sky_color(b: &Battle) -> Color {
+    let base = match b.setup.time_of_day {
+        TimeOfDay::Day => Vec3::new(0.55, 0.7, 0.88),
+        TimeOfDay::Dusk => Vec3::new(0.85, 0.55, 0.38),
+        TimeOfDay::Night => Vec3::new(0.05, 0.07, 0.14),
+    };
+    let c = match b.setup.weather {
+        Weather::Clear => base,
+        Weather::Rain => base.lerp(Vec3::splat(0.45), 0.6),
+        Weather::Fog => base.lerp(Vec3::splat(0.75), 0.75),
+    };
+    Color::srgb(c.x, c.y, c.z)
+}
+
+fn terrain_mesh(t: &Terrain) -> Mesh {
+    let noise = ValueNoise::new(99);
+    let (cols, rows) = (t.cols, t.rows);
+    let mut pos = Vec::with_capacity((cols + 1) * (rows + 1));
+    let mut nor = Vec::with_capacity(pos.capacity());
+    let mut col = Vec::with_capacity(pos.capacity());
+    for iy in 0..=rows {
+        for ix in 0..=cols {
+            let p = Vec2::new(ix as f32 * t.cell, iy as f32 * t.cell);
+            let h = t.vertex_h(ix, iy);
+            pos.push([p.x, h, -p.y]);
+            let g = t.gradient_at(p);
+            nor.push(Vec3::new(-g.x, 1.0, g.y).normalize().to_array());
+            let q = Vec2::new(p.x.min(t.width() - 0.1), p.y.min(t.depth() - 0.1));
+            let c = ground_color(t, &noise, q, false);
+            col.push(lin(c));
+        }
+    }
+    let mut idx = Vec::with_capacity(cols * rows * 6);
+    for iy in 0..rows {
+        for ix in 0..cols {
+            let a = (iy * (cols + 1) + ix) as u32;
+            let b = a + 1;
+            let c = a + (cols + 1) as u32;
+            let d = c + 1;
+            idx.extend_from_slice(&[a, b, d, a, d, c]);
+        }
+    }
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nor)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
+        .with_inserted_indices(Indices::U32(idx))
+}
+
+fn water_mesh(t: &Terrain) -> Option<Mesh> {
+    let mut pos = Vec::new();
+    let mut idx = Vec::new();
+    for cy in 0..t.rows {
+        for cx in 0..t.cols {
+            let k = t.kind_cell(cx, cy);
+            if !matches!(k, TerrainKind::ShallowWater | TerrainKind::DeepWater) {
+                continue;
+            }
+            let h = t.water[cy * t.cols + cx];
+            let x0 = cx as f32 * t.cell - 0.6;
+            let x1 = (cx + 1) as f32 * t.cell + 0.6;
+            let y0 = cy as f32 * t.cell - 0.6;
+            let y1 = (cy + 1) as f32 * t.cell + 0.6;
+            let b = pos.len() as u32;
+            pos.extend_from_slice(&[[x0, h, -y0], [x1, h, -y0], [x1, h, -y1], [x0, h, -y1]]);
+            idx.extend_from_slice(&[b, b + 1, b + 2, b, b + 2, b + 3]);
+        }
+    }
+    if pos.is_empty() {
+        return None;
+    }
+    let n = pos.len();
+    Some(
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; n])
+            .with_inserted_indices(Indices::U32(idx)),
+    )
+}
+
+/// Forest meshes, merged per 128 m chunk.
+fn forest_meshes(t: &Terrain) -> Vec<Mesh> {
+    let chunk = 32usize;
+    let mut out = Vec::new();
+    let noise = ValueNoise::new(4242);
+    for by in (0..t.rows).step_by(chunk) {
+        for bx in (0..t.cols).step_by(chunk) {
+            let mut m = MeshB::default();
+            for cy in by..(by + chunk).min(t.rows) {
+                for cx in bx..(bx + chunk).min(t.cols) {
+                    if t.kind_cell(cx, cy) != TerrainKind::Forest {
+                        continue;
+                    }
+                    let r = noise.noise(Vec2::new(cx as f32 * 1.7, cy as f32 * 1.3)) * 0.5 + 0.5;
+                    if r < 0.62 || (cx + cy * 3) % 2 == 0 {
+                        continue;
+                    }
+                    let jx = noise.noise(Vec2::new(cx as f32 * 3.1, cy as f32 * 0.7)) * 1.6;
+                    let jy = noise.noise(Vec2::new(cx as f32 * 0.9, cy as f32 * 2.9)) * 1.6;
+                    let p = t.cell_center(cx, cy) + Vec2::new(jx, jy);
+                    let base = Vec3::new(p.x, t.height_at(p) - 0.2, -p.y);
+                    tree(&mut m, base, 0.6 + (r - 0.62) * 1.2, r);
+                }
+            }
+            if m.vertex_count() > 0 {
+                out.push(m.build());
+            }
+        }
+    }
+    out
+}
+
+fn team_rgb(br: &BattleRes, side: u8) -> [f32; 3] {
+    br.battle.setup.armies[side as usize].color
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_scene(
+    mut commands: Commands,
+    mut scene: ResMut<Scene3d>,
+    br: Res<BattleRes>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+    rig: Res<CamRig>,
+) {
+    if scene.spawned {
+        return;
+    }
+    scene.spawned = true;
+    let b = &br.battle;
+    let t = &b.terrain;
+    let sky = sky_color(b);
+    let (fog_start, fog_end) = match (b.setup.weather, b.setup.time_of_day) {
+        (Weather::Fog, _) => (25.0, 260.0),
+        (Weather::Rain, _) => (150.0, 900.0),
+        (_, TimeOfDay::Night) => (120.0, 700.0),
+        _ => (700.0, 2600.0),
+    };
+    let ss = StateScoped(AppState::Battle);
+    commands.spawn((
+        Camera3d::default(),
+        Camera { clear_color: ClearColorConfig::Custom(sky), ..default() },
+        Projection::Perspective(PerspectiveProjection { far: 6000.0, ..default() }),
+        DistanceFog { color: sky, falloff: FogFalloff::Linear { start: fog_start, end: fog_end }, ..default() },
+        Transform::from_translation(w3(t, rig.focus, 150.0)).looking_at(w3(t, rig.focus, 0.0) + Vec3::Z, Vec3::Y),
+        MainCam,
+        View3d,
+        ss.clone(),
+    ));
+    let (illum, light_col, ambient) = match b.setup.time_of_day {
+        TimeOfDay::Day => (9000.0, Color::srgb(1.0, 0.97, 0.9), 450.0),
+        TimeOfDay::Dusk => (3500.0, Color::srgb(1.0, 0.65, 0.4), 250.0),
+        TimeOfDay::Night => (500.0, Color::srgb(0.6, 0.7, 1.0), 120.0),
+    };
+    let illum = if b.setup.weather == Weather::Clear { illum } else { illum * 0.45 };
+    commands.insert_resource(AmbientLight { color: Color::srgb(0.75, 0.8, 1.0), brightness: ambient, ..default() });
+    let sun_dir = if b.setup.time_of_day == TimeOfDay::Dusk { Vec3::new(-1.0, -0.35, -0.3) } else { Vec3::new(-0.6, -1.0, -0.4) };
+    commands.spawn((
+        DirectionalLight { illuminance: illum, color: light_col, shadows_enabled: true, ..default() },
+        CascadeShadowConfigBuilder { maximum_distance: 450.0, first_cascade_far_bound: 60.0, ..default() }.build(),
+        Transform::default().looking_to(sun_dir, Vec3::Y),
+        View3d,
+        ss.clone(),
+    ));
+
+    let ground_mat = mats.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.95, reflectance: 0.15, ..default() });
+    commands.spawn((Mesh3d(meshes.add(terrain_mesh(t))), MeshMaterial3d(ground_mat.clone()), View3d, ss.clone()));
+    if let Some(wm) = water_mesh(t) {
+        let water_mat = mats.add(StandardMaterial {
+            base_color: Color::srgba(0.18, 0.32, 0.45, 0.82),
+            perceptual_roughness: 0.08,
+            reflectance: 0.6,
+            alpha_mode: AlphaMode::Blend,
+            ..default()
+        });
+        commands.spawn((Mesh3d(meshes.add(wm)), MeshMaterial3d(water_mat), NotShadowCaster, View3d, ss.clone()));
+    }
+    for fm in forest_meshes(t) {
+        commands.spawn((Mesh3d(meshes.add(fm)), MeshMaterial3d(ground_mat.clone()), View3d, ss.clone()));
+    }
+
+    // Soldiers.
+    let unit_mat = mats.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.8, ..default() });
+    for side in 0..2u8 {
+        let team = team_rgb(&br, side);
+        for kind in [Kind::Spear, Kind::Sword, Kind::Polearm, Kind::Bow, Kind::Gun, Kind::CavSpear, Kind::CavBow, Kind::General] {
+            scene.near.insert((side, kind), meshes.add(soldier_mesh(kind, team)));
+            scene.far.insert((side, kind), meshes.add(soldier_lod_mesh(kind, team)));
+        }
+    }
+    for (i, s) in b.soldiers.iter().enumerate() {
+        let u = &b.units[s.unit as usize];
+        let def = &b.defs.defs[u.def];
+        let kind = Kind::of(def.class, def.missile.as_ref().map(|m| m.kind));
+        let kind = if s.is_general { Kind::General } else if kind == Kind::General { Kind::CavSpear } else { kind };
+        commands.spawn((
+            Mesh3d(scene.far[&(s.side, kind)].clone()),
+            MeshMaterial3d(unit_mat.clone()),
+            Transform::from_translation(w3(t, s.pos, 0.0)),
+            Soldier3d { idx: i, lod: true },
+            View3d,
+            ss.clone(),
+        ));
+    }
+    // Banners.
+    for u in &b.units {
+        let def = &b.defs.defs[u.def];
+        let accent = match def.class {
+            c if c.is_cavalry() => [0.95, 0.95, 0.9],
+            c if c.is_missile() => [0.1, 0.1, 0.1],
+            _ => [0.95, 0.8, 0.2],
+        };
+        commands.spawn((
+            Mesh3d(meshes.add(banner_mesh(team_rgb(&br, u.side), accent))),
+            MeshMaterial3d(unit_mat.clone()),
+            Transform::from_translation(w3(t, u.centroid, 0.0)),
+            Banner3d(u.id),
+            View3d,
+            ss.clone(),
+        ));
+    }
+    // Projectile / effect assets.
+    scene.arrow_mesh = meshes.add(Cuboid::new(0.04, 0.04, 1.0));
+    scene.bullet_mesh = meshes.add(Cuboid::new(0.08, 0.08, 1.6));
+    scene.arrow_mat = mats.add(StandardMaterial { base_color: Color::srgb(0.9, 0.85, 0.7), unlit: true, ..default() });
+    scene.bullet_mat = mats.add(StandardMaterial {
+        base_color: Color::srgb(1.0, 0.85, 0.4),
+        emissive: LinearRgba::rgb(4.0, 2.5, 0.8),
+        unlit: true,
+        ..default()
+    });
+    scene.puff_mesh = meshes.add(Sphere::new(1.0).mesh().ico(1).unwrap());
+    scene.smoke_mats = (0..6)
+        .map(|k| mats.add(StandardMaterial { base_color: Color::srgba(0.86, 0.86, 0.84, 0.5 - k as f32 * 0.08), alpha_mode: AlphaMode::Blend, unlit: true, ..default() }))
+        .collect();
+    scene.dust_mats = (0..6)
+        .map(|k| mats.add(StandardMaterial { base_color: Color::srgba(0.62, 0.55, 0.42, 0.35 - k as f32 * 0.055), alpha_mode: AlphaMode::Blend, unlit: true, ..default() }))
+        .collect();
+    if b.setup.weather == Weather::Rain {
+        let drop_mesh = meshes.add(Cuboid::new(0.015, 0.9, 0.015));
+        let drop_mat = mats.add(StandardMaterial { base_color: Color::srgba(0.8, 0.85, 0.95, 0.45), alpha_mode: AlphaMode::Blend, unlit: true, ..default() });
+        let noise = ValueNoise::new(7);
+        for k in 0..1500 {
+            let f = k as f32;
+            let off = Vec3::new(noise.noise(Vec2::new(f * 0.37, 1.0)) * 90.0, (f * 7.31) % 60.0, noise.noise(Vec2::new(2.0, f * 0.53)) * 90.0);
+            commands.spawn((
+                Mesh3d(drop_mesh.clone()),
+                MeshMaterial3d(drop_mat.clone()),
+                Transform::from_translation(w3(t, rig.focus, 0.0) + off),
+                RainDrop,
+                NotShadowCaster,
+                View3d,
+                ss.clone(),
+            ));
+        }
+    }
+}
+
+fn camera_3d(
+    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    motion: Res<AccumulatedMouseMotion>,
+    scroll: Res<AccumulatedMouseScroll>,
+    time: Res<Time>,
+    egui: Res<EguiWantsInput>,
+    br: Res<BattleRes>,
+    mut rig: ResMut<CamRig>,
+    mut q: Query<&mut Transform, With<MainCam>>,
+) {
+    let dt = time.delta_secs();
+    let t = &br.battle.terrain;
+    if !egui.wants_any_keyboard_input() {
+        let mut f = 0.0;
+        let mut r = 0.0;
+        if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) { f += 1.0; }
+        if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) { f -= 1.0; }
+        if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) { r += 1.0; }
+        if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) { r -= 1.0; }
+        let fwd = Vec2::new(rig.yaw.sin(), rig.yaw.cos());
+        let right = Vec2::new(rig.yaw.cos(), -rig.yaw.sin());
+        let speed = (rig.dist * 1.2).max(25.0);
+        rig.focus += (fwd * f + right * r) * speed * dt;
+        if keys.pressed(KeyCode::KeyQ) { rig.yaw -= 1.5 * dt; }
+        if keys.pressed(KeyCode::KeyE) { rig.yaw += 1.5 * dt; }
+        if keys.pressed(KeyCode::KeyZ) { rig.pitch = (rig.pitch + 0.8 * dt).min(1.45); }
+        if keys.pressed(KeyCode::KeyX) { rig.pitch = (rig.pitch - 0.8 * dt).max(0.12); }
+    }
+    if mouse.pressed(MouseButton::Middle) {
+        rig.yaw += motion.delta.x * 0.005;
+        rig.pitch = (rig.pitch + motion.delta.y * 0.004).clamp(0.12, 1.45);
+    }
+    if !egui.wants_any_pointer_input() && scroll.delta.y != 0.0 {
+        rig.dist = (rig.dist * (1.0 - scroll.delta.y.clamp(-5.0, 5.0) * 0.1)).clamp(8.0, 900.0);
+    }
+    rig.focus = rig.focus.clamp(Vec2::ZERO, Vec2::new(t.width(), t.depth()));
+    let focus3 = w3(t, rig.focus, 1.5);
+    let back = -Vec2::new(rig.yaw.sin(), rig.yaw.cos());
+    let horiz = back * rig.dist * rig.pitch.cos();
+    let cam_xy = rig.focus + horiz;
+    let mut y = focus3.y + rig.dist * rig.pitch.sin();
+    y = y.max(t.height_at(t.clamp_inside(cam_xy)) + 3.0);
+    let pos = Vec3::new(cam_xy.x, y, -cam_xy.y);
+    for mut tf in &mut q {
+        *tf = Transform::from_translation(pos).looking_at(focus3, Vec3::Y);
+    }
+}
+
+fn cursor_3d(
+    windows: Query<&Window, With<PrimaryWindow>>,
+    cams: Query<(&Camera, &GlobalTransform), With<MainCam>>,
+    br: Res<BattleRes>,
+    script: Res<ScriptCursor>,
+    mut cursor: ResMut<CursorWorld>,
+) {
+    cursor.pos = None;
+    cursor.screen = None;
+    let Ok(win) = windows.single() else { return };
+    let Some(sp) = script.screen(win) else { return };
+    cursor.screen = Some(sp);
+    let Ok((cam, gt)) = cams.single() else { return };
+    let Ok(ray) = cam.viewport_to_world(gt, sp) else { return };
+    let t = &br.battle.terrain;
+    let below = |p: Vec3| p.y <= t.height_at(Vec2::new(p.x, -p.z));
+    let mut prev = 0.0;
+    let step = 2.0;
+    let mut d = step;
+    while d < 4000.0 {
+        let p = ray.get_point(d);
+        if below(p) {
+            let (mut lo, mut hi) = (prev, d);
+            for _ in 0..10 {
+                let mid = (lo + hi) * 0.5;
+                if below(ray.get_point(mid)) { hi = mid } else { lo = mid }
+            }
+            let hit = ray.get_point(hi);
+            let sim = Vec2::new(hit.x, -hit.z);
+            if t.in_bounds(sim) {
+                cursor.pos = Some(sim);
+            }
+            return;
+        }
+        prev = d;
+        d += step * (1.0 + d / 300.0);
+    }
+}
+
+fn sync_soldiers(
+    br: Res<BattleRes>,
+    scene: Res<Scene3d>,
+    time: Res<Time>,
+    cams: Query<&GlobalTransform, With<MainCam>>,
+    mut q: Query<(&mut Soldier3d, &mut Transform, &mut Visibility, &mut Mesh3d)>,
+) {
+    let b = &br.battle;
+    let t = &b.terrain;
+    let cam = cams.single().map(|g| g.translation()).unwrap_or(Vec3::ZERO);
+    let now = time.elapsed_secs();
+    for (mut s3, mut tf, mut vis, mut mesh) in &mut q {
+        let s = &b.soldiers[s3.idx];
+        if s.state == SoldierState::Escaped || (s.alive() && !br.unit_visible(s.unit)) {
+            *vis = Visibility::Hidden;
+            continue;
+        }
+        *vis = Visibility::Inherited;
+        let p = br.soldier_pos(s3.idx);
+        let ground = t.height_at(p);
+        let dir = Vec3::new(s.facing.x, 0.0, -s.facing.y);
+        let mut pos = Vec3::new(p.x, ground, -p.y);
+        let mut rot = Transform::IDENTITY.looking_to(dir, Vec3::Y).rotation;
+        if s.alive() {
+            let speed = s.vel.length();
+            let phase = now * (4.0 + speed * 2.5) + s3.idx as f32 * 1.7;
+            let mounted = b.defs.defs[b.units[s.unit as usize].def].class.is_cavalry();
+            pos.y += phase.sin().abs() * (speed.min(4.0) * if mounted { 0.05 } else { 0.03 });
+            if s.attack_anim > 0.0 {
+                let a = (s.attack_anim / 0.45 * std::f32::consts::PI).sin();
+                rot *= Quat::from_rotation_x(-0.35 * a);
+                pos += dir * 0.3 * a;
+            }
+            if s.fire_anim > 0.0 {
+                rot *= Quat::from_rotation_x(0.08);
+            }
+        } else {
+            // Corpse: fallen over.
+            rot *= Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2) * Quat::from_rotation_z(((s3.idx * 31) % 7) as f32 * 0.4);
+            pos.y += 0.15;
+        }
+        tf.translation = pos;
+        tf.rotation = rot;
+        // LOD swap with hysteresis.
+        let d = cam.distance(pos);
+        let want_far = if s3.lod { d > LOD_DIST - 10.0 } else { d > LOD_DIST + 10.0 };
+        if want_far != s3.lod {
+            s3.lod = want_far;
+            let u = &b.units[s.unit as usize];
+            let def = &b.defs.defs[u.def];
+            let kind = Kind::of(def.class, def.missile.as_ref().map(|m| m.kind));
+            let kind = if s.is_general { Kind::General } else if kind == Kind::General { Kind::CavSpear } else { kind };
+            let table = if want_far { &scene.far } else { &scene.near };
+            mesh.0 = table[&(s.side, kind)].clone();
+        }
+    }
+}
+
+fn sync_banners(br: Res<BattleRes>, time: Res<Time>, mut q: Query<(&Banner3d, &mut Transform, &mut Visibility)>) {
+    let b = &br.battle;
+    for (Banner3d(id), mut tf, mut vis) in &mut q {
+        let u = &b.units[*id as usize];
+        if u.alive == 0 || !br.unit_visible(*id) {
+            *vis = Visibility::Hidden;
+            continue;
+        }
+        *vis = Visibility::Inherited;
+        let p = u.centroid - u.facing * 2.0;
+        tf.translation = w3(&b.terrain, p, if b.defs.defs[u.def].class.is_cavalry() { 1.0 } else { 0.0 });
+        let dir = Vec3::new(u.facing.x, 0.0, -u.facing.y);
+        let mut rot = Transform::IDENTITY.looking_to(dir, Vec3::Y).rotation;
+        if u.is_routing() {
+            rot *= Quat::from_rotation_x(0.5 + (time.elapsed_secs() * 3.0).sin() * 0.1);
+        }
+        tf.rotation = rot;
+        let sel = br.selection.contains(id) || br.hovered == Some(*id);
+        tf.scale = Vec3::splat(if sel { 1.35 } else { 1.0 });
+    }
+}
+
+fn sync_projectiles(
+    mut commands: Commands,
+    br: Res<BattleRes>,
+    mut scene: ResMut<Scene3d>,
+    mut q: Query<(&Proj3d, &mut Transform, &mut Visibility, &mut Mesh3d, &mut MeshMaterial3d<StandardMaterial>)>,
+) {
+    let projs = &br.battle.projectiles;
+    while scene.proj_pool < projs.len() {
+        commands.spawn((
+            Mesh3d(scene.arrow_mesh.clone()),
+            MeshMaterial3d(scene.arrow_mat.clone()),
+            Transform::default(),
+            Visibility::Hidden,
+            NotShadowCaster,
+            Proj3d(scene.proj_pool),
+            View3d,
+            StateScoped(AppState::Battle),
+        ));
+        scene.proj_pool += 1;
+    }
+    for (Proj3d(i), mut tf, mut vis, mut mesh, mut mat) in &mut q {
+        let Some(p) = projs.get(*i) else {
+            *vis = Visibility::Hidden;
+            continue;
+        };
+        *vis = Visibility::Inherited;
+        let pos = Vec3::new(p.pos.x, p.pos.z, -p.pos.y);
+        let v = Vec3::new(p.vel.x, p.vel.z, -p.vel.y);
+        *tf = Transform::from_translation(pos).looking_to(v.normalize_or(Vec3::NEG_Z), Vec3::Y);
+        let (m, mt) = match p.kind {
+            MissileKind::Arrow => (&scene.arrow_mesh, &scene.arrow_mat),
+            MissileKind::Bullet => (&scene.bullet_mesh, &scene.bullet_mat),
+        };
+        if mesh.0 != *m {
+            mesh.0 = m.clone();
+            mat.0 = mt.clone();
+        }
+    }
+}
+
+fn puffs(
+    mut commands: Commands,
+    time: Res<Time>,
+    br: Res<BattleRes>,
+    mut scene: ResMut<Scene3d>,
+    mut q: Query<(Entity, &mut Puff, &mut Transform, &mut MeshMaterial3d<StandardMaterial>)>,
+) {
+    let b = &br.battle;
+    let t = &b.terrain;
+    let spawn = |commands: &mut Commands, pos: Vec3, dust: bool, scene: &Scene3d| {
+        let mats = if dust { &scene.dust_mats } else { &scene.smoke_mats };
+        commands.spawn((
+            Mesh3d(scene.puff_mesh.clone()),
+            MeshMaterial3d(mats[0].clone()),
+            Transform::from_translation(pos).with_scale(Vec3::splat(0.8)),
+            Puff { age: 0.0, life: if dust { 2.5 } else { 7.0 }, grow: if dust { 2.5 } else { 4.0 }, dust, stage: 0 },
+            NotShadowCaster,
+            View3d,
+            StateScoped(AppState::Battle),
+        ));
+    };
+    let count = q.iter().count();
+    for e in &br.frame_events {
+        if let BattleEvent::Fired { kind: MissileKind::Bullet, unit, .. } = e {
+            if !br.unit_visible(*unit) || count > 400 {
+                continue;
+            }
+            let u = &b.units[*unit as usize];
+            for k in 0..6usize {
+                let off = Vec2::new(((k * 37) % 13) as f32 / 13.0 - 0.5, 0.0) * u.files as f32 * 1.2;
+                let p = u.anchor + sim_core::math::local_to_world(off, u.facing) + u.facing * 1.5;
+                spawn(&mut commands, w3(t, p, 1.4), false, &scene);
+            }
+        }
+    }
+    // Dust behind galloping horses.
+    scene.dust_timer -= time.delta_secs();
+    if scene.dust_timer <= 0.0 && !br.paused && count < 400 {
+        scene.dust_timer = 0.25;
+        for u in b.units.iter().filter(|u| u.alive > 0 && br.unit_visible(u.id)) {
+            let def = &b.defs.defs[u.def];
+            if !def.class.is_cavalry() {
+                continue;
+            }
+            if let Some(&sid) = u.soldiers.iter().find(|&&s| b.soldiers[s as usize].alive()) {
+                let s = &b.soldiers[sid as usize];
+                if s.vel.length() > 6.0 && b.terrain.kind_at(s.pos) != TerrainKind::ShallowWater {
+                    spawn(&mut commands, w3(t, s.pos - s.facing * 1.5, 0.5), true, &scene);
+                }
+            }
+        }
+    }
+    let dt = time.delta_secs() * if br.paused { 0.0 } else { br.speed.min(2.0) };
+    for (e, mut p, mut tf, mut mat) in &mut q {
+        p.age += dt;
+        if p.age >= p.life {
+            commands.entity(e).despawn();
+            continue;
+        }
+        let f = p.age / p.life;
+        tf.scale = Vec3::splat(0.8 + f * p.grow);
+        tf.translation += Vec3::new(0.5, if p.dust { 0.3 } else { 0.25 }, -0.2) * dt;
+        let stage = ((f * 6.0) as usize).min(5);
+        if stage != p.stage {
+            p.stage = stage;
+            mat.0 = if p.dust { scene.dust_mats[stage].clone() } else { scene.smoke_mats[stage].clone() };
+        }
+    }
+}
+
+fn rain(time: Res<Time>, br: Res<BattleRes>, rig: Res<CamRig>, mut q: Query<&mut Transform, With<RainDrop>>) {
+    let t = &br.battle.terrain;
+    let c = w3(t, rig.focus, 0.0);
+    let dt = time.delta_secs();
+    for mut tf in &mut q {
+        tf.translation.y -= 18.0 * dt;
+        tf.translation.x += 2.0 * dt;
+        let rel = tf.translation - c;
+        if tf.translation.y < c.y - 5.0 || rel.x.abs() > 100.0 || rel.z.abs() > 100.0 {
+            tf.translation.y = c.y + 50.0 + (rel.x * 7.7).rem_euclid(15.0);
+            if rel.x.abs() > 100.0 { tf.translation.x = c.x - rel.x.signum() * 95.0; }
+            if rel.z.abs() > 100.0 { tf.translation.z = c.z - rel.z.signum() * 95.0; }
+        }
+    }
+}
+
+fn terrain_line(g: &mut Gizmos, t: &Terrain, a: Vec2, b: Vec2, col: Color) {
+    let n = ((a.distance(b) / 3.0).ceil() as usize).max(1);
+    let pts = (0..=n).map(|i| w3(t, a.lerp(b, i as f32 / n as f32), 0.5));
+    g.linestrip(pts, col);
+}
+
+fn terrain_rect(g: &mut Gizmos, t: &Terrain, c: Vec2, size: Vec2, fwd: Vec2, col: Color) {
+    let r = sim_core::math::right_of(fwd);
+    let hx = r * size.x * 0.5;
+    let hy = fwd * size.y * 0.5;
+    let pts = [c - hx - hy, c + hx - hy, c + hx + hy, c - hx + hy, c - hx - hy];
+    for w in pts.windows(2) {
+        terrain_line(g, t, w[0], w[1], col);
+    }
+}
+
+fn terrain_circle(g: &mut Gizmos, t: &Terrain, c: Vec2, r: f32, col: Color) {
+    let n = 32;
+    let pts = (0..=n).map(|i| {
+        let a = i as f32 / n as f32 * std::f32::consts::TAU;
+        w3(t, c + Vec2::new(a.cos(), a.sin()) * r, 0.5)
+    });
+    g.linestrip(pts, col);
+}
+
+fn gizmos_3d(mut g: Gizmos, br: Res<BattleRes>, drag: Res<DragState>) {
+    let b = &br.battle;
+    let t = &b.terrain;
+    if b.phase == Phase::Deployment {
+        let (min, max) = b.map().deploy_zone(br.player);
+        terrain_rect(&mut g, t, (min + max) * 0.5, max - min, Vec2::Y, Color::srgb(1.0, 1.0, 0.4));
+    }
+    for u in b.units.iter().filter(|u| u.side != br.player && u.alive > 0) {
+        if !br.unit_visible(u.id) {
+            if let Some(p) = b.last_seen[br.player as usize][u.id as usize] {
+                terrain_circle(&mut g, t, p, 6.0, Color::srgba(1.0, 0.3, 0.3, 0.5));
+            }
+        }
+    }
+    let unit_box = |u: &Unit| {
+        let def = &b.defs.defs[u.def];
+        let w = u.files.min(u.alive.max(1)) as f32 * def.spacing_x + 1.0;
+        let depth = formation_depth(u.files, u.alive, def) + 1.5;
+        (u.centroid, Vec2::new(w, depth))
+    };
+    if let Some(h) = br.hovered {
+        let u = &b.units[h as usize];
+        let (c, s) = unit_box(u);
+        let col = if u.side == br.player { Color::srgba(1.0, 1.0, 1.0, 0.7) } else { Color::srgb(1.0, 0.3, 0.2) };
+        terrain_rect(&mut g, t, c, s, u.facing, col);
+    }
+    for &id in &br.selection {
+        let u = &b.units[id as usize];
+        if u.alive == 0 {
+            continue;
+        }
+        let (c, s) = unit_box(u);
+        terrain_rect(&mut g, t, c, s, u.facing, Color::srgb(1.0, 0.9, 0.3));
+        match &u.order {
+            Order::Move { dest, facing, .. } => {
+                let def = &b.defs.defs[u.def];
+                let depth = formation_depth(u.files, u.alive, def);
+                let mut prev = u.centroid;
+                for &p in &u.path {
+                    terrain_line(&mut g, t, prev, p, Color::srgba(0.4, 1.0, 0.4, 0.7));
+                    prev = p;
+                }
+                terrain_rect(&mut g, t, *dest - *facing * depth * 0.5, Vec2::new(u.files as f32 * def.spacing_x, depth.max(1.0)), *facing, Color::srgb(0.4, 1.0, 0.4));
+            }
+            Order::Attack { target, .. } => {
+                let tu = &b.units[*target as usize];
+                terrain_line(&mut g, t, u.centroid, tu.centroid, Color::srgb(1.0, 0.25, 0.2));
+                terrain_circle(&mut g, t, tu.centroid, tu.radius + 2.0, Color::srgb(1.0, 0.25, 0.2));
+            }
+            _ => {}
+        }
+    }
+    for p in &drag.preview {
+        let u = &b.units[p.unit as usize];
+        let def = &b.defs.defs[u.def];
+        let depth = formation_depth(p.files, u.alive, def);
+        terrain_rect(&mut g, t, p.dest - p.facing * depth * 0.5, Vec2::new(p.files as f32 * def.spacing_x, depth.max(1.0)), p.facing, Color::WHITE);
+        terrain_line(&mut g, t, p.dest, p.dest + p.facing * 6.0, Color::WHITE);
+    }
+    let _ = srgb_to_linear(0.5);
+}

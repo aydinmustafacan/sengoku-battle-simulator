@@ -1,0 +1,240 @@
+//! Melee: target acquisition, attack resolution, charges.
+use crate::army::*;
+use crate::battle::{Battle, BattleEvent};
+use crate::math::*;
+use crate::movement::fatigue_combat;
+use crate::DT;
+use rand::Rng;
+
+/// Fraction of base weapon damage that gets through armour.
+pub fn armour_factor(armour: f32) -> f32 {
+    100.0 / (100.0 + armour * 1.5)
+}
+
+impl Battle {
+    pub(crate) fn update_melee(&mut self) {
+        let n = self.soldiers.len();
+        let mut fighting = vec![0u32; self.units.len()];
+        for i in 0..n {
+            if !self.soldiers[i].alive() {
+                continue;
+            }
+            {
+                let s = &mut self.soldiers[i];
+                s.cooldown -= DT;
+                s.stun = (s.stun - DT).max(0.0);
+                s.charge_window = (s.charge_window - DT).max(0.0);
+                s.attack_anim = (s.attack_anim - DT).max(0.0);
+                s.fire_anim = (s.fire_anim - DT).max(0.0);
+                s.reload -= DT;
+            }
+            let ui = self.soldiers[i].unit as usize;
+            let u = &self.units[ui];
+            if u.is_routing() {
+                self.soldiers[i].target = None;
+                continue;
+            }
+            let def = &self.defs.defs[u.def];
+            let (radius, reach, run_speed) = (def.radius, def.reach, def.run_speed);
+            let moving_order = u.marching && !u.engage;
+            let engage = u.engage;
+            let attack_target = if let Order::Attack { target, .. } = u.order { Some(target) } else { None };
+
+            // Validate current target.
+            if let Some(t) = self.soldiers[i].target {
+                let ts = &self.soldiers[t as usize];
+                let d = ts.pos.distance(self.soldiers[i].pos);
+                let leash = if moving_order { 2.5 } else if engage { 12.0 } else { 6.0 };
+                if !ts.alive() || d > leash {
+                    self.soldiers[i].target = None;
+                }
+            }
+
+            // Acquire a target (staggered).
+            if self.soldiers[i].target.is_none() && (i as u64 + self.tick).is_multiple_of(4) {
+                let me = self.soldiers[i].pos;
+                let side = self.soldiers[i].side;
+                let search = if moving_order { radius + 1.4 } else if engage { 6.0 } else { 4.0 };
+                let mut best: Option<(f32, SoldierId)> = None;
+                let soldiers = &self.soldiers;
+                self.grid.query(me, search, |j| {
+                    let o = &soldiers[j as usize];
+                    if o.side == side || !o.alive() {
+                        return;
+                    }
+                    let d = o.pos.distance_squared(me);
+                    if d < search * search && best.is_none_or(|b| d < b.0) {
+                        best = Some((d, j));
+                    }
+                });
+                if best.is_none() && engage {
+                    if let Some(tu) = attack_target {
+                        // Pick nearest soldier in the target unit.
+                        for &j in &self.units[tu as usize].soldiers {
+                            let o = &self.soldiers[j as usize];
+                            if !o.alive() {
+                                continue;
+                            }
+                            let d = o.pos.distance_squared(me);
+                            if d < 40.0 * 40.0 && best.is_none_or(|b| d < b.0) {
+                                best = Some((d, j));
+                            }
+                        }
+                    }
+                }
+                self.soldiers[i].target = best.map(|b| b.1);
+            }
+
+            let speed = self.soldiers[i].vel.length();
+            match self.soldiers[i].target {
+                None => {
+                    let s = &mut self.soldiers[i];
+                    if speed > run_speed * 0.55 {
+                        s.run_time += DT;
+                        if s.run_time > 1.0 {
+                            s.charge_ready = true;
+                        }
+                    } else {
+                        s.run_time = 0.0;
+                        if speed < 1.0 {
+                            s.charge_ready = false;
+                        }
+                    }
+                }
+                Some(t) => {
+                    let ti = t as usize;
+                    let d = self.soldiers[ti].pos.distance(self.soldiers[i].pos);
+                    let tdef = &self.defs.defs[self.units[self.soldiers[ti].unit as usize].def];
+                    let contact = radius + tdef.radius + 0.15;
+                    if d < contact + reach * 0.5 + 0.5 {
+                        fighting[ui] += 1;
+                    }
+                    if self.soldiers[i].charge_ready && speed > run_speed * 0.5 && d < contact + 0.8 {
+                        self.charge_impact(i, ti, speed);
+                    }
+                    if d <= contact + reach * 0.5 + 0.35 && self.soldiers[i].cooldown <= 0.0 && self.soldiers[i].stun <= 0.0 {
+                        self.resolve_attack(i, ti);
+                        let interval = self.defs.defs[self.units[ui].def].attack_interval;
+                        let jitter = self.rng.gen_range(0.75..1.25);
+                        let s = &mut self.soldiers[i];
+                        s.cooldown = interval * jitter;
+                        s.attack_anim = 0.45;
+                    }
+                }
+            }
+        }
+        for (ui, u) in self.units.iter_mut().enumerate() {
+            u.in_melee = u.alive > 0 && fighting[ui] as f32 >= (u.alive as f32 * 0.08).max(1.0);
+        }
+    }
+
+    fn charge_impact(&mut self, ai: usize, ti: usize, speed: f32) {
+        self.soldiers[ai].charge_ready = false;
+        self.soldiers[ai].charge_window = 4.0;
+        let au = self.soldiers[ai].unit as usize;
+        let tu = self.soldiers[ti].unit as usize;
+        let adef = self.defs.defs[self.units[au].def].clone();
+        let tdef = self.defs.defs[self.units[tu].def].clone();
+        let to_attacker = safe_norm(self.soldiers[ai].pos - self.soldiers[ti].pos, Vec2::X);
+        let frontal = self.soldiers[ti].facing.dot(to_attacker) > 0.3;
+        let braced = self.units[tu].braced && frontal && adef.class.is_cavalry();
+        let pos = self.soldiers[ti].pos;
+        if braced {
+            // Riding into a spear wall: the horse is stopped and hurt.
+            let dmg = (tdef.bonus_vs_cavalry * 0.9 + tdef.weapon_damage * 0.5) * armour_factor(adef.armour);
+            self.soldiers[ai].hp -= dmg;
+            self.soldiers[ai].stun = 1.2;
+            self.soldiers[ai].vel *= 0.1;
+            self.soldiers[ai].charge_window = 0.0;
+            self.units[au].shock += 0.4;
+            if self.soldiers[ai].hp <= 0.0 {
+                self.kill(ai as SoldierId, Some(tu as UnitId));
+            }
+            if self.rng.gen::<f32>() < 0.15 {
+                self.events.push(BattleEvent::Charge { pos, braced: true });
+            }
+            return;
+        }
+        let momentum = adef.mass * speed;
+        let resist = tdef.mass * 4.0 * if self.units[tu].braced { 2.0 } else { 1.0 };
+        let ratio = momentum / resist;
+        if ratio > 1.0 {
+            let dir = safe_norm(self.soldiers[ti].pos - self.soldiers[ai].pos, Vec2::X);
+            let push = (ratio.min(4.0)) * 1.6;
+            self.soldiers[ti].vel += dir * push;
+            self.soldiers[ti].stun = self.soldiers[ti].stun.max(0.8 + 0.3 * ratio.min(3.0));
+            let dmg = adef.charge_bonus * 0.5 * armour_factor(tdef.armour) * ratio.min(2.5) * 0.5;
+            self.soldiers[ti].hp -= dmg;
+            if self.soldiers[ti].hp <= 0.0 {
+                self.kill(ti as SoldierId, Some(au as UnitId));
+            }
+        }
+        self.units[tu].shock += if adef.class.is_cavalry() { 0.6 } else { 0.15 };
+        if self.rng.gen::<f32>() < 0.12 {
+            self.events.push(BattleEvent::Charge { pos, braced: false });
+        }
+    }
+
+    fn resolve_attack(&mut self, ai: usize, ti: usize) {
+        let au = self.soldiers[ai].unit as usize;
+        let tu = self.soldiers[ti].unit as usize;
+        let adef = &self.defs.defs[self.units[au].def];
+        let tdef = &self.defs.defs[self.units[tu].def];
+        let a_unit = &self.units[au];
+        let t_unit = &self.units[tu];
+        let a = &self.soldiers[ai];
+        let t = &self.soldiers[ti];
+
+        let mut atk = adef.melee_attack * fatigue_combat(a_unit.fatigue);
+        if a_unit.morale_state == MoraleState::Wavering {
+            atk *= 0.85;
+        }
+        if a.charge_window > 0.0 {
+            atk += adef.charge_bonus * (a.charge_window / 4.0);
+        }
+        let t_cav = tdef.class.is_cavalry();
+        if t_cav {
+            atk += adef.bonus_vs_cavalry;
+        }
+        let mut def = tdef.melee_defence * fatigue_combat(t_unit.fatigue) * self.terrain.kind_at(t.pos).defence_factor();
+        let to_attacker = safe_norm(a.pos - t.pos, Vec2::X);
+        let cosang = t.facing.dot(to_attacker);
+        if t.target.is_some_and(|x| x as usize != ai) || t.target.is_none() {
+            // Not fighting this attacker: much easier to hit.
+            def *= 0.7;
+        }
+        if cosang < -0.4 {
+            def *= 0.0;
+        } else if cosang < 0.25 {
+            def *= 0.5;
+        }
+        if t_unit.is_routing() {
+            def = 0.0;
+        }
+        if t.stun > 0.0 {
+            def *= 0.5;
+        }
+        // Fighting uphill is hard, striking downhill is easy.
+        let rise = self.terrain.gradient_at(a.pos).dot(-to_attacker);
+        atk -= (rise * 55.0).clamp(-15.0, 15.0);
+        let hit_chance = (0.35 + (atk - def) / 100.0).clamp(0.08, 0.92);
+        let roll: f32 = self.rng.gen();
+        if roll < hit_chance {
+            let mut dmg = adef.weapon_damage * armour_factor(tdef.armour) + adef.ap_damage;
+            if t_cav {
+                dmg += adef.bonus_vs_cavalry * 0.35;
+            }
+            if a.charge_window > 0.0 {
+                dmg *= 1.25;
+            }
+            let pos = t.pos;
+            self.soldiers[ti].hp -= dmg;
+            if self.soldiers[ti].hp <= 0.0 {
+                self.kill(ti as SoldierId, Some(au as UnitId));
+            }
+            if self.rng.gen::<f32>() < 0.05 {
+                self.events.push(BattleEvent::MeleeHit { pos });
+            }
+        }
+    }
+}

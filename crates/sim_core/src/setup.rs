@@ -1,0 +1,119 @@
+use crate::mapgen::MapDef;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Weather {
+    Clear,
+    Rain,
+    Fog,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TimeOfDay {
+    Day,
+    Dusk,
+    Night,
+}
+
+impl Weather {
+    pub fn label(self) -> &'static str {
+        match self {
+            Weather::Clear => "Clear",
+            Weather::Rain => "Rain",
+            Weather::Fog => "Fog",
+        }
+    }
+    pub fn sight_factor(self) -> f32 {
+        match self {
+            Weather::Clear => 1.0,
+            Weather::Rain => 0.75,
+            Weather::Fog => 0.35,
+        }
+    }
+    /// Probability that a matchlock fails to fire.
+    pub fn misfire_chance(self) -> f32 {
+        match self {
+            Weather::Rain => 0.7,
+            Weather::Fog => 0.1,
+            Weather::Clear => 0.02,
+        }
+    }
+    pub fn accuracy_factor(self) -> f32 {
+        match self {
+            Weather::Rain => 0.85,
+            _ => 1.0,
+        }
+    }
+    pub fn fatigue_factor(self) -> f32 {
+        match self {
+            Weather::Rain => 1.2,
+            _ => 1.0,
+        }
+    }
+}
+
+impl TimeOfDay {
+    pub fn label(self) -> &'static str {
+        match self {
+            TimeOfDay::Day => "Day",
+            TimeOfDay::Dusk => "Dusk",
+            TimeOfDay::Night => "Night",
+        }
+    }
+    pub fn sight_factor(self) -> f32 {
+        match self {
+            TimeOfDay::Day => 1.0,
+            TimeOfDay::Dusk => 0.75,
+            TimeOfDay::Night => 0.45,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ArmySetup {
+    pub name: String,
+    pub color: [f32; 3],
+    /// Unit definition ids. A `hatamoto` (general) is added if missing.
+    pub units: Vec<String>,
+    /// Don't add a general automatically (tests, special scenarios).
+    #[serde(default)]
+    pub no_general: bool,
+}
+
+fn d_limit() -> f32 {
+    40.0 * 60.0
+}
+
+/// Everything needed to start (and therefore replay) a battle.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BattleSetup {
+    pub map: MapDef,
+    pub armies: [ArmySetup; 2],
+    pub seed: u64,
+    pub weather: Weather,
+    pub time_of_day: TimeOfDay,
+    #[serde(default = "d_limit")]
+    pub time_limit_s: f32,
+}
+
+/// A pre-made battle, e.g. a historical scenario or the tutorial.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ScenarioDef {
+    pub name: String,
+    pub description: String,
+    /// File stem of a map in assets/maps.
+    pub map: String,
+    pub armies: [ArmySetup; 2],
+    pub weather: Weather,
+    pub time_of_day: TimeOfDay,
+    #[serde(default = "d_limit")]
+    pub time_limit_s: f32,
+    #[serde(default)]
+    pub tutorial: bool,
+}
+
+impl ScenarioDef {
+    pub fn from_ron(text: &str) -> Result<Self, String> {
+        ron::from_str(text).map_err(|e| e.to_string())
+    }
+}

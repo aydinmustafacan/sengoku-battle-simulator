@@ -1,0 +1,21 @@
+(
+    name: "Sekigahara Valley",
+    description: "A broad basin ringed by hills, armies posted on the heights around it. Inspired by the terrain of Sekigahara, 1600.",
+    width: 1200.0, depth: 1100.0, seed: 1600,
+    base_height: 10.0, noise_amp: 5.0, noise_scale: 260.0,
+    hills: [
+        (x: 200.0, y: 820.0, radius: 170.0, height: 24.0),
+        (x: 1000.0, y: 800.0, radius: 170.0, height: 26.0),
+        (x: 600.0, y: 960.0, radius: 160.0, height: 18.0),
+        (x: 600.0, y: 180.0, radius: 160.0, height: 12.0),
+        (x: 950.0, y: 450.0, radius: 120.0, height: 20.0),
+    ],
+    forests: [
+        (x: 1000.0, y: 450.0, radius: 80.0),
+        (x: 130.0, y: 450.0, radius: 90.0),
+        (x: 700.0, y: 620.0, radius: 50.0),
+    ],
+    paddies: [(x: 420.0, y: 460.0, w: 260.0, h: 110.0)],
+    rivers: [(points: [(0.0, 600.0), (400.0, 560.0), (800.0, 600.0), (1200.0, 580.0)], width: 8.0, deep: false)],
+    roads: [(points: [(0.0, 520.0), (600.0, 520.0), (1200.0, 520.0)], width: 7.0)],
+)

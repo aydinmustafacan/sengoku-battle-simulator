@@ -1,0 +1,24 @@
+(
+    name: "River Crossing",
+    description: "A deep river splits the field. Two fords and a ford by the village are the only crossings - hold them or force them.",
+    width: 1000.0, depth: 1000.0, seed: 23,
+    base_height: 8.0, noise_amp: 5.0, noise_scale: 240.0,
+    hills: [
+        (x: 200.0, y: 260.0, radius: 140.0, height: 12.0),
+        (x: 800.0, y: 760.0, radius: 150.0, height: 12.0),
+    ],
+    forests: [
+        (x: 880.0, y: 300.0, radius: 70.0),
+        (x: 120.0, y: 720.0, radius: 70.0),
+    ],
+    paddies: [
+        (x: 380.0, y: 400.0, w: 180.0, h: 60.0),
+        (x: 450.0, y: 540.0, w: 160.0, h: 60.0),
+    ],
+    rivers: [(
+        points: [(0.0, 470.0), (250.0, 500.0), (520.0, 480.0), (760.0, 520.0), (1000.0, 500.0)],
+        width: 22.0, deep: true,
+        fords: [(250.0, 500.0), (520.0, 480.0), (760.0, 520.0)],
+    )],
+    roads: [(points: [(520.0, 0.0), (520.0, 480.0), (500.0, 1000.0)], width: 7.0)],
+)

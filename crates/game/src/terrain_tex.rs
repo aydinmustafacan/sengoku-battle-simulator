@@ -1,0 +1,118 @@
+//! Terrain colouring shared by the 2D map texture and 3D vertex colours.
+use bevy::asset::RenderAssetUsages;
+use bevy::image::{ImageSampler, ImageSamplerDescriptor};
+use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use sim_core::mapgen::ValueNoise;
+use sim_core::{Terrain, TerrainKind};
+
+/// sRGB colour of a terrain kind.
+pub fn kind_color(k: TerrainKind) -> [f32; 3] {
+    match k {
+        TerrainKind::Grass => [0.42, 0.55, 0.28],
+        TerrainKind::Forest => [0.17, 0.33, 0.16],
+        TerrainKind::Road => [0.62, 0.55, 0.40],
+        TerrainKind::ShallowWater => [0.33, 0.50, 0.58],
+        TerrainKind::DeepWater => [0.16, 0.30, 0.48],
+        TerrainKind::Rough => [0.52, 0.50, 0.38],
+        TerrainKind::Paddy => [0.45, 0.58, 0.45],
+    }
+}
+
+/// Lambert hillshade from the north-west.
+pub fn hillshade(t: &Terrain, p: sim_core::Vec2) -> f32 {
+    let g = t.gradient_at(p);
+    let n = Vec3::new(-g.x * 2.0, -g.y * 2.0, 1.0).normalize();
+    let l = Vec3::new(-0.45, 0.45, 0.77).normalize();
+    (0.5 + 0.6 * n.dot(l)).clamp(0.35, 1.15)
+}
+
+/// sRGB ground colour at a point (before shading).
+pub fn ground_color(t: &Terrain, noise: &ValueNoise, p: sim_core::Vec2, stripes: bool) -> [f32; 3] {
+    let k = t.kind_at(p);
+    let mut c = kind_color(k);
+    let n = noise.fbm(p / 18.0, 3);
+    let h = t.height_at(p);
+    match k {
+        TerrainKind::Grass | TerrainKind::Rough => {
+            // Higher ground is drier and lighter.
+            let dry = ((h - 10.0) / 40.0).clamp(-0.2, 0.6);
+            c[0] += dry * 0.12 + n * 0.05;
+            c[1] += dry * 0.04 + n * 0.06;
+            c[2] += n * 0.02;
+        }
+        TerrainKind::Forest => {
+            c[1] += n * 0.08;
+        }
+        TerrainKind::Paddy if stripes => {
+            // Rows of flooded paddies.
+            let stripe = ((p.x / 6.0).floor() as i32 + (p.y / 30.0).floor() as i32) % 2 == 0;
+            if stripe {
+                c = [c[0] * 0.85, c[1] * 0.9, c[2] * 1.15];
+            }
+        }
+        _ => {}
+    }
+    c
+}
+
+/// Top-down map image: one texel per `texel` metres. Row 0 is the north edge.
+pub fn terrain_image(t: &Terrain, texel: f32, contours: bool) -> Image {
+    let w = (t.width() / texel) as usize;
+    let h = (t.depth() / texel) as usize;
+    let noise = ValueNoise::new(99);
+    let mut data = vec![0u8; w * h * 4];
+    for iy in 0..h {
+        for ix in 0..w {
+            let p = sim_core::Vec2::new((ix as f32 + 0.5) * texel, t.depth() - (iy as f32 + 0.5) * texel);
+            let mut c = ground_color(t, &noise, p, true);
+            let k = t.kind_at(p);
+            let water = matches!(k, TerrainKind::ShallowWater | TerrainKind::DeepWater);
+            let s = if water { 1.0 } else { hillshade(t, p) };
+            for ch in c.iter_mut() {
+                *ch *= s;
+            }
+            if k == TerrainKind::Forest {
+                // Tree canopy dots.
+                let d = noise.noise(p / 2.2);
+                if d > 0.35 {
+                    c = [c[0] * 0.7, c[1] * 0.8, c[2] * 0.7];
+                }
+            }
+            if contours && !water {
+                let hh = t.height_at(p);
+                let step = 5.0;
+                let a = (hh / step).floor();
+                let b = (t.height_at(p + sim_core::Vec2::new(texel, 0.0)) / step).floor();
+                let cc = (t.height_at(p + sim_core::Vec2::new(0.0, texel)) / step).floor();
+                if a != b || a != cc {
+                    let major = (a as i32) % 4 == 0;
+                    let f = if major { 0.72 } else { 0.86 };
+                    c = [c[0] * f, c[1] * f, c[2] * f];
+                }
+            }
+            let o = (iy * w + ix) * 4;
+            data[o] = (c[0].clamp(0.0, 1.0) * 255.0) as u8;
+            data[o + 1] = (c[1].clamp(0.0, 1.0) * 255.0) as u8;
+            data[o + 2] = (c[2].clamp(0.0, 1.0) * 255.0) as u8;
+            data[o + 3] = 255;
+        }
+    }
+    let mut img = Image::new(
+        Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD | RenderAssetUsages::MAIN_WORLD,
+    );
+    img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor::linear());
+    img
+}
+
+pub fn srgb_to_linear(c: f32) -> f32 {
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}

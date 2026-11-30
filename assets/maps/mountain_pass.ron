@@ -1,0 +1,18 @@
+(
+    name: "Mountain Pass",
+    description: "Steep wooded ridges on both flanks funnel the armies into a narrow valley. Flanking is hard; high ground is everything.",
+    width: 1000.0, depth: 1100.0, seed: 37,
+    base_height: 15.0, noise_amp: 8.0, noise_scale: 200.0,
+    ridges: [
+        (points: [(130.0, 0.0), (180.0, 550.0), (120.0, 1100.0)], width: 300.0, height: 45.0),
+        (points: [(880.0, 0.0), (820.0, 550.0), (890.0, 1100.0)], width: 300.0, height: 50.0),
+    ],
+    hills: [(x: 500.0, y: 560.0, radius: 110.0, height: 10.0)],
+    forests: [
+        (x: 120.0, y: 450.0, radius: 110.0),
+        (x: 900.0, y: 650.0, radius: 110.0),
+        (x: 300.0, y: 800.0, radius: 50.0),
+    ],
+    rough: [(x: 650.0, y: 300.0, radius: 60.0)],
+    roads: [(points: [(500.0, 0.0), (480.0, 550.0), (510.0, 1100.0)], width: 6.0)],
+)

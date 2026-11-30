@@ -1,0 +1,12 @@
+[package]
+name = "sim_core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+glam.workspace = true
+serde.workspace = true
+ron.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true
+rayon.workspace = true

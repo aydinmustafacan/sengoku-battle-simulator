@@ -1,0 +1,19 @@
+(
+    name: "Dengaku-hazama",
+    description: "A gorge between wooded hills where a great army has halted. Inspired by the terrain of Okehazama, 1560.",
+    width: 900.0, depth: 1000.0, seed: 1560,
+    base_height: 12.0, noise_amp: 7.0, noise_scale: 180.0,
+    ridges: [
+        (points: [(120.0, 0.0), (160.0, 1000.0)], width: 280.0, height: 32.0),
+        (points: [(780.0, 0.0), (740.0, 1000.0)], width: 280.0, height: 32.0),
+    ],
+    forests: [
+        (x: 150.0, y: 300.0, radius: 120.0),
+        (x: 760.0, y: 320.0, radius: 120.0),
+        (x: 130.0, y: 700.0, radius: 100.0),
+        (x: 780.0, y: 720.0, radius: 100.0),
+        (x: 450.0, y: 420.0, radius: 70.0),
+    ],
+    paddies: [(x: 360.0, y: 600.0, w: 180.0, h: 120.0)],
+    roads: [(points: [(450.0, 1000.0), (440.0, 500.0), (460.0, 0.0)], width: 6.0)],
+)

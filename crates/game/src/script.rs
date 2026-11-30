@@ -1,0 +1,1151 @@
+//! Scripted input for automated play-testing.
+//!
+//!   battle-sim --input-script assets/scripts/smoke.ron [--script-out DIR] [--script-report FILE]
+//!
+//! A script is a list of steps that move a virtual mouse, press buttons and
+//! keys, click UI widgets by label, and check the results. The events are
+//! written as ordinary window events (`CursorMoved`, `MouseButtonInput`,
+//! `KeyboardInput`, `MouseWheel`, `MouseMotion`) before Bevy's input systems
+//! run, so the game and the egui UI handle them exactly like real input.
+//!
+//! While a script runs it owns the input: real mouse and keyboard events are
+//! dropped, and the game advances a fixed 1/60 s per frame, so a script run
+//! is repeatable. The header can launch a battle (`launch: ["--quick", ...]`)
+//! and fix the window size.
+//!
+//! Output goes to `--script-out` (default `target/script-runs/<script name>`):
+//! `report.txt`, the script's screenshots, and a screenshot plus a unit dump
+//! for every failed check. The game exits with code 0 if every check passed,
+//! 1 otherwise (unless `keep_open: true`).
+use crate::input::ScriptCursor;
+use crate::render2d::Cam2d;
+use crate::render3d::CamRig;
+use crate::state::*;
+use crate::uitarget::{self, UiTarget};
+use bevy::input::keyboard::{Key, KeyboardFocusLost, KeyboardInput};
+use bevy::input::mouse::{MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel};
+use bevy::input::{ButtonState, InputSystem};
+use bevy::prelude::*;
+use bevy::render::view::screenshot::{save_to_disk, Screenshot};
+use bevy::time::TimeUpdateStrategy;
+use bevy::window::{CursorMoved, PrimaryWindow};
+use bevy_egui::{EguiContext, PrimaryEguiContext};
+use serde::{Deserialize, Serialize};
+use sim_core::{Order, Phase, UnitId};
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+pub const FRAME_DT: f64 = 1.0 / 60.0;
+
+// ------------------------------------------------------------------ format
+
+/// A unit, found by its place in its army's list (generals excluded).
+#[derive(Deserialize, Clone, Copy, Debug)]
+pub enum UnitRef {
+    /// n-th non-general unit of the player's army.
+    Own(u32),
+    /// n-th non-general unit of the enemy army.
+    Enemy(u32),
+    /// The player's general.
+    General,
+    /// Raw unit id.
+    Id(u32),
+    /// The visible enemy unit nearest the player's army.
+    SeenEnemy,
+}
+
+/// A place on screen or on the battlefield.
+#[derive(Deserialize, Clone, Debug)]
+pub enum Point {
+    /// Logical window pixels from the top-left corner.
+    Screen(f32, f32),
+    /// Fractions of the window size (0.5, 0.5 = centre).
+    ScreenFrac(f32, f32),
+    /// Sim coordinates in metres (y grows to the north).
+    World(f32, f32),
+    /// The soldier of the unit nearest its centre.
+    At(UnitRef),
+    /// Offset from the unit's anchor, in metres: (right, forward) relative to its facing.
+    Rel(UnitRef, f32, f32),
+    /// The centre of a UI widget, by label.
+    Ui(String),
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub enum Btn {
+    Left,
+    Right,
+    Middle,
+}
+
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
+pub enum OrderKind {
+    Idle,
+    Move,
+    Attack,
+    Flee,
+}
+
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
+pub enum View {
+    TwoD,
+    ThreeD,
+}
+
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
+pub enum BattlePhase {
+    Deployment,
+    Battle,
+    Ended,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub enum Screen {
+    Menu,
+    Battle,
+    Results,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub enum Cond {
+    SelectionCount(usize),
+    Selected(UnitRef),
+    Hovered(UnitRef),
+    Order(UnitRef, OrderKind),
+    Attacking(UnitRef, UnitRef),
+    /// The unit's move order (or its anchor when idle) is within `r` metres of the point.
+    DestNear(UnitRef, Point, f32),
+    AnchorNear(UnitRef, Point, f32),
+    /// Facing within `deg` degrees of the direction (x, y).
+    Facing(UnitRef, f32, f32, f32),
+    FilesBetween(UnitRef, u32, u32),
+    Running(UnitRef, bool),
+    FireAtWill(UnitRef, bool),
+    GroupSize(usize, usize),
+    Paused(bool),
+    Speed(f32),
+    View(View),
+    Phase(BattlePhase),
+    /// Which screen the app is on.
+    Screen(Screen),
+    /// No player command has been rejected since the last `ClearErrors`.
+    NoCommandErrors,
+    /// The cursor is over an egui panel.
+    OverUi(bool),
+    /// A UI widget with this label was drawn last frame.
+    UiVisible(String),
+    UiEnabled(String),
+    /// A toggle widget (selectable label, checkbox) is on/off.
+    UiSelected(String, bool),
+    /// The unit reference resolves (e.g. an enemy is in sight).
+    Exists(UnitRef),
+    /// Exact sim state, as written at the end of a recording.
+    BattleTick(u64),
+    BattleHash(String),
+    Not(Box<Cond>),
+    All(Vec<Cond>),
+}
+
+/// One frame of recorded raw input (see `record.rs`).
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct RawFrame {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<(f32, f32)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<(f32, f32)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buttons: Vec<(Btn, bool)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keys: Vec<(String, bool)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wheel: Option<f32>,
+    /// Trackpad scrolling, in pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wheel_px: Option<f32>,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub enum Step {
+    Wait(f32),
+    WaitFrames(u32),
+    Log(String),
+    MoveMouse(Point),
+    Click(Btn, Point),
+    DoubleClick(Btn, Point),
+    /// Press at the first point, move to the second over `secs`, release.
+    Drag(Btn, Point, Point, f32),
+    Press(Btn),
+    Release(Btn),
+    /// Left-click a UI widget by label (shortcut for `Click(Left, Ui(label))`
+    /// that also checks the widget is enabled).
+    ClickUi(String),
+    /// Tap a key; `Chord` holds the earlier keys while tapping the last.
+    Key(String),
+    Chord(Vec<String>),
+    KeyDown(String),
+    KeyUp(String),
+    /// Hold a key for some seconds (camera panning).
+    Hold(String, f32),
+    /// Mouse wheel, in lines (positive = away from the user = zoom in).
+    Scroll(f32),
+    /// Camera helper (not player input): centre the view on a point.
+    Focus(Point),
+    /// Check now, retrying for up to 1 s (orders take effect on the next sim tick).
+    Expect(Cond),
+    /// Check exactly now, without retrying (for recorded end states).
+    ExpectNow(Cond),
+    /// Wait until the condition holds, failing after the timeout.
+    WaitUntil(Cond, f32),
+    ClearErrors,
+    /// Print both armies (index, name, position, facing, files, order).
+    DumpUnits,
+    /// Print every UI widget drawn last frame.
+    DumpUi,
+    /// Relative paths go into the output directory.
+    Screenshot(String),
+    /// One frame of recorded input.
+    Raw(RawFrame),
+    Quit,
+}
+
+#[derive(Deserialize, Debug)]
+pub struct Script {
+    #[serde(default)]
+    pub name: String,
+    /// Command-line arguments applied before the script starts, e.g.
+    /// `["--quick", "--map", "open_plains", "--seed", "3"]`.
+    #[serde(default)]
+    pub launch: Vec<String>,
+    /// Logical window size to use.
+    #[serde(default)]
+    pub window: Option<(f32, f32)>,
+    /// Advance the game a fixed 1/60 s per frame (repeatable runs).
+    #[serde(default = "yes")]
+    pub fixed_time: bool,
+    /// Also cap the frame rate at 60 so game time matches wall time.
+    #[serde(default)]
+    pub realtime: bool,
+    /// Start on the very first frame (recordings) instead of waiting for
+    /// the battle (or menu) to settle.
+    #[serde(default)]
+    pub immediate: bool,
+    /// Let real mouse/keyboard input through as well.
+    #[serde(default)]
+    pub allow_real_input: bool,
+    /// Log the screen position of every click.
+    #[serde(default)]
+    pub verbose: bool,
+    #[serde(default)]
+    pub keep_open: bool,
+    pub steps: Vec<Step>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+pub fn ron_options() -> ron::Options {
+    ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+}
+
+// ------------------------------------------------------------------ runner
+
+#[derive(Resource)]
+pub struct ScriptRunner {
+    script: Script,
+    path: String,
+    out_dir: PathBuf,
+    report: PathBuf,
+    wait_for_battle: bool,
+    idx: usize,
+    /// Frame counter / timer inside the current step.
+    frame: u32,
+    t: f32,
+    frames_total: u64,
+    drag: Option<(Vec2, Vec2)>,
+    drag_at_end: bool,
+    /// UI clicks: the target's rect last frame (it must hold still), and the
+    /// frame at which the cursor was moved onto it.
+    ui_last: Option<bevy_egui::egui::Rect>,
+    click_at: Option<u32>,
+    started: Option<f32>,
+    passed: u32,
+    failed: u32,
+    fail_shots: u32,
+    lines: Vec<String>,
+    done: Option<f32>,
+}
+
+pub struct ScriptPlugin;
+
+/// The script driver (it writes synthetic input before `InputSystem`).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ScriptSet;
+
+impl Plugin for ScriptPlugin {
+    fn build(&self, app: &mut App) {
+        let args: Vec<String> = std::env::args().collect();
+        let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
+        let Some(path) = get("--input-script") else { return };
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read input script {path}: {e}"));
+        let script: Script = ron_options().from_str(&text).unwrap_or_else(|e| panic!("bad input script {path}: {e}"));
+        let stem = Path::new(&path).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "script".into());
+        let out_dir = get("--script-out").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("target/script-runs").join(&stem));
+        let _ = std::fs::create_dir_all(&out_dir);
+        // Old failure screenshots would be mistaken for this run's.
+        if let Ok(rd) = std::fs::read_dir(&out_dir) {
+            for e in rd.flatten() {
+                let n = e.file_name().to_string_lossy().to_string();
+                if n.starts_with("fail_step") && n.ends_with(".png") {
+                    let _ = std::fs::remove_file(e.path());
+                }
+            }
+        }
+        let report = get("--script-report").map(PathBuf::from).unwrap_or_else(|| out_dir.join("report.txt"));
+
+        // The script's launch arguments act like extra command-line flags.
+        let mut cli = app.world_mut().resource_mut::<crate::cli::Cli>();
+        cli.args.extend(script.launch.iter().cloned());
+        let wait_for_battle = cli.args.iter().any(|a| a == "--quick" || a == "--scenario");
+
+        println!("[script] running '{}' ({} steps) from {path}, output in {}", script.name, script.steps.len(), out_dir.display());
+        if script.fixed_time {
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(FRAME_DT)));
+        }
+        if script.realtime {
+            app.add_systems(Last, frame_limiter);
+        }
+        let window = script.window;
+        app.insert_resource(ScriptCursor { active: true, pos: None })
+            .add_systems(Startup, move |mut q: Query<&mut Window, With<PrimaryWindow>>| {
+                let Ok(mut win) = q.single_mut() else { return };
+                if let Some((w, h)) = window {
+                    win.resolution.set(w, h);
+                }
+                // With vsync a hidden or occluded window can drop to ~1 fps on
+                // macOS; game time is fixed per frame anyway, so run unthrottled.
+                win.present_mode = bevy::window::PresentMode::AutoNoVsync;
+            })
+            .add_systems(PreUpdate, drive_script.in_set(ScriptSet).before(InputSystem))
+            .insert_resource(ScriptRunner {
+                script,
+                path,
+                out_dir,
+                report,
+                wait_for_battle,
+                idx: 0,
+                frame: 0,
+                t: 0.0,
+                frames_total: 0,
+                drag: None,
+                drag_at_end: false,
+                ui_last: None,
+                click_at: None,
+                started: None,
+                passed: 0,
+                failed: 0,
+                fail_shots: 0,
+                lines: Vec::new(),
+                done: None,
+            });
+    }
+}
+
+/// Caps the frame rate at 60 so fixed-step game time keeps pace with the clock.
+pub fn frame_limiter(mut last: Local<Option<std::time::Instant>>) {
+    let target = Duration::from_secs_f64(FRAME_DT);
+    if let Some(t) = *last {
+        let spent = t.elapsed();
+        if spent < target {
+            std::thread::sleep(target - spent);
+        }
+    }
+    *last = Some(std::time::Instant::now());
+}
+
+/// Everything a step needs to read or write.
+#[derive(bevy::ecs::system::SystemParam)]
+struct Io<'w, 's> {
+    time: Res<'w, Time>,
+    window: Query<'w, 's, (Entity, &'static Window), With<PrimaryWindow>>,
+    cams: Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<MainCam>>,
+    mode: Option<Res<'w, State<ViewMode>>>,
+    app_state: Res<'w, State<AppState>>,
+    cursor: ResMut<'w, ScriptCursor>,
+    br: Option<ResMut<'w, BattleRes>>,
+    cam2: Option<ResMut<'w, Cam2d>>,
+    rig: Option<ResMut<'w, CamRig>>,
+    egui_wants: Option<Res<'w, bevy_egui::input::EguiWantsInput>>,
+    egui: Query<'w, 's, &'static mut EguiContext, With<PrimaryEguiContext>>,
+    ev_cursor: ResMut<'w, Events<CursorMoved>>,
+    ev_button: ResMut<'w, Events<MouseButtonInput>>,
+    ev_key: ResMut<'w, Events<KeyboardInput>>,
+    ev_wheel: ResMut<'w, Events<MouseWheel>>,
+    ev_motion: ResMut<'w, Events<MouseMotion>>,
+    ev_focus: ResMut<'w, Events<KeyboardFocusLost>>,
+    exit: EventWriter<'w, AppExit>,
+    commands: Commands<'w, 's>,
+}
+
+impl Io<'_, '_> {
+    /// Drops the real input that arrived this frame.
+    fn drop_real_input(&mut self) {
+        self.ev_cursor.clear();
+        self.ev_button.clear();
+        self.ev_key.clear();
+        self.ev_wheel.clear();
+        self.ev_motion.clear();
+        self.ev_focus.clear();
+    }
+
+    fn win(&self) -> Option<(Entity, Vec2)> {
+        self.window.single().ok().map(|(e, w)| (e, w.size()))
+    }
+
+    fn ui_targets(&mut self) -> Vec<UiTarget> {
+        match self.egui.single_mut() {
+            Ok(mut c) => uitarget::current(c.get_mut()),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    fn ui_target(&mut self, label: &str) -> Result<UiTarget, String> {
+        let all = self.ui_targets();
+        uitarget::find(&all, label).ok_or_else(|| {
+            let mut names: Vec<&str> = all.iter().map(|t| t.label.as_str()).collect();
+            names.dedup();
+            format!("no UI widget '{label}' (visible: {})", names.join(", "))
+        })
+    }
+
+    fn unit(&self, r: UnitRef) -> Option<UnitId> {
+        let br = self.br.as_ref()?;
+        let b = &br.battle;
+        let nth = |side: u8, n: u32| b.units.iter().filter(|u| u.side == side && !u.is_general).nth(n as usize).map(|u| u.id);
+        match r {
+            UnitRef::Own(n) => nth(br.player, n),
+            UnitRef::Enemy(n) => nth(1 - br.player, n),
+            UnitRef::General => b.general_unit(br.player).map(|u| u.id),
+            UnitRef::Id(i) => b.units.get(i as usize).map(|u| u.id),
+            UnitRef::SeenEnemy => {
+                let own: Vec<Vec2> = b.units.iter().filter(|u| u.side == br.player && u.alive > 0).map(|u| u.centroid).collect();
+                let c = own.iter().copied().sum::<Vec2>() / own.len().max(1) as f32;
+                b.units
+                    .iter()
+                    .filter(|u| u.side != br.player && u.alive > 0 && br.unit_visible(u.id))
+                    .min_by(|a, d| a.centroid.distance_squared(c).total_cmp(&d.centroid.distance_squared(c)))
+                    .map(|u| u.id)
+            }
+        }
+    }
+
+    /// A battlefield point, if the point names one.
+    fn world(&self, p: &Point) -> Option<Vec2> {
+        let br = self.br.as_ref()?;
+        let b = &br.battle;
+        match p {
+            Point::World(x, y) => Some(Vec2::new(*x, *y)),
+            Point::At(r) => {
+                let u = &b.units[self.unit(*r)? as usize];
+                b.soldiers
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, s)| s.unit == u.id && s.alive())
+                    .map(|(i, _)| br.soldier_pos(i))
+                    .min_by(|a, c| a.distance_squared(u.centroid).total_cmp(&c.distance_squared(u.centroid)))
+            }
+            Point::Rel(r, dx, dy) => {
+                let u = &b.units[self.unit(*r)? as usize];
+                Some(u.anchor + sim_core::math::local_to_world(Vec2::new(*dx, *dy), u.facing))
+            }
+            Point::Screen(..) | Point::ScreenFrac(..) | Point::Ui(_) => None,
+        }
+    }
+
+    /// Where a point is on screen; `Err` explains why it can't be clicked.
+    fn screen(&mut self, p: &Point) -> Result<Vec2, String> {
+        let (_, size) = self.win().ok_or("no window")?;
+        let s = match p {
+            Point::Screen(x, y) => Vec2::new(*x, *y),
+            Point::ScreenFrac(x, y) => Vec2::new(*x, *y) * size,
+            Point::Ui(label) => {
+                let c = self.ui_target(label)?.rect.center();
+                Vec2::new(c.x, c.y)
+            }
+            _ => {
+                let w = self.world(p).ok_or_else(|| format!("{p:?} does not resolve (no battle or no such unit?)"))?;
+                let br = self.br.as_ref().ok_or("no battle")?;
+                let mode = self.mode.as_ref().map(|m| *m.get()).unwrap_or(ViewMode::TwoD);
+                let (cam, gt) = self.cams.single().map_err(|_| "no main camera")?;
+                cam.world_to_viewport(gt, sim_to_world(mode, &br.battle.terrain, w, 1.0))
+                    .map_err(|e| format!("{p:?} is not visible: {e:?}"))?
+            }
+        };
+        if s.x < 0.0 || s.y < 0.0 || s.x > size.x || s.y > size.y {
+            return Err(format!("{p:?} is off screen at ({:.0}, {:.0})", s.x, s.y));
+        }
+        Ok(s)
+    }
+
+    fn move_to(&mut self, s: Vec2, motion: bool) {
+        let Some((window, _)) = self.win() else { return };
+        let delta = self.cursor.pos.map(|p| s - p);
+        self.cursor.pos = Some(s);
+        self.ev_cursor.send(CursorMoved { window, position: s, delta });
+        if let (true, Some(d)) = (motion, delta) {
+            if d != Vec2::ZERO {
+                self.ev_motion.send(MouseMotion { delta: d });
+            }
+        }
+    }
+
+    fn button(&mut self, b: Btn, down: bool) {
+        let Some((window, _)) = self.win() else { return };
+        let button = match b {
+            Btn::Left => MouseButton::Left,
+            Btn::Right => MouseButton::Right,
+            Btn::Middle => MouseButton::Middle,
+        };
+        let state = if down { ButtonState::Pressed } else { ButtonState::Released };
+        self.ev_button.send(MouseButtonInput { button, state, window });
+    }
+
+    fn key(&mut self, name: &str, down: bool) -> Result<(), String> {
+        let (key_code, logical_key) = parse_key(name).ok_or_else(|| format!("unknown key '{name}'"))?;
+        let Some((window, _)) = self.win() else { return Ok(()) };
+        let state = if down { ButtonState::Pressed } else { ButtonState::Released };
+        let text = match (&logical_key, down) {
+            (Key::Character(c), true) => Some(c.clone()),
+            _ => None,
+        };
+        self.ev_key.send(KeyboardInput { key_code, logical_key, state, text, repeat: false, window });
+        Ok(())
+    }
+
+    fn wheel(&mut self, y: f32, unit: MouseScrollUnit) {
+        if let Some((window, _)) = self.win() {
+            self.ev_wheel.send(MouseWheel { unit, x: 0.0, y, window });
+        }
+    }
+
+    fn check(&mut self, c: &Cond) -> Result<(), String> {
+        let ok = |b: bool, msg: String| if b { Ok(()) } else { Err(msg) };
+        // Conditions that don't need a battle.
+        match c {
+            Cond::Screen(s) => {
+                let now = match self.app_state.get() {
+                    AppState::Menu => Screen::Menu,
+                    AppState::Battle => Screen::Battle,
+                    AppState::Results => Screen::Results,
+                };
+                return ok(now == *s, format!("screen is {now:?}"));
+            }
+            Cond::UiVisible(l) => return self.ui_target(l).map(|_| ()),
+            Cond::UiEnabled(l) => {
+                let t = self.ui_target(l)?;
+                return ok(t.enabled, format!("'{}' is disabled", t.label));
+            }
+            Cond::UiSelected(l, v) => {
+                let t = self.ui_target(l)?;
+                return match t.selected {
+                    Some(s) => ok(s == *v, format!("'{}' selected = {s}", t.label)),
+                    None => Err(format!("'{}' is not a toggle", t.label)),
+                };
+            }
+            Cond::OverUi(v) => {
+                let over = self.egui_wants.as_ref().is_some_and(|e| e.wants_any_pointer_input());
+                return ok(over == *v, format!("over UI = {over}"));
+            }
+            Cond::Not(inner) => {
+                return match self.check(inner) {
+                    Ok(()) => Err(format!("{inner:?} holds")),
+                    Err(_) => Ok(()),
+                }
+            }
+            Cond::All(cs) => return cs.iter().try_for_each(|c| self.check(c)),
+            _ => {}
+        }
+        let br = self.br.as_ref().ok_or("no battle running")?;
+        let unit = |r: UnitRef| -> Result<&sim_core::army::Unit, String> {
+            let id = self.unit(r).ok_or_else(|| format!("no unit {r:?}"))?;
+            Ok(&br.battle.units[id as usize])
+        };
+        match c {
+            Cond::SelectionCount(n) => ok(br.selection.len() == *n, format!("selection has {} units", br.selection.len())),
+            Cond::Selected(r) => {
+                let u = unit(*r)?;
+                ok(br.selection.contains(&u.id), format!("{} (id {}) not selected; selection {:?}", u.name, u.id, br.selection))
+            }
+            Cond::Hovered(r) => ok(br.hovered == Some(unit(*r)?.id), format!("hovered is {:?}", br.hovered)),
+            Cond::Order(r, k) => {
+                let u = unit(*r)?;
+                let kind = match u.order {
+                    Order::Idle => OrderKind::Idle,
+                    Order::Move { .. } => OrderKind::Move,
+                    Order::Attack { .. } => OrderKind::Attack,
+                    Order::Flee => OrderKind::Flee,
+                };
+                ok(kind == *k, format!("{} order is {:?}", u.name, u.order))
+            }
+            Cond::Attacking(a, t) => {
+                let u = unit(*a)?;
+                let tid = unit(*t)?.id;
+                ok(matches!(u.order, Order::Attack { target, .. } if target == tid), format!("{} order is {:?}, wanted attack on {tid}", u.name, u.order))
+            }
+            Cond::DestNear(r, p, rad) | Cond::AnchorNear(r, p, rad) => {
+                let u = unit(*r)?;
+                let target = self.world(p).ok_or_else(|| format!("{p:?} is not a battlefield point"))?;
+                let at = match (c, &u.order) {
+                    (Cond::DestNear(..), Order::Move { dest, .. }) => *dest,
+                    _ => u.anchor,
+                };
+                ok(at.distance(target) <= *rad, format!("{} is {:.1} m from ({:.0}, {:.0}) (at {:.0}, {:.0})", u.name, at.distance(target), target.x, target.y, at.x, at.y))
+            }
+            Cond::Facing(r, x, y, deg) => {
+                let u = unit(*r)?;
+                let want = Vec2::new(*x, *y).normalize_or_zero();
+                let f = match u.order {
+                    Order::Move { facing, .. } => facing,
+                    _ => u.facing,
+                };
+                let ang = f.angle_to(want).abs().to_degrees();
+                ok(ang <= *deg, format!("{} faces ({:.2}, {:.2}), {ang:.0}° off", u.name, f.x, f.y))
+            }
+            Cond::FilesBetween(r, lo, hi) => {
+                let u = unit(*r)?;
+                ok(u.files >= *lo && u.files <= *hi, format!("{} has {} files", u.name, u.files))
+            }
+            Cond::Running(r, v) => {
+                let u = unit(*r)?;
+                let run = match u.order {
+                    Order::Move { run, .. } | Order::Attack { run, .. } => run,
+                    _ => u.run,
+                };
+                ok(run == *v, format!("{} run = {run}", u.name))
+            }
+            Cond::FireAtWill(r, v) => {
+                let u = unit(*r)?;
+                ok(u.fire_at_will == *v, format!("{} fire_at_will = {}", u.name, u.fire_at_will))
+            }
+            Cond::GroupSize(g, n) => {
+                let len = br.groups.get(*g).map_or(0, |v| v.len());
+                ok(len == *n, format!("group {g} has {len} units"))
+            }
+            Cond::Paused(v) => ok(br.paused == *v, format!("paused = {}", br.paused)),
+            Cond::Speed(v) => ok((br.speed - v).abs() < 1e-3, format!("speed = {}", br.speed)),
+            Cond::View(v) => {
+                let m = self.mode.as_ref().map(|m| *m.get());
+                let want = match v {
+                    View::TwoD => ViewMode::TwoD,
+                    View::ThreeD => ViewMode::ThreeD,
+                };
+                ok(m == Some(want), format!("view is {m:?}"))
+            }
+            Cond::Phase(p) => {
+                let want = match p {
+                    BattlePhase::Deployment => Phase::Deployment,
+                    BattlePhase::Battle => Phase::Battle,
+                    BattlePhase::Ended => Phase::Ended,
+                };
+                ok(br.battle.phase == want, format!("phase is {:?}", br.battle.phase))
+            }
+            Cond::NoCommandErrors => ok(br.cmd_errors.is_empty(), format!("rejected: {}", br.cmd_errors.join("; "))),
+            Cond::Exists(r) => ok(self.unit(*r).is_some(), format!("no unit {r:?}")),
+            Cond::BattleTick(t) => ok(br.battle.tick == *t, format!("tick is {}", br.battle.tick)),
+            Cond::BattleHash(h) => {
+                let now = format!("{:016x}", br.battle.state_hash());
+                ok(now == h.to_lowercase(), format!("hash is {now} (tick {})", br.battle.tick))
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    fn dump_units(&mut self) -> Vec<String> {
+        let mut out = Vec::new();
+        let Some(br) = self.br.as_ref() else { return vec!["(no battle)".into()] };
+        let rows: Vec<(String, UnitId)> = {
+            let mut rows = Vec::new();
+            for side in [br.player, 1 - br.player] {
+                let mut n = 0;
+                for u in br.battle.units.iter().filter(|u| u.side == side) {
+                    let r = match (u.is_general, side == br.player) {
+                        (true, true) => "General".to_string(),
+                        (true, false) => "(enemy gen)".to_string(),
+                        (false, own) => {
+                            n += 1;
+                            format!("{}({})", if own { "Own" } else { "Enemy" }, n - 1)
+                        }
+                    };
+                    rows.push((r, u.id));
+                }
+            }
+            rows
+        };
+        for (r, id) in rows {
+            let scr = self.screen(&Point::At(UnitRef::Id(id))).map(|s| format!("({:.0}, {:.0})", s.x, s.y)).unwrap_or_else(|_| "off screen".into());
+            let br = self.br.as_ref().unwrap();
+            let u = &br.battle.units[id as usize];
+            out.push(format!(
+                "{r:<11} id {:>2} {:<20} alive {:>3} anchor ({:.0}, {:.0}) facing ({:.2}, {:.2}) files {} {:?} order {:?} screen {scr}",
+                u.id, u.name, u.alive, u.anchor.x, u.anchor.y, u.facing.x, u.facing.y, u.files, u.morale_state, u.order
+            ));
+        }
+        out
+    }
+}
+
+pub fn parse_key(name: &str) -> Option<(KeyCode, Key)> {
+    let ch = |c: &str| Key::Character(c.into());
+    let n = name.trim();
+    if n.len() == 1 {
+        let c = n.chars().next()?;
+        if c.is_ascii_alphabetic() {
+            return parse_key(&format!("Key{}", c.to_ascii_uppercase()));
+        }
+        if c.is_ascii_digit() {
+            return parse_key(&format!("Digit{c}"));
+        }
+    }
+    if let Some(l) = n.strip_prefix("Key").filter(|l| l.len() == 1) {
+        let codes = [
+            KeyCode::KeyA, KeyCode::KeyB, KeyCode::KeyC, KeyCode::KeyD, KeyCode::KeyE, KeyCode::KeyF, KeyCode::KeyG,
+            KeyCode::KeyH, KeyCode::KeyI, KeyCode::KeyJ, KeyCode::KeyK, KeyCode::KeyL, KeyCode::KeyM, KeyCode::KeyN,
+            KeyCode::KeyO, KeyCode::KeyP, KeyCode::KeyQ, KeyCode::KeyR, KeyCode::KeyS, KeyCode::KeyT, KeyCode::KeyU,
+            KeyCode::KeyV, KeyCode::KeyW, KeyCode::KeyX, KeyCode::KeyY, KeyCode::KeyZ,
+        ];
+        let c = l.chars().next()?;
+        let i = (c as u8).checked_sub(b'A')? as usize;
+        return codes.get(i).map(|k| (*k, ch(&l.to_ascii_lowercase())));
+    }
+    if let Some(d) = n.strip_prefix("Digit") {
+        let codes = [
+            KeyCode::Digit0, KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4,
+            KeyCode::Digit5, KeyCode::Digit6, KeyCode::Digit7, KeyCode::Digit8, KeyCode::Digit9,
+        ];
+        let i: usize = d.parse().ok()?;
+        return codes.get(i).map(|k| (*k, ch(d)));
+    }
+    if let Some(f) = n.strip_prefix('F').and_then(|d| d.parse::<usize>().ok()) {
+        let codes = [
+            KeyCode::F1, KeyCode::F2, KeyCode::F3, KeyCode::F4, KeyCode::F5, KeyCode::F6,
+            KeyCode::F7, KeyCode::F8, KeyCode::F9, KeyCode::F10, KeyCode::F11, KeyCode::F12,
+        ];
+        return codes.get(f.checked_sub(1)?).map(|k| (*k, Key::Unidentified(bevy::input::keyboard::NativeKey::Unidentified)));
+    }
+    Some(match n {
+        "Space" => (KeyCode::Space, Key::Space),
+        "Tab" => (KeyCode::Tab, Key::Tab),
+        "Escape" | "Esc" => (KeyCode::Escape, Key::Escape),
+        "Enter" | "Return" => (KeyCode::Enter, Key::Enter),
+        "NumpadEnter" => (KeyCode::NumpadEnter, Key::Enter),
+        "Backspace" => (KeyCode::Backspace, Key::Backspace),
+        "Delete" => (KeyCode::Delete, Key::Delete),
+        "Shift" | "ShiftLeft" => (KeyCode::ShiftLeft, Key::Shift),
+        "ShiftRight" => (KeyCode::ShiftRight, Key::Shift),
+        "Ctrl" | "Control" | "ControlLeft" => (KeyCode::ControlLeft, Key::Control),
+        "ControlRight" => (KeyCode::ControlRight, Key::Control),
+        "Alt" | "AltLeft" => (KeyCode::AltLeft, Key::Alt),
+        "AltRight" => (KeyCode::AltRight, Key::Alt),
+        "Cmd" | "Super" | "SuperLeft" => (KeyCode::SuperLeft, Key::Super),
+        "SuperRight" => (KeyCode::SuperRight, Key::Super),
+        "Equal" | "+" | "=" => (KeyCode::Equal, ch("=")),
+        "Minus" | "-" => (KeyCode::Minus, ch("-")),
+        "NumpadAdd" => (KeyCode::NumpadAdd, ch("+")),
+        "NumpadSubtract" => (KeyCode::NumpadSubtract, ch("-")),
+        "Backquote" | "`" => (KeyCode::Backquote, ch("`")),
+        "Period" | "." => (KeyCode::Period, ch(".")),
+        "Comma" | "," => (KeyCode::Comma, ch(",")),
+        "Up" | "ArrowUp" => (KeyCode::ArrowUp, Key::ArrowUp),
+        "Down" | "ArrowDown" => (KeyCode::ArrowDown, Key::ArrowDown),
+        "Left" | "ArrowLeft" => (KeyCode::ArrowLeft, Key::ArrowLeft),
+        "Right" | "ArrowRight" => (KeyCode::ArrowRight, Key::ArrowRight),
+        _ => return None,
+    })
+}
+
+/// What a step did this frame.
+enum Flow {
+    /// Step finished; run the next one in the same frame.
+    Next,
+    /// Step finished but consumed this frame (input was sent).
+    NextFrame,
+    /// Step still running; call it again next frame.
+    Stay,
+}
+
+fn drive_script(mut run: ResMut<ScriptRunner>, mut io: Io) {
+    let dt = io.time.delta_secs();
+    // A finished keep_open script hands the input back to the player.
+    let handed_back = run.done.is_some() && run.script.keep_open;
+    let owns_input = !(run.script.allow_real_input || handed_back);
+    if owns_input {
+        io.drop_real_input();
+    } else if run.done.is_some() {
+        io.cursor.active = false;
+    }
+    run.frames_total += 1;
+    // Exit a moment after the end so screenshots can finish writing.
+    if let Some(t) = run.done.as_mut() {
+        *t -= dt;
+        if *t <= 0.0 {
+            run.done = Some(f32::INFINITY);
+            io.exit.write(if run.failed == 0 { AppExit::Success } else { AppExit::from_code(1) });
+        }
+        return;
+    }
+    if !run.script.immediate {
+        // Start once the battle (or the menu) is on screen and has settled.
+        let ready = if run.wait_for_battle {
+            io.br.is_some() && !io.cams.is_empty() && *io.app_state.get() == AppState::Battle
+        } else {
+            io.win().is_some()
+        };
+        if !ready {
+            return;
+        }
+        let s = run.started.get_or_insert(0.0);
+        *s += dt;
+        if *s < 0.5 {
+            return;
+        }
+    }
+    // Up to 256 instant steps per frame.
+    for _ in 0..256 {
+        if run.idx >= run.script.steps.len() {
+            finish(&mut run, &mut io);
+            return;
+        }
+        let step = run.script.steps[run.idx].clone();
+        let flow = exec(&mut run, &mut io, &step, dt);
+        match flow {
+            Flow::Stay => return,
+            Flow::Next | Flow::NextFrame => {
+                run.idx += 1;
+                run.frame = 0;
+                run.t = 0.0;
+                run.drag = None;
+                run.drag_at_end = false;
+                run.ui_last = None;
+                run.click_at = None;
+                if matches!(flow, Flow::NextFrame) {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+fn record(run: &mut ScriptRunner, io: &mut Io, pass: bool, what: String) {
+    let tick = io.br.as_ref().map_or(0, |b| b.battle.tick);
+    let line = format!("[script] {} step {} (frame {}, tick {tick}): {what}", if pass { "PASS" } else { "FAIL" }, run.idx + 1, run.frames_total);
+    println!("{line}");
+    run.lines.push(line);
+    if pass {
+        run.passed += 1;
+        return;
+    }
+    run.failed += 1;
+    // Evidence: a screenshot and the state of both armies.
+    if run.fail_shots < 10 {
+        run.fail_shots += 1;
+        let shot = run.out_dir.join(format!("fail_step{}.png", run.idx + 1));
+        io.commands.spawn(Screenshot::primary_window()).observe(save_to_disk(shot.clone()));
+        run.lines.push(format!("           screenshot: {}", shot.display()));
+    }
+    let mut ui: Vec<String> = io.ui_targets().into_iter().map(|t| t.label).collect();
+    ui.dedup();
+    run.lines.push(format!("           screen: {:?}, UI: {}", io.app_state.get(), ui.join(" | ")));
+    if let Some(br) = io.br.as_ref() {
+        run.lines.push(format!(
+            "           battle: {:?} tick {} paused {} speed {} selection {:?}",
+            br.battle.phase, br.battle.tick, br.paused, br.speed, br.selection
+        ));
+    }
+    for l in io.dump_units() {
+        run.lines.push(format!("           {l}"));
+    }
+}
+
+fn note(run: &mut ScriptRunner, what: String) {
+    let line = format!("[script]      step {}: {what}", run.idx + 1);
+    println!("{line}");
+    run.lines.push(line);
+}
+
+fn finish(run: &mut ScriptRunner, io: &mut Io) {
+    if let Some(br) = io.br.as_ref() {
+        let l = format!("[script] end state: tick {} hash {:016x} after {} frames", br.battle.tick, br.battle.state_hash(), run.frames_total);
+        println!("{l}");
+        run.lines.push(l);
+    }
+    let summary = format!("[script] '{}' ({}): {} passed, {} failed", run.script.name, run.path, run.passed, run.failed);
+    println!("{summary}");
+    run.lines.push(summary);
+    if let Ok(mut f) = std::fs::File::create(&run.report) {
+        let _ = writeln!(f, "{}", run.lines.join("\n"));
+        println!("[script] report: {}", run.report.display());
+    }
+    run.done = Some(if run.script.keep_open { f32::INFINITY } else { 1.5 });
+    if !run.script.keep_open {
+        // Watchdog: if the app stalls instead of exiting, exit anyway.
+        let code = if run.failed == 0 { 0 } else { 1 };
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(10));
+            eprintln!("[script] app did not exit in time; forcing exit");
+            std::process::exit(code);
+        });
+    }
+}
+
+fn exec(run: &mut ScriptRunner, io: &mut Io, step: &Step, dt: f32) -> Flow {
+    let frame = run.frame;
+    run.frame += 1;
+    run.t += dt;
+    match step {
+        Step::Wait(s) => {
+            if run.t >= *s - 1e-4 { Flow::Next } else { Flow::Stay }
+        }
+        Step::WaitFrames(n) => {
+            if frame + 1 >= *n { Flow::NextFrame } else { Flow::Stay }
+        }
+        Step::Log(s) => {
+            note(run, s.clone());
+            Flow::Next
+        }
+        Step::MoveMouse(p) => match io.screen(p) {
+            Ok(s) => {
+                io.move_to(s, true);
+                Flow::NextFrame
+            }
+            Err(e) => {
+                record(run, io, false, format!("MoveMouse: {e}"));
+                Flow::Next
+            }
+        },
+        Step::Click(..) | Step::DoubleClick(..) | Step::ClickUi(_) => {
+            let (b, p, clicks) = match step {
+                Step::Click(b, p) => (*b, p.clone(), 1),
+                Step::DoubleClick(b, p) => (*b, p.clone(), 2),
+                Step::ClickUi(l) => (Btn::Left, Point::Ui(l.clone()), 1),
+                _ => unreachable!(),
+            };
+            // Phase 1: for UI targets, wait until the widget is drawn, enabled
+            // and has not moved since last frame (new windows are disabled on
+            // their first frame, resized windows move their buttons).
+            let Some(at) = run.click_at else {
+                if let Point::Ui(label) = &p {
+                    let t = io.ui_target(label);
+                    let ready = match &t {
+                        Ok(t) => t.enabled && run.ui_last.is_some_and(|r| r.min.distance(t.rect.min) < 0.5 && r.max.distance(t.rect.max) < 0.5),
+                        Err(_) => false,
+                    };
+                    run.ui_last = t.as_ref().ok().map(|t| t.rect);
+                    if !ready {
+                        if run.t < 2.0 {
+                            return Flow::Stay;
+                        }
+                        let why = match t {
+                            Ok(t) if !t.enabled => format!("'{}' stayed disabled", t.label),
+                            Ok(t) => format!("'{}' kept moving", t.label),
+                            Err(e) => e,
+                        };
+                        record(run, io, false, format!("{step:?}: {why}"));
+                        return Flow::Next;
+                    }
+                }
+                match io.screen(&p) {
+                    Ok(s) => {
+                        io.move_to(s, true);
+                        if run.script.verbose {
+                            note(run, format!("{b:?} click at screen ({:.0}, {:.0})", s.x, s.y));
+                        }
+                    }
+                    Err(e) => {
+                        record(run, io, false, format!("{step:?}: {e}"));
+                        return Flow::Next;
+                    }
+                }
+                run.click_at = Some(frame);
+                return Flow::Stay;
+            };
+            // Phase 2: press and release on alternate frames.
+            let k = frame - at - 1;
+            io.button(b, k.is_multiple_of(2));
+            if k + 1 >= clicks * 2 { Flow::NextFrame } else { Flow::Stay }
+        }
+        Step::Drag(b, from, to, secs) => {
+            if frame == 0 {
+                match (io.screen(from), io.screen(to)) {
+                    (Ok(a), Ok(c)) => {
+                        run.drag = Some((a, c));
+                        io.move_to(a, true);
+                        if run.script.verbose {
+                            note(run, format!("{b:?} drag ({:.0}, {:.0}) -> ({:.0}, {:.0})", a.x, a.y, c.x, c.y));
+                        }
+                    }
+                    (Err(e), _) | (_, Err(e)) => {
+                        record(run, io, false, format!("Drag: {e}"));
+                        return Flow::Next;
+                    }
+                }
+                return Flow::Stay;
+            }
+            let Some((a, c)) = run.drag else { return Flow::Next };
+            if frame == 1 {
+                io.button(*b, true);
+                run.t = 0.0;
+                return Flow::Stay;
+            }
+            if run.drag_at_end {
+                // One full frame was spent at the end point: release.
+                io.button(*b, false);
+                return Flow::NextFrame;
+            }
+            let f = (run.t / secs.max(1e-3)).min(1.0);
+            io.move_to(a.lerp(c, f), true);
+            run.drag_at_end = f >= 1.0;
+            Flow::Stay
+        }
+        Step::Press(b) => {
+            io.button(*b, true);
+            Flow::NextFrame
+        }
+        Step::Release(b) => {
+            io.button(*b, false);
+            Flow::NextFrame
+        }
+        Step::Key(k) => key_steps(run, io, step, std::slice::from_ref(k), frame),
+        Step::Chord(ks) => key_steps(run, io, step, ks, frame),
+        Step::KeyDown(k) | Step::KeyUp(k) => {
+            if let Err(e) = io.key(k, matches!(step, Step::KeyDown(_))) {
+                record(run, io, false, e);
+                return Flow::Next;
+            }
+            Flow::NextFrame
+        }
+        Step::Hold(k, secs) => {
+            if frame == 0 {
+                if let Err(e) = io.key(k, true) {
+                    record(run, io, false, e);
+                    return Flow::Next;
+                }
+                return Flow::Stay;
+            }
+            if run.t >= *secs {
+                let _ = io.key(k, false);
+                return Flow::NextFrame;
+            }
+            Flow::Stay
+        }
+        Step::Scroll(lines) => {
+            io.wheel(*lines, MouseScrollUnit::Line);
+            Flow::NextFrame
+        }
+        Step::Focus(p) => {
+            match io.world(p) {
+                Some(w) => {
+                    if let Some(c) = io.cam2.as_mut() {
+                        c.center = w;
+                    }
+                    if let Some(r) = io.rig.as_mut() {
+                        r.focus = w;
+                    }
+                }
+                None => {
+                    record(run, io, false, format!("Focus: {p:?} is not a battlefield point"));
+                    return Flow::Next;
+                }
+            }
+            // Give the cameras a frame to move.
+            if frame < 2 { Flow::Stay } else { Flow::Next }
+        }
+        Step::Expect(c) | Step::WaitUntil(c, _) | Step::ExpectNow(c) => {
+            let timeout = match step {
+                Step::WaitUntil(_, t) => *t,
+                Step::ExpectNow(_) => 0.0,
+                _ => 1.0,
+            };
+            match io.check(c) {
+                Ok(()) => {
+                    record(run, io, true, format!("{c:?}"));
+                    Flow::Next
+                }
+                Err(e) if run.t >= timeout => {
+                    record(run, io, false, format!("{c:?}: {e}"));
+                    Flow::Next
+                }
+                Err(_) => Flow::Stay,
+            }
+        }
+        Step::ClearErrors => {
+            if let Some(br) = io.br.as_mut() {
+                br.cmd_errors.clear();
+            }
+            Flow::Next
+        }
+        Step::DumpUnits => {
+            for l in io.dump_units() {
+                note(run, l);
+            }
+            Flow::Next
+        }
+        Step::DumpUi => {
+            for t in io.ui_targets() {
+                note(run, format!("UI '{}' at ({:.0}, {:.0}) enabled {} selected {:?}", t.label, t.rect.center().x, t.rect.center().y, t.enabled, t.selected));
+            }
+            Flow::Next
+        }
+        Step::Screenshot(path) => {
+            let p = Path::new(path);
+            let p = if p.is_absolute() { p.to_path_buf() } else { run.out_dir.join(p) };
+            io.commands.spawn(Screenshot::primary_window()).observe(save_to_disk(p.clone()));
+            note(run, format!("screenshot -> {}", p.display()));
+            Flow::NextFrame
+        }
+        Step::Raw(f) => {
+            if let Some((x, y)) = f.cursor {
+                io.move_to(Vec2::new(x, y), false);
+            }
+            if let Some((x, y)) = f.motion {
+                io.ev_motion.send(MouseMotion { delta: Vec2::new(x, y) });
+            }
+            for (b, down) in &f.buttons {
+                io.button(*b, *down);
+            }
+            for (k, down) in &f.keys {
+                if let Err(e) = io.key(k, *down) {
+                    note(run, e);
+                }
+            }
+            if let Some(w) = f.wheel {
+                io.wheel(w, MouseScrollUnit::Line);
+            }
+            if let Some(w) = f.wheel_px {
+                io.wheel(w, MouseScrollUnit::Pixel);
+            }
+            Flow::NextFrame
+        }
+        Step::Quit => {
+            run.idx = run.script.steps.len();
+            Flow::Stay
+        }
+    }
+}
+
+/// Press keys in order (one per frame), then release in reverse order.
+fn key_steps(run: &mut ScriptRunner, io: &mut Io, step: &Step, keys: &[String], frame: u32) -> Flow {
+    let n = keys.len() as u32;
+    let res = if frame < n {
+        io.key(&keys[frame as usize], true)
+    } else if frame < 2 * n {
+        io.key(&keys[(2 * n - 1 - frame) as usize], false)
+    } else {
+        return Flow::Next;
+    };
+    if let Err(e) = res {
+        record(run, io, false, format!("{step:?}: {e}"));
+        return Flow::Next;
+    }
+    if frame + 1 == 2 * n { Flow::NextFrame } else { Flow::Stay }
+}

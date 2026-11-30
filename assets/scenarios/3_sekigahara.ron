@@ -1,0 +1,19 @@
+(
+    name: "Sekigahara, 1600",
+    description: "Morning fog lies in the valley as two great coalitions meet. Sight is short; scout, keep your reserves close and watch your flanks.",
+    map: "sekigahara",
+    weather: Fog,
+    time_of_day: Day,
+    armies: (
+        (name: "Eastern Army", color: (0.15, 0.3, 0.75), units: [
+            "yari_ashigaru", "yari_ashigaru", "yari_ashigaru", "yari_ashigaru", "teppo_ashigaru", "teppo_ashigaru", "yumi_ashigaru",
+            "yari_samurai", "yari_samurai", "katana_samurai", "katana_samurai", "naginata_samurai", "yumi_samurai",
+            "yari_cavalry", "yari_cavalry", "bow_cavalry", "bow_cavalry",
+        ]),
+        (name: "Western Army", color: (0.85, 0.85, 0.85), units: [
+            "yari_ashigaru", "yari_ashigaru", "yari_ashigaru", "yari_ashigaru", "yari_ashigaru", "teppo_ashigaru", "teppo_ashigaru",
+            "yumi_ashigaru", "yumi_ashigaru", "yari_samurai", "katana_samurai", "katana_samurai", "naginata_samurai",
+            "yumi_samurai", "yari_cavalry", "yari_cavalry", "bow_cavalry",
+        ]),
+    ),
+)

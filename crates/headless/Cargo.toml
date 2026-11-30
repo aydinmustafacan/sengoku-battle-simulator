@@ -1,0 +1,11 @@
+[package]
+name = "headless"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+sim_core.workspace = true
+ai.workspace = true
+ron.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true

@@ -1,0 +1,18 @@
+(
+    name: "Forest Hills",
+    description: "Broken, wooded country. Lines of sight are short - ambushes and hidden reserves decide the day.",
+    width: 1000.0, depth: 1000.0, seed: 53,
+    base_height: 12.0, noise_amp: 10.0, noise_scale: 180.0,
+    hills: [
+        (x: 250.0, y: 500.0, radius: 160.0, height: 20.0),
+        (x: 760.0, y: 480.0, radius: 140.0, height: 18.0),
+    ],
+    forests: [
+        (x: 500.0, y: 500.0, radius: 120.0),
+        (x: 200.0, y: 750.0, radius: 90.0),
+        (x: 820.0, y: 250.0, radius: 90.0),
+        (x: 350.0, y: 300.0, radius: 60.0),
+        (x: 650.0, y: 720.0, radius: 60.0),
+    ],
+    rough: [(x: 900.0, y: 650.0, radius: 70.0)],
+)

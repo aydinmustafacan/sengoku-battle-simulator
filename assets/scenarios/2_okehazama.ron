@@ -1,0 +1,16 @@
+(
+    name: "Okehazama, 1560",
+    description: "A sudden storm. A small, bold force falls upon a much larger army resting in a gorge. The rain silences their guns - strike fast and kill their general.",
+    map: "okehazama",
+    weather: Rain,
+    time_of_day: Day,
+    armies: (
+        (name: "Oda", color: (0.8, 0.65, 0.1), units: [
+            "katana_samurai", "katana_samurai", "katana_samurai", "yari_samurai", "yari_samurai", "yari_ashigaru", "yari_ashigaru", "yari_cavalry",
+        ]),
+        (name: "Imagawa", color: (0.55, 0.2, 0.6), units: [
+            "yari_ashigaru", "yari_ashigaru", "yari_ashigaru", "yari_ashigaru", "yari_ashigaru", "yari_ashigaru",
+            "yumi_ashigaru", "yumi_ashigaru", "teppo_ashigaru", "teppo_ashigaru", "yari_samurai", "yari_samurai", "yari_cavalry",
+        ]),
+    ),
+)

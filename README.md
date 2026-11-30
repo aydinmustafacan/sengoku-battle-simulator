@@ -1,0 +1,156 @@
+# Sengoku Battle Simulator
+
+A real-time tactical battle simulator set in Sengoku-period Japan, written in Rust.
+Field battles only (no campaign). You command one army; an AI commands the other.
+Every soldier is simulated individually, and the same battle can be viewed as a
+2D tactical map or in 3D (press **Tab**).
+
+## Running
+
+```sh
+cargo run --release -p game            # the game (binary: battle-sim)
+cargo test --release -p sim_core       # rule & determinism tests
+cargo run --release -p headless -- ai-vs-ai --battles 20   # AI-vs-AI batch
+```
+
+Requires Rust 1.85+ (uses Bevy 0.16).
+
+### Controls
+
+| Input | Action |
+|---|---|
+| Left-click / left-drag | Select a unit / box-select (Shift adds) |
+| Right-click ground | Move (groups keep their layout) |
+| Right-drag | Form a battle line: frontage and facing from the drag |
+| Right-click enemy | Attack; **double** right-click = run / charge |
+| H / R / F / G | Halt / toggle run / fire at will / general's rally |
+| Enter | Start the battle (deployment) |
+| Ctrl+1..9, 1..9, Ctrl+A | Set group, select group, select all |
+| WASD / arrows, wheel | Pan, zoom |
+| Q/E, Z/X, middle-drag | Rotate and tilt (3D) |
+| Space, + / - | Pause (orders still allowed), game speed |
+| Tab | Switch 2D ⇄ 3D |
+| ` (backquote) | AI debug window |
+| Esc | Pause menu |
+
+## What is simulated
+
+- **Soldiers**: each has a position, facing, HP, a melee opponent, ammunition and
+  reload timers. Formations are ranks × files with per-type spacing; units march
+  along A* paths and wheel; soldiers steer to their slots with mass-weighted separation.
+- **Terrain**: a heightmap plus terrain types (grass, forest, road, fords, deep
+  water, rough ground, rice paddies). These affect speed, fatigue, melee defence,
+  line of sight and missile range. Slope gives the uphill side a melee advantage.
+- **Melee**: hit chance from attack against defence, with modifiers for flank and
+  rear attacks, slope, fatigue, wavering, stun and fighting more than one enemy.
+  Armour reduces damage; armour-piercing damage ignores it.
+- **Charges**: impact scales with mass × speed and causes knockback and stun.
+  Spear units standing still brace and wreck frontal cavalry charges.
+- **Missiles**: every arrow and bullet is a real ballistic projectile with
+  aim spread, target leading, high-arc fire over friendly troops, terrain
+  impacts and friendly fire. Matchlocks misfire in the rain, and their smoke
+  gives away hidden units.
+- **Morale**: recomputed every half second from about a dozen factors. You can
+  see the full breakdown in the unit panel. Units go Steady → Wavering →
+  Routing → Rallied or Shattered, and routs spread to nearby units.
+- **Fatigue**: running, fighting, climbing, water and rain tire units, which
+  slows them and weakens them in combat.
+- **Command**: the general's aura steadies nearby units, a Rally ability can
+  recover them, and the general's death shakes the whole army.
+- **Fog of war**: each side only sees what its units can see. Forests hide units.
+  Weather and time of day cut sight range.
+
+## AI
+
+The AI works in three layers, all issuing the same `Command`s a player uses:
+1. **General**: chooses a plan (*Hold the high ground* or *Advance in line*).
+2. **Groups**: keeps the line together, puts missile units in front and pulls
+   them back, commits the reserve, sends cavalry around the flanks and cycles
+   their charges, and keeps horse archers skirmishing.
+3. **Unit reflexes**: avoids braced spears, the general uses Rally, and it
+   re-forms the line when the first line breaks.
+
+The AI respects fog of war. Difficulty changes reaction time and decision
+quality (matchups, focus fire, coordination), not unit stats.
+
+## Project layout
+
+```
+crates/sim_core   pure-Rust deterministic simulation (no engine dependency)
+crates/ai         enemy commander + army composition
+crates/headless   AI-vs-AI batches, benchmark, replay verification, traces
+crates/game       Bevy app: menus, HUD, 2D and 3D renderers, input, audio
+assets/data       units.ron (hot-reloaded while the game runs)
+assets/maps       procedural map descriptions (hills, ridges, rivers, forests...)
+assets/scenarios  tutorial and historical-inspired battles
+```
+
+## Tools
+
+```sh
+cargo run --release -p headless -- ai-vs-ai --battles 20 [--map river_crossing] [--a hard --b easy] [--mirror]
+cargo run --release -p headless -- bench            # ~6,000 soldiers, ms per tick
+cargo run --release -p headless -- replay-check     # record a battle, replay it, compare state hashes
+cargo run --release -p headless -- trace --map open_plains --every 60
+cargo run --release -p game -- --quick --3d --spectate --follow   # watch AI vs AI
+```
+
+### Scripted input (automated play-testing)
+
+```sh
+cargo run --release -p game -- --mute --input-script assets/scripts/smoke.ron
+cargo run --release -p game -- --mute --input-script assets/scripts/menu_flow.ron
+```
+
+A script (RON; every step and check is listed in `crates/game/src/script.rs`)
+moves a virtual mouse, clicks, drags, presses keys and clicks UI widgets by
+label, then checks the result:
+
+```ron
+(
+    name: "example",
+    launch: ["--quick", "--map", "open_plains", "--seed", "3"],  // optional: start a battle
+    window: Some((1600, 900)),
+    steps: [
+        ClickUi("Start Battle"),
+        Click(Left, At(Own(0))),
+        Drag(Right, World(330, 170), World(470, 170), 0.3),
+        Chord(["Ctrl", "1"]),
+        Expect(Order(Own(0), Move)),
+        WaitUntil(Exists(SeenEnemy), 60),
+        Screenshot("shot.png"),
+    ],
+)
+```
+
+- Steps are sent as real window events before Bevy's input systems run, so
+  the game and the egui UI handle them like a player's input.
+- While a script runs it owns the input (real mouse/keyboard events are
+  dropped) and the game advances a fixed 1/60 s per frame, so a run is
+  repeatable: the same script ends in the same sim state every time.
+- `ClickUi("label")` waits until the widget is drawn, enabled and still.
+  Repeated labels get unique names (`"+ Yari Samurai"`, `"Play Tutorial"`);
+  `DumpUi` lists every label on screen, `DumpUnits` every unit.
+- Output goes to `target/script-runs/<script>/` (`--script-out` to change):
+  `report.txt`, screenshots, and for each failed check a screenshot plus the
+  UI, battle state and every unit. The game exits with code 1 if a check failed.
+
+`smoke.ron` covers battlefield controls in 2D and 3D (55 checks);
+`menu_flow.ron` clicks through menu, custom battle, HUD, pause menu, retreat,
+results and replay (44 checks; it saves a replay into `replays/`).
+
+### Recording a session
+
+```sh
+cargo run --release -p game -- --quick --record-script my_bug.ron
+cargo run --release -p game -- --input-script my_bug.ron     # replays it exactly
+```
+
+Records your real mouse and keyboard input frame by frame (the game runs at a
+fixed 60 fps while recording). The file ends with checks on the final screen,
+sim tick and state hash, so replaying it confirms it reaches the same state.
+Add `Expect(...)` steps to turn it into a regression test. Recordings replay
+in real time (60 fps).
+
+Replays are saved from the results screen to `replays/`. Each one contains the
+setup, the unit file and the full command log, and plays back exactly.
