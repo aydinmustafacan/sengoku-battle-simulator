@@ -8,7 +8,7 @@
 //! The AI reads the battle only through a [`SideView`] filtered by its own
 //! line of sight unless `cheat_vision` is enabled.
 
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use sim_core::math::{right_of, safe_norm};
 use sim_core::*;
@@ -1123,7 +1123,7 @@ impl AiCommander {
             }
         }
         // Stay behind the centre, where the aura covers the most units.
-        let jitter = Vec2::new(self.rng.gen_range(-3.0..3.0), 0.0);
+        let jitter = Vec2::new(self.rng.random_range(-3.0..3.0), 0.0);
         let dest = b.terrain.nearest_passable(anchor - facing * 55.0 + jitter);
         if g.centroid.distance(dest) > 15.0 {
             out.push((g.id, Command::Move { unit: g.id, dest, facing: Some(facing), files: None, run: false }));

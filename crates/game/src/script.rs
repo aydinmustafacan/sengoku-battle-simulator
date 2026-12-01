@@ -24,11 +24,11 @@ use crate::state::*;
 use crate::uitarget::{self, UiTarget};
 use bevy::input::keyboard::{Key, KeyboardFocusLost, KeyboardInput};
 use bevy::input::mouse::{MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel};
-use bevy::input::{ButtonState, InputSystem};
+use bevy::input::{ButtonState, InputSystems};
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, Screenshot};
 use bevy::time::TimeUpdateStrategy;
-use bevy::window::{CursorMoved, PrimaryWindow};
+use bevy::window::{CursorMoved, PrimaryWindow, WindowEvent};
 use bevy_egui::{EguiContext, PrimaryEguiContext};
 use serde::{Deserialize, Serialize};
 use sim_core::{Order, Phase, UnitId};
@@ -279,7 +279,7 @@ pub struct ScriptRunner {
 
 pub struct ScriptPlugin;
 
-/// The script driver (it writes synthetic input before `InputSystem`).
+/// The script driver (it writes synthetic input before `InputSystems`).
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ScriptSet;
 
@@ -327,7 +327,7 @@ impl Plugin for ScriptPlugin {
                 // macOS; game time is fixed per frame anyway, so run unthrottled.
                 win.present_mode = bevy::window::PresentMode::AutoNoVsync;
             })
-            .add_systems(PreUpdate, drive_script.in_set(ScriptSet).before(InputSystem))
+            .add_systems(PreUpdate, drive_script.in_set(ScriptSet).before(InputSystems))
             .insert_resource(ScriptRunner {
                 script,
                 path,
@@ -378,13 +378,15 @@ struct Io<'w, 's> {
     rig: Option<ResMut<'w, CamRig>>,
     egui_wants: Option<Res<'w, bevy_egui::input::EguiWantsInput>>,
     egui: Query<'w, 's, &'static mut EguiContext, With<PrimaryEguiContext>>,
-    ev_cursor: ResMut<'w, Events<CursorMoved>>,
-    ev_button: ResMut<'w, Events<MouseButtonInput>>,
-    ev_key: ResMut<'w, Events<KeyboardInput>>,
-    ev_wheel: ResMut<'w, Events<MouseWheel>>,
-    ev_motion: ResMut<'w, Events<MouseMotion>>,
-    ev_focus: ResMut<'w, Events<KeyboardFocusLost>>,
-    exit: EventWriter<'w, AppExit>,
+    ev_cursor: ResMut<'w, Messages<CursorMoved>>,
+    ev_button: ResMut<'w, Messages<MouseButtonInput>>,
+    ev_key: ResMut<'w, Messages<KeyboardInput>>,
+    ev_wheel: ResMut<'w, Messages<MouseWheel>>,
+    ev_motion: ResMut<'w, Messages<MouseMotion>>,
+    ev_focus: ResMut<'w, Messages<KeyboardFocusLost>>,
+    /// bevy_egui reads pointer input from the `WindowEvent` mirror (as written by winit).
+    ev_window: ResMut<'w, Messages<WindowEvent>>,
+    exit: MessageWriter<'w, AppExit>,
     commands: Commands<'w, 's>,
 }
 
@@ -397,6 +399,9 @@ impl Io<'_, '_> {
         self.ev_wheel.clear();
         self.ev_motion.clear();
         self.ev_focus.clear();
+        // Keep window lifecycle messages; drop the input mirrored there.
+        let kept: Vec<WindowEvent> = self.ev_window.drain().filter(|e| !is_input_event(e)).collect();
+        self.ev_window.write_batch(kept);
     }
 
     fn win(&self) -> Option<(Entity, Vec2)> {
@@ -492,10 +497,13 @@ impl Io<'_, '_> {
         let Some((window, _)) = self.win() else { return };
         let delta = self.cursor.pos.map(|p| s - p);
         self.cursor.pos = Some(s);
-        self.ev_cursor.send(CursorMoved { window, position: s, delta });
+        let ev = CursorMoved { window, position: s, delta };
+        self.ev_cursor.write(ev.clone());
+        self.ev_window.write(WindowEvent::CursorMoved(ev));
         if let (true, Some(d)) = (motion, delta) {
             if d != Vec2::ZERO {
-                self.ev_motion.send(MouseMotion { delta: d });
+                self.ev_motion.write(MouseMotion { delta: d });
+                self.ev_window.write(WindowEvent::MouseMotion(MouseMotion { delta: d }));
             }
         }
     }
@@ -508,7 +516,9 @@ impl Io<'_, '_> {
             Btn::Middle => MouseButton::Middle,
         };
         let state = if down { ButtonState::Pressed } else { ButtonState::Released };
-        self.ev_button.send(MouseButtonInput { button, state, window });
+        let ev = MouseButtonInput { button, state, window };
+        self.ev_button.write(ev);
+        self.ev_window.write(WindowEvent::MouseButtonInput(ev));
     }
 
     fn key(&mut self, name: &str, down: bool) -> Result<(), String> {
@@ -519,13 +529,17 @@ impl Io<'_, '_> {
             (Key::Character(c), true) => Some(c.clone()),
             _ => None,
         };
-        self.ev_key.send(KeyboardInput { key_code, logical_key, state, text, repeat: false, window });
+        let ev = KeyboardInput { key_code, logical_key, state, text, repeat: false, window };
+        self.ev_key.write(ev.clone());
+        self.ev_window.write(WindowEvent::KeyboardInput(ev));
         Ok(())
     }
 
     fn wheel(&mut self, y: f32, unit: MouseScrollUnit) {
         if let Some((window, _)) = self.win() {
-            self.ev_wheel.send(MouseWheel { unit, x: 0.0, y, window });
+            let ev = MouseWheel { unit, x: 0.0, y, window, phase: bevy::input::touch::TouchPhase::Moved };
+            self.ev_wheel.write(ev);
+            self.ev_window.write(WindowEvent::MouseWheel(ev));
         }
     }
 
@@ -1108,7 +1122,9 @@ fn exec(run: &mut ScriptRunner, io: &mut Io, step: &Step, dt: f32) -> Flow {
                 io.move_to(Vec2::new(x, y), false);
             }
             if let Some((x, y)) = f.motion {
-                io.ev_motion.send(MouseMotion { delta: Vec2::new(x, y) });
+                let ev = MouseMotion { delta: Vec2::new(x, y) };
+                io.ev_motion.write(ev);
+                io.ev_window.write(WindowEvent::MouseMotion(ev));
             }
             for (b, down) in &f.buttons {
                 io.button(*b, *down);
@@ -1148,4 +1164,17 @@ fn key_steps(run: &mut ScriptRunner, io: &mut Io, step: &Step, keys: &[String], 
         return Flow::Next;
     }
     if frame + 1 == 2 * n { Flow::NextFrame } else { Flow::Stay }
+}
+
+/// The input kinds `Io::drop_real_input` discards, as mirrored in `WindowEvent`.
+fn is_input_event(e: &WindowEvent) -> bool {
+    matches!(
+        e,
+        WindowEvent::CursorMoved(_)
+            | WindowEvent::MouseButtonInput(_)
+            | WindowEvent::KeyboardInput(_)
+            | WindowEvent::MouseWheel(_)
+            | WindowEvent::MouseMotion(_)
+            | WindowEvent::KeyboardFocusLost(_)
+    )
 }

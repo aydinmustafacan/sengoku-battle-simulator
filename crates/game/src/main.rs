@@ -25,7 +25,7 @@ fn main() {
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "Sengoku Battle Simulator".into(),
-                resolution: (1600.0, 900.0).into(),
+                resolution: (1600, 900).into(),
                 present_mode: PresentMode::AutoVsync,
                 ..default()
             }),
@@ -36,7 +36,6 @@ fn main() {
         .insert_resource(EguiGlobalSettings { auto_create_primary_context: false, ..default() })
         .init_state::<AppState>()
         .init_state::<ViewMode>()
-        .enable_state_scoped_entities::<AppState>()
         .insert_resource(Content::load())
         .insert_resource(ClearColor(Color::srgb(0.08, 0.08, 0.1)))
         .add_plugins((
@@ -66,7 +65,7 @@ fn spawn_ui_camera(mut commands: Commands) {
     commands.spawn((
         Camera2d,
         Camera { order: 100, clear_color: ClearColorConfig::None, ..default() },
-        bevy::render::view::RenderLayers::layer(31),
+        bevy::camera::visibility::RenderLayers::layer(31),
         PrimaryEguiContext,
     ));
 }

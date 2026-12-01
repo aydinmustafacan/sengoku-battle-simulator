@@ -4,7 +4,7 @@ use crate::battle::{Battle, BattleEvent};
 use crate::math::*;
 use crate::movement::fatigue_combat;
 use crate::DT;
-use rand::Rng;
+use rand::RngExt;
 
 /// Fraction of base weapon damage that gets through armour.
 pub fn armour_factor(armour: f32) -> f32 {
@@ -115,7 +115,7 @@ impl Battle {
                     if d <= contact + reach * 0.5 + 0.35 && self.soldiers[i].cooldown <= 0.0 && self.soldiers[i].stun <= 0.0 {
                         self.resolve_attack(i, ti);
                         let interval = self.defs.defs[self.units[ui].def].attack_interval;
-                        let jitter = self.rng.gen_range(0.75..1.25);
+                        let jitter = self.rng.random_range(0.75..1.25);
                         let s = &mut self.soldiers[i];
                         s.cooldown = interval * jitter;
                         s.attack_anim = 0.45;
@@ -150,7 +150,7 @@ impl Battle {
             if self.soldiers[ai].hp <= 0.0 {
                 self.kill(ai as SoldierId, Some(tu as UnitId));
             }
-            if self.rng.gen::<f32>() < 0.15 {
+            if self.rng.random::<f32>() < 0.15 {
                 self.events.push(BattleEvent::Charge { pos, braced: true });
             }
             return;
@@ -170,7 +170,7 @@ impl Battle {
             }
         }
         self.units[tu].shock += if adef.class.is_cavalry() { 0.6 } else { 0.15 };
-        if self.rng.gen::<f32>() < 0.12 {
+        if self.rng.random::<f32>() < 0.12 {
             self.events.push(BattleEvent::Charge { pos, braced: false });
         }
     }
@@ -218,7 +218,7 @@ impl Battle {
         let rise = self.terrain.gradient_at(a.pos).dot(-to_attacker);
         atk -= (rise * 55.0).clamp(-15.0, 15.0);
         let hit_chance = (0.35 + (atk - def) / 100.0).clamp(0.08, 0.92);
-        let roll: f32 = self.rng.gen();
+        let roll: f32 = self.rng.random();
         if roll < hit_chance {
             let mut dmg = adef.weapon_damage * armour_factor(tdef.armour) + adef.ap_damage;
             if t_cav {
@@ -232,7 +232,7 @@ impl Battle {
             if self.soldiers[ti].hp <= 0.0 {
                 self.kill(ti as SoldierId, Some(au as UnitId));
             }
-            if self.rng.gen::<f32>() < 0.05 {
+            if self.rng.random::<f32>() < 0.05 {
                 self.events.push(BattleEvent::MeleeHit { pos });
             }
         }

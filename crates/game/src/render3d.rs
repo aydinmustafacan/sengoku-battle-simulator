@@ -6,7 +6,7 @@ use crate::meshes::*;
 use crate::state::*;
 use crate::terrain_tex::{ground_color, srgb_to_linear};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
-use bevy::pbr::{CascadeShadowConfigBuilder, NotShadowCaster};
+use bevy::light::{CascadeShadowConfigBuilder, NotShadowCaster};
 use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy::asset::RenderAssetUsages;
@@ -68,7 +68,7 @@ const LOD_DIST: f32 = 140.0;
 
 impl Plugin for Render3dPlugin {
     fn build(&self, app: &mut App) {
-        let in_3d = in_state(AppState::Battle).and(in_state(ViewMode::ThreeD));
+        let in_3d = in_state(AppState::Battle).and_then(in_state(ViewMode::ThreeD));
         app.init_resource::<CamRig>()
             .init_resource::<Scene3d>()
             .add_systems(OnExit(ViewMode::ThreeD), despawn_3d)
@@ -234,7 +234,7 @@ fn spawn_scene(
         (_, TimeOfDay::Night) => (120.0, 700.0),
         _ => (700.0, 2600.0),
     };
-    let ss = StateScoped(AppState::Battle);
+    let ss = DespawnOnExit(AppState::Battle);
     commands.spawn((
         Camera3d::default(),
         Camera { clear_color: ClearColorConfig::Custom(sky), ..default() },
@@ -251,10 +251,10 @@ fn spawn_scene(
         TimeOfDay::Night => (500.0, Color::srgb(0.6, 0.7, 1.0), 120.0),
     };
     let illum = if b.setup.weather == Weather::Clear { illum } else { illum * 0.45 };
-    commands.insert_resource(AmbientLight { color: Color::srgb(0.75, 0.8, 1.0), brightness: ambient, ..default() });
+    commands.insert_resource(GlobalAmbientLight { color: Color::srgb(0.75, 0.8, 1.0), brightness: ambient, ..default() });
     let sun_dir = if b.setup.time_of_day == TimeOfDay::Dusk { Vec3::new(-1.0, -0.35, -0.3) } else { Vec3::new(-0.6, -1.0, -0.4) };
     commands.spawn((
-        DirectionalLight { illuminance: illum, color: light_col, shadows_enabled: true, ..default() },
+        DirectionalLight { illuminance: illum, color: light_col, shadow_maps_enabled: true, ..default() },
         CascadeShadowConfigBuilder { maximum_distance: 450.0, first_cascade_far_bound: 60.0, ..default() }.build(),
         Transform::default().looking_to(sun_dir, Vec3::Y),
         View3d,
@@ -538,7 +538,7 @@ fn sync_projectiles(
             NotShadowCaster,
             Proj3d(scene.proj_pool),
             View3d,
-            StateScoped(AppState::Battle),
+            DespawnOnExit(AppState::Battle),
         ));
         scene.proj_pool += 1;
     }
@@ -580,7 +580,7 @@ fn puffs(
             Puff { age: 0.0, life: if dust { 2.5 } else { 7.0 }, grow: if dust { 2.5 } else { 4.0 }, dust, stage: 0 },
             NotShadowCaster,
             View3d,
-            StateScoped(AppState::Battle),
+            DespawnOnExit(AppState::Battle),
         ));
     };
     let count = q.iter().count();

@@ -1,5 +1,5 @@
 //! Army composition for AI opponents under a point budget.
-use rand::Rng;
+use rand::RngExt;
 use sim_core::DefLibrary;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,7 +53,7 @@ impl ArmyStyle {
 }
 
 /// Builds a list of unit ids within `budget` (the general is always included).
-pub fn compose_army(defs: &DefLibrary, budget: u32, style: ArmyStyle, rng: &mut impl Rng, max_units: usize) -> Vec<String> {
+pub fn compose_army(defs: &DefLibrary, budget: u32, style: ArmyStyle, rng: &mut impl RngExt, max_units: usize) -> Vec<String> {
     let mut out = vec!["hatamoto".to_string()];
     let mut left = budget.saturating_sub(defs.get("hatamoto").map(|d| d.cost).unwrap_or(0)) as i64;
     let weights: Vec<(&str, f32, i64)> = style
@@ -76,7 +76,7 @@ pub fn compose_army(defs: &DefLibrary, budget: u32, style: ArmyStyle, rng: &mut 
             break;
         }
         let total: f32 = affordable.iter().map(|w| w.1).sum();
-        let mut r = rng.gen::<f32>() * total;
+        let mut r = rng.random::<f32>() * total;
         let mut pick = affordable[0];
         for w in &affordable {
             r -= w.1;

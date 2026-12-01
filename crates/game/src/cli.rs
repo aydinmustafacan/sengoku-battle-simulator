@@ -76,7 +76,7 @@ fn quick_start(
     next.set(AppState::Battle);
 }
 
-fn screenshot(mut cli: ResMut<Cli>, time: Res<Time>, mut commands: Commands, br: Option<ResMut<BattleRes>>, mut exit: EventWriter<AppExit>) {
+fn screenshot(mut cli: ResMut<Cli>, time: Res<Time>, mut commands: Commands, br: Option<ResMut<BattleRes>>, mut exit: MessageWriter<AppExit>) {
     let Some(path) = cli.get("--screenshot").map(String::from) else { return };
     let Some(mut br) = br else { return };
     if cli.timer == 0.0 {

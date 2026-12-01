@@ -5,7 +5,7 @@ use crate::combat::armour_factor;
 use crate::defs::MissileKind;
 use crate::math::*;
 use crate::{DT, GRAVITY};
-use rand::Rng;
+use rand::RngExt;
 
 #[derive(Clone, Debug)]
 pub struct Projectile {
@@ -38,8 +38,8 @@ pub fn launch_velocity(from: Vec3, to: Vec3, speed: f32, high: bool) -> Option<V
     Some((dir * ang.cos() * speed).extend(ang.sin() * speed))
 }
 
-fn gauss(rng: &mut impl Rng) -> f32 {
-    (rng.gen::<f32>() + rng.gen::<f32>() + rng.gen::<f32>() + rng.gen::<f32>() - 2.0) * 1.22
+fn gauss(rng: &mut impl RngExt) -> f32 {
+    (rng.random::<f32>() + rng.random::<f32>() + rng.random::<f32>() + rng.random::<f32>() - 2.0) * 1.22
 }
 
 impl Battle {
@@ -164,14 +164,14 @@ impl Battle {
                 if !s.alive() || s.target.is_some() || s.reload > 0.0 || s.ammo == 0 {
                     continue;
                 }
-                let tsid = target_ids[self.rng.gen_range(0..target_ids.len())];
+                let tsid = target_ids[self.rng.random_range(0..target_ids.len())];
                 let ts = &self.soldiers[tsid as usize];
                 let dist = ts.pos.distance(s.pos);
                 if dist > range {
                     continue;
                 }
-                let reload = m.reload * self.rng.gen_range(0.85..1.25);
-                if m.kind == MissileKind::Bullet && self.rng.gen::<f32>() < self.setup.weather.misfire_chance() {
+                let reload = m.reload * self.rng.random_range(0.85..1.25);
+                if m.kind == MissileKind::Bullet && self.rng.random::<f32>() < self.setup.weather.misfire_chance() {
                     self.soldiers[sid as usize].reload = reload;
                     continue;
                 }
@@ -232,7 +232,7 @@ impl Battle {
                 }
                 let ground = self.terrain.height_at(q2);
                 if q.z <= ground {
-                    if p.kind == MissileKind::Bullet || self.rng.gen::<f32>() < 0.05 {
+                    if p.kind == MissileKind::Bullet || self.rng.random::<f32>() < 0.05 {
                         self.events.push(BattleEvent::Impact { pos: q2, kind: p.kind });
                     }
                     done = true;
@@ -262,7 +262,7 @@ impl Battle {
                     let tu = self.soldiers[j as usize].unit as usize;
                     let tdef = &self.defs.defs[self.units[tu].def];
                     let deflect = (tdef.armour / 300.0).min(0.35);
-                    if self.rng.gen::<f32>() > deflect {
+                    if self.rng.random::<f32>() > deflect {
                         let dmg = p.damage * armour_factor(tdef.armour) + p.ap;
                         self.soldiers[j as usize].hp -= dmg;
                         let u = &mut self.units[tu];

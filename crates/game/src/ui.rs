@@ -78,13 +78,14 @@ fn hud(
     mut rig: ResMut<CamRig>,
     diags: Res<bevy::diagnostic::DiagnosticsStore>,
 ) {
-    let map_tex = map.map(|m| contexts.add_image(m.0.clone_weak()));
+    let map_tex = map.map(|m| contexts.add_image(bevy_egui::EguiTextureHandle::Weak(m.0.id())));
     let Ok(ctx) = contexts.ctx_mut() else { return };
+    let mut root = root_ui(ctx);
     let player = br.player;
     let phase = br.battle.phase;
 
     // ---------------- top bar
-    egui::TopBottomPanel::top("top").show(ctx, |ui| {
+    egui::Panel::top("top").show(&mut root, |ui| {
         ui.horizontal(|ui| {
             let t = br.battle.time_s();
             ui.label(egui::RichText::new(&br.title).strong().size(16.0));
@@ -146,7 +147,7 @@ fn hud(
     });
 
     // ---------------- unit cards
-    egui::TopBottomPanel::bottom("cards").show(ctx, |ui| {
+    egui::Panel::bottom("cards").show(&mut root, |ui| {
         egui::ScrollArea::horizontal().show(ui, |ui| {
             ui.horizontal(|ui| {
                 let ids: Vec<UnitId> = br.battle.units.iter().filter(|u| u.side == player).map(|u| u.id).collect();
@@ -408,4 +409,14 @@ fn hud(
             });
         });
     }
+}
+
+/// Full-viewport root `Ui` for hosting panels: since egui 0.36 panels are shown
+/// inside a `Ui` rather than directly on the `Context`.
+pub fn root_ui(ctx: &egui::Context) -> egui::Ui {
+    egui::Ui::new(
+        ctx.clone(),
+        "viewport".into(),
+        egui::UiBuilder::new().layer_id(egui::LayerId::background()).max_rect(ctx.viewport_rect()),
+    )
 }

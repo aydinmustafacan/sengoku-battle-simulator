@@ -44,7 +44,7 @@ pub struct Cam2d {
 
 impl Plugin for Render2dPlugin {
     fn build(&self, app: &mut App) {
-        let in_2d = in_state(AppState::Battle).and(in_state(ViewMode::TwoD));
+        let in_2d = in_state(AppState::Battle).and_then(in_state(ViewMode::TwoD));
         app.init_resource::<Scene2d>()
             .insert_resource(Cam2d { center: Vec2::new(500.0, 200.0), scale: 0.5 })
             .add_systems(OnEnter(AppState::Battle), (create_map_texture, init_camera_focus))
@@ -110,7 +110,7 @@ fn spawn_scene(mut commands: Commands, mut scene: ResMut<Scene2d>, br: Res<Battl
         Camera2d,
         MainCam,
         View2d,
-        StateScoped(AppState::Battle),
+        DespawnOnExit(AppState::Battle),
         Projection::Orthographic(OrthographicProjection { scale: cam.scale, ..OrthographicProjection::default_2d() }),
         Transform::from_xyz(cam.center.x, cam.center.y, 100.0),
     ));
@@ -118,7 +118,7 @@ fn spawn_scene(mut commands: Commands, mut scene: ResMut<Scene2d>, br: Res<Battl
         Sprite { image: map.0.clone(), custom_size: Some(Vec2::new(t.width(), t.depth())), ..default() },
         Transform::from_xyz(t.width() * 0.5, t.depth() * 0.5, 0.0),
         View2d,
-        StateScoped(AppState::Battle),
+        DespawnOnExit(AppState::Battle),
     ));
     for (i, s) in br.battle.soldiers.iter().enumerate() {
         let unit = &br.battle.units[s.unit as usize];
@@ -129,7 +129,7 @@ fn spawn_scene(mut commands: Commands, mut scene: ResMut<Scene2d>, br: Res<Battl
             Transform::from_xyz(s.pos.x, s.pos.y, 2.0),
             SoldierSprite(i),
             View2d,
-            StateScoped(AppState::Battle),
+            DespawnOnExit(AppState::Battle),
         ));
         let weapon = match def.class {
             UnitClass::SpearInfantry | UnitClass::Cavalry => Some(Vec2::new(0.07, 3.0)),
@@ -142,19 +142,19 @@ fn spawn_scene(mut commands: Commands, mut scene: ResMut<Scene2d>, br: Res<Battl
                 Transform::from_xyz(s.pos.x, s.pos.y, 2.1),
                 WeaponSprite(i),
                 View2d,
-                StateScoped(AppState::Battle),
+                DespawnOnExit(AppState::Battle),
             ));
         }
     }
     for u in &br.battle.units {
         commands.spawn((
             Text2d::new(""),
-            TextFont { font_size: 22.0, ..default() },
+            TextFont { font_size: FontSize::Px(22.0), ..default() },
             TextColor(Color::WHITE),
             Transform::from_xyz(u.centroid.x, u.centroid.y, 50.0),
             UnitLabel(u.id),
             View2d,
-            StateScoped(AppState::Battle),
+            DespawnOnExit(AppState::Battle),
         ));
     }
 }
@@ -284,7 +284,7 @@ fn sync_projectiles(
             Visibility::Hidden,
             ProjSprite(scene.proj_pool),
             View2d,
-            StateScoped(AppState::Battle),
+            DespawnOnExit(AppState::Battle),
         ));
         scene.proj_pool += 1;
     }
@@ -354,7 +354,7 @@ fn smoke_2d(mut commands: Commands, time: Res<Time>, br: Res<BattleRes>, mut q: 
                     Transform::from_xyz(p.x, p.y, 6.0),
                     Smoke2d { age: 0.0, life: 5.0 },
                     View2d,
-                    StateScoped(AppState::Battle),
+                    DespawnOnExit(AppState::Battle),
                 ));
             }
         }

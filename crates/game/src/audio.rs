@@ -7,7 +7,7 @@ use crate::render3d::CamRig;
 use crate::state::*;
 use bevy::audio::{AudioSource, PlaybackMode, Volume};
 use bevy::prelude::*;
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use sim_core::*;
 use std::sync::Arc;
@@ -76,7 +76,7 @@ struct Synth {
 
 impl Synth {
     fn noise(&mut self) -> f32 {
-        self.rng.gen::<f32>() * 2.0 - 1.0
+        self.rng.random::<f32>() * 2.0 - 1.0
     }
     fn len(secs: f32) -> usize {
         (secs * RATE as f32) as usize
@@ -134,7 +134,7 @@ impl Synth {
         let mut t = 0.0;
         while t < 1.4 {
             beats.push(t);
-            t += 0.06 + self.rng.gen::<f32>() * 0.09;
+            t += 0.06 + self.rng.random::<f32>() * 0.09;
         }
         (0..n)
             .map(|i| {
@@ -243,12 +243,12 @@ fn play_battle_sounds(
         }
         st.cooldowns[slot] = cd;
         active += 1;
-        let speed = 0.9 + st.rng.gen::<f32>() * 0.2;
+        let speed = 0.9 + st.rng.random::<f32>() * 0.2;
         commands.spawn((
             AudioPlayer(h.clone()),
             PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * att), speed, ..default() },
             Sfx,
-            StateScoped(AppState::Battle),
+            DespawnOnExit(AppState::Battle),
         ));
     };
 
@@ -260,7 +260,7 @@ fn play_battle_sounds(
     for e in &br.frame_events {
         match *e {
             BattleEvent::MeleeHit { pos } => {
-                let k = st.rng.gen_range(0..sounds.clash.len());
+                let k = st.rng.random_range(0..sounds.clash.len());
                 let h = sounds.clash[k].clone();
                 play(&mut commands, &mut st, &h, 0, 0.07, Some(pos), 0.35);
             }

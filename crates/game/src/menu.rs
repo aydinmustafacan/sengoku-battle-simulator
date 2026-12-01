@@ -77,7 +77,7 @@ impl Plugin for MenuPlugin {
 }
 
 fn menu_camera(mut commands: Commands, state: Res<State<AppState>>) {
-    commands.spawn((Camera2d, StateScoped(*state.get())));
+    commands.spawn((Camera2d, DespawnOnExit(*state.get())));
 }
 
 fn refresh_replays(mut m: ResMut<MenuState>) {
@@ -151,7 +151,7 @@ fn menu_ui(
     let Ok(ctx) = contexts.ctx_mut() else { return };
     let mut start: Option<StartArgs> = None;
     let mut replay: Option<PathBuf> = None;
-    egui::CentralPanel::default().show(ctx, |ui| {
+    egui::CentralPanel::default().show(&mut crate::ui::root_ui(ctx), |ui| {
         ui.vertical_centered(|ui| {
             ui.add_space(10.0);
             ui.label(egui::RichText::new("SENGOKU BATTLE SIMULATOR").size(34.0).strong().color(egui::Color32::from_rgb(220, 60, 40)));
@@ -464,7 +464,7 @@ fn results_ui(
     };
     let player = br.player;
     let mut watch = None;
-    egui::CentralPanel::default().show(ctx, |ui| {
+    egui::CentralPanel::default().show(&mut crate::ui::root_ui(ctx), |ui| {
         ui.vertical_centered(|ui| {
             let (title, col) = match r.winner {
                 Some(w) if w == player => ("VICTORY", egui::Color32::from_rgb(120, 220, 120)),

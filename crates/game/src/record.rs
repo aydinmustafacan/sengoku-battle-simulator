@@ -19,7 +19,7 @@ use crate::script::{frame_limiter, parse_key, ron_options, Btn, RawFrame, FRAME_
 use crate::state::*;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input::mouse::{MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel};
-use bevy::input::{ButtonState, InputSystem};
+use bevy::input::{ButtonState, InputSystems};
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::{CursorMoved, PrimaryWindow};
@@ -80,7 +80,7 @@ impl Plugin for RecordPlugin {
                 last_flush: 0.0,
                 finished: false,
             })
-            .add_systems(PreUpdate, record_input.before(InputSystem).after(crate::script::ScriptSet))
+            .add_systems(PreUpdate, record_input.before(InputSystems).after(crate::script::ScriptSet))
             .add_systems(Last, (finish_recording, frame_limiter).chain());
     }
 }
@@ -90,11 +90,11 @@ fn record_input(
     mut rec: ResMut<Recorder>,
     time: Res<Time<Real>>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    mut cursor_ev: EventReader<CursorMoved>,
-    mut button_ev: EventReader<MouseButtonInput>,
-    mut key_ev: EventReader<KeyboardInput>,
-    mut wheel_ev: EventReader<MouseWheel>,
-    mut motion_ev: EventReader<MouseMotion>,
+    mut cursor_ev: MessageReader<CursorMoved>,
+    mut button_ev: MessageReader<MouseButtonInput>,
+    mut key_ev: MessageReader<KeyboardInput>,
+    mut wheel_ev: MessageReader<MouseWheel>,
+    mut motion_ev: MessageReader<MouseMotion>,
 ) {
     rec.frame += 1;
     if rec.window.is_none() {
@@ -220,7 +220,7 @@ impl Recorder {
 /// On exit: append checks on the final state and write the file.
 fn finish_recording(
     mut rec: ResMut<Recorder>,
-    mut exit: EventReader<AppExit>,
+    mut exit: MessageReader<AppExit>,
     state: Res<State<AppState>>,
     br: Option<Res<BattleRes>>,
 ) {

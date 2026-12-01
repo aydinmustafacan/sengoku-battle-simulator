@@ -8,7 +8,7 @@ use crate::setup::*;
 use crate::spatial::SpatialGrid;
 use crate::terrain::Terrain;
 use crate::{DT, TICK_HZ};
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,7 +154,7 @@ impl Battle {
         for k in 0..def.soldiers {
             let sid = self.soldiers.len() as SoldierId;
             let is_general = def.class == crate::defs::UnitClass::General && k == 0;
-            let jitter = Vec2::new(self.rng.gen_range(-1.0..1.0), self.rng.gen_range(-1.0..1.0));
+            let jitter = Vec2::new(self.rng.random_range(-1.0..1.0), self.rng.random_range(-1.0..1.0));
             let reload = def.missile.as_ref().map(|m| m.reload).unwrap_or(1.0);
             self.soldiers.push(Soldier {
                 unit: id,
@@ -166,8 +166,8 @@ impl Battle {
                 slot: k,
                 state: SoldierState::Alive,
                 target: None,
-                cooldown: self.rng.gen_range(0.0..def.attack_interval),
-                reload: self.rng.gen_range(0.0..reload * 0.3),
+                cooldown: self.rng.random_range(0.0..def.attack_interval),
+                reload: self.rng.random_range(0.0..reload * 0.3),
                 ammo,
                 stun: 0.0,
                 run_time: 0.0,
