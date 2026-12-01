@@ -17,11 +17,12 @@
 //! `report.txt`, the script's screenshots, and a screenshot plus a unit dump
 //! for every failed check. The game exits with code 0 if every check passed,
 //! 1 otherwise (unless `keep_open: true`).
-use crate::input::ScriptCursor;
-use crate::render2d::Cam2d;
-use crate::render3d::CamRig;
-use crate::state::*;
-use crate::uitarget::{self, UiTarget};
+use game_core::input::ScriptCursor;
+use game_core::camera::Cam2d;
+use game_core::camera::CamRig;
+use game_core::camera::*;
+use game_core::state::*;
+use game_ui::uitarget::{self, UiTarget};
 use bevy::input::keyboard::{Key, KeyboardFocusLost, KeyboardInput};
 use bevy::input::mouse::{MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel};
 use bevy::input::{ButtonState, InputSystems};
@@ -305,7 +306,7 @@ impl Plugin for ScriptPlugin {
         let report = get("--script-report").map(PathBuf::from).unwrap_or_else(|| out_dir.join("report.txt"));
 
         // The script's launch arguments act like extra command-line flags.
-        let mut cli = app.world_mut().resource_mut::<crate::cli::Cli>();
+        let mut cli = app.world_mut().resource_mut::<game_core::args::CliArgs>();
         cli.args.extend(script.launch.iter().cloned());
         let wait_for_battle = cli.args.iter().any(|a| a == "--quick" || a == "--scenario");
 
@@ -581,7 +582,7 @@ impl Io<'_, '_> {
             _ => {}
         }
         let br = self.br.as_ref().ok_or("no battle running")?;
-        let unit = |r: UnitRef| -> Result<&sim_core::army::Unit, String> {
+        let unit = |r: UnitRef| -> Result<&sim_core::Unit, String> {
             let id = self.unit(r).ok_or_else(|| format!("no unit {r:?}"))?;
             Ok(&br.battle.units[id as usize])
         };

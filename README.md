@@ -11,7 +11,13 @@ Every soldier is simulated individually, and the same battle can be viewed as a
 cargo run --release -p game            # the game (binary: battle-sim)
 cargo test --release -p sim_core       # rule & determinism tests
 cargo run --release -p headless -- ai-vs-ai --battles 20   # AI-vs-AI batch
+cargo dev -- --quick --3d              # fast dev loop (Bevy linked dynamically)
+cargo build --release -p game --no-default-features   # ship build, no dev tools
 ```
+
+The `game` crate's `devtools` feature (on by default) adds `--input-script`
+and `--record-script`; `dynamic` links Bevy as a dylib for faster incremental
+builds (dev only; `cargo dev` is an alias for it).
 
 Requires Rust 1.85+ (uses Bevy 0.16).
 
@@ -90,7 +96,11 @@ crates/sim_core   pure-Rust deterministic simulation (no engine dependency)
 crates/ai         enemy commander + army composition
 crates/ai_baseline frozen copy of the AI, kept as a fixed benchmark opponent
 crates/headless   AI-vs-AI batches, benchmark, replay verification, traces
-crates/game       Bevy app: menus, HUD, 2D and 3D renderers, input, audio
+crates/game_core     Bevy resources for the battle, sim bridge, input, camera state, CLI args
+crates/game_render   2D and 3D renderers (depends on game_core only)
+crates/game_ui       egui menus, HUD, tutorial (depends on game_core only)
+crates/game_devtools input scripts and recording (optional, feature `devtools`)
+crates/game          the `battle-sim` binary: wires the plugins, audio, CLI quick-start
 assets/data       units.ron (hot-reloaded while the game runs)
 assets/maps       procedural map descriptions (hills, ridges, rivers, forests...)
 assets/scenarios  tutorial and historical-inspired battles
@@ -115,7 +125,7 @@ cargo run --release -p game -- --mute --input-script assets/scripts/smoke.ron
 cargo run --release -p game -- --mute --input-script assets/scripts/menu_flow.ron
 ```
 
-A script (RON; every step and check is listed in `crates/game/src/script.rs`)
+A script (RON; every step and check is listed in `crates/game_devtools/src/script.rs`)
 moves a virtual mouse, clicks, drags, presses keys and clicks UI widgets by
 label, then checks the result:
 

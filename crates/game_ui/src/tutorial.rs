@@ -1,6 +1,6 @@
 //! Tutorial checklist: steps tick off as the player does them.
-use crate::input::DragState;
-use crate::state::*;
+use game_core::input::DragState;
+use game_core::state::*;
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
 use sim_core::*;

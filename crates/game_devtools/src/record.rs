@@ -16,7 +16,7 @@
 //! It can run together with `--input-script`: the recording then captures
 //! the script's synthetic input (used to test that recordings replay exactly).
 use crate::script::{frame_limiter, parse_key, ron_options, Btn, RawFrame, FRAME_DT};
-use crate::state::*;
+use game_core::state::*;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input::mouse::{MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel};
 use bevy::input::{ButtonState, InputSystems};
@@ -55,7 +55,7 @@ impl Plugin for RecordPlugin {
         // The flags that set up the battle (including an input script's
         // `launch:` header, which the CLI resource has absorbed), minus the
         // recording and scripting flags.
-        let all = app.world().resource::<crate::cli::Cli>().args.clone();
+        let all = app.world().resource::<game_core::args::CliArgs>().args.clone();
         let mut launch = Vec::new();
         let mut it = all.iter();
         while let Some(a) = it.next() {

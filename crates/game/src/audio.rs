@@ -2,9 +2,9 @@
 //! steel clashes, matchlock reports, bow releases, hoof thunder, taiko war
 //! drums and the horagai conch horn. Volume falls off with distance from
 //! the camera focus.
-use crate::render2d::Cam2d;
-use crate::render3d::CamRig;
-use crate::state::*;
+use game_core::camera::Cam2d;
+use game_core::camera::CamRig;
+use game_core::state::*;
 use bevy::audio::{AudioSource, PlaybackMode, Volume};
 use bevy::prelude::*;
 use rand::{RngExt, SeedableRng};
@@ -45,7 +45,7 @@ impl Plugin for AudioFxPlugin {
         app.add_systems(Startup, make_sounds)
             .insert_resource(AudioState { cooldowns: [0.0; 8], drum_timer: 0.0, last_phase: Phase::Deployment, rng: ChaCha8Rng::seed_from_u64(5), muted: std::env::args().any(|a| a == "--mute") })
             .add_systems(OnEnter(AppState::Battle), |mut s: ResMut<AudioState>| s.last_phase = Phase::Deployment)
-            .add_systems(Update, play_battle_sounds.after(crate::bridge::SimSet).run_if(in_state(AppState::Battle)));
+            .add_systems(Update, play_battle_sounds.after(game_core::bridge::SimSet).run_if(in_state(AppState::Battle)));
     }
 }
 

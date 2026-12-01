@@ -7,12 +7,23 @@ edition.workspace = true
 name = "battle-sim"
 path = "src/main.rs"
 
+[features]
+default = ["devtools"]
+# Scripted input and session recording (`--input-script`, `--record-script`).
+# Ship builds can drop it: `cargo build --release -p game --no-default-features`.
+devtools = ["dep:game_devtools"]
+# Link Bevy as a dylib for faster incremental dev builds (`cargo dev`).
+# Not for release: the binary then needs the Bevy dylib at runtime.
+dynamic = ["bevy/dynamic_linking"]
+
 [dependencies]
 sim_core.workspace = true
 ai.workspace = true
-ron.workspace = true
-serde.workspace = true
+game_core.workspace = true
+game_render.workspace = true
+game_ui.workspace = true
+game_devtools = { workspace = true, optional = true }
 rand.workspace = true
 rand_chacha.workspace = true
-bevy = { version = "0.20.1", features = ["wav"] }
-bevy_egui = "0.43.1"
+bevy.workspace = true
+bevy_egui.workspace = true

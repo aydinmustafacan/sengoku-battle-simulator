@@ -1,4 +1,5 @@
 //! Player input shared by both views: selection, orders, hotkeys.
+use crate::camera::MainCam;
 use crate::state::*;
 use bevy::prelude::*;
 use bevy_egui::input::EguiWantsInput;

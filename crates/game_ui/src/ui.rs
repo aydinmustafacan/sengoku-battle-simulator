@@ -1,13 +1,13 @@
 //! In-battle HUD (egui): top bar, unit cards, unit details with the morale
 //! breakdown, minimap, battle log, AI debug and pause menu.
-use crate::input::DragState;
-use crate::render2d::{Cam2d, MapTexture};
-use crate::render3d::CamRig;
-use crate::state::*;
+use game_core::input::DragState;
+use game_core::camera::{Cam2d, MapTexture};
+use game_core::camera::CamRig;
+use game_core::state::*;
 use bevy::prelude::*;
 use crate::uitarget::{track, UiExt};
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
-use sim_core::movement::fatigue_combat;
+use sim_core::fatigue_combat;
 use sim_core::*;
 use sim_core::Command;
 
@@ -22,7 +22,7 @@ struct HudState {
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<HudState>()
-            .add_systems(Update, escape_menu.before(crate::bridge::SimSet).run_if(in_state(AppState::Battle)))
+            .add_systems(Update, escape_menu.before(game_core::bridge::SimSet).run_if(in_state(AppState::Battle)))
             .add_systems(EguiPrimaryContextPass, hud.run_if(in_state(AppState::Battle)));
     }
 }

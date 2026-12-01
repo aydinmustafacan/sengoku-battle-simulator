@@ -1,0 +1,13 @@
+[package]
+name = "game_devtools"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+sim_core.workspace = true
+game_core.workspace = true
+game_ui.workspace = true
+bevy.workspace = true
+bevy_egui.workspace = true
+ron.workspace = true
+serde.workspace = true

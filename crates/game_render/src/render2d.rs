@@ -1,6 +1,7 @@
 //! Top-down 2D tactical view.
-use crate::input::{CursorSet, CursorWorld, DragState, ScriptCursor};
-use crate::state::*;
+use game_core::input::{CursorSet, CursorWorld, DragState, ScriptCursor};
+use game_core::camera::*;
+use game_core::state::*;
 use crate::terrain_tex::terrain_image;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
@@ -27,8 +28,6 @@ struct Smoke2d {
 }
 
 /// Map texture (also used by the minimap).
-#[derive(Resource, Clone)]
-pub struct MapTexture(pub Handle<Image>);
 
 #[derive(Resource, Default)]
 struct Scene2d {
@@ -36,18 +35,12 @@ struct Scene2d {
     proj_pool: usize,
 }
 
-#[derive(Resource)]
-pub struct Cam2d {
-    pub center: Vec2,
-    pub scale: f32,
-}
 
 impl Plugin for Render2dPlugin {
     fn build(&self, app: &mut App) {
         let in_2d = in_state(AppState::Battle).and_then(in_state(ViewMode::TwoD));
         app.init_resource::<Scene2d>()
-            .insert_resource(Cam2d { center: Vec2::new(500.0, 200.0), scale: 0.5 })
-            .add_systems(OnEnter(AppState::Battle), (create_map_texture, init_camera_focus))
+            .add_systems(OnEnter(AppState::Battle), create_map_texture)
             .add_systems(OnExit(ViewMode::TwoD), despawn_2d)
             .add_systems(OnExit(AppState::Battle), despawn_2d)
             .add_systems(Update, spawn_scene.run_if(in_2d.clone()))
@@ -55,7 +48,7 @@ impl Plugin for Render2dPlugin {
             .add_systems(
                 Update,
                 (sync_soldiers, sync_projectiles, sync_labels, smoke_2d, gizmos_2d)
-                    .after(crate::bridge::SimSet)
+                    .after(game_core::bridge::SimSet)
                     .run_if(in_2d),
             );
     }
@@ -64,17 +57,6 @@ impl Plugin for Render2dPlugin {
 fn create_map_texture(mut commands: Commands, br: Res<BattleRes>, mut images: ResMut<Assets<Image>>) {
     let img = terrain_image(&br.battle.terrain, 2.0, true);
     commands.insert_resource(MapTexture(images.add(img)));
-}
-
-fn init_camera_focus(br: Res<BattleRes>, mut cam: ResMut<Cam2d>, mut rig: ResMut<crate::render3d::CamRig>) {
-    let (a, b) = br.battle.map().deploy_zone(br.player);
-    let c = (a + b) * 0.5 + if br.player == 0 { Vec2::Y * 80.0 } else { -Vec2::Y * 80.0 };
-    cam.center = c;
-    cam.scale = 0.45;
-    rig.focus = c;
-    rig.yaw = if br.player == 0 { 0.0 } else { std::f32::consts::PI };
-    rig.pitch = 0.75;
-    rig.dist = 220.0;
 }
 
 fn despawn_2d(mut commands: Commands, q: Query<Entity, With<View2d>>, mut scene: ResMut<Scene2d>) {

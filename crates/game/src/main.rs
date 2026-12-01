@@ -1,27 +1,26 @@
 //! Sengoku Battle Simulator: the playable game (2D and 3D views).
+//!
+//! This binary only wires plugins together; the game lives in
+//! `game_core`, `game_render`, `game_ui` and (feature `devtools`)
+//! `game_devtools`.
 mod audio;
 mod cli;
-mod bridge;
-mod input;
-mod menu;
-mod meshes;
-mod render2d;
-mod render3d;
-mod record;
-mod script;
-mod state;
-mod terrain_tex;
-mod tutorial;
-mod uitarget;
-mod ui;
 
 use bevy::prelude::*;
 use bevy::window::PresentMode;
 use bevy_egui::{EguiGlobalSettings, EguiPlugin, PrimaryEguiContext};
-use state::{AppState, Content, ViewMode};
+use game_core::args::CliArgs;
+use game_core::state::{AppState, Content, ViewMode};
 
 fn main() {
-    let exit = App::new()
+    let args = CliArgs::from_env();
+    #[cfg(not(feature = "devtools"))]
+    if args.has("--input-script") || args.has("--record-script") {
+        eprintln!("this build has no dev tools; rebuild with `--features devtools` to use --input-script / --record-script");
+        std::process::exit(2);
+    }
+    let mut app = App::new();
+    app
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "Sengoku Battle Simulator".into(),
@@ -36,23 +35,27 @@ fn main() {
         .insert_resource(EguiGlobalSettings { auto_create_primary_context: false, ..default() })
         .init_state::<AppState>()
         .init_state::<ViewMode>()
+        .insert_resource(args)
         .insert_resource(Content::load())
         .insert_resource(ClearColor(Color::srgb(0.08, 0.08, 0.1)))
         .add_plugins((
-            bridge::BridgePlugin,
-            input::InputPlugin,
-            render2d::Render2dPlugin,
-            render3d::Render3dPlugin,
-            ui::UiPlugin,
-            menu::MenuPlugin,
+            game_core::bridge::BridgePlugin,
+            game_core::input::InputPlugin,
+            game_core::camera::CameraPlugin,
+            game_render::Render2dPlugin,
+            game_render::Render3dPlugin,
+            game_ui::UiPlugin,
+            game_ui::MenuPlugin,
             audio::AudioFxPlugin,
-            tutorial::TutorialPlugin,
+            game_ui::TutorialPlugin,
             cli::CliPlugin,
-            script::ScriptPlugin,
-            record::RecordPlugin,
         ))
-        .add_systems(PreStartup, spawn_ui_camera)
-        .run();
+        .add_systems(PreStartup, spawn_ui_camera);
+    // Order matters: the script plugin appends its `launch:` flags to
+    // `CliArgs`, and the recorder reads them.
+    #[cfg(feature = "devtools")]
+    app.add_plugins((game_devtools::ScriptPlugin, game_devtools::RecordPlugin));
+    let exit = app.run();
     // Propagate the exit code (input scripts exit with 1 when a check fails).
     if let AppExit::Error(code) = exit {
         std::process::exit(code.get() as i32);

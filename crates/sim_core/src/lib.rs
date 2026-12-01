@@ -3,32 +3,40 @@
 //! The world is a 2D plane plus a heightmap. Everything (units, soldiers,
 //! projectiles, morale) lives here and advances in fixed ticks of [`DT`].
 
-pub mod army;
-pub mod battle;
-pub mod combat;
+// Simulation subsystems. They are `impl Battle` blocks and helpers, private
+// to the crate: downstream code goes through `Battle` and the re-exports
+// below, so changing an internal function is not an API change.
+mod army;
+mod battle;
+mod combat;
+mod defs;
+mod missiles;
+mod morale;
+mod movement;
+mod orders;
+mod pathfind;
+mod setup;
+mod spatial;
+mod terrain;
+mod visibility;
+
+// Modules that are part of the public API and are used by path.
 pub mod content;
-pub mod defs;
 pub mod mapgen;
 pub mod math;
-pub mod missiles;
-pub mod morale;
-pub mod movement;
-pub mod orders;
-pub mod pathfind;
 pub mod replay;
-pub mod setup;
-pub mod spatial;
-pub mod terrain;
-pub mod visibility;
 
-pub use army::*;
-pub use battle::*;
-pub use defs::*;
+// The public surface, listed explicitly so that additions are deliberate.
+pub use army::{formation_depth, MoraleState, Order, Soldier, SoldierId, SoldierState, Unit, UnitId};
+pub use battle::{Battle, BattleEvent, BattleResult, Phase, UnitResult};
+pub use defs::{DefLibrary, MissileDef, MissileKind, UnitClass, UnitDef, BUILTIN_UNITS};
 pub use mapgen::MapDef;
 pub use math::{Vec2, Vec3};
-pub use orders::*;
-pub use setup::*;
-pub use terrain::*;
+pub use missiles::Projectile;
+pub use movement::fatigue_combat;
+pub use orders::{Command, CommandError, LoggedCommand};
+pub use setup::{ArmySetup, BattleSetup, ScenarioDef, TimeOfDay, Weather};
+pub use terrain::{Terrain, TerrainKind};
 
 /// Simulation ticks per second.
 pub const TICK_HZ: u32 = 20;

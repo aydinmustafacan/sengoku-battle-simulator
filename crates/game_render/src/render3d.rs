@@ -1,9 +1,10 @@
 //! 3D presentation of the same battle: terrain mesh, forests, water,
 //! instanced low-poly soldiers with LOD and procedural animation, banners,
 //! projectiles, smoke, dust, rain, weather and time-of-day lighting.
-use crate::input::{CursorSet, CursorWorld, DragState, ScriptCursor};
+use game_core::input::{CursorSet, CursorWorld, DragState, ScriptCursor};
 use crate::meshes::*;
-use crate::state::*;
+use game_core::camera::*;
+use game_core::state::*;
 use crate::terrain_tex::{ground_color, srgb_to_linear};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::light::{CascadeShadowConfigBuilder, NotShadowCaster};
@@ -18,13 +19,6 @@ use std::collections::HashMap;
 
 pub struct Render3dPlugin;
 
-#[derive(Resource, Default)]
-pub struct CamRig {
-    pub focus: Vec2,
-    pub yaw: f32,
-    pub pitch: f32,
-    pub dist: f32,
-}
 
 #[derive(Component)]
 pub struct View3d;
@@ -69,8 +63,7 @@ const LOD_DIST: f32 = 140.0;
 impl Plugin for Render3dPlugin {
     fn build(&self, app: &mut App) {
         let in_3d = in_state(AppState::Battle).and_then(in_state(ViewMode::ThreeD));
-        app.init_resource::<CamRig>()
-            .init_resource::<Scene3d>()
+        app.init_resource::<Scene3d>()
             .add_systems(OnExit(ViewMode::ThreeD), despawn_3d)
             .add_systems(OnExit(AppState::Battle), despawn_3d)
             .add_systems(Update, spawn_scene.run_if(in_3d.clone()))
@@ -78,7 +71,7 @@ impl Plugin for Render3dPlugin {
             .add_systems(
                 Update,
                 (sync_soldiers, sync_banners, sync_projectiles, puffs, rain, gizmos_3d)
-                    .after(crate::bridge::SimSet)
+                    .after(game_core::bridge::SimSet)
                     .run_if(in_3d),
             );
     }

@@ -1,6 +1,16 @@
 [workspace]
 resolver = "2"
-members = ["crates/sim_core", "crates/ai", "crates/ai_baseline", "crates/headless", "crates/game"]
+members = [
+    "crates/sim_core",
+    "crates/ai",
+    "crates/ai_baseline",
+    "crates/headless",
+    "crates/game_core",
+    "crates/game_render",
+    "crates/game_ui",
+    "crates/game_devtools",
+    "crates/game",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,12 +21,18 @@ license = "MIT OR Apache-2.0"
 sim_core = { path = "crates/sim_core" }
 ai = { path = "crates/ai" }
 ai_baseline = { path = "crates/ai_baseline" }
+game_core = { path = "crates/game_core" }
+game_render = { path = "crates/game_render" }
+game_ui = { path = "crates/game_ui" }
+game_devtools = { path = "crates/game_devtools" }
 glam = { version = "0.33", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 ron = "0.12"
 rand = "0.10"
 rand_chacha = "0.10"
 rayon = "1"
+bevy = { version = "0.20.1", features = ["wav"] }
+bevy_egui = "0.43.1"
 
 [profile.dev]
 opt-level = 1

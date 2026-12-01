@@ -1,7 +1,7 @@
 //! Main menu: custom battles, historical scenarios, tutorial and replays;
 //! plus the results screen.
-use crate::render2d::MapTexture;
-use crate::state::*;
+use game_core::camera::MapTexture;
+use game_core::state::*;
 use ai::{army_cost, compose_army, AiCommander, AiConfig, ArmyStyle, Difficulty};
 use bevy::prelude::*;
 use crate::uitarget::{track, UiExt};

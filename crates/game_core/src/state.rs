@@ -166,10 +166,6 @@ pub fn sim_to_world(mode: ViewMode, terrain: &Terrain, p: Vec2, lift: f32) -> Ve
     }
 }
 
-/// Marker for the camera used for picking (either view).
-#[derive(Component)]
-pub struct MainCam;
-
 pub fn saves_dir(kind: &str) -> PathBuf {
     let d = PathBuf::from(kind);
     let _ = std::fs::create_dir_all(&d);

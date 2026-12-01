@@ -1,0 +1,4 @@
+[alias]
+# Fast dev loop: Bevy linked dynamically (see the `dynamic` feature of `game`).
+#   cargo dev -- --quick --3d
+dev = "run -p game --features dynamic"

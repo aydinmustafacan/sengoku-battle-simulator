@@ -461,6 +461,7 @@ version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "78a6c6136c38a50f3d20069adb99064636afcb109cbdf27a00a8c1742f5d630c"
 dependencies = [
+ "bevy_dylib",
  "bevy_internal",
 ]
 
@@ -818,6 +819,15 @@ dependencies = [
  "log",
  "serde",
  "sysinfo",
+]
+
+[[package]]
+name = "bevy_dylib"
+version = "0.20.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9f3a45f45f8196c87013bf694a4603f70e894e2acfaa5b0c737c3dda7eeef3df"
+dependencies = [
+ "bevy_internal",
 ]
 
 [[package]]
@@ -3031,6 +3041,56 @@ dependencies = [
  "ai",
  "bevy",
  "bevy_egui",
+ "game_core",
+ "game_devtools",
+ "game_render",
+ "game_ui",
+ "rand",
+ "rand_chacha",
+ "sim_core",
+]
+
+[[package]]
+name = "game_core"
+version = "0.1.0"
+dependencies = [
+ "ai",
+ "bevy",
+ "bevy_egui",
+ "sim_core",
+]
+
+[[package]]
+name = "game_devtools"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_egui",
+ "game_core",
+ "game_ui",
+ "ron",
+ "serde",
+ "sim_core",
+]
+
+[[package]]
+name = "game_render"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_egui",
+ "game_core",
+ "sim_core",
+]
+
+[[package]]
+name = "game_ui"
+version = "0.1.0"
+dependencies = [
+ "ai",
+ "bevy",
+ "bevy_egui",
+ "game_core",
  "rand",
  "rand_chacha",
  "ron",
