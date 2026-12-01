@@ -337,7 +337,9 @@ All phases 0–7 have a first implementation. See README.md for how to run.
 | 7 Polish | Partly | Done: weather and time of day, smoke, dust, rain, synthesised audio, tutorial, 3 historical scenarios. Not done: skeletal animation, positional (stereo) audio, more AI plans, sieges/naval. |
 
 Known limitations / next steps
-- AI advances through forests rather than around them; it has only two battle plans.
-- Difficulty spread is modest (Hard ≈ 65% vs Easy).
+- AI (see `docs/AI_RESULTS.md`): four plans now, fatigue discipline, reserve counterattack, timing.
+  New Hard beats the old Hard 60.5% with equal armies, but not with unequal armies, and the
+  Hard/Easy gap is still ≈ 65%. Next: tune the AI's parameters with `headless duel` (RL plan, phase 0).
+- Reinforcement learning plan: `docs/RL_PLAN.md`.
 - Audio is distance-attenuated but not stereo-panned.
 - No frame-rate measurement yet with the full army on screen in 3D.

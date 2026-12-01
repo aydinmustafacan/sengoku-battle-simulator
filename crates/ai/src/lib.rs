@@ -49,6 +49,18 @@ pub struct AiConfig {
     pub cheat_vision: bool,
 }
 
+/// Developer switch for measuring what each behaviour is worth: the
+/// `AI_ABLATE` environment variable lists behaviours to turn off, e.g.
+/// `AI_ABLATE=missile_defence,reserve` (see `headless duel`). Names:
+/// rest, no_chase, missile_defence, refuse_flank, reserve, forest, receive.
+fn ablated(name: &str) -> bool {
+    use std::sync::OnceLock;
+    static OFF: OnceLock<Vec<String>> = OnceLock::new();
+    OFF.get_or_init(|| std::env::var("AI_ABLATE").map(|v| v.split(',').map(|x| x.trim().to_string()).collect()).unwrap_or_default())
+        .iter()
+        .any(|x| x == name)
+}
+
 impl Default for AiConfig {
     fn default() -> Self {
         AiConfig { difficulty: Difficulty::Normal, cheat_vision: false }
@@ -61,6 +73,13 @@ pub enum Plan {
     HoldHighGround { pos: Vec2 },
     /// Advance as a line, missiles ahead, cavalry on the wings.
     AdvanceInLine,
+    /// Archer-heavy army on open ground: stand, shoot, and make the enemy
+    /// come through the arrows. (Normal and Hard.)
+    MissileDefence { pos: Vec2 },
+    /// The enemy has more horse on one wing: advance in echelon with that
+    /// wing held back and spears on it. `side` is -1 (left) or 1 (right) of
+    /// the line's facing. (Hard.)
+    RefuseFlank { side: f32 },
 }
 
 impl Plan {
@@ -68,6 +87,16 @@ impl Plan {
         match self {
             Plan::HoldHighGround { .. } => "Hold the high ground",
             Plan::AdvanceInLine => "Advance in line",
+            Plan::MissileDefence { .. } => "Missile defence",
+            Plan::RefuseFlank { side } if *side < 0.0 => "Refuse the left flank",
+            Plan::RefuseFlank { .. } => "Refuse the right flank",
+        }
+    }
+    /// Plans that wait for the enemy at a fixed position.
+    fn holds(&self) -> Option<Vec2> {
+        match self {
+            Plan::HoldHighGround { pos } | Plan::MissileDefence { pos } => Some(*pos),
+            _ => None,
         }
     }
 }
@@ -183,6 +212,12 @@ pub struct AiCommander {
     line_facing: Vec2,
     engaged: bool,
     first_contact: Option<u64>,
+    /// The first-sight re-plan has been made.
+    sighted: bool,
+    /// (tick, distance) to the nearest enemy, sampled every 5 s, to see them coming.
+    last_enemy_dist: Option<(u64, f32)>,
+    enemy_closing: bool,
+    receiving: bool,
     rng: ChaCha8Rng,
     /// Human-readable trace of recent decisions (debug overlay).
     pub thoughts: Vec<String>,
@@ -204,8 +239,34 @@ impl AiCommander {
             line_facing: if side == 0 { Vec2::Y } else { -Vec2::Y },
             engaged: false,
             first_contact: None,
+            sighted: false,
+            last_enemy_dist: None,
+            enemy_closing: false,
+            receiving: false,
             rng: ChaCha8Rng::seed_from_u64(seed ^ 0xA1A1),
             thoughts: Vec::new(),
+        }
+    }
+
+    /// A destination at least `margin` metres inside the map, on passable
+    /// ground. Formations pressed against the edge never settle, so retreats
+    /// aimed off the map would leave units stuck there.
+    fn inside(b: &Battle, p: Vec2, margin: f32) -> Vec2 {
+        let t = &b.terrain;
+        let q = Vec2::new(p.x.clamp(margin, t.width() - margin), p.y.clamp(margin, t.depth() - margin));
+        t.nearest_passable(q)
+    }
+
+    /// Fatigue above which line units stop to rest when no enemy is close
+    /// (Easy never rests).
+    fn rest_threshold(&self) -> Option<f32> {
+        if ablated("rest") {
+            return None;
+        }
+        match self.cfg.difficulty {
+            Difficulty::Easy => None,
+            Difficulty::Normal => Some(0.75),
+            Difficulty::Hard => Some(0.6),
         }
     }
 
@@ -258,12 +319,12 @@ impl AiCommander {
             };
             self.roles.insert(u.id, role);
         }
-        // Keep one good melee unit in reserve when the army is big enough.
+        // Keep good melee units in reserve when the army is big enough: one,
+        // or on Hard about a quarter of the foot, to counterattack.
         if melee.len() >= 4 {
-            if let Some(r) = melee
-                .iter()
-                .max_by(|a, b2| b.defs.defs[a.def].power().partial_cmp(&b.defs.defs[b2.def].power()).unwrap())
-            {
+            let n = if self.cfg.difficulty == Difficulty::Hard && !ablated("reserve") && melee.len() >= 8 { 2 } else { 1 };
+            melee.sort_by(|a, b2| b.defs.defs[b2.def].power().partial_cmp(&b.defs.defs[a.def].power()).unwrap());
+            for r in melee.iter().take(n) {
                 self.roles.insert(r.id, Role::Reserve);
             }
         }
@@ -366,7 +427,7 @@ impl AiCommander {
 
     fn general_layer(&mut self, b: &Battle, view: &SideView) {
         let my_power: f32 = b.units.iter().filter(|u| u.side == self.side && u.is_active()).map(|u| Self::power(b, u)).sum();
-        let enemy_power: f32 = view.active().map(|e| e.power).sum();
+        let enemy_power: f32 = view.active().map(|e| e.power).sum::<f32>() + 0.0; // (an empty sum is -0.0)
         if !view.enemies.is_empty() && self.first_contact.is_none() {
             self.first_contact = Some(b.tick);
         }
@@ -384,12 +445,43 @@ impl AiCommander {
                     Plan::HoldHighGround { pos }
                 }
             }
+            Plan::MissileDefence { pos } => {
+                // Stop waiting once the arrows are spent, the enemy refuses to
+                // come, or we have clearly won the exchange.
+                let ammo = self.missile_ammo_share(b);
+                if ammo < 0.3 || (held_long && enemy_close > 180.0) || (enemy_power > 0.0 && my_power > enemy_power * 1.6) {
+                    Plan::AdvanceInLine
+                } else {
+                    Plan::MissileDefence { pos }
+                }
+            }
+            Plan::RefuseFlank { side } => {
+                // Once the fight is on, or their horse is spent, straighten the line.
+                if self.engaged || self.enemy_cavalry_wing(b, view).is_none() {
+                    Plan::AdvanceInLine
+                } else {
+                    Plan::RefuseFlank { side }
+                }
+            }
             Plan::AdvanceInLine => {
-                if !self.engaged && self.plan_since == 0 && self.prefers_defence(b, Some(view)) {
+                if !self.engaged && self.plan_since == 0 {
+                    self.opening_plan(b, view)
+                } else if !self.engaged && !self.sighted && !view.enemies.is_empty() {
+                    // On first sight of the enemy: stand and shoot if we have
+                    // clearly more archers and guns (Normal, Hard); refuse a
+                    // wing if their horse outweighs ours (Hard).
+                    self.sighted = true;
+                    let theirs = Self::missile_share_seen(view);
                     let centre = self.line_anchor.unwrap_or_else(|| self.own_centre(b));
-                    match self.find_high_ground(b, centre, 200.0) {
-                        Some(h) => Plan::HoldHighGround { pos: h },
-                        None => Plan::AdvanceInLine,
+                    if self.cfg.difficulty != Difficulty::Easy && !ablated("missile_defence") && self.missile_share(b) > 0.35 && theirs < self.missile_share(b) - 0.15 {
+                        Plan::MissileDefence { pos: centre }
+                    } else if self.cfg.difficulty == Difficulty::Hard && !ablated("refuse_flank") {
+                        match self.enemy_cavalry_wing(b, view) {
+                            Some(side) => Plan::RefuseFlank { side },
+                            None => Plan::AdvanceInLine,
+                        }
+                    } else {
+                        Plan::AdvanceInLine
                     }
                 } else {
                     Plan::AdvanceInLine
@@ -410,6 +502,69 @@ impl AiCommander {
             return Vec2::ZERO;
         }
         units.iter().map(|u| u.centroid).sum::<Vec2>() / units.len() as f32
+    }
+
+    /// The opening plan, from the army's make-up and the ground.
+    fn opening_plan(&self, b: &Battle, view: &SideView) -> Plan {
+        let centre = self.line_anchor.unwrap_or_else(|| self.own_centre(b));
+        if self.prefers_defence(b, Some(view)) {
+            if let Some(h) = self.find_high_ground(b, centre, 200.0) {
+                return Plan::HoldHighGround { pos: h };
+            }
+        }
+        if self.cfg.difficulty == Difficulty::Hard && !ablated("refuse_flank") {
+            if let Some(side) = self.enemy_cavalry_wing(b, view) {
+                return Plan::RefuseFlank { side };
+            }
+        }
+        Plan::AdvanceInLine
+    }
+
+    /// Share of our power that shoots.
+    fn missile_share(&self, b: &Battle) -> f32 {
+        let mine: Vec<&Unit> = b.units.iter().filter(|u| u.side == self.side && u.is_active()).collect();
+        let total: f32 = mine.iter().map(|u| Self::power(b, u)).sum();
+        let missile: f32 = mine.iter().filter(|u| b.defs.defs[u.def].class.is_missile()).map(|u| Self::power(b, u)).sum();
+        missile / total.max(1.0)
+    }
+
+    /// Share of the seen enemy's power that shoots.
+    fn missile_share_seen(view: &SideView) -> f32 {
+        let total: f32 = view.active().map(|e| e.power).sum();
+        let missile: f32 = view.active().filter(|e| e.class.is_missile()).map(|e| e.power).sum();
+        missile / total.max(1.0)
+    }
+
+    /// Ammunition left across our missile units (1 = full).
+    fn missile_ammo_share(&self, b: &Battle) -> f32 {
+        let (mut left, mut full) = (0u32, 0u32);
+        for u in b.units.iter().filter(|u| u.side == self.side && u.is_active()) {
+            if let Some(m) = b.defs.defs[u.def].missile.as_ref() {
+                left += b.unit_ammo(u.id as usize);
+                full += m.ammo * u.alive;
+            }
+        }
+        if full == 0 { 0.0 } else { left as f32 / full as f32 }
+    }
+
+    /// If the enemy's cavalry clearly outweighs ours and sits on one wing,
+    /// that wing (-1 left, 1 right of our facing).
+    fn enemy_cavalry_wing(&self, b: &Battle, view: &SideView) -> Option<f32> {
+        let mine: f32 = b
+            .units
+            .iter()
+            .filter(|u| u.side == self.side && u.is_active() && b.defs.defs[u.def].class.is_cavalry() && !u.is_general)
+            .map(|u| Self::power(b, u))
+            .sum();
+        let theirs: Vec<&Known> = view.active().filter(|e| e.class.is_cavalry() && e.class != UnitClass::General).collect();
+        let their_power: f32 = theirs.iter().map(|e| e.power).sum();
+        if their_power < mine * 1.5 || their_power <= 0.0 {
+            return None;
+        }
+        let anchor = self.line_anchor.unwrap_or_else(|| self.own_centre(b));
+        let right = right_of(self.line_facing);
+        let lean: f32 = theirs.iter().map(|e| (e.pos - anchor).dot(right).signum() * e.power).sum::<f32>() / their_power;
+        (lean.abs() > 0.5).then_some(lean.signum())
     }
 
     fn enemy_target_point(&self, b: &Battle, view: &SideView) -> Vec2 {
@@ -446,12 +601,42 @@ impl AiCommander {
         let right = right_of(facing);
         let mut x = -total * 0.5;
         let mut out = Vec::new();
+        let refused = match self.plan {
+            Plan::RefuseFlank { side } => side,
+            _ => 0.0,
+        };
         for (u, w) in ordered.iter().zip(widths) {
-            let dest = b.terrain.nearest_passable(anchor + right * (x + w * 0.5));
+            let along = x + w * 0.5;
+            let mut p = anchor + right * along;
+            // Echelon: the refused wing stands progressively further back.
+            if refused != 0.0 && along * refused > 0.0 {
+                p -= facing * (along.abs() / (total * 0.5).max(1.0)) * 45.0;
+            }
+            let dest = self.clear_ground(b, p, facing);
             out.push((u.id, Command::Move { unit: u.id, dest, facing: Some(facing), files: None, run: false }));
             x += w + gap;
         }
         out
+    }
+
+    /// Formations fight badly in woods: move a slot that falls in forest to
+    /// the nearest open ground just behind or beside it (Normal and Hard).
+    fn clear_ground(&self, b: &Battle, p: Vec2, facing: Vec2) -> Vec2 {
+        let t = &b.terrain;
+        let p = t.nearest_passable(p);
+        if self.cfg.difficulty == Difficulty::Easy || ablated("forest") || t.kind_at(p) != TerrainKind::Forest {
+            return p;
+        }
+        let right = right_of(facing);
+        for r in [10.0, 20.0, 30.0, 45.0] {
+            for dir in [-facing, right, -right, -facing + right, -facing - right, facing] {
+                let q = p + dir.normalize() * r;
+                if t.in_bounds(q) && t.passable(q) && t.kind_at(q) != TerrainKind::Forest {
+                    return q;
+                }
+            }
+        }
+        p
     }
 
     fn line_half_width(&self, b: &Battle) -> f32 {
@@ -506,21 +691,48 @@ impl AiCommander {
         let should_engage = any_melee
             || enemy_dist < 70.0
             || (self.cfg.difficulty == Difficulty::Easy && view.active().any(|e| e.visible))
-            || (matches!(self.plan, Plan::AdvanceInLine) && enemy_dist < 220.0 && (!have_missiles || contact_time > 20 * 75));
+            || (matches!(self.plan, Plan::AdvanceInLine | Plan::RefuseFlank { .. }) && enemy_dist < 220.0 && (!have_missiles || contact_time > 20 * 75));
         if should_engage && !self.engaged {
             self.engaged = true;
             self.note(format!("[{:.0}s] Line engages", b.time_s()));
         }
 
         if self.engaged {
+            let disciplined = self.cfg.difficulty != Difficulty::Easy && !ablated("no_chase");
             for u in &line {
                 if u.in_melee {
                     continue;
+                }
+                let my_class = b.defs.defs[u.def].class;
+                let foot = !my_class.is_cavalry();
+                let closest = view
+                    .nearest_active(u.centroid, |e| e.visible)
+                    .map(|e| (e.pos.distance(u.centroid) - e.radius - u.radius, e.class));
+                // Exhausted infantry that chases routers into arrow fire loses
+                // battles it had won: rest instead, unless the enemy is upon us.
+                if let Some(rest_at) = self.rest_threshold() {
+                    let threatened = closest.is_some_and(|(d, _)| d < 45.0);
+                    if u.fatigue > rest_at && !threatened {
+                        let shot_at = u.under_fire > 2.0;
+                        if shot_at && u.fatigue > 0.85 {
+                            // Too tired to charge the shooters: step back out of range.
+                            let back = Self::inside(b, u.centroid - facing * 45.0, 40.0);
+                            out.push((u.id, Command::Move { unit: u.id, dest: back, facing: Some(facing), files: None, run: false }));
+                        } else if !shot_at && !matches!(u.order, Order::Idle) {
+                            out.push((u.id, Command::Halt { unit: u.id }));
+                        }
+                        if !shot_at {
+                            continue;
+                        }
+                    }
                 }
                 // Attack the enemy unit nearest this unit, preferring what's in front.
                 let best = view
                     .active()
                     .filter(|e| e.visible)
+                    // Foot soldiers can't catch horsemen: don't chase cavalry
+                    // (or the general) that isn't already fighting.
+                    .filter(|e| !(disciplined && foot && (e.class.is_cavalry() || e.class == UnitClass::General) && !e.in_melee && e.pos.distance(u.centroid) > e.radius + 25.0))
                     .map(|e| {
                         let d = e.pos.distance(u.centroid);
                         let ahead = safe_norm(e.pos - u.centroid, u.facing).dot(facing);
@@ -539,11 +751,20 @@ impl AiCommander {
                     .min_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
                 match best {
                     Some((_, e)) if e.pos.distance(u.centroid) < 260.0 => {
-                        let run = e.pos.distance(u.centroid) < 45.0;
+                        // Charge only the last stretch, and only with breath left.
+                        let run = e.pos.distance(u.centroid) < 45.0 && (!disciplined || u.fatigue < 0.5);
                         out.push((u.id, Command::Attack { unit: u.id, target: e.id, run }));
                     }
                     _ => {
-                        // Nothing in reach: press on toward the enemy.
+                        // Nothing in reach: press on toward the enemy's foot
+                        // soldiers (marching after horsemen only exhausts us).
+                        let foot_targets = view.active().any(|e| !e.class.is_cavalry() && e.class != UnitClass::General);
+                        if disciplined && foot && !foot_targets {
+                            if !matches!(u.order, Order::Idle) && !u.marching {
+                                out.push((u.id, Command::Halt { unit: u.id }));
+                            }
+                            continue;
+                        }
                         if !u.marching {
                             let dir = safe_norm(target - u.centroid, facing);
                             let dest = b.terrain.nearest_passable(u.centroid + dir * 60.0);
@@ -555,10 +776,28 @@ impl AiCommander {
             return;
         }
 
+        // Timing (Hard): if the enemy is marching at us, let them come. They
+        // arrive tired and strung out; we meet them fresh with a counter-charge.
+        // Compare with the distance 5 s ago: walking infantry closes ~7 m.
+        if enemy_dist < f32::MAX {
+            match self.last_enemy_dist {
+                Some((t, d)) if b.tick >= t + 100 => {
+                    self.enemy_closing = d - enemy_dist > 3.0;
+                    self.last_enemy_dist = Some((b.tick, enemy_dist));
+                }
+                None => self.last_enemy_dist = Some((b.tick, enemy_dist)),
+                _ => {}
+            }
+        }
+        let receive = self.cfg.difficulty == Difficulty::Hard && !ablated("receive") && self.enemy_closing && enemy_dist < 450.0;
+        if receive && !self.receiving {
+            self.note(format!("[{:.0}s] Enemy advancing: wait for them", b.time_s()));
+        }
+        self.receiving = receive;
         let new_anchor = match self.plan {
-            Plan::HoldHighGround { pos } => pos,
-            Plan::AdvanceInLine => {
-                if settled && enemy_dist > 150.0 {
+            Plan::HoldHighGround { pos } | Plan::MissileDefence { pos } => pos,
+            Plan::AdvanceInLine | Plan::RefuseFlank { .. } => {
+                if settled && enemy_dist > 150.0 && !receive {
                     let step = 35.0_f32.min((target - anchor).length() - 140.0).max(0.0);
                     anchor + facing * step
                 } else {
@@ -602,13 +841,17 @@ impl AiCommander {
             match threat {
                 Some((d, _)) if d < 55.0 && self.cfg.difficulty != Difficulty::Easy => {
                     // Fall back behind the line.
-                    out.push((u.id, Command::Move { unit: u.id, dest: b.terrain.nearest_passable(behind), facing: Some(facing), files: None, run: true }));
+                    out.push((u.id, Command::Move { unit: u.id, dest: Self::inside(b, behind, 40.0), facing: Some(facing), files: None, run: true }));
                 }
                 _ => {
                     let in_front = u.centroid.distance(behind) > u.centroid.distance(ahead);
+                    let bullets = def.missile.as_ref().is_some_and(|m| m.kind == MissileKind::Bullet);
+                    // In a missile defence, arrows shoot over the line from
+                    // behind it from the start; guns need a clear line of fire.
+                    let arrows_behind = matches!(self.plan, Plan::MissileDefence { .. }) && !bullets;
                     // Stay ahead until the fight starts, then keep shooting from wherever we are.
-                    if !self.engaged || in_front {
-                        let dest = if self.engaged && def.missile.as_ref().is_some_and(|m| m.kind == MissileKind::Bullet) { ahead } else if self.engaged { behind } else { ahead };
+                    if !self.engaged || in_front || arrows_behind {
+                        let dest = if arrows_behind { behind } else if self.engaged && bullets { ahead } else if self.engaged { behind } else { ahead };
                         out.push((u.id, Command::Move { unit: u.id, dest: b.terrain.nearest_passable(dest), facing: Some(facing), files: None, run: false }));
                     }
                     if !u.fire_at_will {
@@ -657,8 +900,26 @@ impl AiCommander {
                 })
                 .min_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
             if let Some((_, target)) = threat {
-                if self.engaged || matches!(self.plan, Plan::HoldHighGround { .. }) {
+                if self.engaged || self.plan.holds().is_some() {
                     out.push((u.id, Command::Attack { unit: u.id, target, run: true }));
+                    continue;
+                }
+            }
+            // Hard: counterattack. Swing round and hit the flank of an enemy
+            // unit that is locked in melee with our line.
+            if self.cfg.difficulty == Difficulty::Hard && !ablated("reserve") && self.engaged && u.fatigue < 0.5 {
+                let locked = view
+                    .active()
+                    .filter(|e| e.visible && e.in_melee && !e.class.is_cavalry())
+                    .min_by(|a, c| a.pos.distance(u.centroid).partial_cmp(&c.pos.distance(u.centroid)).unwrap());
+                if let Some(e) = locked.filter(|e| e.pos.distance(u.centroid) < 250.0) {
+                    let side = if (u.centroid - e.pos).dot(right_of(e.facing)) >= 0.0 { 1.0 } else { -1.0 };
+                    let flank = Self::inside(b, e.pos + right_of(e.facing) * side * (e.radius + 25.0), 30.0);
+                    if u.centroid.distance(flank) > 30.0 && u.centroid.distance(e.pos) > e.radius + 30.0 {
+                        out.push((u.id, Command::Move { unit: u.id, dest: flank, facing: None, files: None, run: u.centroid.distance(flank) < 90.0 }));
+                    } else {
+                        out.push((u.id, Command::Attack { unit: u.id, target: e.id, run: true }));
+                    }
                     continue;
                 }
             }
@@ -757,7 +1018,7 @@ impl AiCommander {
                         .nearest_active(u.centroid, |_| true)
                         .map(|e| safe_norm(u.centroid - e.pos, -facing))
                         .unwrap_or(-facing);
-                    let dest = b.terrain.nearest_passable(u.centroid + away * 70.0);
+                    let dest = Self::inside(b, u.centroid + away * 70.0, 40.0);
                     if !matches!(u.order, Order::Move { .. }) || u.centroid.distance(dest) > 60.0 {
                         out.push((u.id, Command::Move { unit: u.id, dest, facing: Some(facing), files: None, run: true }));
                     }
@@ -802,7 +1063,7 @@ impl AiCommander {
                 let d = t.pos.distance(u.centroid) - t.radius;
                 if d < 70.0 && !u.in_melee {
                     let away = safe_norm(u.centroid - t.pos, -facing);
-                    let dest = b.terrain.nearest_passable(u.centroid + away * 80.0);
+                    let dest = Self::inside(b, u.centroid + away * 80.0, 40.0);
                     out.push((u.id, Command::Move { unit: u.id, dest, facing: Some(-away), files: None, run: true }));
                     continue;
                 }
@@ -856,7 +1117,7 @@ impl AiCommander {
             }
             if d < 45.0 && !g.in_melee {
                 let away = safe_norm(g.centroid - e.pos, -facing);
-                let dest = b.terrain.nearest_passable(g.centroid + away * 60.0);
+                let dest = Self::inside(b, g.centroid + away * 60.0, 40.0);
                 out.push((g.id, Command::Move { unit: g.id, dest, facing: Some(facing), files: None, run: true }));
                 return;
             }

@@ -116,6 +116,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ai_baseline"
+version = "0.1.0"
+dependencies = [
+ "rand",
+ "rand_chacha",
+ "sim_core",
+]
+
+[[package]]
 name = "alsa"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2645,8 +2654,10 @@ name = "headless"
 version = "0.1.0"
 dependencies = [
  "ai",
+ "ai_baseline",
  "rand",
  "rand_chacha",
+ "rayon",
  "ron",
  "sim_core",
 ]

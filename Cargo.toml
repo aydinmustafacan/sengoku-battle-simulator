@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/sim_core", "crates/ai", "crates/headless", "crates/game"]
+members = ["crates/sim_core", "crates/ai", "crates/ai_baseline", "crates/headless", "crates/game"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,6 +10,7 @@ license = "MIT OR Apache-2.0"
 [workspace.dependencies]
 sim_core = { path = "crates/sim_core" }
 ai = { path = "crates/ai" }
+ai_baseline = { path = "crates/ai_baseline" }
 glam = { version = "0.29", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 ron = "0.8"

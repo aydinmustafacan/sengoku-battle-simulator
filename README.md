@@ -63,21 +63,32 @@ Requires Rust 1.85+ (uses Bevy 0.16).
 ## AI
 
 The AI works in three layers, all issuing the same `Command`s a player uses:
-1. **General**: chooses a plan (*Hold the high ground* or *Advance in line*).
-2. **Groups**: keeps the line together, puts missile units in front and pulls
-   them back, commits the reserve, sends cavalry around the flanks and cycles
-   their charges, and keeps horse archers skirmishing.
-3. **Unit reflexes**: avoids braced spears, the general uses Rally, and it
-   re-forms the line when the first line breaks.
+1. **General**: chooses a plan and changes it as the battle develops:
+   *Advance in line*, *Hold the high ground*, *Missile defence* (stand and
+   shoot when it clearly out-shoots the enemy; arrows fire over the line from
+   behind it) and *Refuse a flank* (echelon back the wing facing superior
+   enemy cavalry).
+2. **Groups**: keeps the line together, places missile units and pulls them
+   back, sends cavalry around the flanks and cycles their charges, keeps horse
+   archers skirmishing, and holds a reserve. On Hard the reserve swings round
+   to hit the flank of enemies locked in melee with the line.
+3. **Unit reflexes**: avoids braced spears, rests exhausted infantry instead
+   of chasing routers into arrow fire, doesn't chase cavalry with foot
+   soldiers, keeps formations out of woods, keeps retreats on the map, and
+   rallies with the general.
 
 The AI respects fog of war. Difficulty changes reaction time and decision
-quality (matchups, focus fire, coordination), not unit stats.
+quality (matchups, focus fire, fatigue discipline, plans), not unit stats.
+How each difficulty compares, and how to measure changes, is in
+`docs/AI_RESULTS.md`. A plan for training the AI with reinforcement learning
+is in `docs/RL_PLAN.md`.
 
 ## Project layout
 
 ```
 crates/sim_core   pure-Rust deterministic simulation (no engine dependency)
 crates/ai         enemy commander + army composition
+crates/ai_baseline frozen copy of the AI, kept as a fixed benchmark opponent
 crates/headless   AI-vs-AI batches, benchmark, replay verification, traces
 crates/game       Bevy app: menus, HUD, 2D and 3D renderers, input, audio
 assets/data       units.ron (hot-reloaded while the game runs)
@@ -89,6 +100,8 @@ assets/scenarios  tutorial and historical-inspired battles
 
 ```sh
 cargo run --release -p headless -- ai-vs-ai --battles 20 [--map river_crossing] [--a hard --b easy] [--mirror]
+cargo run --release -p headless -- duel --a hard --b base:hard [--seeds 40] [--asym] [--list]
+cargo run --release -p headless -- duel-trace --a hard --b easy --seed 3 [--swap] [--every 60]
 cargo run --release -p headless -- bench            # ~6,000 soldiers, ms per tick
 cargo run --release -p headless -- replay-check     # record a battle, replay it, compare state hashes
 cargo run --release -p headless -- trace --map open_plains --every 60

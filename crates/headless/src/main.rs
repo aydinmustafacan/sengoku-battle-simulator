@@ -3,6 +3,9 @@
 //!   headless ai-vs-ai [--battles N] [--map STEM] [--budget B] [--seed S] [--a easy|normal|hard] [--b ...]
 //!   headless bench [--budget B]
 //!   headless replay-check [--seed S]
+//!   headless duel --a hard --b base:hard [--seeds N] [--map STEM] [--budget B] [--seed S]
+mod duel;
+
 use ai::{compose_army, AiCommander, AiConfig, ArmyStyle, Difficulty};
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
@@ -212,6 +215,47 @@ fn main() {
                 }
             }
             println!("{:?}", b.result.map(|r| (r.winner, r.reason, r.duration_s)));
+        }
+        "duel" => {
+            let a = duel::Spec::parse(args.get("--a").unwrap_or("hard"));
+            let bspec = duel::Spec::parse(args.get("--b").unwrap_or("base:hard"));
+            let seeds: u64 = args.num("--seeds", 40);
+            let budget: u32 = args.num("--budget", 9000);
+            let seed0: u64 = args.num("--seed", 1);
+            let map_filter = args.get("--map");
+            let pool: Vec<(String, MapDef)> = maps.iter().filter(|(s, _)| map_filter.is_none_or(|f| f == s)).cloned().collect();
+            let t0 = Instant::now();
+            let s = duel::duel(&pool, &defs, a, bspec, seeds, seed0, budget, setup_for);
+            println!(
+                "{} vs {}: score {:.1}% ± {:.1} (95% CI) | W {} D {} L {} | {} battles in {:.0?} | avg {:.0}s, timeouts {}",
+                a.label(), bspec.label(), s.score * 100.0, s.ci95 * 100.0, s.wins, s.draws, s.losses,
+                s.wins + s.draws + s.losses, t0.elapsed(), s.avg_duration, s.timeouts
+            );
+            println!("  {} score by the plans it used:", a.label());
+            for (k, (sum, n)) in &s.by_plan {
+                println!("    {:>5.1}% of {:>3}  {k}", sum / *n as f32 * 100.0, n);
+            }
+            for (who, spec) in [(0, a), (1, bspec)] {
+                println!(
+                    "  {:<12} infantry time in forest {:>4.1}% | soldiers lost {:>4.1}% | plans {:?}",
+                    spec.label(), s.forest[who] * 100.0, s.loss_rate[who] * 100.0, s.plan_counts[who]
+                );
+            }
+        }
+        "duel-trace" => {
+            // One battle of a duel, printed: --a/--b as for duel, --seed S, --swap, --every SECS.
+            let a = duel::Spec::parse(args.get("--a").unwrap_or("hard"));
+            let bspec = duel::Spec::parse(args.get("--b").unwrap_or("easy"));
+            let seed: u64 = args.num("--seed", 1);
+            let pool: Vec<(String, MapDef)> = maps.clone();
+            let (stem, map) = &pool[(seed as usize) % pool.len()];
+            let mut setup = setup_for(map.clone(), &defs, args.num("--budget", 9000), seed);
+            setup.armies[1].units = setup.armies[0].units.clone();
+            let swap = args.0.iter().any(|x| x == "--swap");
+            let (s, n) = if swap { (bspec, a) } else { (a, bspec) };
+            println!("map {stem}, south {} north {}", s.label(), n.label());
+            let r = duel::play_traced(setup, defs.clone(), s, n, args.num("--every", 60));
+            println!("winner {:?} after {:.0}s: {}", r.winner, r.duration, r.reason);
         }
         other => eprintln!("unknown command {other}"),
     }

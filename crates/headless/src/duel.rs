@@ -1,0 +1,310 @@
+//! `headless duel`: measures one AI against another fairly.
+//!
+//!   headless duel --a hard --b base:hard [--seeds 40] [--map STEM] [--budget 9000] [--seed 1]
+//!
+//! Each seed gives one map and one army; both sides get the same army
+//! (mirror), and the pair is played twice with the sides swapped, so neither
+//! deployment side nor army composition favours either AI. A's score counts
+//! a win as 1 and a draw as 0.5. Battles run in parallel.
+//!
+//! An AI is `easy|normal|hard` (the current `ai` crate) or `base:easy|...`
+//! (the frozen `ai_baseline` crate).
+use rayon::prelude::*;
+use sim_core::*;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Spec {
+    pub baseline: bool,
+    pub level: u8, // 0 easy, 1 normal, 2 hard
+}
+
+impl Spec {
+    pub fn parse(s: &str) -> Spec {
+        let (baseline, lvl) = match s.strip_prefix("base:") {
+            Some(r) => (true, r),
+            None => (false, s),
+        };
+        let level = match lvl {
+            "easy" => 0,
+            "hard" => 2,
+            _ => 1,
+        };
+        Spec { baseline, level }
+    }
+    pub fn label(&self) -> String {
+        format!("{}{}", if self.baseline { "base:" } else { "" }, ["easy", "normal", "hard"][self.level as usize])
+    }
+}
+
+/// Either AI behind one interface.
+pub enum Commander {
+    New(ai::AiCommander),
+    Base(ai_baseline::AiCommander),
+}
+
+impl Commander {
+    pub fn new(spec: Spec, side: u8, seed: u64) -> Self {
+        if spec.baseline {
+            let d = [ai_baseline::Difficulty::Easy, ai_baseline::Difficulty::Normal, ai_baseline::Difficulty::Hard][spec.level as usize];
+            Commander::Base(ai_baseline::AiCommander::new(side, ai_baseline::AiConfig { difficulty: d, cheat_vision: false }, seed))
+        } else {
+            let d = [ai::Difficulty::Easy, ai::Difficulty::Normal, ai::Difficulty::Hard][spec.level as usize];
+            Commander::New(ai::AiCommander::new(side, ai::AiConfig { difficulty: d, cheat_vision: false }, seed))
+        }
+    }
+    pub fn side(&self) -> u8 {
+        match self {
+            Commander::New(a) => a.side,
+            Commander::Base(a) => a.side,
+        }
+    }
+    pub fn deploy(&mut self, b: &mut Battle) {
+        match self {
+            Commander::New(a) => a.deploy(b),
+            Commander::Base(a) => a.deploy(b),
+        }
+    }
+    pub fn think(&mut self, b: &Battle) -> Vec<Command> {
+        match self {
+            Commander::New(a) => a.think(b),
+            Commander::Base(a) => a.think(b),
+        }
+    }
+    pub fn thoughts(&self) -> Vec<String> {
+        match self {
+            Commander::New(a) => a.thoughts.clone(),
+            Commander::Base(a) => a.thoughts.clone(),
+        }
+    }
+    pub fn plan_label(&self) -> String {
+        match self {
+            Commander::New(a) => a.plan.label().to_string(),
+            Commander::Base(a) => a.plan.label().to_string(),
+        }
+    }
+}
+
+/// Per-battle measurements for one side.
+#[derive(Clone, Default, Debug)]
+pub struct SideStats {
+    /// Share of non-cavalry unit-time spent with the unit centre in forest
+    /// while not in melee (marching through woods).
+    pub forest_time: f32,
+    /// Share of the side's soldiers lost.
+    pub losses: f32,
+    pub plans: Vec<String>,
+}
+
+pub struct DuelResult {
+    pub reason: String,
+    pub winner: Option<u8>,
+    pub duration: f32,
+    pub timeout: bool,
+    pub stats: [SideStats; 2],
+}
+
+pub fn play(setup: BattleSetup, defs: DefLibrary, south: Spec, north: Spec) -> DuelResult {
+    play_traced(setup, defs, south, north, 0)
+}
+
+/// `trace_every` > 0 prints every unit each that many seconds.
+pub fn play_traced(setup: BattleSetup, defs: DefLibrary, south: Spec, north: Spec, trace_every: u64) -> DuelResult {
+    let seed = setup.seed;
+    let mut b = Battle::new(setup, defs);
+    let mut ais = [Commander::new(south, 0, seed), Commander::new(north, 1, seed + 1)];
+    for ai in ais.iter_mut() {
+        ai.deploy(&mut b);
+    }
+    b.issue(0, Command::StartBattle).unwrap();
+    let mut forest = [0u64; 2];
+    let mut samples = [0u64; 2];
+    let mut plans: [Vec<String>; 2] = Default::default();
+    while b.phase == Phase::Battle {
+        for ai in ais.iter_mut() {
+            for c in ai.think(&b) {
+                let _ = b.issue(ai.side(), c);
+            }
+        }
+        b.step();
+        if trace_every > 0 && b.tick.is_multiple_of(20 * trace_every) {
+            println!("===== t={:.0}s  plans: S {} / N {}", b.time_s(), ais[0].plan_label(), ais[1].plan_label());
+            for (s, ai) in ais.iter().enumerate() {
+                println!("  thoughts {}: {:?}", ["S", "N"][s], ai.thoughts().iter().rev().take(3).collect::<Vec<_>>());
+            }
+            for u in b.units.iter().filter(|u| u.alive > 0) {
+                println!(
+                    "  s{} {:<22} {:>3}/{:<3} {:<9} mor {:>5.1} fat {:.2} melee {:<5} vis-by-enemy {:<5} ({:>4.0},{:>4.0}) {:?}",
+                    u.side, u.name, u.alive, u.initial, u.morale_state.label(), u.morale, u.fatigue, u.in_melee,
+                    b.visible[1 - u.side as usize][u.id as usize], u.centroid.x, u.centroid.y, u.order
+                );
+            }
+        }
+        if b.tick.is_multiple_of(20) {
+            for u in b.units.iter().filter(|u| u.is_active() && !u.in_melee) {
+                let class = b.defs.defs[u.def].class;
+                if class.is_cavalry() || class == UnitClass::General {
+                    continue;
+                }
+                let s = u.side as usize;
+                samples[s] += 1;
+                if b.terrain.kind_at(u.centroid) == TerrainKind::Forest {
+                    forest[s] += 1;
+                }
+            }
+            for (s, ai) in ais.iter().enumerate() {
+                let p = ai.plan_label();
+                if plans[s].last() != Some(&p) {
+                    plans[s].push(p);
+                }
+            }
+        }
+    }
+    let r = b.result.clone().unwrap();
+    let mut stats: [SideStats; 2] = Default::default();
+    for s in 0..2 {
+        let (lost, total) = b.units.iter().filter(|u| u.side as usize == s).fold((0, 0), |(l, t), u| (l + u.initial - u.alive, t + u.initial));
+        stats[s] = SideStats {
+            forest_time: forest[s] as f32 / samples[s].max(1) as f32,
+            losses: lost as f32 / total.max(1) as f32,
+            plans: std::mem::take(&mut plans[s]),
+        };
+    }
+    DuelResult { reason: r.reason.clone(), winner: r.winner, duration: r.duration_s, timeout: r.reason.contains("Time"), stats }
+}
+
+pub struct Summary {
+    pub score: f32,
+    pub ci95: f32,
+    pub wins: u32,
+    pub draws: u32,
+    pub losses: u32,
+    pub timeouts: u32,
+    pub avg_duration: f32,
+    pub forest: [f32; 2],
+    pub loss_rate: [f32; 2],
+    pub plan_counts: [std::collections::BTreeMap<String, u32>; 2],
+    /// A's score by the set of plans A used in that battle: (score sum, battles).
+    pub by_plan: std::collections::BTreeMap<String, (f32, u32)>,
+}
+
+/// Plays every seed twice (sides swapped). Index 0 of the arrays is A.
+#[allow(clippy::too_many_arguments)]
+pub fn duel(
+    maps: &[(String, MapDef)],
+    defs: &DefLibrary,
+    a: Spec,
+    b: Spec,
+    seeds: u64,
+    seed0: u64,
+    budget: u32,
+    make_setup: impl Fn(MapDef, &DefLibrary, u32, u64) -> BattleSetup + Sync,
+) -> Summary {
+    // Mirror (default): both get the same army, played on both sides.
+    // `--asym`: the seed's two different armies, each AI gets each army on
+    // each side (4 battles per seed), so army make-up matters but evens out.
+    let asym = std::env::args().any(|a| a == "--asym");
+    let jobs: Vec<(u64, bool, bool)> = (0..seeds)
+        .flat_map(|k| {
+            let seed = seed0 + k;
+            let mut v = vec![(seed, false, false), (seed, true, false)];
+            if asym {
+                v.extend([(seed, false, true), (seed, true, true)]);
+            }
+            v
+        })
+        .collect();
+    let list = std::env::args().any(|a| a == "--list");
+    let results: Vec<(bool, DuelResult)> = jobs
+        .par_iter()
+        .map(|&(seed, swapped, army_swap)| {
+            let (_, map) = &maps[(seed as usize) % maps.len()];
+            let mut setup = make_setup(map.clone(), defs, budget, seed);
+            if !asym {
+                setup.armies[1].units = setup.armies[0].units.clone();
+            } else if army_swap {
+                let (x, y) = (setup.armies[0].units.clone(), setup.armies[1].units.clone());
+                setup.armies[0].units = y;
+                setup.armies[1].units = x;
+            }
+            // A takes the south army unless swapped; with `army_swap` the
+            // armies changed places too, so A meets the other army.
+            let (south, north) = if swapped { (b, a) } else { (a, b) };
+            (swapped, play(setup, defs.clone(), south, north))
+        })
+        .collect();
+    let jobs: Vec<(u64, bool)> = jobs.into_iter().map(|(s, w, _)| (s, w)).collect();
+    let mut s = Summary {
+        score: 0.0,
+        ci95: 0.0,
+        wins: 0,
+        draws: 0,
+        losses: 0,
+        timeouts: 0,
+        avg_duration: 0.0,
+        forest: [0.0; 2],
+        loss_rate: [0.0; 2],
+        plan_counts: Default::default(),
+        by_plan: Default::default(),
+    };
+    let mut scores = Vec::new();
+    for ((seed, _), (swapped, r)) in jobs.iter().zip(&results) {
+        let a_side = if *swapped { 1u8 } else { 0 };
+        if list {
+            let res = match r.winner {
+                Some(w) if w == a_side => "A wins",
+                Some(_) => "B wins",
+                None => "draw",
+            };
+            println!(
+                "seed {seed:<3} {:<15} A={} {res:<6} {:>5.0}s lostA {:>3.0}% lostB {:>3.0}% {}",
+                maps[(*seed as usize) % maps.len()].0,
+                if *swapped { "N" } else { "S" },
+                r.duration,
+                r.stats[a_side as usize].losses * 100.0,
+                r.stats[1 - a_side as usize].losses * 100.0,
+                r.reason
+            );
+        }
+        let sc = match r.winner {
+            Some(w) if w == a_side => {
+                s.wins += 1;
+                1.0
+            }
+            Some(_) => {
+                s.losses += 1;
+                0.0
+            }
+            None => {
+                s.draws += 1;
+                0.5
+            }
+        };
+        scores.push(sc);
+        let key = r.stats[a_side as usize].plans.iter().filter(|p| p.as_str() != "Advance in line").cloned().collect::<Vec<_>>().join(" > ");
+        let key = if key.is_empty() { "Advance in line only".to_string() } else { key };
+        let e = s.by_plan.entry(key).or_default();
+        e.0 += sc;
+        e.1 += 1;
+        s.timeouts += r.timeout as u32;
+        s.avg_duration += r.duration;
+        for who in 0..2 {
+            let side = if who == 0 { a_side } else { 1 - a_side } as usize;
+            s.forest[who] += r.stats[side].forest_time;
+            s.loss_rate[who] += r.stats[side].losses;
+            for p in &r.stats[side].plans {
+                *s.plan_counts[who].entry(p.clone()).or_default() += 1;
+            }
+        }
+    }
+    let n = scores.len() as f32;
+    let mean = scores.iter().sum::<f32>() / n;
+    let var = scores.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / (n - 1.0).max(1.0);
+    s.score = mean;
+    s.ci95 = 1.96 * (var / n).sqrt();
+    s.avg_duration /= n;
+    for who in 0..2 {
+        s.forest[who] /= n;
+        s.loss_rate[who] /= n;
+    }
+    s
+}
