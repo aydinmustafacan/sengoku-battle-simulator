@@ -9,7 +9,7 @@ Every soldier is simulated individually, and the same battle can be viewed as a
 
 ```sh
 cargo run --release -p game            # the game (binary: battle-sim)
-cargo test --release -p sim_core       # rule & determinism tests
+cargo test --release -p sim_core -p ai # rule, determinism and AI behaviour tests
 cargo run --release -p headless -- ai-vs-ai --battles 20   # AI-vs-AI batch
 cargo dev -- --quick --3d              # fast dev loop (Bevy linked dynamically)
 cargo build --release -p game --no-default-features   # ship build, no dev tools

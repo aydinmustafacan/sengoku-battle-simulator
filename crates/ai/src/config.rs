@@ -1,0 +1,69 @@
+//! Difficulty levels and AI configuration.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Difficulty {
+    Easy,
+    Normal,
+    Hard,
+}
+
+impl Difficulty {
+    pub fn label(self) -> &'static str {
+        match self {
+            Difficulty::Easy => "Easy",
+            Difficulty::Normal => "Normal",
+            Difficulty::Hard => "Hard",
+        }
+    }
+    /// Ticks between AI decisions (its reaction time).
+    pub(crate) fn think_interval(self) -> u64 {
+        match self {
+            Difficulty::Easy => 80,
+            Difficulty::Normal => 40,
+            Difficulty::Hard => 20,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct AiConfig {
+    pub difficulty: Difficulty,
+    /// See through fog of war.
+    pub cheat_vision: bool,
+}
+
+/// Developer switch for measuring what each behaviour is worth: the
+/// `AI_ABLATE` environment variable lists behaviours to turn off, e.g.
+/// `AI_ABLATE=missile_defence,reserve` (see `headless duel`). Names:
+/// rest, no_chase, missile_defence, refuse_flank, reserve, forest, receive.
+pub(crate) fn ablated(name: &str) -> bool {
+    use std::sync::OnceLock;
+    static OFF: OnceLock<Vec<String>> = OnceLock::new();
+    OFF.get_or_init(|| std::env::var("AI_ABLATE").map(|v| v.split(',').map(|x| x.trim().to_string()).collect()).unwrap_or_default())
+        .iter()
+        .any(|x| x == name)
+}
+
+impl Default for AiConfig {
+    fn default() -> Self {
+        AiConfig { difficulty: Difficulty::Normal, cheat_vision: false }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn harder_ai_reacts_faster() {
+        assert!(Difficulty::Hard.think_interval() < Difficulty::Normal.think_interval());
+        assert!(Difficulty::Normal.think_interval() < Difficulty::Easy.think_interval());
+    }
+
+    #[test]
+    fn default_config_is_fair() {
+        let c = AiConfig::default();
+        assert_eq!(c.difficulty, Difficulty::Normal);
+        assert!(!c.cheat_vision);
+    }
+}
