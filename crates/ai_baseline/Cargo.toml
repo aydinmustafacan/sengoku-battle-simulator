@@ -2,6 +2,7 @@
 name = "ai_baseline"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 sim_core.workspace = true
