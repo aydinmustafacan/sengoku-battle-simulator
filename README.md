@@ -183,3 +183,7 @@ in real time (60 fps).
 
 Replays are saved from the results screen to `replays/`. Each one contains the
 setup, the unit file and the full command log, and plays back exactly.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
