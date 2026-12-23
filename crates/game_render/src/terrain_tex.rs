@@ -27,24 +27,31 @@ pub fn hillshade(t: &Terrain, p: sim_core::Vec2) -> f32 {
     (0.5 + 0.6 * n.dot(l)).clamp(0.35, 1.15)
 }
 
-/// sRGB ground colour at a point (before shading).
-pub fn ground_color(t: &Terrain, noise: &ValueNoise, p: sim_core::Vec2, stripes: bool) -> [f32; 3] {
+/// sRGB colour of open grass at a point: `kind_color` with large-scale variation.
+pub fn grass_color(t: &Terrain, noise: &ValueNoise, p: sim_core::Vec2) -> [f32; 3] {
+    dry_tint(kind_color(TerrainKind::Grass), t.height_at(p), noise.fbm(p / 18.0, 3))
+}
+
+/// Higher ground is drier and lighter.
+fn dry_tint(c: [f32; 3], h: f32, n: f32) -> [f32; 3] {
+    let dry = ((h - 10.0) / 40.0).clamp(-0.2, 0.6);
+    [c[0] + dry * 0.12 + n * 0.05, c[1] + dry * 0.04 + n * 0.06, c[2] + n * 0.02]
+}
+
+/// sRGB ground colour at a point (before shading), for the 2D map.
+fn ground_color(t: &Terrain, noise: &ValueNoise, p: sim_core::Vec2) -> [f32; 3] {
     let k = t.kind_at(p);
     let mut c = kind_color(k);
     let n = noise.fbm(p / 18.0, 3);
     let h = t.height_at(p);
     match k {
         TerrainKind::Grass | TerrainKind::Rough => {
-            // Higher ground is drier and lighter.
-            let dry = ((h - 10.0) / 40.0).clamp(-0.2, 0.6);
-            c[0] += dry * 0.12 + n * 0.05;
-            c[1] += dry * 0.04 + n * 0.06;
-            c[2] += n * 0.02;
+            c = dry_tint(c, h, n);
         }
         TerrainKind::Forest => {
             c[1] += n * 0.08;
         }
-        TerrainKind::Paddy if stripes => {
+        TerrainKind::Paddy => {
             // Rows of flooded paddies.
             let stripe = ((p.x / 6.0).floor() as i32 + (p.y / 30.0).floor() as i32) % 2 == 0;
             if stripe {
@@ -65,7 +72,7 @@ pub fn terrain_image(t: &Terrain, texel: f32, contours: bool) -> Image {
     for iy in 0..h {
         for ix in 0..w {
             let p = sim_core::Vec2::new((ix as f32 + 0.5) * texel, t.depth() - (iy as f32 + 0.5) * texel);
-            let mut c = ground_color(t, &noise, p, true);
+            let mut c = ground_color(t, &noise, p);
             let k = t.kind_at(p);
             let water = matches!(k, TerrainKind::ShallowWater | TerrainKind::DeepWater);
             let s = if water { 1.0 } else { hillshade(t, p) };

@@ -5,7 +5,8 @@ use game_core::input::{CursorSet, CursorWorld, DragState, ScriptCursor};
 use crate::meshes::*;
 use game_core::camera::*;
 use game_core::state::*;
-use crate::terrain_tex::{ground_color, kind_color, srgb_to_linear};
+use crate::ground::{ground_material, river_alpha, GroundMaterial, GroundPlugin};
+use crate::terrain_tex::{grass_color, kind_color, srgb_to_linear};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::anti_alias::smaa::{Smaa, SmaaPreset};
 use bevy::camera::{Exposure, Hdr};
@@ -73,7 +74,8 @@ const LOD_DIST: f32 = 140.0;
 impl Plugin for Render3dPlugin {
     fn build(&self, app: &mut App) {
         let in_3d = in_state(AppState::Battle).and_then(in_state(ViewMode::ThreeD));
-        app.init_resource::<Scene3d>()
+        app.add_plugins((GroundPlugin, crate::sky_light::SkyLightPlugin))
+            .init_resource::<Scene3d>()
             .add_systems(OnExit(ViewMode::ThreeD), despawn_3d)
             .add_systems(OnExit(AppState::Battle), despawn_3d)
             .add_systems(Update, spawn_scene.run_if(in_3d.clone()))
@@ -101,7 +103,7 @@ fn despawn_3d(mut commands: Commands, q: Query<Entity, With<View3d>>, mut scene:
 
 /// Stable pseudo-random number in 0..1 for cosmetic variation. The renderer
 /// must never draw from the simulation's RNG.
-fn hash01(i: u32, salt: u32) -> f32 {
+pub(crate) fn hash01(i: u32, salt: u32) -> f32 {
     let mut h = i.wrapping_mul(0x9E37_79B1) ^ salt.wrapping_mul(0x85EB_CA77);
     h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
     h = (h ^ (h >> 12)).wrapping_mul(0x297A_2D39);
@@ -192,9 +194,12 @@ impl Lighting {
     }
 }
 
-fn terrain_mesh(t: &Terrain) -> Mesh {
+/// The vertex colour is the grass tint, with the river distance in its alpha;
+/// the ground shader paints everything else.
+fn terrain_mesh(map: &MapDef, t: &Terrain) -> Mesh {
     let noise = ValueNoise::new(99);
     let (cols, rows) = (t.cols, t.rows);
+    let river = river_alpha(map, t);
     let mut pos = Vec::with_capacity((cols + 1) * (rows + 1));
     let mut nor = Vec::with_capacity(pos.capacity());
     let mut col = Vec::with_capacity(pos.capacity());
@@ -206,8 +211,8 @@ fn terrain_mesh(t: &Terrain) -> Mesh {
             let g = t.gradient_at(p);
             nor.push(Vec3::new(-g.x, 1.0, g.y).normalize().to_array());
             let q = Vec2::new(p.x.min(t.width() - 0.1), p.y.min(t.depth() - 0.1));
-            let c = ground_color(t, &noise, q, false);
-            col.push(lin(c));
+            let [r, g, b, _] = lin(grass_color(t, &noise, q));
+            col.push([r, g, b, river[iy * (cols + 1) + ix]]);
         }
     }
     let mut idx = Vec::with_capacity(cols * rows * 6);
@@ -240,7 +245,9 @@ fn surroundings_mesh(t: &Terrain) -> Mesh {
     let level = edge.iter().map(|&(x, y)| t.vertex_h(x, y)).sum::<f32>() / edge.len() as f32;
     let mid = Vec2::new(t.width(), t.depth()) * 0.5;
     let g = kind_color(TerrainKind::Grass);
-    let col = lin([g[0] * 0.88, g[1] * 0.88, g[2] * 0.88]);
+    let [r, g, b, _] = lin([g[0] * 0.88, g[1] * 0.88, g[2] * 0.88]);
+    // Alpha is the river distance: none out here.
+    let col = [r, g, b, 0.0];
     let mut pos = Vec::with_capacity(edge.len() * 3);
     // Three rings: the map edge, a gentle slope to the average level, the horizon.
     for &(x, y) in &edge {
@@ -268,23 +275,54 @@ fn surroundings_mesh(t: &Terrain) -> Mesh {
         .with_computed_smooth_normals()
 }
 
+/// One connected sheet along each river. It runs on under the banks, so the
+/// shoreline is where the ground rises through it, not the edge of a grid cell.
 fn water_mesh(t: &Terrain) -> Option<Mesh> {
+    /// Cells the sheet extends past the water.
+    const REACH: usize = 3;
+    /// The stored level lies almost at the top of the banks. This far below it,
+    /// the visible shore is close to the edge the simulation uses.
+    const DROP: f32 = 0.5;
+    let wet = |cx: usize, cy: usize| matches!(t.kind_cell(cx, cy), TerrainKind::ShallowWater | TerrainKind::DeepWater);
+    // Mean level of the water cells around a corner, and the share that is deep.
+    let sheet = |x: usize, y: usize| {
+        let (mut sum, mut deep, mut n) = (0.0, 0.0, 0);
+        for cy in y.saturating_sub(REACH + 1)..(y + REACH + 1).min(t.rows) {
+            for cx in x.saturating_sub(REACH + 1)..(x + REACH + 1).min(t.cols) {
+                if wet(cx, cy) {
+                    sum += t.water[cy * t.cols + cx];
+                    deep += if t.kind_cell(cx, cy) == TerrainKind::DeepWater { 1.0 } else { 0.0 };
+                    n += 1;
+                }
+            }
+        }
+        // Every corner of a `near` cell has water in range, so n > 0.
+        let n = n.max(1) as f32;
+        (sum / n - DROP, deep / n)
+    };
+    // Fords must stand out: they are pale and show the river bed.
+    let ford = Vec4::new(0.13, 0.24, 0.27, 0.5);
+    let deep_color = Vec4::new(0.03, 0.085, 0.17, 0.86);
+    let mut index = HashMap::new();
     let mut pos = Vec::new();
+    let mut col = Vec::new();
     let mut idx = Vec::new();
     for cy in 0..t.rows {
         for cx in 0..t.cols {
-            let k = t.kind_cell(cx, cy);
-            if !matches!(k, TerrainKind::ShallowWater | TerrainKind::DeepWater) {
+            let near = (cy.saturating_sub(REACH)..(cy + REACH + 1).min(t.rows))
+                .any(|y| (cx.saturating_sub(REACH)..(cx + REACH + 1).min(t.cols)).any(|x| wet(x, y)));
+            if !near {
                 continue;
             }
-            let h = t.water[cy * t.cols + cx];
-            let x0 = cx as f32 * t.cell - 0.6;
-            let x1 = (cx + 1) as f32 * t.cell + 0.6;
-            let y0 = cy as f32 * t.cell - 0.6;
-            let y1 = (cy + 1) as f32 * t.cell + 0.6;
-            let b = pos.len() as u32;
-            pos.extend_from_slice(&[[x0, h, -y0], [x1, h, -y0], [x1, h, -y1], [x0, h, -y1]]);
-            idx.extend_from_slice(&[b, b + 1, b + 2, b, b + 2, b + 3]);
+            let [a, b, c, d] = [(cx, cy), (cx + 1, cy), (cx + 1, cy + 1), (cx, cy + 1)].map(|(x, y)| {
+                *index.entry((x, y)).or_insert_with(|| {
+                    let (h, deep) = sheet(x, y);
+                    pos.push([x as f32 * t.cell, h, -(y as f32) * t.cell]);
+                    col.push(ford.lerp(deep_color, deep).to_array());
+                    pos.len() as u32 - 1
+                })
+            });
+            idx.extend_from_slice(&[a, b, c, a, c, d]);
         }
     }
     if pos.is_empty() {
@@ -295,6 +333,7 @@ fn water_mesh(t: &Terrain) -> Option<Mesh> {
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; n])
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
             .with_inserted_indices(Indices::U32(idx)),
     )
 }
@@ -354,6 +393,8 @@ fn spawn_scene(
     br: Res<BattleRes>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
+    mut grounds: ResMut<Assets<GroundMaterial>>,
+    mut images: ResMut<Assets<Image>>,
     mut media: ResMut<Assets<ScatteringMedium>>,
     rig: Res<CamRig>,
 ) {
@@ -401,12 +442,13 @@ fn spawn_scene(
         ss.clone(),
     ));
 
-    let ground_mat = mats.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.95, reflectance: 0.15, ..default() });
-    commands.spawn((Mesh3d(meshes.add(terrain_mesh(t))), MeshMaterial3d(ground_mat.clone()), View3d, ss.clone()));
-    commands.spawn((Mesh3d(meshes.add(surroundings_mesh(t))), MeshMaterial3d(ground_mat.clone()), NotShadowCaster, View3d, ss.clone()));
+    let wetness = if b.setup.weather == Weather::Rain { 1.0 } else { 0.0 };
+    let ground_mat = grounds.add(ground_material(&b.setup.map, t, wetness, &mut images));
+    commands.spawn((Mesh3d(meshes.add(terrain_mesh(&b.setup.map, t))), MeshMaterial3d(ground_mat.clone()), View3d, ss.clone()));
+    commands.spawn((Mesh3d(meshes.add(surroundings_mesh(t))), MeshMaterial3d(ground_mat), NotShadowCaster, View3d, ss.clone()));
     if let Some(wm) = water_mesh(t) {
         let water_mat = mats.add(StandardMaterial {
-            base_color: Color::srgba(0.18, 0.32, 0.45, 0.82),
+            base_color: Color::WHITE, // the mesh's vertex colours tell deep from shallow
             perceptual_roughness: 0.08,
             reflectance: 0.6,
             alpha_mode: AlphaMode::Blend,
@@ -414,8 +456,9 @@ fn spawn_scene(
         });
         commands.spawn((Mesh3d(meshes.add(wm)), MeshMaterial3d(water_mat), NotShadowCaster, View3d, ss.clone()));
     }
+    let tree_mat = mats.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.95, reflectance: 0.15, ..default() });
     for fm in forest_meshes(t) {
-        commands.spawn((Mesh3d(meshes.add(fm)), MeshMaterial3d(ground_mat.clone()), View3d, ss.clone()));
+        commands.spawn((Mesh3d(meshes.add(fm)), MeshMaterial3d(tree_mat.clone()), View3d, ss.clone()));
     }
 
     // Soldiers.
