@@ -5,9 +5,15 @@ use game_core::input::{CursorSet, CursorWorld, DragState, ScriptCursor};
 use crate::meshes::*;
 use game_core::camera::*;
 use game_core::state::*;
-use crate::terrain_tex::{ground_color, srgb_to_linear};
+use crate::terrain_tex::{ground_color, kind_color, srgb_to_linear};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
-use bevy::light::{CascadeShadowConfigBuilder, NotShadowCaster};
+use bevy::anti_alias::smaa::{Smaa, SmaaPreset};
+use bevy::camera::{Exposure, Hdr};
+use bevy::light::atmosphere::ScatteringMedium;
+use bevy::light::{Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfigBuilder, NotShadowCaster};
+use bevy::pbr::{AtmosphereSettings, ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel};
+use bevy::post_process::bloom::Bloom;
+use bevy::render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection};
 use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy::asset::RenderAssetUsages;
@@ -26,7 +32,11 @@ pub struct View3d;
 struct Soldier3d {
     idx: usize,
     lod: bool,
+    look: Look,
 }
+
+/// Which soldier mesh an entity uses: side, kind and variant.
+type Look = (u8, Kind, usize);
 #[derive(Component)]
 struct Banner3d(UnitId);
 #[derive(Component)]
@@ -45,8 +55,8 @@ struct RainDrop;
 #[derive(Resource, Default)]
 struct Scene3d {
     spawned: bool,
-    near: HashMap<(u8, Kind), Handle<Mesh>>,
-    far: HashMap<(u8, Kind), Handle<Mesh>>,
+    near: HashMap<Look, Handle<Mesh>>,
+    far: HashMap<Look, Handle<Mesh>>,
     proj_pool: usize,
     arrow_mesh: Handle<Mesh>,
     bullet_mesh: Handle<Mesh>,
@@ -89,6 +99,15 @@ fn despawn_3d(mut commands: Commands, q: Query<Entity, With<View3d>>, mut scene:
     scene.proj_pool = 0;
 }
 
+/// Stable pseudo-random number in 0..1 for cosmetic variation. The renderer
+/// must never draw from the simulation's RNG.
+fn hash01(i: u32, salt: u32) -> f32 {
+    let mut h = i.wrapping_mul(0x9E37_79B1) ^ salt.wrapping_mul(0x85EB_CA77);
+    h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
+    h = (h ^ (h >> 12)).wrapping_mul(0x297A_2D39);
+    ((h ^ (h >> 15)) >> 8) as f32 / (1u32 << 24) as f32
+}
+
 fn sky_color(b: &Battle) -> Color {
     let base = match b.setup.time_of_day {
         TimeOfDay::Day => Vec3::new(0.55, 0.7, 0.88),
@@ -101,6 +120,76 @@ fn sky_color(b: &Battle) -> Color {
         Weather::Fog => base.lerp(Vec3::splat(0.75), 0.75),
     };
     Color::srgb(c.x, c.y, c.z)
+}
+
+/// Sun, sky and grading for a time of day and weather.
+struct Lighting {
+    /// Physically based sky, which also lights the scene. Only for clear
+    /// weather: it can't draw overcast, and at night there is no sun.
+    atmosphere: bool,
+    /// Distance fog range, used when there is no atmosphere.
+    fog: (f32, f32),
+    sun_dir: Vec3,
+    sun_color: Color,
+    illuminance: f32,
+    /// Flat ambient; zero when the atmosphere supplies it.
+    ambient: f32,
+    ev100: f32,
+    temperature: f32,
+    saturation: f32,
+    contrast: f32,
+}
+
+impl Lighting {
+    fn of(time: TimeOfDay, weather: Weather) -> Lighting {
+        use bevy::light::light_consts::lux;
+        let clear = weather == Weather::Clear;
+        let atmosphere = clear && time != TimeOfDay::Night;
+        let (sun_color, illuminance, ambient) = match time {
+            // The atmosphere tints and dims raw sunlight itself.
+            _ if atmosphere => (Color::WHITE, lux::RAW_SUNLIGHT, 0.0),
+            TimeOfDay::Day => (Color::srgb(1.0, 0.97, 0.9), 9000.0, 450.0),
+            TimeOfDay::Dusk => (Color::srgb(1.0, 0.65, 0.4), 3500.0, 250.0),
+            TimeOfDay::Night => (Color::srgb(0.6, 0.7, 1.0), 1100.0, 200.0),
+        };
+        Lighting {
+            atmosphere,
+            fog: match weather {
+                Weather::Fog => (25.0, 260.0),
+                Weather::Rain => (150.0, 900.0),
+                Weather::Clear => (120.0, 700.0),
+            },
+            sun_dir: match time {
+                TimeOfDay::Dusk => Vec3::new(-1.0, -0.2, -0.3),
+                _ => Vec3::new(-0.6, -0.75, -0.4),
+            },
+            sun_color,
+            illuminance: if clear { illuminance } else { illuminance * 0.45 },
+            ambient,
+            ev100: match time {
+                _ if !atmosphere => Exposure::EV100_BLENDER,
+                TimeOfDay::Dusk => 12.2,
+                _ => 13.5,
+            },
+            temperature: match time {
+                TimeOfDay::Dusk if clear => 0.015,
+                _ => 0.0,
+            },
+            saturation: if clear { 1.05 } else { 0.85 },
+            // Contrast pivots on mid-grey, so it would crush dim scenes to black.
+            contrast: if atmosphere { 1.06 } else { 1.0 },
+        }
+    }
+
+    fn grading(&self) -> ColorGrading {
+        let section = ColorGradingSection { contrast: self.contrast, ..default() };
+        ColorGrading {
+            global: ColorGradingGlobal { temperature: self.temperature, post_saturation: self.saturation, ..default() },
+            shadows: section,
+            midtones: section,
+            highlights: section,
+        }
+    }
 }
 
 fn terrain_mesh(t: &Terrain) -> Mesh {
@@ -136,6 +225,47 @@ fn terrain_mesh(t: &Terrain) -> Mesh {
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nor)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
         .with_inserted_indices(Indices::U32(idx))
+}
+
+/// Land around the battlefield, so the view ends in a hazy horizon instead of
+/// at the map edge. Slightly darker than the map, to keep its border readable.
+fn surroundings_mesh(t: &Terrain) -> Mesh {
+    const REACH: f32 = 5000.0;
+    let (cols, rows) = (t.cols, t.rows);
+    let edge: Vec<(usize, usize)> = (0..cols).map(|x| (x, 0))
+        .chain((0..rows).map(|y| (cols, y)))
+        .chain((1..=cols).rev().map(|x| (x, rows)))
+        .chain((1..=rows).rev().map(|y| (0, y)))
+        .collect();
+    let level = edge.iter().map(|&(x, y)| t.vertex_h(x, y)).sum::<f32>() / edge.len() as f32;
+    let mid = Vec2::new(t.width(), t.depth()) * 0.5;
+    let g = kind_color(TerrainKind::Grass);
+    let col = lin([g[0] * 0.88, g[1] * 0.88, g[2] * 0.88]);
+    let mut pos = Vec::with_capacity(edge.len() * 3);
+    // Three rings: the map edge, a gentle slope to the average level, the horizon.
+    for &(x, y) in &edge {
+        let p = Vec2::new(x as f32 * t.cell, y as f32 * t.cell);
+        let out = (p - mid).normalize();
+        for (dist, h) in [(0.0, t.vertex_h(x, y)), (250.0, level), (REACH, level)] {
+            let q = p + out * dist;
+            pos.push([q.x, h, -q.y]);
+        }
+    }
+    let n = edge.len() as u32;
+    let mut idx = Vec::with_capacity(edge.len() * 12);
+    for i in 0..n {
+        let j = (i + 1) % n;
+        for k in 0..2 {
+            let (a, b, c, d) = (i * 3 + k, i * 3 + k + 1, j * 3 + k + 1, j * 3 + k);
+            idx.extend_from_slice(&[a, b, c, a, c, d]);
+        }
+    }
+    let count = pos.len();
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![col; count])
+        .with_inserted_indices(Indices::U32(idx))
+        .with_computed_smooth_normals()
 }
 
 fn water_mesh(t: &Terrain) -> Option<Mesh> {
@@ -182,15 +312,27 @@ fn forest_meshes(t: &Terrain) -> Vec<Mesh> {
                     if t.kind_cell(cx, cy) != TerrainKind::Forest {
                         continue;
                     }
-                    let r = noise.noise(Vec2::new(cx as f32 * 1.7, cy as f32 * 1.3)) * 0.5 + 0.5;
-                    if r < 0.62 || (cx + cy * 3) % 2 == 0 {
+                    let id = (cy * t.cols + cx) as u32;
+                    let roll = hash01(id, 10);
+                    if roll > 0.62 {
                         continue;
                     }
-                    let jx = noise.noise(Vec2::new(cx as f32 * 3.1, cy as f32 * 0.7)) * 1.6;
-                    let jy = noise.noise(Vec2::new(cx as f32 * 0.9, cy as f32 * 2.9)) * 1.6;
-                    let p = t.cell_center(cx, cy) + Vec2::new(jx, jy);
+                    let jitter = Vec2::new(hash01(id, 11) - 0.5, hash01(id, 12) - 0.5) * t.cell * 0.9;
+                    let p = t.cell_center(cx, cy) + jitter;
                     let base = Vec3::new(p.x, t.height_at(p) - 0.2, -p.y);
-                    tree(&mut m, base, 0.6 + (r - 0.62) * 1.2, r);
+                    let (hue, size) = (hash01(id, 13), hash01(id, 14));
+                    // Groves: each stretch of forest favours cedar or mixed wood.
+                    let grove = noise.noise(p / 45.0) * 0.5 + 0.5;
+                    let kind = if roll > 0.42 {
+                        Tree::Bush
+                    } else if hash01(id, 15) < 0.2 + grove * 0.6 {
+                        Tree::Cedar
+                    } else if hash01(id, 16) < 0.4 {
+                        Tree::Pine
+                    } else {
+                        Tree::Broadleaf
+                    };
+                    tree(&mut m, kind, base, 0.75 + size * 0.5, hue);
                 }
             }
             if m.vertex_count() > 0 {
@@ -212,6 +354,7 @@ fn spawn_scene(
     br: Res<BattleRes>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
+    mut media: ResMut<Assets<ScatteringMedium>>,
     rig: Res<CamRig>,
 ) {
     if scene.spawned {
@@ -221,41 +364,46 @@ fn spawn_scene(
     let b = &br.battle;
     let t = &b.terrain;
     let sky = sky_color(b);
-    let (fog_start, fog_end) = match (b.setup.weather, b.setup.time_of_day) {
-        (Weather::Fog, _) => (25.0, 260.0),
-        (Weather::Rain, _) => (150.0, 900.0),
-        (_, TimeOfDay::Night) => (120.0, 700.0),
-        _ => (700.0, 2600.0),
-    };
     let ss = DespawnOnExit(AppState::Battle);
-    commands.spawn((
+    let look = Lighting::of(b.setup.time_of_day, b.setup.weather);
+    let mut cam = commands.spawn((
         Camera3d::default(),
         Camera { clear_color: ClearColorConfig::Custom(sky), ..default() },
         Projection::Perspective(PerspectiveProjection { far: 6000.0, ..default() }),
-        DistanceFog { color: sky, falloff: FogFalloff::Linear { start: fog_start, end: fog_end }, ..default() },
         Transform::from_translation(w3(t, rig.focus, 150.0)).looking_at(w3(t, rig.focus, 0.0) + Vec3::Z, Vec3::Y),
+        // SSAO can't run with MSAA, so SMAA does the anti-aliasing.
+        (Hdr, Msaa::Off, Smaa { preset: SmaaPreset::Medium }),
+        ScreenSpaceAmbientOcclusion { quality_level: ScreenSpaceAmbientOcclusionQualityLevel::Low, ..default() },
+        Bloom { intensity: 0.08, ..Bloom::NATURAL },
+        look.grading(),
+        Exposure { ev100: look.ev100 },
         MainCam,
         View3d,
         ss.clone(),
     ));
-    let (illum, light_col, ambient) = match b.setup.time_of_day {
-        TimeOfDay::Day => (9000.0, Color::srgb(1.0, 0.97, 0.9), 450.0),
-        TimeOfDay::Dusk => (3500.0, Color::srgb(1.0, 0.65, 0.4), 250.0),
-        TimeOfDay::Night => (500.0, Color::srgb(0.6, 0.7, 1.0), 120.0),
-    };
-    let illum = if b.setup.weather == Weather::Clear { illum } else { illum * 0.45 };
-    commands.insert_resource(GlobalAmbientLight { color: Color::srgb(0.75, 0.8, 1.0), brightness: ambient, ..default() });
-    let sun_dir = if b.setup.time_of_day == TimeOfDay::Dusk { Vec3::new(-1.0, -0.35, -0.3) } else { Vec3::new(-0.6, -1.0, -0.4) };
+    if look.atmosphere {
+        cam.insert((
+            // The map is about a kilometre across; the default 32 km haze range wastes the LUT.
+            AtmosphereSettings { aerial_view_lut_max_distance: 6000.0, ..default() },
+            AtmosphereEnvironmentMapLight { size: UVec2::splat(64), ..default() },
+        ));
+        commands.spawn((Atmosphere::earth(media.add(ScatteringMedium::default())), View3d, ss.clone()));
+    } else {
+        let (start, end) = look.fog;
+        cam.insert(DistanceFog { color: sky, falloff: FogFalloff::Linear { start, end }, ..default() });
+    }
+    commands.insert_resource(GlobalAmbientLight { color: Color::srgb(0.75, 0.8, 1.0), brightness: look.ambient, ..default() });
     commands.spawn((
-        DirectionalLight { illuminance: illum, color: light_col, shadow_maps_enabled: true, ..default() },
+        DirectionalLight { illuminance: look.illuminance, color: look.sun_color, shadow_maps_enabled: true, ..default() },
         CascadeShadowConfigBuilder { maximum_distance: 450.0, first_cascade_far_bound: 60.0, ..default() }.build(),
-        Transform::default().looking_to(sun_dir, Vec3::Y),
+        Transform::default().looking_to(look.sun_dir, Vec3::Y),
         View3d,
         ss.clone(),
     ));
 
     let ground_mat = mats.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.95, reflectance: 0.15, ..default() });
     commands.spawn((Mesh3d(meshes.add(terrain_mesh(t))), MeshMaterial3d(ground_mat.clone()), View3d, ss.clone()));
+    commands.spawn((Mesh3d(meshes.add(surroundings_mesh(t))), MeshMaterial3d(ground_mat.clone()), NotShadowCaster, View3d, ss.clone()));
     if let Some(wm) = water_mesh(t) {
         let water_mat = mats.add(StandardMaterial {
             base_color: Color::srgba(0.18, 0.32, 0.45, 0.82),
@@ -275,8 +423,10 @@ fn spawn_scene(
     for side in 0..2u8 {
         let team = team_rgb(&br, side);
         for kind in [Kind::Spear, Kind::Sword, Kind::Polearm, Kind::Bow, Kind::Gun, Kind::CavSpear, Kind::CavBow, Kind::General] {
-            scene.near.insert((side, kind), meshes.add(soldier_mesh(kind, team)));
-            scene.far.insert((side, kind), meshes.add(soldier_lod_mesh(kind, team)));
+            for v in 0..VARIANTS {
+                scene.near.insert((side, kind, v), meshes.add(soldier_mesh(kind, team, v)));
+                scene.far.insert((side, kind, v), meshes.add(soldier_lod_mesh(kind, team, v)));
+            }
         }
     }
     for (i, s) in b.soldiers.iter().enumerate() {
@@ -284,11 +434,13 @@ fn spawn_scene(
         let def = &b.defs.defs[u.def];
         let kind = Kind::of(def.class, def.missile.as_ref().map(|m| m.kind));
         let kind = if s.is_general { Kind::General } else if kind == Kind::General { Kind::CavSpear } else { kind };
+        let look = (s.side, kind, (hash01(i as u32, 1) * VARIANTS as f32) as usize);
         commands.spawn((
-            Mesh3d(scene.far[&(s.side, kind)].clone()),
+            Mesh3d(scene.far[&look].clone()),
             MeshMaterial3d(unit_mat.clone()),
-            Transform::from_translation(w3(t, s.pos, 0.0)),
-            Soldier3d { idx: i, lod: true },
+            // sync_soldiers only writes position and rotation, so the height stays.
+            Transform::from_translation(w3(t, s.pos, 0.0)).with_scale(Vec3::splat(0.94 + 0.12 * hash01(i as u32, 2))),
+            Soldier3d { idx: i, lod: true, look },
             View3d,
             ss.clone(),
         ));
@@ -315,8 +467,8 @@ fn spawn_scene(
     scene.bullet_mesh = meshes.add(Cuboid::new(0.08, 0.08, 1.6));
     scene.arrow_mat = mats.add(StandardMaterial { base_color: Color::srgb(0.9, 0.85, 0.7), unlit: true, ..default() });
     scene.bullet_mat = mats.add(StandardMaterial {
-        base_color: Color::srgb(1.0, 0.85, 0.4),
-        emissive: LinearRgba::rgb(4.0, 2.5, 0.8),
+        // Unlit materials ignore `emissive`; an over-bright base colour is what blooms.
+        base_color: Color::linear_rgb(6.0, 3.8, 1.2),
         unlit: true,
         ..default()
     });
@@ -459,6 +611,8 @@ fn sync_soldiers(
         let mut pos = Vec3::new(p.x, ground, -p.y);
         let mut rot = Transform::IDENTITY.looking_to(dir, Vec3::Y).rotation;
         if s.alive() {
+            // Nobody stands perfectly square in the ranks.
+            rot *= Quat::from_rotation_y((hash01(s3.idx as u32, 3) - 0.5) * 0.24);
             let speed = s.vel.length();
             let phase = now * (4.0 + speed * 2.5) + s3.idx as f32 * 1.7;
             let mounted = b.defs.defs[b.units[s.unit as usize].def].class.is_cavalry();
@@ -483,12 +637,8 @@ fn sync_soldiers(
         let want_far = if s3.lod { d > LOD_DIST - 10.0 } else { d > LOD_DIST + 10.0 };
         if want_far != s3.lod {
             s3.lod = want_far;
-            let u = &b.units[s.unit as usize];
-            let def = &b.defs.defs[u.def];
-            let kind = Kind::of(def.class, def.missile.as_ref().map(|m| m.kind));
-            let kind = if s.is_general { Kind::General } else if kind == Kind::General { Kind::CavSpear } else { kind };
             let table = if want_far { &scene.far } else { &scene.near };
-            mesh.0 = table[&(s.side, kind)].clone();
+            mesh.0 = table[&s3.look].clone();
         }
     }
 }

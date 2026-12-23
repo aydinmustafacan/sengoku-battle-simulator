@@ -116,6 +116,9 @@ cargo run --release -p headless -- bench            # ~6,000 soldiers, ms per ti
 cargo run --release -p headless -- replay-check     # record a battle, replay it, compare state hashes
 cargo run --release -p headless -- trace --map open_plains --every 60
 cargo run --release -p game -- --quick --3d --spectate --follow   # watch AI vs AI
+# Repeatable 3D screenshot and frame time; renders offscreen, so it works with the screen locked:
+cargo run --release -p game -- --quick --3d --spectate --mute --focus 400,150 --dist 110 --pitch 0.4 \
+  --offscreen 3200x1800 --after 8 --fps --screenshot shot.png
 ```
 
 ### Scripted input (automated play-testing)
