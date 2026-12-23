@@ -130,6 +130,7 @@ cargo run --release -p game -- --quick --melee --budget 30000 --3d --spectate --
 ```sh
 cargo run --release -p game -- --mute --input-script assets/scripts/smoke.ron
 cargo run --release -p game -- --mute --input-script assets/scripts/menu_flow.ron
+cargo run --release -p game -- --mute --input-script assets/scripts/fight.ron
 ```
 
 A script (RON; every step and check is listed in `crates/game_devtools/src/script.rs`)
@@ -158,6 +159,11 @@ label, then checks the result:
 - The script is checked before it starts: misspelled fields, launch flags, map
   names, keys and unit types are reported as `file:line`, and the game exits
   with code 2. `cargo test -p game_devtools` checks the shipped scripts too.
+- `Repeat(3, [...])` does steps several times. `Include("setup.ron")` does the
+  steps of another file, `(steps: [...])`, found relative to the including one.
+- `SetSpeed(20)` sets any game speed up to 48; `RunTicks(500)` simulates exactly
+  that many ticks (20 per game second) as fast as possible. Neither is player
+  input, so a `--record-script` recording doesn't contain them.
 - Failures name the script line and the latest `Log` heading.
 - Steps are sent as real window events before Bevy's input systems run, so
   the game and the egui UI handle them like a player's input.
@@ -173,7 +179,8 @@ label, then checks the result:
 
 `smoke.ron` covers battlefield controls in 2D and 3D (57 checks);
 `menu_flow.ron` clicks through menu, custom battle, HUD, pause menu, retreat,
-results and replay (46 checks; it saves a replay into `replays/`).
+results and replay (46 checks; it saves a replay into `replays/`);
+`fight.ron` lets two AI armies fight to a result (10 checks).
 
 ### Recording a session
 
@@ -187,6 +194,19 @@ fixed 60 fps while recording). The file ends with checks on the final screen,
 sim tick and state hash, so replaying it confirms it reaches the same state.
 Add `Expect(...)` steps to turn it into a regression test. Recordings replay
 in real time (60 fps).
+
+An exact recording breaks as soon as the layout or the balance changes. For a
+test that should last, add `--sturdy`:
+
+```sh
+cargo run --release -p game -- --quick --record-script my_test.ron --sturdy
+```
+
+This writes readable steps instead, such as `ClickUi("Start Battle")`,
+`Click(Left, At(OwnNamed("Yari Ashigaru I")))` and `Click(Right, World(466.0, 160.0))`.
+Pauses are kept, but timing is only close to the original, so the file ends
+with a check on the screen, not on the sim state. Add your own `Expect(...)`
+steps, and replace long `Wait`s with `WaitUntil(...)`.
 
 Replays are saved from the results screen to `replays/`. Each one contains the
 setup, the unit file and the full command log, and plays back exactly.

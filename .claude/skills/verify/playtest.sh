@@ -2,7 +2,7 @@
 # Builds the game and runs scripted play-tests side by side, in a temporary
 # folder so that menu_flow.ron doesn't save into this repo's replays/.
 #
-#   playtest.sh                    # smoke.ron and menu_flow.ron
+#   playtest.sh                    # all of assets/scripts
 #   playtest.sh my_script.ron ...  # these instead
 #
 # Prints each script's checks and end-state hash; exits 1 if any script fails.
@@ -16,7 +16,7 @@ for s in "$@"; do
     [ -f "$s" ] || { echo "no such script: $s" >&2; exit 2; }
     scripts+=("$(cd "$(dirname "$s")" && pwd)/$(basename "$s")")
 done
-[ $# -gt 0 ] || scripts=("$repo/assets/scripts/smoke.ron" "$repo/assets/scripts/menu_flow.ron")
+[ $# -gt 0 ] || scripts=("$repo"/assets/scripts/*.ron)
 
 (cd "$repo" && cargo build --quiet -p game) || exit 1
 out=$(mktemp -d "${TMPDIR:-/tmp}/playtest.XXXXXX")

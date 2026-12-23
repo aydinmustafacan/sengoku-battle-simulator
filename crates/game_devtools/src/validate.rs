@@ -3,29 +3,109 @@
 //! silently ignored) halfway through a run.
 use crate::script::{parse_key, ron_options, Cond, Point, Script, Step, UnitRef};
 use game_core::args::flag_problems;
+use game_core::session::MAX_TICKS_PER_FRAME;
 use game_core::state::Content;
-use sim_core::UnitClass;
+use serde::de::DeserializeOwned;
+use serde::Deserialize;
+use sim_core::{UnitClass, DT};
+use std::path::{Path, PathBuf};
 
-/// A valid script and the source line of each step.
+/// Faster than this, 60 frames a second can't keep up.
+const MAX_SPEED: f32 = MAX_TICKS_PER_FRAME as f32 * DT * 60.0;
+/// `Repeat` may not blow a script up beyond this.
+const MAX_STEPS: usize = 100_000;
+
+/// A valid script, with every `Repeat` and `Include` replaced by the steps it
+/// stands for, and the place (`file:line`) each step came from.
 #[derive(Debug)]
 pub struct Loaded {
     pub script: Script,
-    pub lines: Vec<usize>,
+    pub places: Vec<String>,
+}
+
+/// An included file.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Part {
+    #[serde(default, rename = "name")]
+    _name: String,
+    steps: Vec<Step>,
 }
 
 /// Every problem found, as `file:line: message`.
-pub fn load(file: &str, text: &str, content: &Content) -> Result<Loaded, Vec<String>> {
-    let script: Script = ron_options().from_str(text).map_err(|e| vec![format!("{file}:{}: {}", e.span.start.line, e.code)])?;
-    let lines = step_lines(text);
-    let mut problems: Vec<String> = launch_problems(&script.launch, content).iter().map(|p| format!("{file}: launch: {p}")).collect();
-    for (i, step) in script.steps.iter().enumerate() {
-        let line = lines.get(i).copied().unwrap_or(0);
-        problems.extend(step_problems(step, content).iter().map(|p| format!("{file}:{line}: {p}")));
+pub fn load(path: &Path, content: &Content) -> Result<Loaded, Vec<String>> {
+    let src = Source::read(path).map_err(|e| vec![e])?;
+    let mut script: Script = src.parse().map_err(|e| vec![e])?;
+    let mut x = Expander { content, steps: Vec::new(), places: Vec::new(), problems: Vec::new(), open_files: vec![canonical(path)] };
+    x.problems.extend(launch_problems(&script.launch, content).iter().map(|p| format!("{}: launch: {p}", src.file)));
+    x.list(&src, std::mem::take(&mut script.steps), src.steps(), "");
+    if !x.problems.is_empty() {
+        return Err(x.problems);
     }
-    if problems.is_empty() {
-        Ok(Loaded { script, lines })
-    } else {
-        Err(problems)
+    script.steps = x.steps;
+    Ok(Loaded { script, places: x.places })
+}
+
+fn canonical(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+struct Expander<'a> {
+    content: &'a Content,
+    steps: Vec<Step>,
+    places: Vec<String>,
+    problems: Vec<String>,
+    /// The file being read and those that include it.
+    open_files: Vec<PathBuf>,
+}
+
+impl Expander<'_> {
+    /// Appends a list of steps that start at `starts`. `via` says which
+    /// `Include` led here.
+    fn list(&mut self, src: &Source, steps: Vec<Step>, starts: Vec<usize>, via: &str) {
+        for (step, start) in steps.into_iter().zip(starts) {
+            let line = src.line(start);
+            let at = format!("{}:{line}", src.file);
+            self.problems.extend(step_problems(&step, self.content).iter().map(|p| format!("{at}: {p}")));
+            match step {
+                Step::Repeat(n, body) => {
+                    let first = self.steps.len();
+                    self.list(src, body, src.list_in(start), via);
+                    let body = self.steps.split_off(first);
+                    let places = self.places.split_off(first);
+                    if first + body.len() * n as usize > MAX_STEPS {
+                        self.problems.push(format!("{at}: this makes more than {MAX_STEPS} steps"));
+                        continue;
+                    }
+                    for round in 1..=n {
+                        self.steps.extend(body.iter().cloned());
+                        self.places.extend(places.iter().map(|p| format!("{p} (round {round} of {n})")));
+                    }
+                }
+                Step::Include(file) => {
+                    if let Err(e) = self.include(src, &file, &format!(" (from {}:{line}{via})", src.name)) {
+                        self.problems.push(format!("{at}: Include: {e}"));
+                    }
+                }
+                step => {
+                    self.steps.push(step);
+                    self.places.push(format!("{}:{line}{via}", src.name));
+                }
+            }
+        }
+    }
+
+    fn include(&mut self, from: &Source, file: &str, via: &str) -> Result<(), String> {
+        let src = Source::read(&from.path.with_file_name(file))?;
+        let path = canonical(&src.path);
+        if self.open_files.contains(&path) {
+            return Err(format!("{file} includes itself"));
+        }
+        let part: Part = src.parse().map_err(|e| format!("{e} (an included file has only `name` and `steps`)"))?;
+        self.open_files.push(path);
+        self.list(&src, part.steps, src.steps(), via);
+        self.open_files.pop();
+        Ok(())
     }
 }
 
@@ -39,7 +119,7 @@ fn launch_problems(launch: &[String], content: &Content) -> Vec<String> {
     if let Some(s) = value("--scenario").filter(|s| !content.scenarios.iter().any(|(stem, _)| stem == *s)) {
         out.push(format!("no scenario '{s}'"));
     }
-    for flag in ["--input-script", "--record-script", "--script-out", "--script-report"] {
+    for flag in ["--input-script", "--record-script", "--script-out", "--script-report", "--sturdy"] {
         if launch.iter().any(|a| a == flag) {
             out.push(format!("'{flag}' only works on the command line"));
         }
@@ -48,6 +128,7 @@ fn launch_problems(launch: &[String], content: &Content) -> Vec<String> {
 }
 
 fn step_problems(step: &Step, content: &Content) -> Vec<String> {
+    let mut other = None;
     let mut keys: Vec<&String> = Vec::new();
     let mut units: Vec<&UnitRef> = Vec::new();
     match step {
@@ -57,7 +138,15 @@ fn step_problems(step: &Step, content: &Content) -> Vec<String> {
         Step::MoveMouse(p) | Step::Click(_, p) | Step::DoubleClick(_, p) | Step::Focus(p) => units.extend(point_unit(p)),
         Step::Drag(_, a, b, _) => units.extend(point_unit(a).into_iter().chain(point_unit(b))),
         Step::Expect(c) | Step::ExpectNow(c) | Step::Require(c) | Step::WaitUntil(c, _) => cond_units(c, &mut units),
-        Step::Wait(_)
+        Step::SetSpeed(v) if !(*v > 0.0 && *v <= MAX_SPEED) => {
+            other = Some(format!("speed must be above 0 and at most {MAX_SPEED} (pause with Key(\"Space\"))"));
+        }
+        Step::Repeat(0, _) => other = Some("Repeat(0) does nothing".to_string()),
+        Step::SetSpeed(_)
+        | Step::RunTicks(_)
+        | Step::Repeat(..) // its steps are checked one by one
+        | Step::Include(_)
+        | Step::Wait(_)
         | Step::WaitFrames(_)
         | Step::Log(_)
         | Step::Press(_)
@@ -77,13 +166,13 @@ fn step_problems(step: &Step, content: &Content) -> Vec<String> {
         }
         _ => None,
     });
-    bad_keys.chain(bad_units).collect()
+    bad_keys.chain(bad_units).chain(other).collect()
 }
 
 fn point_unit(p: &Point) -> Option<&UnitRef> {
     match p {
         Point::At(r) | Point::Rel(r, ..) => Some(r),
-        Point::Screen(..) | Point::ScreenFrac(..) | Point::World(..) | Point::Ui(_) => None,
+        Point::Screen(..) | Point::ScreenFrac(..) | Point::World(..) | Point::Ui(_) | Point::UiAt(..) => None,
     }
 }
 
@@ -134,104 +223,168 @@ fn is_unit_name(name: &str, content: &Content) -> bool {
     })
 }
 
-/// The line on which each entry of `steps: [...]` starts. RON doesn't report
-/// positions of parsed values, so this scans the (already parsed, so
-/// well-formed) text.
-fn step_lines(text: &str) -> Vec<usize> {
-    let b = text.as_bytes();
-    let (mut i, mut line, mut depth) = (0, 1, 0u32);
-    let mut lines = Vec::new();
-    let mut word = String::new(); // the last identifier at header level
-    let mut in_steps = false;
-    let mut entry_next = false;
-    while i < b.len() {
-        let start = i;
-        let rest = &text[i..];
-        if rest.starts_with("//") {
-            i += rest.find('\n').unwrap_or(rest.len());
-            continue;
-        }
-        if rest.starts_with("/*") {
-            // Block comments nest.
-            let mut open = 0;
-            loop {
-                match &b[i..] {
-                    [b'/', b'*', ..] => (open, i) = (open + 1, i + 2),
-                    [b'*', b'/', ..] => (open, i) = (open - 1, i + 2),
-                    [] => break,
-                    _ => i += 1,
-                }
-                if open == 0 {
-                    break;
-                }
-            }
-            line += text[start..i].matches('\n').count();
-            continue;
-        }
-        let c = b[i];
-        if c.is_ascii_whitespace() {
-            line += (c == b'\n') as usize;
-            i += 1;
-            continue;
-        }
-        if in_steps && depth == 2 && entry_next && c != b']' {
-            lines.push(line);
-            entry_next = false;
-        }
-        let hashes = rest[1..].bytes().take_while(|&h| h == b'#').count();
-        match c {
-            b'r' if b.get(i + 1 + hashes) == Some(&b'"') => {
-                let close = format!("\"{}", "#".repeat(hashes));
-                let body = i + 2 + hashes;
-                i = text[body..].find(&close).map_or(b.len(), |n| body + n + close.len());
-            }
-            b'"' => {
-                i += 1;
-                while i < b.len() && b[i] != b'"' {
-                    i += if b[i] == b'\\' { 2 } else { 1 };
-                }
-                i += 1;
-            }
-            b'(' | b'[' | b'{' => {
-                depth += 1;
-                if c == b'[' && depth == 2 && word == "steps" {
-                    in_steps = true;
-                    entry_next = true;
-                }
-                i += 1;
-            }
-            b')' | b']' | b'}' => {
-                depth = depth.saturating_sub(1);
-                if in_steps && depth == 1 {
-                    return lines;
-                }
-                i += 1;
-            }
-            b',' => {
-                entry_next |= depth == 2;
-                i += 1;
-            }
-            _ if c.is_ascii_alphabetic() || c == b'_' => {
-                while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
-                    i += 1;
-                }
-                if depth == 1 {
-                    word = text[start..i].to_string();
-                }
-            }
-            _ => i += rest.chars().next().map_or(1, char::len_utf8),
-        }
-        line += text[start..i.min(b.len())].matches('\n').count();
+/// A script file. RON doesn't report where parsed values stand, so this finds
+/// list entries by scanning the (already parsed, so well-formed) text.
+struct Source {
+    path: PathBuf,
+    /// The path as given, for problems, and just the file name, for the run.
+    file: String,
+    name: String,
+    text: String,
+    newlines: Vec<usize>,
+}
+
+impl Source {
+    fn read(path: &Path) -> Result<Self, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        Ok(Source {
+            path: path.to_path_buf(),
+            file: path.display().to_string(),
+            name: path.file_name().unwrap_or_default().to_string_lossy().to_string(),
+            newlines: text.match_indices('\n').map(|(i, _)| i).collect(),
+            text,
+        })
     }
-    lines
+
+    fn parse<T: DeserializeOwned>(&self) -> Result<T, String> {
+        ron_options().from_str(&self.text).map_err(|e| format!("{}:{}: {}", self.file, e.span.start.line, e.code))
+    }
+
+    fn line(&self, offset: usize) -> usize {
+        self.newlines.partition_point(|&n| n < offset) + 1
+    }
+
+    /// Where each entry of the header's `steps: [...]` starts.
+    fn steps(&self) -> Vec<usize> {
+        let (mut at, mut depth, mut word) = (0, 0, "");
+        while let Some((start, end)) = next_token(&self.text, at) {
+            let token = &self.text[start..end];
+            match token {
+                "[" if depth == 1 && word == "steps" => return self.entries(end),
+                "(" | "[" | "{" => depth += 1,
+                ")" | "]" | "}" => depth -= 1,
+                ":" => {}
+                _ if depth == 1 => word = token,
+                _ => {}
+            }
+            at = end;
+        }
+        Vec::new()
+    }
+
+    /// Where each entry of the first list after `offset` starts.
+    fn list_in(&self, offset: usize) -> Vec<usize> {
+        let mut at = offset;
+        while let Some((start, end)) = next_token(&self.text, at) {
+            if &self.text[start..end] == "[" {
+                return self.entries(end);
+            }
+            at = end;
+        }
+        Vec::new()
+    }
+
+    /// Where each entry starts, up to the bracket that closes the list.
+    fn entries(&self, mut at: usize) -> Vec<usize> {
+        let (mut depth, mut expect_entry, mut out) = (0, true, Vec::new());
+        while let Some((start, end)) = next_token(&self.text, at) {
+            let token = &self.text[start..end];
+            if token == "]" && depth == 0 {
+                break;
+            }
+            if std::mem::take(&mut expect_entry) {
+                out.push(start);
+            }
+            match token {
+                "(" | "[" | "{" => depth += 1,
+                ")" | "]" | "}" => depth -= 1,
+                "," => expect_entry = depth == 0,
+                _ => {}
+            }
+            at = end;
+        }
+        out
+    }
+}
+
+/// The range of the next word, string or symbol, skipping space and comments.
+fn next_token(text: &str, mut at: usize) -> Option<(usize, usize)> {
+    loop {
+        let rest = &text[at..];
+        let first = rest.chars().next()?;
+        if first.is_whitespace() {
+            at += first.len_utf8();
+        } else if rest.starts_with("//") {
+            at += rest.find('\n').unwrap_or(rest.len());
+        } else if rest.starts_with("/*") {
+            // Block comments nest.
+            let mut open = 1;
+            at += 2;
+            while open > 0 {
+                let i = text[at..].find(['/', '*'])? + at;
+                (open, at) = match text.as_bytes().get(i..i + 2) {
+                    Some(b"/*") => (open + 1, i + 2),
+                    Some(b"*/") => (open - 1, i + 2),
+                    _ => (open, i + 1),
+                };
+            }
+        } else {
+            break;
+        }
+    }
+    let rest = &text[at..];
+    let hashes = rest.bytes().skip(1).take_while(|&b| b == b'#').count();
+    let len = if rest.starts_with('r') && rest[1 + hashes..].starts_with('"') {
+        let close = format!("\"{}", "#".repeat(hashes));
+        let body = hashes + 2;
+        body + rest[body..].find(&close)? + close.len()
+    } else if let Some(body) = rest.strip_prefix('"') {
+        let mut escaped = false;
+        let end = body.find(|c| {
+            let end = c == '"' && !escaped;
+            escaped = c == '\\' && !escaped;
+            end
+        })?;
+        end + 2
+    } else {
+        let word = rest.find(|c: char| !c.is_alphanumeric() && c != '_').unwrap_or(rest.len());
+        word.max(rest.chars().next()?.len_utf8())
+    };
+    Some((at, at + len))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    /// A folder of script files, removed afterwards.
+    struct Files(PathBuf);
+
+    impl Files {
+        fn new(files: &[(&str, &str)]) -> Self {
+            static NEXT: AtomicU32 = AtomicU32::new(0);
+            let dir = std::env::temp_dir().join(format!("script-test-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+            std::fs::create_dir_all(&dir).unwrap();
+            for (name, text) in files {
+                std::fs::write(dir.join(name), text).unwrap();
+            }
+            Files(dir)
+        }
+        fn load(&self) -> Result<Loaded, Vec<String>> {
+            let shorten = |p: String| p.replace(&format!("{}/", self.0.display()), "");
+            load(&self.0.join("t.ron"), &Content::load()).map_err(|ps| ps.into_iter().map(shorten).collect())
+        }
+    }
+
+    impl Drop for Files {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
 
     fn problems(text: &str) -> Vec<String> {
-        load("t.ron", text, &Content::load()).err().unwrap_or_default()
+        Files::new(&[("t.ron", text)]).load().err().unwrap_or_default()
     }
 
     fn assert_problem(text: &str, expected: &str) {
@@ -246,19 +399,20 @@ mod tests {
         let mut seen = 0;
         for f in std::fs::read_dir(content.assets.join("scripts")).unwrap() {
             let path = f.unwrap().path();
-            let text = std::fs::read_to_string(&path).unwrap();
-            let loaded = load(&path.display().to_string(), &text, &content).unwrap_or_else(|p| panic!("{p:#?}"));
-            assert_eq!(loaded.lines.len(), loaded.script.steps.len());
+            let loaded = load(&path, &content).unwrap_or_else(|p| panic!("{p:#?}"));
+            assert_eq!(loaded.places.len(), loaded.script.steps.len());
             // Each step's name is what stands on the line reported for it.
+            let text = std::fs::read_to_string(&path).unwrap();
             let source: Vec<&str> = text.lines().collect();
-            for (step, line) in loaded.script.steps.iter().zip(&loaded.lines) {
+            for (step, place) in loaded.script.steps.iter().zip(&loaded.places) {
                 let debug = format!("{step:?}");
                 let name = debug.split('(').next().unwrap();
-                assert!(source[line - 1].contains(name), "{}:{line} should hold {name}", path.display());
+                let line: usize = place.split([':', ' ']).nth(1).unwrap().parse().unwrap();
+                assert!(source[line - 1].contains(name), "{place} should hold {name}");
             }
             seen += 1;
         }
-        assert!(seen >= 2);
+        assert!(seen >= 3);
     }
 
     #[test]
@@ -299,7 +453,7 @@ mod tests {
     }
 
     #[test]
-    fn step_lines_skip_comments_and_strings() {
+    fn places_skip_comments_and_strings() {
         let text = r##"// steps: [
 (
     name: "steps: [ \" (",
@@ -317,9 +471,42 @@ mod tests {
     ],
     verbose: true,
 )"##;
-        assert_eq!(step_lines(text), vec![7, 7, 8, 10, 14]);
-        let steps = load("t.ron", text, &Content::load()).unwrap().script.steps;
-        assert_eq!(steps.len(), 5);
-        assert!(step_lines("(steps: [])").is_empty());
+        let loaded = Files::new(&[("t.ron", text)]).load().unwrap();
+        assert_eq!(loaded.places, ["t.ron:7", "t.ron:7", "t.ron:8", "t.ron:10", "t.ron:14"]);
+        assert!(Files::new(&[("t.ron", "(steps: [])")]).load().unwrap().places.is_empty());
+    }
+
+    #[test]
+    fn repeat_and_include_expand_in_place() {
+        let files = Files::new(&[
+            ("t.ron", "(steps: [\nWait(1),\nRepeat(2, [\n  Key(\"A\"),\n  Include(\"part.ron\"),\n]),\nQuit])"),
+            ("part.ron", "(\nname: \"part\", steps: [\nWait(2)])"),
+        ]);
+        let loaded = files.load().unwrap();
+        let steps: Vec<String> = loaded.script.steps.iter().map(|s| format!("{s:?}")).collect();
+        assert_eq!(steps, ["Wait(1.0)", "Key(\"A\")", "Wait(2.0)", "Key(\"A\")", "Wait(2.0)", "Quit"]);
+        assert_eq!(loaded.places[2], "part.ron:3 (from t.ron:5) (round 1 of 2)");
+        assert_eq!(loaded.places[3], "t.ron:4 (round 2 of 2)");
+        assert_eq!(loaded.places[5], "t.ron:7");
+    }
+
+    #[test]
+    fn mistakes_in_repeat_and_include_are_reported_once() {
+        assert_problem("(steps: [\nRepeat(3, [\nKey(\"Spce\")])])", "t.ron:3: unknown key");
+        assert_problem("(steps: [Repeat(0, [Quit])])", "Repeat(0)");
+        assert_problem("(steps: [Repeat(1000, [Repeat(1000, [Quit])])])", "more than");
+        assert_problem("(steps: [\nInclude(\"nope.ron\")])", "t.ron:2: Include: cannot read");
+        assert_problem("(steps: [Include(\"t.ron\")])", "includes itself");
+        let files = Files::new(&[("t.ron", "(steps: [Include(\"b.ron\")])"), ("b.ron", "(launch: [\"--quick\"], steps: [])")]);
+        assert!(files.load().unwrap_err()[0].contains("only `name` and `steps`"));
+        let files = Files::new(&[("t.ron", "(steps: [Include(\"b.ron\")])"), ("b.ron", "(steps: [\n\nKey(\"Nope\")])")]);
+        assert_eq!(files.load().unwrap_err(), ["b.ron:3: unknown key 'Nope'"]);
+    }
+
+    #[test]
+    fn speeds_the_game_cannot_keep_are_rejected() {
+        assert_problem("(steps: [SetSpeed(0)])", "speed must be");
+        assert_problem("(steps: [SetSpeed(1000)])", "speed must be");
+        assert!(problems("(steps: [SetSpeed(20), RunTicks(100)])").is_empty());
     }
 }

@@ -34,14 +34,14 @@ cargo test --locked --workspace
 .claude/skills/verify/playtest.sh
 ```
 
-Runs `smoke.ron` (battlefield controls, 2D and 3D) and `menu_flow.ron` (menu to
-results and replay) at the same time; about a minute, plus the build. It opens
-two game windows, so it needs a logged-in desktop. Pass script files to run
-those instead. If it can't run (no desktop, remote session), say in the PR that
-the play-tests were not run.
+Runs `smoke.ron` (battlefield controls, 2D and 3D), `menu_flow.ron` (menu to
+results and replay) and `fight.ron` (two AI armies to a result) at the same
+time; about a minute, plus the build. It opens three game windows, so it needs a
+logged-in desktop. Pass script files to run those instead. If it can't run (no
+desktop, remote session), say in the PR that the play-tests were not run.
 
 **Refactors must not change the end state.** Run it *before* editing and note
-both `end state: tick … hash …` lines; they must be identical afterwards. If
+all `end state: tick … hash …` lines; they must be identical afterwards. If
 you have already started, run it from a `git worktree` of the base commit.
 Compare only runs from the same machine. When a behaviour change is intended, a new
 hash is fine: say so in the PR.
@@ -50,7 +50,7 @@ A matching hash covers the simulation, not looks. For visible changes, open the
 screenshots in the printed folder and compare them with the baseline's.
 
 A failed check leaves a screenshot and a dump of every unit in that folder.
-When adding a control or a screen, add steps for it to one of the two scripts.
+When adding a control or a screen, add steps for it to one of the scripts.
 
 ## Simulation and replays
 

@@ -6,24 +6,33 @@
 //! Every frame's raw mouse and keyboard input is written as a `Raw` step
 //! (idle stretches become `WaitFrames`). Recording runs the game at a fixed
 //! 1/60 s per frame, capped at 60 fps, which is what makes the replay exact:
-//! the same input on the same frames gives the same game. When the game
+//! the same input on the same frames gives the same game (so positions are
+//! not rounded: in 3D that moves a click by enough to change the state hash). When the game
 //! closes, the file ends with checks on the final state (screen, sim tick
 //! and state hash), so replaying the recording verifies it reaches the same
 //! place. Add your own `Expect(...)` steps to turn it into a regression test.
 //!
 //! The file is also rewritten every 5 seconds, so a crash loses little.
 //!
+//! With `--sturdy` the input is written as readable steps instead (see
+//! `sturdy.rs`), for tests that should outlive changes to the game.
+//!
 //! It can run together with `--input-script`: the recording then captures
 //! the script's synthetic input (used to test that recordings replay exactly).
 use crate::script::{frame_limiter, parse_key, ron_options, Btn, RawFrame, FRAME_DT};
+use crate::sturdy::{Scene, Translator};
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input::mouse::{MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel};
 use bevy::input::{ButtonState, InputSystems};
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::{CursorMoved, PrimaryWindow};
+use bevy_egui::input::EguiWantsInput;
+use bevy_egui::{EguiContext, PrimaryEguiContext};
+use game_core::input::CursorWorld;
 use game_core::session::*;
 use game_core::state::*;
+use game_ui::uitarget;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -40,6 +49,11 @@ struct Recorder {
     cursor: Option<Vec2>,
     held: u32,
     skipped_keys: Vec<String>,
+    /// `--sturdy`: writes readable steps instead of raw frames.
+    sturdy: Option<Translator>,
+    /// This frame's input and what was under the cursor, for `sturdy`.
+    input: RawFrame,
+    scene: Scene,
     last_flush: f64,
     finished: bool,
 }
@@ -64,7 +78,9 @@ impl Plugin for RecordPlugin {
                 it.next();
                 continue;
             }
-            launch.push(a.clone());
+            if a != "--sturdy" {
+                launch.push(a.clone());
+            }
         }
         // The recording must load again, so don't start one that can't.
         let problems = game_core::args::flag_problems(&launch);
@@ -72,6 +88,7 @@ impl Plugin for RecordPlugin {
             eprintln!("[record] {}", problems.join("; "));
             std::process::exit(2);
         }
+        let sturdy = args.iter().any(|a| a == "--sturdy").then(Translator::default);
         println!("[record] recording input to {}", path.display());
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(FRAME_DT)))
             .insert_resource(Recorder {
@@ -84,11 +101,14 @@ impl Plugin for RecordPlugin {
                 cursor: None,
                 held: 0,
                 skipped_keys: Vec::new(),
+                sturdy,
+                input: RawFrame::default(),
+                scene: Scene::default(),
                 last_flush: 0.0,
                 finished: false,
             })
             .add_systems(PreUpdate, record_input.before(InputSystems).after(crate::script::ScriptSet))
-            .add_systems(Last, (finish_recording, frame_limiter).chain());
+            .add_systems(Last, (translate, finish_recording, frame_limiter).chain());
     }
 }
 
@@ -101,6 +121,7 @@ fn record_input(
     mut key_ev: MessageReader<KeyboardInput>,
     mut wheel_ev: MessageReader<MouseWheel>,
     mut motion_ev: MessageReader<MouseMotion>,
+    mut egui: Query<&mut EguiContext, With<PrimaryEguiContext>>,
 ) {
     rec.frame += 1;
     if rec.window.is_none() {
@@ -113,7 +134,7 @@ fn record_input(
         let p = e.position;
         if rec.cursor != Some(p) {
             rec.cursor = Some(p);
-            f.cursor = Some((round(p.x), round(p.y)));
+            f.cursor = Some((p.x, p.y));
         }
     }
     for e in button_ev.read() {
@@ -155,11 +176,18 @@ fn record_input(
         f.wheel = Some(lines);
     }
     if px != 0.0 {
-        f.wheel_px = Some(round(px));
+        f.wheel_px = Some(px);
     }
     let motion: Vec2 = motion_ev.read().map(|e| e.delta).sum();
     if motion != Vec2::ZERO {
-        f.motion = Some((round(motion.x), round(motion.y)));
+        f.motion = Some((motion.x, motion.y));
+    }
+    if rec.sturdy.is_some() {
+        // The widgets as last drawn are what the player is clicking on.
+        rec.scene.ui = egui.single_mut().map(|mut c| uitarget::current(c.get_mut())).unwrap_or_default();
+        rec.input = f;
+        flush_regularly(&mut rec, &time);
+        return;
     }
     let empty =
         f.cursor.is_none() && f.motion.is_none() && f.buttons.is_empty() && f.keys.is_empty() && f.wheel.is_none() && f.wheel_px.is_none();
@@ -170,6 +198,10 @@ fn record_input(
         rec.steps.push(line);
         rec.next_free = frame + 1;
     }
+    flush_regularly(&mut rec, &time);
+}
+
+fn flush_regularly(rec: &mut Recorder, time: &Time<Real>) {
     let now = time.elapsed_secs_f64();
     if now - rec.last_flush > 5.0 {
         rec.last_flush = now;
@@ -177,8 +209,35 @@ fn record_input(
     }
 }
 
-fn round(v: f32) -> f32 {
-    (v * 100.0).round() / 100.0
+/// `--sturdy`: runs at the end of the frame, when the views have worked out
+/// what this frame's cursor points at.
+fn translate(
+    mut rec: ResMut<Recorder>,
+    state: Res<State<AppState>>,
+    cursor: Res<CursorWorld>,
+    egui_wants: Res<EguiWantsInput>,
+    selection: Option<Res<Selection>>,
+    session: Option<Res<BattleSession>>,
+) {
+    let rec = &mut *rec;
+    let Some(sturdy) = &mut rec.sturdy else { return };
+    let scene = &mut rec.scene;
+    scene.cursor = rec.cursor.unwrap_or_default();
+    scene.over_ui = egui_wants.wants_any_pointer_input();
+    scene.ground = None;
+    scene.unit = None;
+    if *state.get() == AppState::Battle {
+        scene.ground = cursor.pos;
+        if let (Some(selection), Some(session)) = (selection, session) {
+            scene.unit = selection.hovered.map(|id| {
+                let u = &session.battle.units[id as usize];
+                (u.name.clone(), u.side == session.player)
+            });
+        }
+    } else {
+        scene.over_ui = true;
+    }
+    sturdy.frame(rec.frame, &std::mem::take(&mut rec.input), scene);
 }
 
 impl Recorder {
@@ -198,6 +257,7 @@ impl Recorder {
             None => "None".into(),
         };
         let mut out = String::new();
+        let sturdy = self.sturdy.as_ref().map(|t| t.steps(self.frame));
         out += "// Recorded play session. Replay with:\n";
         out += &format!("//   battle-sim --input-script {}\n", self.path.display());
         if !self.skipped_keys.is_empty() {
@@ -208,8 +268,11 @@ impl Recorder {
             &format!("    name: \"recording {}\",\n", self.path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default());
         out += &format!("    launch: [{launch}],\n");
         out += &format!("    window: {window},\n");
-        out += "    immediate: true,\n    realtime: true,\n    steps: [\n";
-        for s in self.steps.iter().chain(tail) {
+        if sturdy.is_none() {
+            out += "    immediate: true,\n    realtime: true,\n";
+        }
+        out += "    steps: [\n";
+        for s in sturdy.as_ref().unwrap_or(&self.steps).iter().chain(tail) {
             out += "        ";
             out += s;
             out += "\n";
@@ -244,11 +307,16 @@ fn finish_recording(
         AppState::Battle => "Battle",
         AppState::Results => "Results",
     };
-    let mut tail = vec![format!("ExpectNow(Screen({screen})),")];
-    if let Some(session) = session {
-        tail.push(format!("ExpectNow(BattleTick({})),", session.battle.tick));
-        tail.push(format!("ExpectNow(BattleHash(\"{:016x}\")),", session.battle.state_hash()));
+    let mut tail = Vec::new();
+    if rec.sturdy.is_some() {
+        tail.push(format!("Expect(Screen({screen})),"));
+    } else {
+        tail.push(format!("ExpectNow(Screen({screen})),"));
+        if let Some(session) = session {
+            tail.push(format!("ExpectNow(BattleTick({})),", session.battle.tick));
+            tail.push(format!("ExpectNow(BattleHash(\"{:016x}\")),", session.battle.state_hash()));
+        }
     }
     rec.write(&tail);
-    println!("[record] wrote {} ({} frames, {} steps)", rec.path.display(), rec.frame, rec.steps.len() + tail.len());
+    println!("[record] wrote {} ({} frames)", rec.path.display(), rec.frame);
 }

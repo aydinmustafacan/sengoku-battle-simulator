@@ -1,0 +1,31 @@
+// Two AI armies fight it out; checks that the game shows a battle through to
+// its result. Uses the steps that control time directly.
+//   cargo run --release -p game -- --mute --input-script assets/scripts/fight.ron
+(
+    name: "spectated fight",
+    launch: ["--quick", "--spectate", "--map", "open_plains", "--seed", "3", "--budget", "3000"],
+    window: Some((1600, 900)),
+    steps: [
+        Log("--- exact ticks"),
+        Key("Enter"),
+        Require(Phase(Battle)),
+        SetSpeed(20),
+        Expect(Speed(20)),
+        Wait(1),
+        SetSpeed(1),
+        Repeat(3, [
+            RunTicks(500),
+            Require(Phase(Battle)),
+        ]),
+        Expect(Speed(1)),
+        Expect(NoCommandErrors),
+        Screenshot("fight.png"),
+
+        Log("--- fight to the end"),
+        SetSpeed(40),
+        WaitUntil(Screen(Results), 90),
+        Require(Phase(Ended)),
+        Expect(Not(Winner(Draw))),
+        Screenshot("results.png"),
+    ],
+)
