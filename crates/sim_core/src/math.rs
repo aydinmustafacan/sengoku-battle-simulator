@@ -47,11 +47,7 @@ pub fn safe_norm(v: Vec2, fallback: Vec2) -> Vec2 {
 /// Distance from point `p` to segment `a`-`b`.
 pub fn dist_to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
     let ab = b - a;
-    let t = if ab.length_squared() > 0.0 {
-        ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
+    let t = if ab.length_squared() > 0.0 { ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0) } else { 0.0 };
     (a + ab * t).distance(p)
 }
 
@@ -60,9 +56,7 @@ pub fn dist_to_polyline(p: Vec2, pts: &[Vec2]) -> f32 {
     if pts.len() == 1 {
         return p.distance(pts[0]);
     }
-    pts.windows(2)
-        .map(|w| dist_to_segment(p, w[0], w[1]))
-        .fold(f32::MAX, f32::min)
+    pts.windows(2).map(|w| dist_to_segment(p, w[0], w[1])).fold(f32::MAX, f32::min)
 }
 
 /// FNV-1a hasher, stable across platforms and Rust versions.

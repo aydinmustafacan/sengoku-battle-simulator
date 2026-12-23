@@ -8,6 +8,7 @@ license.workspace = true
 sim_core.workspace = true
 ai.workspace = true
 game_core.workspace = true
+game_session.workspace = true
 bevy.workspace = true
 bevy_egui.workspace = true
 ron.workspace = true

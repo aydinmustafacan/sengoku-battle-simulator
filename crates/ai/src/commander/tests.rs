@@ -24,7 +24,8 @@ fn run(b: &mut Battle, ais: &mut [AiCommander; 2], ticks: u64) -> Vec<Command> {
     issued
 }
 
-const MIXED: &[&str] = &["yari_ashigaru", "yari_ashigaru", "katana_samurai", "naginata_samurai", "yumi_ashigaru", "yari_cavalry", "bow_cavalry", "hatamoto"];
+const MIXED: &[&str] =
+    &["yari_ashigaru", "yari_ashigaru", "katana_samurai", "naginata_samurai", "yumi_ashigaru", "yari_cavalry", "bow_cavalry", "hatamoto"];
 
 #[test]
 fn roles_follow_unit_class_with_one_reserve() {

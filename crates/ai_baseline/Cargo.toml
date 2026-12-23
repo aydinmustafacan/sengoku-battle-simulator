@@ -8,3 +8,7 @@ license.workspace = true
 sim_core.workspace = true
 rand.workspace = true
 rand_chacha.workspace = true
+
+# Frozen code: silence lints here instead of editing it (see also rustfmt.toml).
+[lints.clippy]
+if_same_then_else = "allow"

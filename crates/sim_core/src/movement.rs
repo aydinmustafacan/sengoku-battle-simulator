@@ -18,7 +18,13 @@ pub fn can_run(f: f32) -> bool {
 }
 
 fn base_speed(def: &UnitDef, run: bool, fatigue: f32) -> f32 {
-    let s = if run && can_run(fatigue) { def.run_speed } else if run { def.walk_speed * 1.6 } else { def.walk_speed };
+    let s = if run && can_run(fatigue) {
+        def.run_speed
+    } else if run {
+        def.walk_speed * 1.6
+    } else {
+        def.walk_speed
+    };
     s * fatigue_speed(fatigue)
 }
 
@@ -70,9 +76,8 @@ impl Battle {
         let dist = to.length();
         let dir = safe_norm(to, u.facing);
         let kind = self.terrain.kind_at(u.anchor);
-        let mut speed = base_speed(def, run, u.fatigue)
-            * kind.speed_factor(def.class.is_cavalry())
-            * self.terrain.slope_factor(u.anchor, dir);
+        let mut speed =
+            base_speed(def, run, u.fatigue) * kind.speed_factor(def.class.is_cavalry()) * self.terrain.slope_factor(u.anchor, dir);
         if u.cohesion_err > 2.5 {
             speed *= (2.5 / u.cohesion_err).clamp(0.25, 1.0);
         }
@@ -240,7 +245,11 @@ impl Battle {
         let edge_y = if side == 0 { -30.0 } else { depth + 30.0 };
         let near_edge = {
             let a = self.units[ui].anchor;
-            if side == 0 { a.y < 25.0 } else { a.y > depth - 25.0 }
+            if side == 0 {
+                a.y < 25.0
+            } else {
+                a.y > depth - 25.0
+            }
         };
         if near_edge {
             // Last stretch: run straight off the map.
@@ -271,13 +280,7 @@ impl Battle {
     }
 
     pub fn unit_ammo(&self, ui: usize) -> u32 {
-        self.units[ui]
-            .soldiers
-            .iter()
-            .map(|&s| &self.soldiers[s as usize])
-            .filter(|s| s.alive())
-            .map(|s| s.ammo)
-            .sum()
+        self.units[ui].soldiers.iter().map(|&s| &self.soldiers[s as usize]).filter(|s| s.alive()).map(|s| s.ammo).sum()
     }
 
     /// Soldier steering, separation and integration. The heavy part runs in
@@ -288,8 +291,6 @@ impl Battle {
         let defs = &self.defs.defs;
         let terrain = &self.terrain;
         let grid = &self.grid;
-        let weather_fatigue = 1.0;
-        let _ = weather_fatigue;
 
         let results: Vec<Option<(Vec2, Vec2, Vec2, f32)>> = (0..soldiers.len())
             .into_par_iter()
@@ -323,7 +324,8 @@ impl Battle {
                     let n = safe_norm(to, s.facing);
                     desired = ts.pos - n * contact;
                     face_to = Some(n);
-                    max_speed = if d > 3.0 { base_speed(def, true, u.fatigue).min(def.walk_speed * 2.5).max(unit_speed) } else { def.walk_speed };
+                    max_speed =
+                        if d > 3.0 { base_speed(def, true, u.fatigue).min(def.walk_speed * 2.5).max(unit_speed) } else { def.walk_speed };
                 } else if u.engage {
                     if let Order::Attack { target, .. } = u.order {
                         desired = units[target as usize].centroid;
@@ -365,9 +367,15 @@ impl Battle {
                     let min_d = def.radius + od.radius + 0.1;
                     if d2 < min_d * min_d {
                         let d = d2.sqrt();
-                        let n = if d > 1e-4 { delta / d } else {
+                        let n = if d > 1e-4 {
+                            delta / d
+                        } else {
                             // Deterministic tie-break for coincident soldiers.
-                            if i < j as usize { Vec2::X } else { -Vec2::X }
+                            if i < j as usize {
+                                Vec2::X
+                            } else {
+                                -Vec2::X
+                            }
                         };
                         let w = od.mass / (def.mass + od.mass);
                         corr += n * (min_d - d) * w * 0.6;
@@ -435,7 +443,11 @@ impl Battle {
             let mut rate = if u.in_melee {
                 0.005
             } else if running {
-                if def.class.is_cavalry() { 0.006 } else { 0.008 }
+                if def.class.is_cavalry() {
+                    0.006
+                } else {
+                    0.008
+                }
             } else if moving {
                 0.0012
             } else {

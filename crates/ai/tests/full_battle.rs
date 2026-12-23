@@ -14,10 +14,22 @@ struct Outcome {
 }
 
 fn fight(seed: u64, a: Difficulty, b: Difficulty) -> Outcome {
-    let army = |name: &str| ArmySetup { name: name.into(), color: [1.0, 1.0, 1.0], units: ARMY.iter().map(|s| s.to_string()).collect(), no_general: true };
+    let army = |name: &str| ArmySetup {
+        name: name.into(),
+        color: [1.0, 1.0, 1.0],
+        units: ARMY.iter().map(|s| s.to_string()).collect(),
+        no_general: true,
+    };
     let mut map = MapDef::test_field();
     map.forests.clear();
-    let setup = BattleSetup { map, armies: [army("South"), army("North")], seed, weather: Weather::Clear, time_of_day: TimeOfDay::Day, time_limit_s: 600.0 };
+    let setup = BattleSetup {
+        map,
+        armies: [army("South"), army("North")],
+        seed,
+        weather: Weather::Clear,
+        time_of_day: TimeOfDay::Day,
+        time_limit_s: 600.0,
+    };
     let mut bt = Battle::new(setup, DefLibrary::builtin());
     let mut ais = [
         AiCommander::new(0, AiConfig { difficulty: a, cheat_vision: false }, seed),

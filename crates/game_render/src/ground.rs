@@ -211,14 +211,20 @@ fn noise_image() -> Image {
             })
             .collect();
     }
-    image(n, n, data, mips, ImageSamplerDescriptor {
-        address_mode_u: ImageAddressMode::Repeat,
-        address_mode_v: ImageAddressMode::Repeat,
-        mipmap_filter: ImageFilterMode::Linear,
-        // The ground is mostly seen at a grazing angle.
-        anisotropy_clamp: 8,
-        ..ImageSamplerDescriptor::linear()
-    })
+    image(
+        n,
+        n,
+        data,
+        mips,
+        ImageSamplerDescriptor {
+            address_mode_u: ImageAddressMode::Repeat,
+            address_mode_v: ImageAddressMode::Repeat,
+            mipmap_filter: ImageFilterMode::Linear,
+            // The ground is mostly seen at a grazing angle.
+            anisotropy_clamp: 8,
+            ..ImageSamplerDescriptor::linear()
+        },
+    )
 }
 
 /// Value noise in 0..1 with `cells` lattice cells across the image, wrapping.

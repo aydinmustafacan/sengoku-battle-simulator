@@ -1,14 +1,14 @@
 //! Main menu: custom battles, historical scenarios, tutorial and replays;
 //! plus the results screen.
-use game_core::camera::MapTexture;
-use game_core::state::*;
-use ai::{army_cost, compose_army, AiCommander, AiConfig, ArmyStyle, Difficulty};
-use bevy::prelude::*;
 use crate::uitarget::{track, UiExt};
+use ai::{army_cost, compose_army, ArmyStyle, Difficulty};
+use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
+use game_core::session::*;
+use game_core::state::*;
+use game_session::{save_replay, start_battle, start_replay, StartArgs};
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
-use sim_core::replay::Replay;
 use sim_core::*;
 use std::path::PathBuf;
 
@@ -50,8 +50,15 @@ impl Default for MenuState {
             budget: 8000,
             ai_style: ArmyStyle::Balanced,
             units: vec![
-                "yari_ashigaru", "yari_ashigaru", "yari_ashigaru", "yumi_ashigaru", "yumi_ashigaru", "teppo_ashigaru",
-                "katana_samurai", "yari_cavalry", "yari_cavalry",
+                "yari_ashigaru",
+                "yari_ashigaru",
+                "yari_ashigaru",
+                "yumi_ashigaru",
+                "yumi_ashigaru",
+                "teppo_ashigaru",
+                "katana_samurai",
+                "yari_cavalry",
+                "yari_cavalry",
             ]
             .into_iter()
             .map(String::from)
@@ -69,9 +76,10 @@ impl Default for MenuState {
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<MenuState>()
+            .init_resource::<SavedReplay>()
             .add_systems(OnEnter(AppState::Menu), (refresh_replays, menu_camera))
             .add_systems(EguiPrimaryContextPass, menu_ui.run_if(in_state(AppState::Menu)))
-            .add_systems(OnEnter(AppState::Results), menu_camera)
+            .add_systems(OnEnter(AppState::Results), (menu_camera, |mut s: ResMut<SavedReplay>| s.0 = None))
             .add_systems(EguiPrimaryContextPass, results_ui.run_if(in_state(AppState::Results)));
     }
 }
@@ -89,57 +97,10 @@ fn refresh_replays(mut m: ResMut<MenuState>) {
     m.replays = v;
 }
 
-pub struct StartArgs {
-    pub setup: BattleSetup,
-    pub title: String,
-    pub difficulty: Difficulty,
-    pub tutorial: bool,
-    pub fog: bool,
-    pub spectate: bool,
-}
-
-pub fn start_battle(commands: &mut Commands, content: &Content, a: StartArgs) {
-    let seed = a.setup.seed;
-    let mut battle = Battle::new(a.setup, content.defs.clone());
-    let mut ai = AiCommander::new(1, AiConfig { difficulty: a.difficulty, cheat_vision: false }, seed);
-    ai.deploy(&mut battle);
-    let mut br = BattleRes::new(battle, ai, content.units_ron.clone(), a.title, a.difficulty);
-    br.tutorial = a.tutorial;
-    if a.spectate {
-        let mut pai = AiCommander::new(0, AiConfig { difficulty: a.difficulty, cheat_vision: false }, seed + 17);
-        pai.deploy(&mut br.battle);
-        br.player_ai = Some(pai);
-    }
-    br.fog_of_war = a.fog;
-    br.push_log("Deploy your army, then press Start Battle".into(), true);
-    commands.insert_resource(br);
-}
-
-fn start_replay(commands: &mut Commands, path: &PathBuf) -> Result<(), String> {
-    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    let r = Replay::from_ron(&text)?;
-    let defs = DefLibrary::from_ron(&r.units_ron)?;
-    let mut battle = Battle::new(r.setup.clone(), defs);
-    let mut cursor = 0;
-    while cursor < r.log.len() && battle.phase == Phase::Deployment {
-        let c = &r.log[cursor];
-        let _ = battle.issue(c.side, c.cmd.clone());
-        cursor += 1;
-    }
-    let ai = AiCommander::new(1, AiConfig::default(), 0);
-    let title = format!("Replay: {}", path.file_stem().unwrap_or_default().to_string_lossy());
-    let mut br = BattleRes::new(battle, ai, r.units_ron.clone(), title, Difficulty::Normal);
-    br.playback = Playback::Replay { log: r.log.clone(), cursor, final_tick: r.final_tick };
-    br.fog_of_war = false;
-    commands.insert_resource(br);
-    Ok(())
-}
-
 fn heading(ui: &mut egui::Ui, t: &str) {
     ui.label(egui::RichText::new(t).size(18.0).strong().color(egui::Color32::from_rgb(230, 200, 140)));
 }
 
-#[allow(clippy::too_many_arguments)]
 fn menu_ui(
     mut contexts: EguiContexts,
     mut commands: Commands,
@@ -151,7 +112,7 @@ fn menu_ui(
     let Ok(ctx) = contexts.ctx_mut() else { return };
     let mut start: Option<StartArgs> = None;
     let mut replay: Option<PathBuf> = None;
-    egui::CentralPanel::default().show(&mut crate::ui::root_ui(ctx), |ui| {
+    egui::CentralPanel::default().show(&mut crate::root_ui(ctx), |ui| {
         ui.vertical_centered(|ui| {
             ui.add_space(10.0);
             ui.label(egui::RichText::new("SENGOKU BATTLE SIMULATOR").size(34.0).strong().color(egui::Color32::from_rgb(220, 60, 40)));
@@ -255,28 +216,6 @@ fn menu_ui(
             }
             Err(e) => m.status = format!("Could not load replay: {e}"),
         }
-    }
-}
-
-pub fn quick_setup(content: &Content, map_stem: Option<&str>, seed: u64, budget: u32) -> BattleSetup {
-    let m = MenuState::default();
-    let mut rng = ChaCha8Rng::seed_from_u64(seed ^ 0xBEEF);
-    let enemy = compose_army(&content.defs, budget, ArmyStyle::Balanced, &mut rng, 40);
-    let mut rng2 = ChaCha8Rng::seed_from_u64(seed ^ 0xF00D);
-    let mut mine = compose_army(&content.defs, budget, ArmyStyle::Balanced, &mut rng2, 40);
-    mine.retain(|u| u != "hatamoto");
-    let _ = m;
-    let map = map_stem.and_then(|s| content.map(s)).cloned().unwrap_or_else(|| content.maps[0].1.clone());
-    BattleSetup {
-        map,
-        armies: [
-            ArmySetup { name: "Your army".into(), color: [0.75, 0.12, 0.1], units: mine, no_general: false },
-            ArmySetup { name: "Enemy".into(), color: [0.12, 0.25, 0.75], units: enemy, no_general: false },
-        ],
-        seed,
-        weather: Weather::Clear,
-        time_of_day: TimeOfDay::Day,
-        time_limit_s: 2400.0,
     }
 }
 
@@ -449,22 +388,25 @@ struct SavedSetup {
     budget: u32,
 }
 
+/// The replay saved from the current results screen.
+#[derive(Resource, Default)]
+struct SavedReplay(Option<PathBuf>);
 
 fn results_ui(
     mut contexts: EguiContexts,
-    mut br: ResMut<BattleRes>,
+    session: Res<BattleSession>,
+    mut saved: ResMut<SavedReplay>,
     mut next: ResMut<NextState<AppState>>,
     mut commands: Commands,
-    _map: Option<Res<MapTexture>>,
 ) {
     let Ok(ctx) = contexts.ctx_mut() else { return };
-    let Some(r) = br.battle.result.clone() else {
+    let Some(r) = session.battle.result.clone() else {
         next.set(AppState::Menu);
         return;
     };
-    let player = br.player;
+    let player = session.player;
     let mut watch = None;
-    egui::CentralPanel::default().show(&mut crate::ui::root_ui(ctx), |ui| {
+    egui::CentralPanel::default().show(&mut crate::root_ui(ctx), |ui| {
         ui.vertical_centered(|ui| {
             let (title, col) = match r.winner {
                 Some(w) if w == player => ("VICTORY", egui::Color32::from_rgb(120, 220, 120)),
@@ -472,18 +414,20 @@ fn results_ui(
                 None => ("DRAW", egui::Color32::LIGHT_GRAY),
             };
             ui.label(egui::RichText::new(title).size(40.0).strong().color(col));
-            ui.label(egui::RichText::new(&br.title).size(18.0));
+            ui.label(egui::RichText::new(&session.title).size(18.0));
             ui.label(format!("{} - battle lasted {}:{:02}", r.reason, (r.duration_s / 60.0) as u32, (r.duration_s % 60.0) as u32));
         });
         ui.separator();
         ui.columns(2, |cols| {
             for side in 0..2usize {
                 let ui = &mut cols[side];
-                let name = &br.battle.setup.armies[side].name;
+                let name = &session.battle.setup.armies[side].name;
                 heading(ui, name);
                 ui.label(format!(
                     "Fielded {} | killed {} | fled the field {} | remaining {}",
-                    r.initial[side], r.dead[side], r.escaped[side],
+                    r.initial[side],
+                    r.dead[side],
+                    r.escaped[side],
                     r.initial[side] - r.dead[side] - r.escaped[side]
                 ));
                 egui::Grid::new(format!("units{side}")).striped(true).show(ui, |ui| {
@@ -504,16 +448,13 @@ fn results_ui(
         });
         ui.separator();
         ui.horizontal(|ui| {
-            if !br.is_replay() {
+            if !session.replay {
                 if ui.tbutton(egui::RichText::new("Save replay").size(16.0)).clicked() {
-                    let replay = Replay::from_battle(&br.battle, &br.units_ron);
-                    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-                    let path = saves_dir("replays").join(format!("battle_{stamp}.ron"));
-                    if std::fs::write(&path, replay.to_ron()).is_ok() {
-                        br.saved_replay = Some(path);
+                    if let Ok(path) = save_replay(&session) {
+                        saved.0 = Some(path);
                     }
                 }
-                if let Some(p) = &br.saved_replay {
+                if let Some(p) = &saved.0 {
                     ui.label(format!("Saved {}", p.display()));
                     if ui.tbutton("Watch replay").clicked() {
                         watch = Some(p.clone());

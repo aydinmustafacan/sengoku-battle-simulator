@@ -56,11 +56,8 @@ impl ArmyStyle {
 pub fn compose_army(defs: &DefLibrary, budget: u32, style: ArmyStyle, rng: &mut impl RngExt, max_units: usize) -> Vec<String> {
     let mut out = vec!["hatamoto".to_string()];
     let mut left = budget.saturating_sub(defs.get("hatamoto").map(|d| d.cost).unwrap_or(0)) as i64;
-    let weights: Vec<(&str, f32, i64)> = style
-        .weights()
-        .iter()
-        .filter_map(|(id, w)| defs.get(id).map(|d| (*id, *w, d.cost as i64)))
-        .collect();
+    let weights: Vec<(&str, f32, i64)> =
+        style.weights().iter().filter_map(|(id, w)| defs.get(id).map(|d| (*id, *w, d.cost as i64))).collect();
     // A battle line needs spears: guarantee two levy spear units first.
     for _ in 0..2 {
         if let Some(c) = defs.get("yari_ashigaru").map(|d| d.cost as i64) {

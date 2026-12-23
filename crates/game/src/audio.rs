@@ -2,11 +2,12 @@
 //! steel clashes, matchlock reports, bow releases, hoof thunder, taiko war
 //! drums and the horagai conch horn. Volume falls off with distance from
 //! the camera focus.
-use game_core::camera::Cam2d;
-use game_core::camera::CamRig;
-use game_core::state::*;
 use bevy::audio::{AudioSource, PlaybackMode, Volume};
 use bevy::prelude::*;
+use game_core::camera::Cam2d;
+use game_core::camera::CamRig;
+use game_core::session::*;
+use game_core::state::*;
 use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use sim_core::*;
@@ -43,9 +44,15 @@ struct Sfx;
 impl Plugin for AudioFxPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, make_sounds)
-            .insert_resource(AudioState { cooldowns: [0.0; 8], drum_timer: 0.0, last_phase: Phase::Deployment, rng: ChaCha8Rng::seed_from_u64(5), muted: std::env::args().any(|a| a == "--mute") })
+            .insert_resource(AudioState {
+                cooldowns: [0.0; 8],
+                drum_timer: 0.0,
+                last_phase: Phase::Deployment,
+                rng: ChaCha8Rng::seed_from_u64(5),
+                muted: std::env::args().any(|a| a == "--mute"),
+            })
             .add_systems(OnEnter(AppState::Battle), |mut s: ResMut<AudioState>| s.last_phase = Phase::Deployment)
-            .add_systems(Update, play_battle_sounds.after(game_core::bridge::SimSet).run_if(in_state(AppState::Battle)));
+            .add_systems(Update, play_battle_sounds.after(game_core::session::SimSet).run_if(in_state(AppState::Battle)));
     }
 }
 
@@ -87,7 +94,11 @@ impl Synth {
         (0..n)
             .map(|i| {
                 let t = i as f32 / RATE as f32;
-                let ring: f32 = partials.iter().enumerate().map(|(k, p)| (t * base * p * std::f32::consts::TAU).sin() * (-t * (9.0 + k as f32 * 6.0)).exp() / (k + 1) as f32).sum();
+                let ring: f32 = partials
+                    .iter()
+                    .enumerate()
+                    .map(|(k, p)| (t * base * p * std::f32::consts::TAU).sin() * (-t * (9.0 + k as f32 * 6.0)).exp() / (k + 1) as f32)
+                    .sum();
                 let hit = self.noise() * (-t * 90.0).exp();
                 (ring * 0.5 + hit * 0.6) * 0.8
             })
@@ -204,13 +215,13 @@ fn make_sounds(mut commands: Commands, mut assets: ResMut<Assets<AudioSource>>) 
     });
 }
 
-#[allow(clippy::too_many_arguments)]
 fn play_battle_sounds(
     mut commands: Commands,
     time: Res<Time>,
     sounds: Option<Res<Sounds>>,
     mut st: ResMut<AudioState>,
-    br: Res<BattleRes>,
+    session: Res<BattleSession>,
+    clock: Res<SimClock>,
     mode: Res<State<ViewMode>>,
     cam2: Res<Cam2d>,
     rig: Res<CamRig>,
@@ -230,34 +241,35 @@ fn play_battle_sounds(
     };
     let hearing = 120.0 + zoom * 1.2;
     let mut active = playing.iter().count();
-    let mut play = |commands: &mut Commands, st: &mut AudioState, h: &Handle<AudioSource>, slot: usize, cd: f32, pos: Option<Vec2>, vol: f32| {
-        if st.cooldowns[slot] > 0.0 || active >= 28 {
-            return;
-        }
-        let att = match pos {
-            Some(p) => (1.0 - p.distance(focus) / hearing).clamp(0.0, 1.0).powf(1.5),
-            None => 1.0,
+    let mut play =
+        |commands: &mut Commands, st: &mut AudioState, h: &Handle<AudioSource>, slot: usize, cd: f32, pos: Option<Vec2>, vol: f32| {
+            if st.cooldowns[slot] > 0.0 || active >= 28 {
+                return;
+            }
+            let att = match pos {
+                Some(p) => (1.0 - p.distance(focus) / hearing).clamp(0.0, 1.0).powf(1.5),
+                None => 1.0,
+            };
+            if att < 0.03 {
+                return;
+            }
+            st.cooldowns[slot] = cd;
+            active += 1;
+            let speed = 0.9 + st.rng.random::<f32>() * 0.2;
+            commands.spawn((
+                AudioPlayer(h.clone()),
+                PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * att), speed, ..default() },
+                Sfx,
+                DespawnOnExit(AppState::Battle),
+            ));
         };
-        if att < 0.03 {
-            return;
-        }
-        st.cooldowns[slot] = cd;
-        active += 1;
-        let speed = 0.9 + st.rng.random::<f32>() * 0.2;
-        commands.spawn((
-            AudioPlayer(h.clone()),
-            PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * att), speed, ..default() },
-            Sfx,
-            DespawnOnExit(AppState::Battle),
-        ));
-    };
 
-    let b = &br.battle;
+    let b = &session.battle;
     if st.last_phase == Phase::Deployment && b.phase == Phase::Battle {
         play(&mut commands, &mut st, &sounds.horn, 6, 3.0, None, 0.6);
     }
     st.last_phase = b.phase;
-    for e in &br.frame_events {
+    for e in &session.frame_events {
         match *e {
             BattleEvent::MeleeHit { pos } => {
                 let k = st.rng.random_range(0..sounds.clash.len());
@@ -271,7 +283,7 @@ fn play_battle_sounds(
                 play(&mut commands, &mut st, &sounds.hooves, 4, 0.8, Some(pos), 0.6);
                 play(&mut commands, &mut st, &sounds.cry, 5, 1.0, Some(pos), 0.35);
             }
-            BattleEvent::Routed { unit } if b.units[unit as usize].side != br.player => {
+            BattleEvent::Routed { unit } if b.units[unit as usize].side != session.player => {
                 play(&mut commands, &mut st, &sounds.horn, 6, 6.0, None, 0.35);
             }
             BattleEvent::GeneralKilled { .. } => play(&mut commands, &mut st, &sounds.horn, 6, 4.0, None, 0.5),
@@ -279,8 +291,8 @@ fn play_battle_sounds(
         }
     }
     // War drums keep time while the armies manoeuvre and fight.
-    if b.phase == Phase::Battle && !br.paused {
-        st.drum_timer -= dt * br.speed.min(2.0);
+    if b.phase == Phase::Battle && !clock.paused {
+        st.drum_timer -= dt * clock.speed.min(2.0);
         if st.drum_timer <= 0.0 {
             st.drum_timer = 2.4;
             let any_moving = b.units.iter().any(|u| u.alive > 0 && (u.marching || u.in_melee));

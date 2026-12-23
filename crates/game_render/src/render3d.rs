@@ -1,34 +1,34 @@
 //! 3D presentation of the same battle: terrain mesh, forests, water,
 //! instanced low-poly soldiers with LOD and procedural animation, banners,
 //! projectiles, smoke, dust, rain, weather and time-of-day lighting.
-use game_core::input::{CursorSet, CursorWorld, DragState, ScriptCursor};
-use crate::meshes::*;
-use game_core::camera::*;
-use game_core::state::*;
 use crate::ground::{ground_material, river_alpha, GroundMaterial, GroundPlugin};
+use crate::meshes::*;
 use crate::smoke::{puff_tag, SmokeMaterial, SmokePlugin};
 use crate::soldier_anim::{Fall, Gait, SoldierAnimPlugin, SoldierExt, SoldierMaterial};
-use crate::terrain_tex::{grass_color, kind_color, srgb_to_linear};
-use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
+use crate::terrain_tex::{grass_color, kind_color};
 use bevy::anti_alias::smaa::{Smaa, SmaaPreset};
+use bevy::asset::RenderAssetUsages;
 use bevy::camera::{Exposure, Hdr};
+use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::light::atmosphere::ScatteringMedium;
 use bevy::light::{Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfigBuilder, NotShadowCaster, ShadowFilteringMethod};
+use bevy::mesh::MeshTag;
 use bevy::pbr::{AtmosphereSettings, ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel};
 use bevy::post_process::bloom::Bloom;
-use bevy::render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection};
-use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
-use bevy::asset::RenderAssetUsages;
+use bevy::render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection};
 use bevy::window::PrimaryWindow;
 use bevy_egui::input::EguiWantsInput;
+use game_core::camera::*;
+use game_core::input::{CursorSet, CursorWorld, DragState, ScriptCursor};
+use game_core::session::*;
+use game_core::state::*;
 use sim_core::mapgen::ValueNoise;
 use sim_core::*;
 use std::collections::HashMap;
 
 pub struct Render3dPlugin;
-
 
 #[derive(Component)]
 pub struct View3d;
@@ -88,9 +88,7 @@ impl Plugin for Render3dPlugin {
             .add_systems(Update, (camera_3d, cursor_3d).chain().in_set(CursorSet).run_if(in_3d.clone()))
             .add_systems(
                 Update,
-                (sync_soldiers, sync_banners, sync_projectiles, puffs, rain, gizmos_3d)
-                    .after(game_core::bridge::SimSet)
-                    .run_if(in_3d),
+                (sync_soldiers, sync_banners, sync_projectiles, puffs, rain, gizmos_3d).after(game_core::session::SimSet).run_if(in_3d),
             );
     }
 }
@@ -254,7 +252,8 @@ fn terrain_mesh(map: &MapDef, t: &Terrain) -> Mesh {
 fn surroundings_mesh(t: &Terrain) -> Mesh {
     const REACH: f32 = 5000.0;
     let (cols, rows) = (t.cols, t.rows);
-    let edge: Vec<(usize, usize)> = (0..cols).map(|x| (x, 0))
+    let edge: Vec<(usize, usize)> = (0..cols)
+        .map(|x| (x, 0))
         .chain((0..rows).map(|y| (cols, y)))
         .chain((1..=cols).rev().map(|x| (x, rows)))
         .chain((1..=rows).rev().map(|y| (0, y)))
@@ -399,15 +398,14 @@ fn forest_meshes(t: &Terrain) -> Vec<Mesh> {
     out
 }
 
-fn team_rgb(br: &BattleRes, side: u8) -> [f32; 3] {
-    br.battle.setup.armies[side as usize].color
+fn team_rgb(session: &BattleSession, side: u8) -> [f32; 3] {
+    session.battle.setup.armies[side as usize].color
 }
 
-#[allow(clippy::too_many_arguments)]
 fn spawn_scene(
     mut commands: Commands,
     mut scene: ResMut<Scene3d>,
-    br: Res<BattleRes>,
+    session: Res<BattleSession>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut grounds: ResMut<Assets<GroundMaterial>>,
@@ -421,7 +419,7 @@ fn spawn_scene(
         return;
     }
     scene.spawned = true;
-    let b = &br.battle;
+    let b = &session.battle;
     let t = &b.terrain;
     let sky = sky_color(b);
     let ss = DespawnOnExit(AppState::Battle);
@@ -503,7 +501,7 @@ fn spawn_scene(
         extension: SoldierExt {},
     });
     for side in 0..2u8 {
-        let team = team_rgb(&br, side);
+        let team = team_rgb(&session, side);
         for kind in [Kind::Spear, Kind::Sword, Kind::Polearm, Kind::Bow, Kind::Gun, Kind::CavSpear, Kind::CavBow, Kind::General] {
             for v in 0..VARIANTS {
                 scene.near.insert((side, kind, v), meshes.add(soldier_mesh(kind, team, v)));
@@ -515,7 +513,13 @@ fn spawn_scene(
         let u = &b.units[s.unit as usize];
         let def = &b.defs.defs[u.def];
         let kind = Kind::of(def.class, def.missile.as_ref().map(|m| m.kind));
-        let kind = if s.is_general { Kind::General } else if kind == Kind::General { Kind::CavSpear } else { kind };
+        let kind = if s.is_general {
+            Kind::General
+        } else if kind == Kind::General {
+            Kind::CavSpear
+        } else {
+            kind
+        };
         let look = (s.side, kind, (hash01(i as u32, 1) * VARIANTS as f32) as usize);
         commands.spawn((
             Mesh3d(scene.far[&look].clone()),
@@ -537,7 +541,7 @@ fn spawn_scene(
             _ => [0.95, 0.8, 0.2],
         };
         commands.spawn((
-            Mesh3d(meshes.add(banner_mesh(team_rgb(&br, u.side), accent))),
+            Mesh3d(meshes.add(banner_mesh(team_rgb(&session, u.side), accent))),
             MeshMaterial3d(unit_mat.clone()),
             Transform::from_translation(w3(t, u.centroid, 0.0)),
             Banner3d(u.id),
@@ -564,11 +568,17 @@ fn spawn_scene(
     });
     if b.setup.weather == Weather::Rain {
         let drop_mesh = meshes.add(Cuboid::new(0.015, 0.9, 0.015));
-        let drop_mat = mats.add(StandardMaterial { base_color: Color::srgba(0.8, 0.85, 0.95, 0.45), alpha_mode: AlphaMode::Blend, unlit: true, ..default() });
+        let drop_mat = mats.add(StandardMaterial {
+            base_color: Color::srgba(0.8, 0.85, 0.95, 0.45),
+            alpha_mode: AlphaMode::Blend,
+            unlit: true,
+            ..default()
+        });
         let noise = ValueNoise::new(7);
         for k in 0..1500 {
             let f = k as f32;
-            let off = Vec3::new(noise.noise(Vec2::new(f * 0.37, 1.0)) * 90.0, (f * 7.31) % 60.0, noise.noise(Vec2::new(2.0, f * 0.53)) * 90.0);
+            let off =
+                Vec3::new(noise.noise(Vec2::new(f * 0.37, 1.0)) * 90.0, (f * 7.31) % 60.0, noise.noise(Vec2::new(2.0, f * 0.53)) * 90.0);
             commands.spawn((
                 Mesh3d(drop_mesh.clone()),
                 MeshMaterial3d(drop_mat.clone()),
@@ -589,27 +599,43 @@ fn camera_3d(
     scroll: Res<AccumulatedMouseScroll>,
     time: Res<Time>,
     egui: Res<EguiWantsInput>,
-    br: Res<BattleRes>,
+    session: Res<BattleSession>,
     mut rig: ResMut<CamRig>,
     mut q: Query<&mut Transform, With<MainCam>>,
 ) {
     let dt = time.delta_secs();
-    let t = &br.battle.terrain;
+    let t = &session.battle.terrain;
     if !egui.wants_any_keyboard_input() {
         let mut f = 0.0;
         let mut r = 0.0;
-        if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) { f += 1.0; }
-        if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) { f -= 1.0; }
-        if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) { r += 1.0; }
-        if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) { r -= 1.0; }
+        if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) {
+            f += 1.0;
+        }
+        if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) {
+            f -= 1.0;
+        }
+        if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) {
+            r += 1.0;
+        }
+        if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) {
+            r -= 1.0;
+        }
         let fwd = Vec2::new(rig.yaw.sin(), rig.yaw.cos());
         let right = Vec2::new(rig.yaw.cos(), -rig.yaw.sin());
         let speed = (rig.dist * 1.2).max(25.0);
         rig.focus += (fwd * f + right * r) * speed * dt;
-        if keys.pressed(KeyCode::KeyQ) { rig.yaw -= 1.5 * dt; }
-        if keys.pressed(KeyCode::KeyE) { rig.yaw += 1.5 * dt; }
-        if keys.pressed(KeyCode::KeyZ) { rig.pitch = (rig.pitch + 0.8 * dt).min(1.45); }
-        if keys.pressed(KeyCode::KeyX) { rig.pitch = (rig.pitch - 0.8 * dt).max(0.12); }
+        if keys.pressed(KeyCode::KeyQ) {
+            rig.yaw -= 1.5 * dt;
+        }
+        if keys.pressed(KeyCode::KeyE) {
+            rig.yaw += 1.5 * dt;
+        }
+        if keys.pressed(KeyCode::KeyZ) {
+            rig.pitch = (rig.pitch + 0.8 * dt).min(1.45);
+        }
+        if keys.pressed(KeyCode::KeyX) {
+            rig.pitch = (rig.pitch - 0.8 * dt).max(0.12);
+        }
     }
     if mouse.pressed(MouseButton::Middle) {
         rig.yaw += motion.delta.x * 0.005;
@@ -634,7 +660,7 @@ fn camera_3d(
 fn cursor_3d(
     windows: Query<&Window, With<PrimaryWindow>>,
     cams: Query<(&Camera, &GlobalTransform), With<MainCam>>,
-    br: Res<BattleRes>,
+    session: Res<BattleSession>,
     script: Res<ScriptCursor>,
     mut cursor: ResMut<CursorWorld>,
 ) {
@@ -645,7 +671,7 @@ fn cursor_3d(
     cursor.screen = Some(sp);
     let Ok((cam, gt)) = cams.single() else { return };
     let Ok(ray) = cam.viewport_to_world(gt, sp) else { return };
-    let t = &br.battle.terrain;
+    let t = &session.battle.terrain;
     let below = |p: Vec3| p.y <= t.height_at(Vec2::new(p.x, -p.z));
     let mut prev = 0.0;
     let step = 2.0;
@@ -656,7 +682,11 @@ fn cursor_3d(
             let (mut lo, mut hi) = (prev, d);
             for _ in 0..10 {
                 let mid = (lo + hi) * 0.5;
-                if below(ray.get_point(mid)) { hi = mid } else { lo = mid }
+                if below(ray.get_point(mid)) {
+                    hi = mid
+                } else {
+                    lo = mid
+                }
             }
             let hit = ray.get_point(hi);
             let sim = Vec2::new(hit.x, -hit.z);
@@ -671,26 +701,27 @@ fn cursor_3d(
 }
 
 fn sync_soldiers(
-    br: Res<BattleRes>,
+    session: Res<BattleSession>,
+    clock: Res<SimClock>,
     scene: Res<Scene3d>,
     time: Res<Time>,
     cams: Query<&GlobalTransform, With<MainCam>>,
     mut q: Query<(&mut Soldier3d, &mut Transform, &mut Visibility, &mut Mesh3d, &mut MeshTag)>,
 ) {
-    let b = &br.battle;
+    let b = &session.battle;
     let t = &b.terrain;
     let cam = cams.single().map(|g| g.translation()).unwrap_or(Vec3::ZERO);
     let dt = time.delta_secs();
     // The simulation's timers step at its tick rate; carry them between ticks.
-    let since_tick = br.alpha * DT;
+    let since_tick = clock.alpha * DT;
     for (mut s3, mut tf, mut vis, mut mesh, mut tag) in &mut q {
         let s = &b.soldiers[s3.idx];
-        if s.state == SoldierState::Escaped || (s.alive() && !br.unit_visible(s.unit)) {
+        if s.state == SoldierState::Escaped || (s.alive() && !session.unit_visible(s.unit)) {
             vis.set_if_neq(Visibility::Hidden);
             continue;
         }
         vis.set_if_neq(Visibility::Inherited);
-        let p = br.soldier_pos(s3.idx);
+        let p = clock.soldier_pos(&session.battle, s3.idx);
         let dir = Vec3::new(s.facing.x, 0.0, -s.facing.y);
         let mut rot = Transform::IDENTITY.looking_to(dir, Vec3::Y).rotation;
         let mounted = s3.look.1.mounted();
@@ -712,11 +743,8 @@ fn sync_soldiers(
             tag.set_if_neq(fall.tag());
             pos = w3(t, p, fall.lift());
             // Lie along the slope, not level with the horizon.
-            let slope = Vec3::new(
-                t.height_at(p - Vec2::X) - t.height_at(p + Vec2::X),
-                2.0,
-                t.height_at(p + Vec2::Y) - t.height_at(p - Vec2::Y),
-            );
+            let slope =
+                Vec3::new(t.height_at(p - Vec2::X) - t.height_at(p + Vec2::X), 2.0, t.height_at(p + Vec2::Y) - t.height_at(p - Vec2::Y));
             rot = Quat::IDENTITY.slerp(Quat::from_rotation_arc(Vec3::Y, slope.normalize()), fall.tilt()) * rot * fall.rotation();
         }
         // Leave the standing and the fallen untouched: Bevy re-uploads whatever changes.
@@ -733,11 +761,16 @@ fn sync_soldiers(
     }
 }
 
-fn sync_banners(br: Res<BattleRes>, time: Res<Time>, mut q: Query<(&Banner3d, &mut Transform, &mut Visibility)>) {
-    let b = &br.battle;
+fn sync_banners(
+    session: Res<BattleSession>,
+    selection: Res<Selection>,
+    time: Res<Time>,
+    mut q: Query<(&Banner3d, &mut Transform, &mut Visibility)>,
+) {
+    let b = &session.battle;
     for (Banner3d(id), mut tf, mut vis) in &mut q {
         let u = &b.units[*id as usize];
-        if u.alive == 0 || !br.unit_visible(*id) {
+        if u.alive == 0 || !session.unit_visible(*id) {
             *vis = Visibility::Hidden;
             continue;
         }
@@ -750,18 +783,18 @@ fn sync_banners(br: Res<BattleRes>, time: Res<Time>, mut q: Query<(&Banner3d, &m
             rot *= Quat::from_rotation_x(0.5 + (time.elapsed_secs() * 3.0).sin() * 0.1);
         }
         tf.rotation = rot;
-        let sel = br.selection.contains(id) || br.hovered == Some(*id);
+        let sel = selection.units.contains(id) || selection.hovered == Some(*id);
         tf.scale = Vec3::splat(if sel { 1.35 } else { 1.0 });
     }
 }
 
 fn sync_projectiles(
     mut commands: Commands,
-    br: Res<BattleRes>,
+    session: Res<BattleSession>,
     mut scene: ResMut<Scene3d>,
     mut q: Query<(&Proj3d, &mut Transform, &mut Visibility, &mut Mesh3d, &mut MeshMaterial3d<StandardMaterial>)>,
 ) {
-    let projs = &br.battle.projectiles;
+    let projs = &session.battle.projectiles;
     while scene.proj_pool < projs.len() {
         commands.spawn((
             Mesh3d(scene.arrow_mesh.clone()),
@@ -798,12 +831,13 @@ fn sync_projectiles(
 fn puffs(
     mut commands: Commands,
     time: Res<Time>,
-    br: Res<BattleRes>,
+    session: Res<BattleSession>,
+    clock: Res<SimClock>,
     mut scene: ResMut<Scene3d>,
     cam: Single<&Transform, (With<MainCam>, Without<Puff>)>,
     mut q: Query<(Entity, &mut Puff, &mut Transform, &mut MeshTag)>,
 ) {
-    let b = &br.battle;
+    let b = &session.battle;
     let t = &b.terrain;
     let spawn = |commands: &mut Commands, pos: Vec3, dust: bool, scene: &mut Scene3d| {
         scene.puffs = scene.puffs.wrapping_add(1);
@@ -820,9 +854,9 @@ fn puffs(
         ));
     };
     let count = q.iter().count();
-    for e in &br.frame_events {
+    for e in &session.frame_events {
         if let BattleEvent::Fired { kind: MissileKind::Bullet, unit, .. } = e {
-            if !br.unit_visible(*unit) || count > 400 {
+            if !session.unit_visible(*unit) || count > 400 {
                 continue;
             }
             let u = &b.units[*unit as usize];
@@ -837,9 +871,9 @@ fn puffs(
     }
     // Dust behind galloping horses.
     scene.dust_timer -= time.delta_secs();
-    if scene.dust_timer <= 0.0 && !br.paused && count < 400 {
+    if scene.dust_timer <= 0.0 && !clock.paused && count < 400 {
         scene.dust_timer = 0.25;
-        for u in b.units.iter().filter(|u| u.alive > 0 && br.unit_visible(u.id)) {
+        for u in b.units.iter().filter(|u| u.alive > 0 && session.unit_visible(u.id)) {
             let def = &b.defs.defs[u.def];
             if !def.class.is_cavalry() {
                 continue;
@@ -852,7 +886,7 @@ fn puffs(
             }
         }
     }
-    let dt = time.delta_secs() * if br.paused { 0.0 } else { br.speed.min(2.0) };
+    let dt = time.delta_secs() * if clock.paused { 0.0 } else { clock.speed.min(2.0) };
     for (e, mut p, mut tf, mut tag) in &mut q {
         p.age += dt;
         if p.age >= p.life {
@@ -868,8 +902,8 @@ fn puffs(
     }
 }
 
-fn rain(time: Res<Time>, br: Res<BattleRes>, rig: Res<CamRig>, mut q: Query<&mut Transform, With<RainDrop>>) {
-    let t = &br.battle.terrain;
+fn rain(time: Res<Time>, session: Res<BattleSession>, rig: Res<CamRig>, mut q: Query<&mut Transform, With<RainDrop>>) {
+    let t = &session.battle.terrain;
     let c = w3(t, rig.focus, 0.0);
     let dt = time.delta_secs();
     for mut tf in &mut q {
@@ -878,8 +912,12 @@ fn rain(time: Res<Time>, br: Res<BattleRes>, rig: Res<CamRig>, mut q: Query<&mut
         let rel = tf.translation - c;
         if tf.translation.y < c.y - 5.0 || rel.x.abs() > 100.0 || rel.z.abs() > 100.0 {
             tf.translation.y = c.y + 50.0 + (rel.x * 7.7).rem_euclid(15.0);
-            if rel.x.abs() > 100.0 { tf.translation.x = c.x - rel.x.signum() * 95.0; }
-            if rel.z.abs() > 100.0 { tf.translation.z = c.z - rel.z.signum() * 95.0; }
+            if rel.x.abs() > 100.0 {
+                tf.translation.x = c.x - rel.x.signum() * 95.0;
+            }
+            if rel.z.abs() > 100.0 {
+                tf.translation.z = c.z - rel.z.signum() * 95.0;
+            }
         }
     }
 }
@@ -909,16 +947,16 @@ fn terrain_circle(g: &mut Gizmos, t: &Terrain, c: Vec2, r: f32, col: Color) {
     g.linestrip(pts, col);
 }
 
-fn gizmos_3d(mut g: Gizmos, br: Res<BattleRes>, drag: Res<DragState>) {
-    let b = &br.battle;
+fn gizmos_3d(mut g: Gizmos, session: Res<BattleSession>, selection: Res<Selection>, drag: Res<DragState>) {
+    let b = &session.battle;
     let t = &b.terrain;
     if b.phase == Phase::Deployment {
-        let (min, max) = b.map().deploy_zone(br.player);
+        let (min, max) = b.map().deploy_zone(session.player);
         terrain_rect(&mut g, t, (min + max) * 0.5, max - min, Vec2::Y, Color::srgb(1.0, 1.0, 0.4));
     }
-    for u in b.units.iter().filter(|u| u.side != br.player && u.alive > 0) {
-        if !br.unit_visible(u.id) {
-            if let Some(p) = b.last_seen[br.player as usize][u.id as usize] {
+    for u in b.units.iter().filter(|u| u.side != session.player && u.alive > 0) {
+        if !session.unit_visible(u.id) {
+            if let Some(p) = b.last_seen[session.player as usize][u.id as usize] {
                 terrain_circle(&mut g, t, p, 6.0, Color::srgba(1.0, 0.3, 0.3, 0.5));
             }
         }
@@ -929,13 +967,13 @@ fn gizmos_3d(mut g: Gizmos, br: Res<BattleRes>, drag: Res<DragState>) {
         let depth = formation_depth(u.files, u.alive, def) + 1.5;
         (u.centroid, Vec2::new(w, depth))
     };
-    if let Some(h) = br.hovered {
+    if let Some(h) = selection.hovered {
         let u = &b.units[h as usize];
         let (c, s) = unit_box(u);
-        let col = if u.side == br.player { Color::srgba(1.0, 1.0, 1.0, 0.7) } else { Color::srgb(1.0, 0.3, 0.2) };
+        let col = if u.side == session.player { Color::srgba(1.0, 1.0, 1.0, 0.7) } else { Color::srgb(1.0, 0.3, 0.2) };
         terrain_rect(&mut g, t, c, s, u.facing, col);
     }
-    for &id in &br.selection {
+    for &id in &selection.units {
         let u = &b.units[id as usize];
         if u.alive == 0 {
             continue;
@@ -951,7 +989,14 @@ fn gizmos_3d(mut g: Gizmos, br: Res<BattleRes>, drag: Res<DragState>) {
                     terrain_line(&mut g, t, prev, p, Color::srgba(0.4, 1.0, 0.4, 0.7));
                     prev = p;
                 }
-                terrain_rect(&mut g, t, *dest - *facing * depth * 0.5, Vec2::new(u.files as f32 * def.spacing_x, depth.max(1.0)), *facing, Color::srgb(0.4, 1.0, 0.4));
+                terrain_rect(
+                    &mut g,
+                    t,
+                    *dest - *facing * depth * 0.5,
+                    Vec2::new(u.files as f32 * def.spacing_x, depth.max(1.0)),
+                    *facing,
+                    Color::srgb(0.4, 1.0, 0.4),
+                );
             }
             Order::Attack { target, .. } => {
                 let tu = &b.units[*target as usize];
@@ -965,8 +1010,14 @@ fn gizmos_3d(mut g: Gizmos, br: Res<BattleRes>, drag: Res<DragState>) {
         let u = &b.units[p.unit as usize];
         let def = &b.defs.defs[u.def];
         let depth = formation_depth(p.files, u.alive, def);
-        terrain_rect(&mut g, t, p.dest - p.facing * depth * 0.5, Vec2::new(p.files as f32 * def.spacing_x, depth.max(1.0)), p.facing, Color::WHITE);
+        terrain_rect(
+            &mut g,
+            t,
+            p.dest - p.facing * depth * 0.5,
+            Vec2::new(p.files as f32 * def.spacing_x, depth.max(1.0)),
+            p.facing,
+            Color::WHITE,
+        );
         terrain_line(&mut g, t, p.dest, p.dest + p.facing * 6.0, Color::WHITE);
     }
-    let _ = srgb_to_linear(0.5);
 }

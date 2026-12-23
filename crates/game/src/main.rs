@@ -1,16 +1,16 @@
 //! Sengoku Battle Simulator: the playable game (2D and 3D views).
 //!
 //! This binary only wires plugins together; the game lives in
-//! `game_core`, `game_render`, `game_ui` and (feature `devtools`)
+//! `game_core`, `game_session`, `game_render`, `game_ui` and (feature `devtools`)
 //! `game_devtools`.
 mod audio;
 mod cli;
 
 use bevy::camera::{CameraOutputMode, MsaaWriteback};
 use bevy::prelude::*;
+use bevy::render::render_resource::BlendState;
 use bevy::render::settings::{WgpuFeatures, WgpuSettings};
 use bevy::render::RenderPlugin;
-use bevy::render::render_resource::BlendState;
 use bevy::window::PresentMode;
 use bevy_egui::{EguiGlobalSettings, EguiPlugin, PrimaryEguiContext};
 use game_core::args::CliArgs;
@@ -26,47 +26,50 @@ fn main() {
     // `--fps` measures frame cost, so don't wait for the display.
     let present_mode = if args.has("--fps") { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync };
     let mut app = App::new();
-    app
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                title: "Sengoku Battle Simulator".into(),
-                resolution: (1600, 900).into(),
-                present_mode,
+    app.add_plugins(
+        DefaultPlugins
+            .set(WindowPlugin {
+                primary_window: Some(Window {
+                    title: "Sengoku Battle Simulator".into(),
+                    resolution: (1600, 900).into(),
+                    present_mode,
+                    ..default()
+                }),
+                ..default()
+            })
+            .set(RenderPlugin {
+                render_creation: WgpuSettings {
+                    // With texture arrays Bevy searches a list of reflection probes for
+                    // every pixel. We only have the sky, and the single-map path draws
+                    // the same picture about 3.5 ms a frame faster (M1 Pro, 3200x1800).
+                    disabled_features: Some(WgpuFeatures::TEXTURE_BINDING_ARRAY),
+                    ..default()
+                }
+                .into(),
                 ..default()
             }),
-            ..default()
-        }).set(RenderPlugin {
-            render_creation: WgpuSettings {
-                // With texture arrays Bevy searches a list of reflection probes for
-                // every pixel. We only have the sky, and the single-map path draws
-                // the same picture about 3.5 ms a frame faster (M1 Pro, 3200x1800).
-                disabled_features: Some(WgpuFeatures::TEXTURE_BINDING_ARRAY),
-                ..default()
-            }
-            .into(),
-            ..default()
-        }))
-        .add_plugins(EguiPlugin::default())
-        .add_plugins(bevy::diagnostic::FrameTimeDiagnosticsPlugin::default())
-        .insert_resource(EguiGlobalSettings { auto_create_primary_context: false, ..default() })
-        .init_state::<AppState>()
-        .init_state::<ViewMode>()
-        .insert_resource(args)
-        .insert_resource(Content::load())
-        .insert_resource(ClearColor(Color::srgb(0.08, 0.08, 0.1)))
-        .add_plugins((
-            game_core::bridge::BridgePlugin,
-            game_core::input::InputPlugin,
-            game_core::camera::CameraPlugin,
-            game_render::Render2dPlugin,
-            game_render::Render3dPlugin,
-            game_ui::UiPlugin,
-            game_ui::MenuPlugin,
-            audio::AudioFxPlugin,
-            game_ui::TutorialPlugin,
-            cli::CliPlugin,
-        ))
-        .add_systems(PreStartup, spawn_ui_camera);
+    )
+    .add_plugins(EguiPlugin::default())
+    .add_plugins(bevy::diagnostic::FrameTimeDiagnosticsPlugin::default())
+    .insert_resource(EguiGlobalSettings { auto_create_primary_context: false, ..default() })
+    .init_state::<AppState>()
+    .init_state::<ViewMode>()
+    .insert_resource(args)
+    .insert_resource(Content::load())
+    .insert_resource(ClearColor(Color::srgb(0.08, 0.08, 0.1)))
+    .add_plugins((
+        game_session::SessionPlugin,
+        game_core::input::InputPlugin,
+        game_core::camera::CameraPlugin,
+        game_render::Render2dPlugin,
+        game_render::Render3dPlugin,
+        game_ui::HudPlugin,
+        game_ui::MenuPlugin,
+        audio::AudioFxPlugin,
+        game_ui::TutorialPlugin,
+        cli::CliPlugin,
+    ))
+    .add_systems(PreStartup, spawn_ui_camera);
     // Order matters: the script plugin appends its `launch:` flags to
     // `CliArgs`, and the recorder reads them.
     #[cfg(feature = "devtools")]

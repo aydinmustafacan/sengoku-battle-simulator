@@ -51,9 +51,6 @@ fn freeze(
     for (camera, finished) in &cameras {
         // Removing the source also stops the passes that draw and filter it, but
         // Bevy takes the finished map with it, so put that back.
-        commands
-            .entity(camera)
-            .remove::<(AtmosphereEnvironmentMapLight, GeneratedEnvironmentMapLight)>()
-            .insert(finished.clone());
+        commands.entity(camera).remove::<(AtmosphereEnvironmentMapLight, GeneratedEnvironmentMapLight)>().insert(finished.clone());
     }
 }

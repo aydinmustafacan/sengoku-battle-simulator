@@ -46,12 +46,7 @@ impl Battle {
             // Routing units count as half lost: they may still rally.
             army_alive[u.side as usize] += u.alive as f32 * if u.is_routing() { 0.5 } else { 1.0 };
         }
-        let routers: Vec<(u8, Vec2)> = self
-            .units
-            .iter()
-            .filter(|u| u.alive > 0 && u.is_routing())
-            .map(|u| (u.side, u.centroid))
-            .collect();
+        let routers: Vec<(u8, Vec2)> = self.units.iter().filter(|u| u.alive > 0 && u.is_routing()).map(|u| (u.side, u.centroid)).collect();
 
         for ui in 0..n {
             let u = &self.units[ui];
@@ -75,7 +70,13 @@ impl Battle {
             }
             let fl = flank[ui] as f32 / u.alive as f32;
             let rr = rear[ui] as f32 / u.alive as f32;
-            let flanked = if rr > 0.1 { 2 } else if fl > 0.15 { 1 } else { 0 };
+            let flanked = if rr > 0.1 {
+                2
+            } else if fl > 0.15 {
+                1
+            } else {
+                0
+            };
             if flanked == 2 {
                 mods.push(("Attacked from the rear", -20.0));
             } else if flanked == 1 {
@@ -92,10 +93,7 @@ impl Battle {
                 mods.push(("General killed", -15.0));
             }
             if !u.is_routing() {
-                let rcount = routers
-                    .iter()
-                    .filter(|(s, p)| *s as usize == side && p.distance(u.centroid) < 100.0)
-                    .count();
+                let rcount = routers.iter().filter(|(s, p)| *s as usize == side && p.distance(u.centroid) < 100.0).count();
                 if rcount > 0 {
                     mods.push(("Allies fleeing", -(rcount as f32 * 6.0).min(24.0)));
                 }
@@ -159,11 +157,8 @@ impl Battle {
                     } else {
                         let c = u.centroid;
                         let s = u.side;
-                        let safe = self
-                            .units
-                            .iter()
-                            .filter(|v| v.side != s && v.is_active())
-                            .all(|v| v.centroid.distance(c) - v.radius > 60.0);
+                        let safe =
+                            self.units.iter().filter(|v| v.side != s && v.is_active()).all(|v| v.centroid.distance(c) - v.radius > 60.0);
                         let u = &mut self.units[ui];
                         // Panic itself does not count against rallying.
                         if safe && u.rout_time > 8.0 && total + 12.0 > STEADY_THRESHOLD {

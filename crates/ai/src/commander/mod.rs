@@ -112,7 +112,8 @@ impl AiCommander {
                 self.line_facing = safe_norm(enemy_c - hill, self.line_facing);
                 for (id, cmd) in self.formation_orders(b, hill, self.line_facing) {
                     if let Command::Move { dest, facing, files, .. } = cmd {
-                        let _ = b.issue(self.side, Command::Deploy { unit: id, pos: dest, facing: facing.unwrap_or(self.line_facing), files });
+                        let _ =
+                            b.issue(self.side, Command::Deploy { unit: id, pos: dest, facing: facing.unwrap_or(self.line_facing), files });
                     }
                 }
                 self.note(format!("Deploy on high ground at ({:.0},{:.0})", hill.x, hill.y));
@@ -156,10 +157,7 @@ impl AiCommander {
     }
 
     fn own<'a>(&self, b: &'a Battle, role: Role) -> Vec<&'a Unit> {
-        b.units
-            .iter()
-            .filter(|u| u.side == self.side && u.is_active() && self.roles.get(&u.id) == Some(&role))
-            .collect()
+        b.units.iter().filter(|u| u.side == self.side && u.is_active() && self.roles.get(&u.id) == Some(&role)).collect()
     }
 
     fn power(b: &Battle, u: &Unit) -> f32 {

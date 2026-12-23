@@ -3,6 +3,7 @@
 //! The renderers own the camera *entities*; the resources here are the view
 //! parameters everyone else reads or steers (minimap clicks, `--follow`,
 //! input scripts, positional audio), so none of them depend on a renderer.
+use crate::session::*;
 use crate::state::*;
 use bevy::prelude::*;
 use sim_core::Vec2;
@@ -47,13 +48,13 @@ impl Plugin for CameraPlugin {
 }
 
 /// Start both views looking at the player's deployment zone.
-fn init_camera_focus(br: Res<BattleRes>, mut cam: ResMut<Cam2d>, mut rig: ResMut<CamRig>) {
-    let (a, b) = br.battle.map().deploy_zone(br.player);
-    let c = (a + b) * 0.5 + if br.player == 0 { Vec2::Y * 80.0 } else { -Vec2::Y * 80.0 };
+fn init_camera_focus(session: Res<BattleSession>, mut cam: ResMut<Cam2d>, mut rig: ResMut<CamRig>) {
+    let (a, b) = session.battle.map().deploy_zone(session.player);
+    let c = (a + b) * 0.5 + if session.player == 0 { Vec2::Y * 80.0 } else { -Vec2::Y * 80.0 };
     cam.center = c;
     cam.scale = 0.45;
     rig.focus = c;
-    rig.yaw = if br.player == 0 { 0.0 } else { std::f32::consts::PI };
+    rig.yaw = if session.player == 0 { 0.0 } else { std::f32::consts::PI };
     rig.pitch = 0.75;
     rig.dist = 220.0;
 }

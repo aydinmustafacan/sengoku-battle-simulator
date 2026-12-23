@@ -29,18 +29,26 @@ impl SideView {
         let mut enemies = Vec::new();
         for u in b.units.iter().filter(|u| u.side != side && u.alive > 0) {
             let vis = cheat || b.visible[side as usize][u.id as usize];
-            let pos = if vis { Some(u.centroid) } else { b.last_seen[side as usize][u.id as usize] };
-            let Some(pos) = pos else { continue };
+            // Out of sight, only what was last seen is known. (Destroyed units
+            // are dropped even if unseen, like the player's map markers.)
+            let (pos, seen) = if vis {
+                (u.centroid, Sighting { alive: u.alive, radius: u.radius, facing: u.facing, routing: u.is_routing() })
+            } else {
+                match (b.last_seen[side as usize][u.id as usize], b.last_sighting[side as usize][u.id as usize]) {
+                    (Some(pos), Some(seen)) => (pos, seen),
+                    _ => continue,
+                }
+            };
             let def = &b.defs.defs[u.def];
             enemies.push(Known {
                 id: u.id,
                 pos,
-                radius: u.radius,
-                facing: u.facing,
+                radius: seen.radius,
+                facing: seen.facing,
                 class: def.class,
-                alive: u.alive,
-                power: u.alive as f32 * def.power(),
-                routing: u.is_routing(),
+                alive: seen.alive,
+                power: seen.alive as f32 * def.power(),
+                routing: seen.routing,
                 in_melee: vis && u.in_melee,
                 braced: vis && u.braced,
                 can_brace: def.can_brace,
@@ -53,14 +61,10 @@ impl SideView {
         self.enemies.iter().filter(|e| !e.routing)
     }
     pub fn nearest_active(&self, p: Vec2, filter: impl Fn(&Known) -> bool) -> Option<&Known> {
-        self.active()
-            .filter(|e| filter(e))
-            .min_by(|a, b| a.pos.distance(p).partial_cmp(&b.pos.distance(p)).unwrap())
+        self.active().filter(|e| filter(e)).min_by(|a, b| a.pos.distance(p).partial_cmp(&b.pos.distance(p)).unwrap())
     }
     pub fn centre(&self) -> Option<Vec2> {
-        let (sum, w) = self
-            .active()
-            .fold((Vec2::ZERO, 0.0), |(s, w), e| (s + e.pos * e.alive as f32, w + e.alive as f32));
+        let (sum, w) = self.active().fold((Vec2::ZERO, 0.0), |(s, w), e| (s + e.pos * e.alive as f32, w + e.alive as f32));
         (w > 0.0).then(|| sum / w)
     }
 }
@@ -92,14 +96,25 @@ mod tests {
         hide_all(&mut b, 0);
         let enemy = b.units.iter().find(|u| u.side == 1).unwrap().id;
         let ghost = Vec2::new(123.0, 456.0);
+        let seen = Sighting { alive: 80, radius: 9.0, facing: Vec2::X, routing: false };
         b.last_seen[0][enemy as usize] = Some(ghost);
-        b.units[enemy as usize].in_melee = true;
+        b.last_sighting[0][enemy as usize] = Some(seen);
+        // Since then it has fought, lost men, turned and broken.
+        let u = &mut b.units[enemy as usize];
+        u.in_melee = true;
+        u.alive = 5;
+        u.radius = 2.0;
+        u.facing = -Vec2::Y;
+        u.morale_state = MoraleState::Routing;
         let v = SideView::new(&b, 0, false);
         assert_eq!(v.enemies.len(), 1);
         let k = &v.enemies[0];
         assert_eq!(k.pos, ghost);
         assert!(!k.visible);
-        // What can't be seen can't be known: no melee/brace info.
+        // What can't be seen can't be known: strength, facing and morale are
+        // as last seen, and there is no melee/brace info.
+        assert_eq!((k.alive, k.radius, k.facing, k.routing), (80, 9.0, Vec2::X, false));
+        assert_eq!(k.power, 80.0 * b.def_of(enemy).power());
         assert!(!k.in_melee && !k.braced);
     }
 

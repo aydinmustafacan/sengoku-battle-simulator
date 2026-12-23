@@ -1,0 +1,63 @@
+//! Starting battles, from the menu or the command line.
+use crate::Commanders;
+use ai::{compose_army, AiCommander, AiConfig, ArmyStyle, Difficulty};
+use bevy::prelude::Commands;
+use game_core::session::{BattleSession, Selection, SimClock};
+use game_core::state::Content;
+use rand::SeedableRng;
+use rand_chacha::ChaCha8Rng;
+use sim_core::*;
+
+pub struct StartArgs {
+    pub setup: BattleSetup,
+    pub title: String,
+    pub difficulty: Difficulty,
+    pub tutorial: bool,
+    pub fog: bool,
+    pub spectate: bool,
+}
+
+/// Sets up the resources of a battle; the caller switches to `AppState::Battle`.
+pub fn start_battle(commands: &mut Commands, content: &Content, a: StartArgs) {
+    let seed = a.setup.seed;
+    let mut battle = Battle::new(a.setup, content.defs.clone());
+    let mut commander = |side, seed| {
+        let mut ai = AiCommander::new(side, AiConfig { difficulty: a.difficulty, cheat_vision: false }, seed);
+        ai.deploy(&mut battle);
+        ai
+    };
+    let enemy = commander(1, seed);
+    let player = a.spectate.then(|| commander(0, seed + 17));
+    let mut session = BattleSession::new(battle, content.units_ron.clone(), a.title);
+    session.tutorial = a.tutorial;
+    session.fog_of_war = a.fog;
+    session.push_log("Deploy your army, then press Start Battle".into(), true);
+    insert(commands, session, Commanders::Live { enemy, player });
+}
+
+/// Replaces every per-battle resource, so nothing carries over from the last one.
+pub(crate) fn insert(commands: &mut Commands, session: BattleSession, commanders: Commanders) {
+    commands.insert_resource(SimClock::new(&session.battle));
+    commands.insert_resource(Selection::default());
+    commands.insert_resource(commanders);
+    commands.insert_resource(session);
+}
+
+pub fn quick_setup(content: &Content, map_stem: Option<&str>, seed: u64, budget: u32) -> BattleSetup {
+    let army = |salt: u64| compose_army(&content.defs, budget, ArmyStyle::Balanced, &mut ChaCha8Rng::seed_from_u64(seed ^ salt), 40);
+    let enemy = army(0xBEEF);
+    let mut mine = army(0xF00D);
+    mine.retain(|u| u != "hatamoto");
+    let map = map_stem.and_then(|s| content.map(s)).cloned().unwrap_or_else(|| content.maps[0].1.clone());
+    BattleSetup {
+        map,
+        armies: [
+            ArmySetup { name: "Your army".into(), color: [0.75, 0.12, 0.1], units: mine, no_general: false },
+            ArmySetup { name: "Enemy".into(), color: [0.12, 0.25, 0.75], units: enemy, no_general: false },
+        ],
+        seed,
+        weather: Weather::Clear,
+        time_of_day: TimeOfDay::Day,
+        time_limit_s: 2400.0,
+    }
+}

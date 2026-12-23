@@ -26,7 +26,14 @@ pub fn army(units: &[&str], general: bool) -> ArmySetup {
 
 /// A battle still in deployment.
 pub fn battle(map: MapDef, a: &[&str], b: &[&str], seed: u64) -> Battle {
-    let setup = BattleSetup { map, armies: [army(a, false), army(b, false)], seed, weather: Weather::Clear, time_of_day: TimeOfDay::Day, time_limit_s: 600.0 };
+    let setup = BattleSetup {
+        map,
+        armies: [army(a, false), army(b, false)],
+        seed,
+        weather: Weather::Clear,
+        time_of_day: TimeOfDay::Day,
+        time_limit_s: 600.0,
+    };
     Battle::new(setup, DefLibrary::builtin())
 }
 

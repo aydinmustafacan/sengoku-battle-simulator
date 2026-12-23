@@ -175,7 +175,7 @@ impl Battle {
                     self.soldiers[sid as usize].reload = reload;
                     continue;
                 }
-                let from = s.pos.extend(self.terrain.height_at(s.pos) + 1.5) ;
+                let from = s.pos.extend(self.terrain.height_at(s.pos) + 1.5);
                 let tdef_h = self.defs.defs[self.units[ts.unit as usize].def].body_height();
                 let flight = dist / m.speed;
                 let lead = ts.vel * flight * 0.8;

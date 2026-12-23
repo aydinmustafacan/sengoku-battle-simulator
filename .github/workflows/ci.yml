@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Debug info for Bevy fills the runner's disk.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  # Pinned so that a new release's lints or style can't break the build.
+  RUST_VERSION: 1.100.1
+  BEVY_LINUX_DEPS: libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install $RUST_VERSION --profile minimal --component rustfmt && rustup default $RUST_VERSION
+      - run: cargo fmt --all -- --check
+
+  clippy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install $RUST_VERSION --profile minimal --component clippy && rustup default $RUST_VERSION
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $BEVY_LINUX_DEPS
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Ship build (no dev tools)
+        run: cargo clippy --locked -p game --no-default-features -- -D warnings
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install $RUST_VERSION --profile minimal && rustup default $RUST_VERSION
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $BEVY_LINUX_DEPS
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked --workspace
+      - name: The renderers must not depend on the AI
+        run: "! cargo tree --locked -p game_render -e normal --prefix none | grep -E '^(ai|game_session) '"

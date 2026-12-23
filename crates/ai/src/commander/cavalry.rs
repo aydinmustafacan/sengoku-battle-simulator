@@ -1,9 +1,9 @@
 //! Cavalry: wait on the wings, ride round to the rear, charge, withdraw and repeat.
 //! Horse archers skirmish and turn into light cavalry when out of arrows.
+use super::AiCommander;
 use crate::config::Difficulty;
 use crate::plan::Role;
 use crate::view::SideView;
-use super::AiCommander;
 use sim_core::math::{right_of, safe_norm};
 use sim_core::*;
 
@@ -57,9 +57,7 @@ impl AiCommander {
                         None => CavState::Wait,
                         Some(te) => {
                             let rear = te.pos - te.facing * (te.radius + 45.0);
-                            if u.centroid.distance(waypoint) < 25.0 || u.centroid.distance(rear) < 40.0 {
-                                CavState::Charge { target, since: b.tick }
-                            } else if u.in_melee {
+                            if u.centroid.distance(waypoint) < 25.0 || u.centroid.distance(rear) < 40.0 || u.in_melee {
                                 CavState::Charge { target, since: b.tick }
                             } else {
                                 CavState::Flank { target, waypoint: b.terrain.nearest_passable(rear + right * flank_side * 20.0) }
@@ -74,13 +72,25 @@ impl AiCommander {
                         None => CavState::Wait,
                         Some(te) if te.routing => {
                             // Chase the routers for a short while, then come back.
-                            if b.tick.saturating_sub(since) > 20 * 30 { CavState::Withdraw { until: b.tick + 20 * 10 } } else { CavState::Charge { target, since } }
+                            if b.tick.saturating_sub(since) > 20 * 30 {
+                                CavState::Withdraw { until: b.tick + 20 * 10 }
+                            } else {
+                                CavState::Charge { target, since }
+                            }
                         }
-                        Some(te) if !simple && te.braced && !te.in_melee && te.pos.distance(u.centroid) < 60.0 && safe_norm(u.centroid - te.pos, te.facing).dot(te.facing) > 0.3 => {
+                        Some(te)
+                            if !simple
+                                && te.braced
+                                && !te.in_melee
+                                && te.pos.distance(u.centroid) < 60.0
+                                && safe_norm(u.centroid - te.pos, te.facing).dot(te.facing) > 0.3 =>
+                        {
                             // Never charge a braced spear wall head-on.
                             CavState::Withdraw { until: b.tick + 20 * 8 }
                         }
-                        _ if fighting_long && (u.fatigue > 0.5 || u.morale_state == MoraleState::Wavering) => CavState::Withdraw { until: b.tick + 20 * 15 },
+                        _ if fighting_long && (u.fatigue > 0.5 || u.morale_state == MoraleState::Wavering) => {
+                            CavState::Withdraw { until: b.tick + 20 * 15 }
+                        }
                         _ if fighting_long && !simple => CavState::Withdraw { until: b.tick + 20 * 6 }, // cycle charge
                         _ => CavState::Charge { target, since },
                     }
@@ -97,14 +107,15 @@ impl AiCommander {
                 self.cav.insert(u.id, next);
             }
             match next {
-                CavState::Wait => out.push((u.id, Command::Move { unit: u.id, dest: wait_pos, facing: Some(facing), files: None, run: false })),
-                CavState::Flank { waypoint, .. } => out.push((u.id, Command::Move { unit: u.id, dest: waypoint, facing: None, files: None, run: true })),
+                CavState::Wait => {
+                    out.push((u.id, Command::Move { unit: u.id, dest: wait_pos, facing: Some(facing), files: None, run: false }))
+                }
+                CavState::Flank { waypoint, .. } => {
+                    out.push((u.id, Command::Move { unit: u.id, dest: waypoint, facing: None, files: None, run: true }))
+                }
                 CavState::Charge { target, .. } => out.push((u.id, Command::Attack { unit: u.id, target, run: true })),
                 CavState::Withdraw { .. } => {
-                    let away = view
-                        .nearest_active(u.centroid, |_| true)
-                        .map(|e| safe_norm(u.centroid - e.pos, -facing))
-                        .unwrap_or(-facing);
+                    let away = view.nearest_active(u.centroid, |_| true).map(|e| safe_norm(u.centroid - e.pos, -facing)).unwrap_or(-facing);
                     let dest = Self::inside(b, u.centroid + away * 70.0, 40.0);
                     if !matches!(u.order, Order::Move { .. }) || u.centroid.distance(dest) > 60.0 {
                         out.push((u.id, Command::Move { unit: u.id, dest, facing: Some(facing), files: None, run: true }));
@@ -157,7 +168,12 @@ impl AiCommander {
             }
             if ammo == 0 {
                 // Becomes light cavalry: chase routers or wait on the flank.
-                if let Some(r) = view.enemies.iter().filter(|e| e.routing && e.visible).min_by(|a, c| a.pos.distance(u.centroid).partial_cmp(&c.pos.distance(u.centroid)).unwrap()) {
+                if let Some(r) = view
+                    .enemies
+                    .iter()
+                    .filter(|e| e.routing && e.visible)
+                    .min_by(|a, c| a.pos.distance(u.centroid).partial_cmp(&c.pos.distance(u.centroid)).unwrap())
+                {
                     out.push((u.id, Command::Attack { unit: u.id, target: r.id, run: true }));
                 }
                 continue;

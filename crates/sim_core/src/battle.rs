@@ -55,6 +55,15 @@ pub struct BattleResult {
     pub units: Vec<UnitResult>,
 }
 
+/// A unit as one side last saw it, so that nothing newer leaks through fog of war.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sighting {
+    pub alive: u32,
+    pub radius: f32,
+    pub facing: Vec2,
+    pub routing: bool,
+}
+
 pub struct Battle {
     pub tick: u64,
     pub phase: Phase,
@@ -68,9 +77,15 @@ pub struct Battle {
     pub(crate) grid: SpatialGrid,
     /// visible[side][unit]: whether `side` currently sees `unit`.
     pub visible: [Vec<bool>; 2],
+    /// Where `side` last saw each unit.
     pub last_seen: [Vec<Option<Vec2>>; 2],
+    /// What each unit looked like at that moment. Kept beside `last_seen`
+    /// (not in it) because the frozen `ai_baseline` reads that field.
+    pub last_sighting: [Vec<Option<Sighting>>; 2],
     pub(crate) general_dead: [bool; 2],
     pub log: Vec<LoggedCommand>,
+    /// Unit-stat reloads made during this battle (replays need them).
+    pub stat_reloads: Vec<StatReload>,
     pending: Vec<(u8, Command)>,
     pub events: Vec<BattleEvent>,
     pub result: Option<BattleResult>,
@@ -92,8 +107,10 @@ impl Battle {
             grid,
             visible: [Vec::new(), Vec::new()],
             last_seen: [Vec::new(), Vec::new()],
+            last_sighting: [Vec::new(), Vec::new()],
             general_dead: [false; 2],
             log: Vec::new(),
+            stat_reloads: Vec::new(),
             pending: Vec::new(),
             events: Vec::new(),
             result: None,
@@ -101,10 +118,7 @@ impl Battle {
         };
         for side in 0..2u8 {
             let mut ids: Vec<String> = b.setup.armies[side as usize].units.clone();
-            if !b.setup.armies[side as usize].no_general
-                && !ids.iter().any(|i| i == "hatamoto")
-                && b.defs.get("hatamoto").is_some()
-            {
+            if !b.setup.armies[side as usize].no_general && !ids.iter().any(|i| i == "hatamoto") && b.defs.get("hatamoto").is_some() {
                 ids.push("hatamoto".into());
             }
             for id in ids {
@@ -116,6 +130,7 @@ impl Battle {
         let n = b.units.len();
         b.visible = [vec![false; n], vec![false; n]];
         b.last_seen = [vec![None; n], vec![None; n]];
+        b.last_sighting = [vec![None; n], vec![None; n]];
         for side in 0..2u8 {
             b.default_deployment(side);
         }
@@ -138,11 +153,7 @@ impl Battle {
     fn spawn_unit(&mut self, side: u8, def_idx: usize) {
         let def = self.defs.defs[def_idx].clone();
         let id = self.units.len() as UnitId;
-        let same = self
-            .units
-            .iter()
-            .filter(|u| u.side == side && u.def == def_idx)
-            .count();
+        let same = self.units.iter().filter(|u| u.side == side && u.def == def_idx).count();
         let numeral = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
         let name = if def.class == crate::defs::UnitClass::General {
             def.name.clone()
@@ -260,8 +271,7 @@ impl Battle {
             u.files as f32 * b.defs.defs[u.def].spacing_x
         };
         let place_row = |b: &mut Battle, ids: &[UnitId], y: f32, cx: f32| -> (f32, f32) {
-            let total: f32 = ids.iter().map(|&i| width_of(b, i)).sum::<f32>()
-                + gap * ids.len().saturating_sub(1) as f32;
+            let total: f32 = ids.iter().map(|&i| width_of(b, i)).sum::<f32>() + gap * ids.len().saturating_sub(1) as f32;
             let mut x = cx - total * 0.5;
             for &id in ids {
                 let w = width_of(b, id);
@@ -385,6 +395,15 @@ impl Battle {
         Ok(())
     }
 
+    /// Replace unit stats mid-battle (hot reload) and log it, so that a replay
+    /// makes the same change at the same point. Returns the types updated.
+    pub fn reload_stats(&mut self, units_ron: &str) -> Result<usize, String> {
+        let lib = DefLibrary::from_ron(units_ron)?;
+        let n = self.defs.hot_reload_from(&lib);
+        self.stat_reloads.push(StatReload { tick: self.tick, after_commands: self.log.len(), units_ron: units_ron.to_string() });
+        Ok(n)
+    }
+
     fn apply_command(&mut self, side: u8, cmd: Command) {
         let Some(uid) = cmd.unit() else { return };
         let ui = uid as usize;
@@ -398,9 +417,7 @@ impl Battle {
                 if let Some(f) = files {
                     u.files = f.clamp(1, u.alive.max(1));
                 }
-                let facing = facing
-                    .map(|f| safe_norm(f, u.facing))
-                    .unwrap_or_else(|| safe_norm(dest - u.centroid, u.facing));
+                let facing = facing.map(|f| safe_norm(f, u.facing)).unwrap_or_else(|| safe_norm(dest - u.centroid, u.facing));
                 u.order = Order::Move { dest, facing, run };
                 u.run = run;
                 u.engage = false;
@@ -497,12 +514,7 @@ impl Battle {
     /// Keeps slots dense after casualties so rear ranks step forward.
     pub(crate) fn compact_slots(&mut self) {
         for u in &self.units {
-            let mut alive: Vec<SoldierId> = u
-                .soldiers
-                .iter()
-                .copied()
-                .filter(|&s| self.soldiers[s as usize].alive())
-                .collect();
+            let mut alive: Vec<SoldierId> = u.soldiers.iter().copied().filter(|&s| self.soldiers[s as usize].alive()).collect();
             alive.sort_by_key(|&s| (self.soldiers[s as usize].slot, s));
             for (k, s) in alive.into_iter().enumerate() {
                 self.soldiers[s as usize].slot = k as u32;
@@ -512,13 +524,7 @@ impl Battle {
 
     pub(crate) fn rebuild_grid(&mut self) {
         let soldiers = &self.soldiers;
-        self.grid.rebuild(
-            soldiers
-                .iter()
-                .enumerate()
-                .filter(|(_, s)| s.alive())
-                .map(|(i, s)| (i as u32, s.pos)),
-        );
+        self.grid.rebuild(soldiers.iter().enumerate().filter(|(_, s)| s.alive()).map(|(i, s)| (i as u32, s.pos)));
     }
 
     pub(crate) fn update_unit_caches(&mut self) {
@@ -665,15 +671,7 @@ impl Battle {
                 state: u.morale_state,
             })
             .collect();
-        self.result = Some(BattleResult {
-            winner,
-            reason,
-            duration_s: self.time_s(),
-            initial,
-            dead,
-            escaped,
-            units,
-        });
+        self.result = Some(BattleResult { winner, reason, duration_s: self.time_s(), initial, dead, escaped, units });
         self.phase = Phase::Ended;
         self.events.push(BattleEvent::BattleEnded { winner });
     }
@@ -698,11 +696,7 @@ impl Battle {
 
     /// Strength (sum of soldier power) per side of units still fighting.
     pub fn side_strength(&self, side: u8) -> f32 {
-        self.units
-            .iter()
-            .filter(|u| u.side == side && u.is_active())
-            .map(|u| u.alive as f32 * self.defs.defs[u.def].power())
-            .sum()
+        self.units.iter().filter(|u| u.side == side && u.is_active()).map(|u| u.alive as f32 * self.defs.defs[u.def].power()).sum()
     }
 
     pub fn general_unit(&self, side: u8) -> Option<&Unit> {
@@ -718,5 +712,4 @@ impl Battle {
             .map(|v| (v.centroid.distance(u.centroid) - v.radius - u.radius).max(0.0))
             .fold(f32::MAX, f32::min)
     }
-
 }

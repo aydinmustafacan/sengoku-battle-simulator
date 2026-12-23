@@ -1,5 +1,5 @@
 //! Line of sight and fog of war, per side.
-use crate::battle::Battle;
+use crate::battle::{Battle, Sighting};
 use crate::terrain::TerrainKind;
 
 pub const FOREST_SPOT_RANGE: f32 = 60.0;
@@ -45,7 +45,10 @@ impl Battle {
             }
             for (i, v) in vis.iter().enumerate() {
                 if *v {
-                    self.last_seen[side as usize][i] = Some(self.units[i].centroid);
+                    let u = &self.units[i];
+                    self.last_seen[side as usize][i] = Some(u.centroid);
+                    self.last_sighting[side as usize][i] =
+                        Some(Sighting { alive: u.alive, radius: u.radius, facing: u.facing, routing: u.is_routing() });
                 }
             }
             self.visible[side as usize] = vis;

@@ -134,8 +134,18 @@ pub fn play_traced(setup: BattleSetup, defs: DefLibrary, south: Spec, north: Spe
             for u in b.units.iter().filter(|u| u.alive > 0) {
                 println!(
                     "  s{} {:<22} {:>3}/{:<3} {:<9} mor {:>5.1} fat {:.2} melee {:<5} vis-by-enemy {:<5} ({:>4.0},{:>4.0}) {:?}",
-                    u.side, u.name, u.alive, u.initial, u.morale_state.label(), u.morale, u.fatigue, u.in_melee,
-                    b.visible[1 - u.side as usize][u.id as usize], u.centroid.x, u.centroid.y, u.order
+                    u.side,
+                    u.name,
+                    u.alive,
+                    u.initial,
+                    u.morale_state.label(),
+                    u.morale,
+                    u.fatigue,
+                    u.in_melee,
+                    b.visible[1 - u.side as usize][u.id as usize],
+                    u.centroid.x,
+                    u.centroid.y,
+                    u.order
                 );
             }
         }
@@ -162,7 +172,8 @@ pub fn play_traced(setup: BattleSetup, defs: DefLibrary, south: Spec, north: Spe
     let r = b.result.clone().unwrap();
     let mut stats: [SideStats; 2] = Default::default();
     for s in 0..2 {
-        let (lost, total) = b.units.iter().filter(|u| u.side as usize == s).fold((0, 0), |(l, t), u| (l + u.initial - u.alive, t + u.initial));
+        let (lost, total) =
+            b.units.iter().filter(|u| u.side as usize == s).fold((0, 0), |(l, t), u| (l + u.initial - u.alive, t + u.initial));
         stats[s] = SideStats {
             forest_time: forest[s] as f32 / samples[s].max(1) as f32,
             losses: lost as f32 / total.max(1) as f32,
@@ -188,7 +199,6 @@ pub struct Summary {
 }
 
 /// Plays every seed twice (sides swapped). Index 0 of the arrays is A.
-#[allow(clippy::too_many_arguments)]
 pub fn duel(
     maps: &[(String, MapDef)],
     defs: &DefLibrary,
@@ -280,7 +290,8 @@ pub fn duel(
             }
         };
         scores.push(sc);
-        let key = r.stats[a_side as usize].plans.iter().filter(|p| p.as_str() != "Advance in line").cloned().collect::<Vec<_>>().join(" > ");
+        let key =
+            r.stats[a_side as usize].plans.iter().filter(|p| p.as_str() != "Advance in line").cloned().collect::<Vec<_>>().join(" > ");
         let key = if key.is_empty() { "Advance in line only".to_string() } else { key };
         let e = s.by_plan.entry(key).or_default();
         e.0 += sc;

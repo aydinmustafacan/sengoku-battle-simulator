@@ -91,7 +91,11 @@ impl Gait {
 
     /// Metres covered by one full stride (both legs).
     fn cycle(&self, mounted: bool) -> f32 {
-        if mounted { 1.8 + 0.45 * self.speed } else { 0.9 + 0.45 * self.speed }
+        if mounted {
+            1.8 + 0.45 * self.speed
+        } else {
+            0.9 + 0.45 * self.speed
+        }
     }
 
     /// Leg swing as a share of the shader's maximum (0.9 rad).
@@ -142,11 +146,7 @@ impl Fall {
         let time = if mounted { 0.95 } else { 0.7 } + 0.3 * hash01(idx, 9);
         let progress = (age / time).clamp(0.0, 1.0);
         // Speeds up like anything falling, lands at three quarters, bounces once.
-        let tilt = if progress < 0.75 {
-            (progress / 0.75).powi(2)
-        } else {
-            1.0 - 0.05 * ((progress - 0.75) * 4.0 * PI).sin()
-        };
+        let tilt = if progress < 0.75 { (progress / 0.75).powi(2) } else { 1.0 - 0.05 * ((progress - 0.75) * 4.0 * PI).sin() };
         Fall { progress, tilt, mounted, backwards: hash01(idx, 10) < 0.6, twist: (hash01(idx, 11) - 0.5) * 2.4 }
     }
 
@@ -165,7 +165,14 @@ impl Fall {
     /// Lifts the model, whose origin is at the feet, to lie on the ground
     /// rather than halfway in it.
     pub fn lift(&self) -> f32 {
-        self.tilt * if self.mounted { 0.3 } else if self.backwards { 0.19 } else { 0.15 }
+        self.tilt
+            * if self.mounted {
+                0.3
+            } else if self.backwards {
+                0.19
+            } else {
+                0.15
+            }
     }
 
     pub fn tilt(&self) -> f32 {

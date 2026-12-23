@@ -16,9 +16,9 @@ mod army;
 mod commander;
 pub mod config;
 pub mod plan;
-pub mod view;
 #[cfg(test)]
 mod test_util;
+pub mod view;
 
 pub use army::{army_cost, compose_army, ArmyStyle};
 pub use commander::AiCommander;

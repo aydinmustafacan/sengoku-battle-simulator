@@ -16,13 +16,14 @@
 //! It can run together with `--input-script`: the recording then captures
 //! the script's synthetic input (used to test that recordings replay exactly).
 use crate::script::{frame_limiter, parse_key, ron_options, Btn, RawFrame, FRAME_DT};
-use game_core::state::*;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input::mouse::{MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel};
 use bevy::input::{ButtonState, InputSystems};
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::{CursorMoved, PrimaryWindow};
+use game_core::session::*;
+use game_core::state::*;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -85,7 +86,6 @@ impl Plugin for RecordPlugin {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn record_input(
     mut rec: ResMut<Recorder>,
     time: Res<Time<Real>>,
@@ -155,7 +155,8 @@ fn record_input(
     if motion != Vec2::ZERO {
         f.motion = Some((round(motion.x), round(motion.y)));
     }
-    let empty = f.cursor.is_none() && f.motion.is_none() && f.buttons.is_empty() && f.keys.is_empty() && f.wheel.is_none() && f.wheel_px.is_none();
+    let empty =
+        f.cursor.is_none() && f.motion.is_none() && f.buttons.is_empty() && f.keys.is_empty() && f.wheel.is_none() && f.wheel_px.is_none();
     if !empty {
         let frame = rec.frame;
         rec.wait_until(frame);
@@ -197,7 +198,8 @@ impl Recorder {
             out += &format!("// Keys not recorded (no script name): {}\n", self.skipped_keys.join(", "));
         }
         out += "(\n";
-        out += &format!("    name: \"recording {}\",\n", self.path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default());
+        out +=
+            &format!("    name: \"recording {}\",\n", self.path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default());
         out += &format!("    launch: [{launch}],\n");
         out += &format!("    window: {window},\n");
         out += "    immediate: true,\n    realtime: true,\n    steps: [\n";
@@ -222,7 +224,7 @@ fn finish_recording(
     mut rec: ResMut<Recorder>,
     mut exit: MessageReader<AppExit>,
     state: Res<State<AppState>>,
-    br: Option<Res<BattleRes>>,
+    session: Option<Res<BattleSession>>,
 ) {
     if rec.finished || exit.read().next().is_none() {
         return;
@@ -237,9 +239,9 @@ fn finish_recording(
         AppState::Results => "Results",
     };
     let mut tail = vec![format!("ExpectNow(Screen({screen})),")];
-    if let Some(br) = br {
-        tail.push(format!("ExpectNow(BattleTick({})),", br.battle.tick));
-        tail.push(format!("ExpectNow(BattleHash(\"{:016x}\")),", br.battle.state_hash()));
+    if let Some(session) = session {
+        tail.push(format!("ExpectNow(BattleTick({})),", session.battle.tick));
+        tail.push(format!("ExpectNow(BattleHash(\"{:016x}\")),", session.battle.state_hash()));
     }
     rec.write(&tail);
     println!("[record] wrote {} ({} frames, {} steps)", rec.path.display(), rec.frame, rec.steps.len() + tail.len());
