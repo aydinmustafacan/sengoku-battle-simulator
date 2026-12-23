@@ -3,6 +3,7 @@
 //! with the `devtools` feature.
 pub mod record;
 pub mod script;
+mod validate;
 
 pub use record::RecordPlugin;
 pub use script::ScriptPlugin;

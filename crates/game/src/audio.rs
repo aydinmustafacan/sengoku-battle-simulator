@@ -4,6 +4,7 @@
 //! the camera focus.
 use bevy::audio::{AudioSource, PlaybackMode, Volume};
 use bevy::prelude::*;
+use game_core::args::CliArgs;
 use game_core::camera::Cam2d;
 use game_core::camera::CamRig;
 use game_core::session::*;
@@ -35,7 +36,6 @@ struct AudioState {
     drum_timer: f32,
     last_phase: Phase,
     rng: ChaCha8Rng,
-    pub muted: bool,
 }
 
 #[derive(Component)]
@@ -49,10 +49,15 @@ impl Plugin for AudioFxPlugin {
                 drum_timer: 0.0,
                 last_phase: Phase::Deployment,
                 rng: ChaCha8Rng::seed_from_u64(5),
-                muted: std::env::args().any(|a| a == "--mute"),
             })
             .add_systems(OnEnter(AppState::Battle), |mut s: ResMut<AudioState>| s.last_phase = Phase::Deployment)
-            .add_systems(Update, play_battle_sounds.after(game_core::session::SimSet).run_if(in_state(AppState::Battle)));
+            .add_systems(
+                Update,
+                play_battle_sounds
+                    .after(game_core::session::SimSet)
+                    .run_if(in_state(AppState::Battle))
+                    .run_if(|cli: Res<CliArgs>| !cli.has("--mute")),
+            );
     }
 }
 
@@ -228,9 +233,6 @@ fn play_battle_sounds(
     playing: Query<(), With<Sfx>>,
 ) {
     let Some(sounds) = sounds else { return };
-    if st.muted {
-        return;
-    }
     let dt = time.delta_secs();
     for c in st.cooldowns.iter_mut() {
         *c -= dt;

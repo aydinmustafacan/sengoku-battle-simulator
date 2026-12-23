@@ -43,7 +43,7 @@
         Log("--- deployment through the HUD"),
         WaitUntil(Screen(Battle), 5),
         Wait(0.5),
-        Expect(Phase(Deployment)),
+        Require(Phase(Deployment)),
         Expect(UiVisible("Start Battle")),
         ClickUi("Yari Samurai I"),
         Expect(Selected(Own(0))),
@@ -99,6 +99,8 @@
         WaitUntil(Screen(Results), 5),
 
         Log("--- results, replay, back to menu"),
+        Require(Screen(Results)),
+        Expect(Winner(Enemy)),
         Screenshot("results.png"),
         ClickUi("Save replay"),
         Expect(UiVisible("Watch replay")),

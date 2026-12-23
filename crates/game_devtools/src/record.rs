@@ -66,6 +66,12 @@ impl Plugin for RecordPlugin {
             }
             launch.push(a.clone());
         }
+        // The recording must load again, so don't start one that can't.
+        let problems = game_core::args::flag_problems(&launch);
+        if !problems.is_empty() {
+            eprintln!("[record] {}", problems.join("; "));
+            std::process::exit(2);
+        }
         println!("[record] recording input to {}", path.display());
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(FRAME_DT)))
             .insert_resource(Recorder {
