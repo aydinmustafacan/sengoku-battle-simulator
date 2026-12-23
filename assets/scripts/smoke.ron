@@ -97,10 +97,10 @@
         Scroll(-2),
 
         Log("--- battle: attack an enemy you can see"),
-        Key("+"), Key("+"), Key("+"),
+        Repeat(3, [Key("+")]),
         Expect(Speed(8)),
         WaitUntil(Exists(SeenEnemy), 60),
-        Key("-"), Key("-"), Key("-"),
+        Repeat(3, [Key("-")]),
         Focus(At(SeenEnemy)),
         Key("2"),
         Expect(SelectionCount(1)),

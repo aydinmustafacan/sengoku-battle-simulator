@@ -14,6 +14,8 @@ pub struct UiTarget {
     pub enabled: bool,
     /// For toggles (selectable labels, checkboxes): the state after this frame.
     pub selected: Option<bool>,
+    /// It matters where on the widget the player clicks (minimap, sliders).
+    pub positional: bool,
 }
 
 #[derive(Clone, Default)]
@@ -38,7 +40,8 @@ fn track_state(resp: &Response, label: &str, selected: Option<bool>) {
     }
     let ctx = &resp.ctx;
     let pass = ctx.cumulative_pass_nr();
-    let target = UiTarget { label: label.trim().to_string(), rect, enabled: resp.enabled(), selected };
+    let target =
+        UiTarget { label: label.trim().to_string(), rect, enabled: resp.enabled(), selected, positional: resp.sense.senses_drag() };
     ctx.data_mut(|d| {
         let t = d.get_temp_mut_or_default::<Targets>(key());
         if t.pass != pass {

@@ -37,7 +37,7 @@ fn step_sim(
     }
     clock.acc += time.delta_secs() * clock.speed;
     let mut steps = 0;
-    while clock.acc >= DT && steps < 16 {
+    while clock.acc >= DT && steps < MAX_TICKS_PER_FRAME {
         clock.acc -= DT;
         steps += 1;
         if !commanders.give_orders(&mut session.battle) {

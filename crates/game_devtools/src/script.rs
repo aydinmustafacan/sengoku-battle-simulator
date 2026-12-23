@@ -38,7 +38,7 @@ use game_core::session::*;
 use game_core::state::*;
 use game_ui::uitarget::{self, UiTarget};
 use serde::{Deserialize, Serialize};
-use sim_core::{MoraleState, Order, Phase, UnitId};
+use sim_core::{MoraleState, Order, Phase, UnitId, DT};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -81,6 +81,8 @@ pub enum Point {
     Rel(UnitRef, f32, f32),
     /// The centre of a UI widget, by label.
     Ui(String),
+    /// A place on a UI widget, as fractions of its size (0, 0 = top left).
+    UiAt(String, f32, f32),
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -235,6 +237,16 @@ pub enum Step {
     /// Wait until the condition holds, failing after the timeout.
     WaitUntil(Cond, f32),
     ClearErrors,
+    /// Set the game speed directly (not player input), beyond the HUD's limits
+    /// if need be. Doesn't pause or unpause.
+    SetSpeed(f32),
+    /// Simulate exactly this many ticks (20 per game second) as fast as
+    /// possible, whatever the speed. Fails if the battle isn't running or ends.
+    RunTicks(u32),
+    /// Do the steps this many times.
+    Repeat(u32, Vec<Step>),
+    /// Do the steps of another file, `(steps: [...])`, found relative to this one.
+    Include(String),
     /// Print both armies (index, name, position, facing, files, order).
     DumpUnits,
     /// Print every UI widget drawn last frame.
@@ -293,8 +305,8 @@ pub fn ron_options() -> ron::Options {
 pub struct ScriptRunner {
     script: Script,
     path: String,
-    /// Source line of each step.
-    step_lines: Vec<usize>,
+    /// Where each step stands in the source, as `file:line`.
+    places: Vec<String>,
     /// The latest `Log` heading.
     section: String,
     out_dir: PathBuf,
@@ -311,6 +323,8 @@ pub struct ScriptRunner {
     /// frame at which the cursor was moved onto it.
     ui_last: Option<bevy_egui::egui::Rect>,
     click_at: Option<u32>,
+    /// `RunTicks`: the tick to reach, and the speed to restore.
+    run_ticks: Option<(u64, f32)>,
     started: Option<f32>,
     passed: u32,
     failed: u32,
@@ -321,9 +335,8 @@ pub struct ScriptRunner {
 
 impl ScriptRunner {
     /// `file:line` of the current step.
-    fn place(&self) -> String {
-        let file = Path::new(&self.path).file_name().unwrap_or_default().to_string_lossy();
-        format!("{file}:{}", self.step_lines.get(self.idx).copied().unwrap_or(0))
+    fn place(&self) -> &str {
+        self.places.get(self.idx).map_or("end", String::as_str)
     }
 }
 
@@ -338,9 +351,8 @@ impl Plugin for ScriptPlugin {
         let args: Vec<String> = std::env::args().collect();
         let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
         let Some(path) = get("--input-script") else { return };
-        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read input script {path}: {e}"));
-        let Loaded { script, lines: step_lines } =
-            crate::validate::load(&path, &text, app.world().resource::<Content>()).unwrap_or_else(|problems| {
+        let Loaded { script, places } =
+            crate::validate::load(Path::new(&path), app.world().resource::<Content>()).unwrap_or_else(|problems| {
                 for p in problems {
                     println!("[script] FAIL {p}");
                 }
@@ -387,7 +399,7 @@ impl Plugin for ScriptPlugin {
             .insert_resource(ScriptRunner {
                 script,
                 path,
-                step_lines,
+                places,
                 section: String::new(),
                 out_dir,
                 report,
@@ -400,6 +412,7 @@ impl Plugin for ScriptPlugin {
                 drag_at_end: false,
                 ui_last: None,
                 click_at: None,
+                run_ticks: None,
                 started: None,
                 passed: 0,
                 failed: 0,
@@ -433,7 +446,7 @@ struct Io<'w, 's> {
     cursor: ResMut<'w, ScriptCursor>,
     session: Option<ResMut<'w, BattleSession>>,
     selection: Option<Res<'w, Selection>>,
-    clock: Option<Res<'w, SimClock>>,
+    clock: Option<ResMut<'w, SimClock>>,
     cam2: Option<ResMut<'w, Cam2d>>,
     rig: Option<ResMut<'w, CamRig>>,
     egui_wants: Option<Res<'w, bevy_egui::input::EguiWantsInput>>,
@@ -537,7 +550,7 @@ impl Io<'_, '_> {
                 let u = &b.units[self.unit(r)? as usize];
                 Ok(u.anchor + sim_core::math::local_to_world(Vec2::new(*dx, *dy), u.facing))
             }
-            Point::Screen(..) | Point::ScreenFrac(..) | Point::Ui(_) => Err(format!("{p:?} is not a battlefield point")),
+            Point::Screen(..) | Point::ScreenFrac(..) | Point::Ui(_) | Point::UiAt(..) => Err(format!("{p:?} is not a battlefield point")),
         }
     }
 
@@ -550,6 +563,10 @@ impl Io<'_, '_> {
             Point::Ui(label) => {
                 let c = self.ui_target(label)?.rect.center();
                 Vec2::new(c.x, c.y)
+            }
+            Point::UiAt(label, fx, fy) => {
+                let r = self.ui_target(label)?.rect;
+                Vec2::new(r.min.x + fx * r.width(), r.min.y + fy * r.height())
             }
             _ => {
                 let w = self.world(p)?;
@@ -981,7 +998,8 @@ fn drive_script(mut run: ResMut<ScriptRunner>, mut io: Io) {
         }
         return;
     }
-    if !run.script.immediate {
+    // Only until it has started: the battle may end while the script runs.
+    if !run.script.immediate && run.started.is_none_or(|s| s < 0.5) {
         // Start once the battle (or the menu) is on screen and has settled.
         let ready = if run.wait_for_battle {
             io.session.is_some() && !io.cams.is_empty() && *io.app_state.get() == AppState::Battle
@@ -1015,6 +1033,7 @@ fn drive_script(mut run: ResMut<ScriptRunner>, mut io: Io) {
                 run.drag_at_end = false;
                 run.ui_last = None;
                 run.click_at = None;
+                run.run_ticks = None;
                 if matches!(flow, Flow::NextFrame) {
                     return;
                 }
@@ -1142,7 +1161,7 @@ fn exec(run: &mut ScriptRunner, io: &mut Io, step: &Step, dt: f32) -> Flow {
             // and has not moved since last frame (new windows are disabled on
             // their first frame, resized windows move their buttons).
             let Some(at) = run.click_at else {
-                if let Point::Ui(label) = &p {
+                if let Point::Ui(label) | Point::UiAt(label, ..) = &p {
                     let t = io.ui_target(label);
                     let ready = match &t {
                         Ok(t) => {
@@ -1308,6 +1327,15 @@ fn exec(run: &mut ScriptRunner, io: &mut Io, step: &Step, dt: f32) -> Flow {
             }
             Flow::Next
         }
+        Step::SetSpeed(v) => {
+            match io.clock.as_mut() {
+                Some(clock) => clock.speed = *v,
+                None => record(run, io, false, "SetSpeed: no battle running".into()),
+            }
+            Flow::Next
+        }
+        Step::RunTicks(n) => run_ticks(run, io, *n),
+        Step::Repeat(..) | Step::Include(_) => unreachable!("expanded when the script is loaded"),
         Step::DumpUnits => {
             for l in io.dump_units() {
                 note(run, l);
@@ -1367,6 +1395,31 @@ fn exec(run: &mut ScriptRunner, io: &mut Io, step: &Step, dt: f32) -> Flow {
             Flow::Stay
         }
     }
+}
+
+/// Hands the sim whole ticks through its clock, stopped so that no frame time
+/// gets in, until the target tick.
+fn run_ticks(run: &mut ScriptRunner, io: &mut Io, n: u32) -> Flow {
+    let (Some(session), Some(clock)) = (&io.session, &mut io.clock) else {
+        record(run, io, false, "RunTicks: no battle running".into());
+        return Flow::Next;
+    };
+    let (tick, phase) = (session.battle.tick, session.battle.phase);
+    let (target, speed) = *run.run_ticks.get_or_insert((tick + n as u64, clock.speed));
+    let left = target.saturating_sub(tick) as u32;
+    if left > 0 && phase == Phase::Battle && !clock.paused {
+        clock.speed = 0.0;
+        // Half a tick extra, so that rounding can't lose the last one.
+        clock.acc = (left.min(MAX_TICKS_PER_FRAME) as f32 + 0.5) * DT;
+        return Flow::Stay;
+    }
+    clock.speed = speed;
+    clock.acc = 0.0;
+    if left > 0 {
+        let why = if clock.paused { "the game is paused".into() } else { format!("the phase is {phase:?}") };
+        record(run, io, false, format!("RunTicks({n}): {left} ticks left, but {why}"));
+    }
+    Flow::Next
 }
 
 /// Press keys in order (one per frame), then release in reverse order.
