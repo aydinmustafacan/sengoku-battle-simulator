@@ -218,7 +218,8 @@ fn follow(
         return;
     }
     let c = pts.iter().copied().sum::<Vec2>() / pts.len() as f32;
-    let target = if let Some(i) = pts.iter().position(|p| p.distance(c) < 1e9) { pts[i].lerp(c, 0.5) } else { c };
+    // The unit nearest the middle: the middle itself may be empty ground.
+    let target = pts.iter().copied().min_by(|a, b| a.distance_squared(c).total_cmp(&b.distance_squared(c))).unwrap_or(c);
     rig.focus = rig.focus.lerp(target, 0.05);
     cam2.center = cam2.center.lerp(target, 0.05);
     view_args(&cli, &mut cam2, &mut rig);

@@ -1,4 +1,5 @@
 //! Procedural low-poly meshes: soldiers, horses, trees, banners.
+use crate::soldier_anim::Part;
 use crate::terrain_tex::srgb_to_linear;
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
@@ -10,6 +11,8 @@ pub struct MeshB {
     nor: Vec<[f32; 3]>,
     col: Vec<[f32; 4]>,
     idx: Vec<u32>,
+    /// Body part and joint height per vertex; only soldiers have them.
+    parts: Vec<[f32; 2]>,
 }
 
 pub fn lin(c: [f32; 3]) -> [f32; 4] {
@@ -104,12 +107,25 @@ impl MeshB {
         }
     }
 
+    /// Assigns everything added since the last call to a body part that turns
+    /// about a joint at height `joint`.
+    fn part(&mut self, part: Part, joint: f32) {
+        self.parts.resize(self.pos.len(), [part as u32 as f32, joint]);
+    }
+
+    /// A square bar from `a` to `b`, for arms.
+    fn add_limb(&mut self, a: Vec3, b: Vec3, half: f32, color: [f32; 3]) {
+        let d = b - a;
+        self.add_box((a + b) * 0.5, Vec3::new(half, half, d.length() * 0.5), Quat::from_rotation_arc(Vec3::Z, d.normalize()), color);
+    }
+
     pub fn build(self) -> Mesh {
-        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.pos)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.nor)
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.col)
-            .with_inserted_indices(Indices::U32(self.idx))
+            .with_inserted_indices(Indices::U32(self.idx));
+        if self.parts.is_empty() { mesh } else { mesh.with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.parts) }
     }
 }
 
@@ -141,11 +157,23 @@ impl Kind {
     pub fn mounted(self) -> bool {
         matches!(self, Kind::CavSpear | Kind::CavBow | Kind::General)
     }
+    /// How the arms move when this soldier fights.
+    fn arms(self) -> Part {
+        match self {
+            Kind::Spear | Kind::CavSpear => Part::Thrust,
+            Kind::Sword | Kind::Polearm | Kind::General => Part::Swing,
+            Kind::Bow | Kind::CavBow | Kind::Gun => Part::Shoot,
+        }
+    }
 }
 
 const SKIN: [f32; 3] = [0.85, 0.68, 0.52];
 const DARK: [f32; 3] = [0.12, 0.11, 0.1];
 const WOOD: [f32; 3] = [0.4, 0.28, 0.16];
+/// Heights of the joints above the feet (or the saddle).
+const HIP: f32 = 0.84;
+const SHOULDER: f32 = 1.27;
+const HORSE_HIP: f32 = 1.0;
 const STEEL: [f32; 3] = [0.7, 0.72, 0.75];
 /// Coat colours: bay, dark bay, chestnut, grey.
 const HORSES: [[f32; 3]; VARIANTS] = [[0.35, 0.22, 0.13], [0.17, 0.12, 0.09], [0.48, 0.27, 0.13], [0.58, 0.55, 0.5]];
@@ -180,17 +208,32 @@ fn soldier(kind: Kind, team: [f32; 3], variant: usize) -> MeshB {
     if kind.mounted() {
         // Horse.
         m.add_box(Vec3::new(0.0, 1.25, 0.0), Vec3::new(0.28, 0.32, 0.85), q, horse);
-        for (x, z) in [(-0.18, -0.6), (0.18, -0.6), (-0.18, 0.6), (0.18, 0.6)] {
+        m.part(Part::Body, 0.0);
+        for (x, z, leg) in [
+            (-0.18, -0.6, Part::HorseFrontLeft),
+            (0.18, -0.6, Part::HorseFrontRight),
+            (-0.18, 0.6, Part::HorseBackLeft),
+            (0.18, 0.6, Part::HorseBackRight),
+        ] {
             m.add_box(Vec3::new(x, 0.5, z), Vec3::new(0.07, 0.5, 0.08), q, darker(horse, 0.8));
+            m.part(leg, HORSE_HIP);
         }
-        m.add_box(Vec3::new(0.0, 1.65, -0.95), Vec3::new(0.12, 0.35, 0.14), Quat::from_rotation_x(0.6), horse);
+        m.add_box(Vec3::new(0.0, 1.65, -0.95), Vec3::new(0.12, 0.35, 0.14), Quat::from_rotation_x(-0.6), horse);
         m.add_box(Vec3::new(0.0, 1.9, -1.2), Vec3::new(0.1, 0.12, 0.25), q, darker(horse, 0.9));
         m.add_box(Vec3::new(0.0, 1.35, 0.95), Vec3::new(0.05, 0.3, 0.05), Quat::from_rotation_x(-0.4), DARK);
         // Caparison in team colour.
         m.add_box(Vec3::new(0.0, 1.3, 0.05), Vec3::new(0.3, 0.2, 0.5), q, armour);
+        // The rider's legs, astride.
+        for side in [-1.0, 1.0] {
+            m.add_limb(Vec3::new(0.12 * side, 1.86, 0.0), Vec3::new(0.36 * side, 1.5, -0.22), 0.09, DARK);
+            m.add_limb(Vec3::new(0.36 * side, 1.55, -0.2), Vec3::new(0.36 * side, 1.0, -0.08), 0.07, DARK);
+        }
+        m.part(Part::Body, 0.0);
     } else {
         m.add_box(Vec3::new(-0.1, 0.42, 0.0), Vec3::new(0.08, 0.42, 0.1), q, DARK);
+        m.part(Part::LeftLeg, HIP);
         m.add_box(Vec3::new(0.1, 0.42, 0.0), Vec3::new(0.08, 0.42, 0.1), q, DARK);
+        m.part(Part::RightLeg, HIP);
     }
     let y = rider_y;
     // Torso (do armour), shoulders (sode), head, helmet.
@@ -209,6 +252,22 @@ fn soldier(kind: Kind, team: [f32; 3], variant: usize) -> MeshB {
     let flag = flag_color(kind, team);
     m.add_box(Vec3::new(0.0, y + 1.75, 0.16), Vec3::new(0.015, 0.6, 0.015), q, WOOD);
     m.add_box(Vec3::new(0.0, y + 2.05, 0.18), Vec3::new(0.01, 0.3, 0.16), Quat::from_rotation_y(std::f32::consts::FRAC_PI_2), flag);
+    m.part(Part::Body, y + HIP);
+    // Arms: from the shoulder plates to where the hands hold the weapon.
+    let reins = Vec3::new(-0.08, 0.98, -0.32);
+    let (left, right) = match kind {
+        Kind::Spear => (Vec3::new(0.16, 1.16, -0.5), Vec3::new(0.18, 1.19, -0.15)),
+        Kind::CavSpear => (reins, Vec3::new(0.25, 1.36, -0.3)),
+        Kind::Polearm => (Vec3::new(0.22, 1.36, -0.38), Vec3::new(0.25, 1.02, -0.2)),
+        Kind::Sword => (Vec3::new(0.2, 0.98, -0.12), Vec3::new(0.25, 0.94, -0.06)),
+        Kind::General => (reins, Vec3::new(0.25, 0.94, -0.06)),
+        Kind::Bow | Kind::CavBow => (Vec3::new(-0.28, 1.2, -0.42), Vec3::new(-0.05, 1.22, -0.25)),
+        Kind::Gun => (Vec3::new(0.13, 1.17, -0.55), Vec3::new(0.15, 1.16, -0.12)),
+    };
+    let sleeve = darker(team, 0.45);
+    for (x, hand) in [(-0.27, left), (0.27, right)] {
+        m.add_limb(Vec3::new(x, y + 1.2, 0.0), hand + Vec3::Y * y, 0.05, sleeve);
+    }
     // Weapons.
     match kind {
         Kind::Spear => m.add_box(Vec3::new(0.18, y + 1.15, -0.9), Vec3::new(0.02, 0.02, 1.9), Quat::from_rotation_x(-0.1), WOOD),
@@ -218,9 +277,10 @@ fn soldier(kind: Kind, team: [f32; 3], variant: usize) -> MeshB {
             m.add_box(Vec3::new(0.25, y + 2.05, -0.75), Vec3::new(0.02, 0.22, 0.04), Quat::from_rotation_x(-0.5), STEEL);
         }
         Kind::Sword | Kind::General => m.add_box(Vec3::new(0.25, y + 1.1, -0.35), Vec3::new(0.015, 0.03, 0.45), Quat::from_rotation_x(0.5), STEEL),
-        Kind::Bow | Kind::CavBow => m.add_box(Vec3::new(-0.28, y + 1.2, -0.15), Vec3::new(0.015, 0.95, 0.03), q, WOOD),
+        Kind::Bow | Kind::CavBow => m.add_box(Vec3::new(-0.28, y + 1.2, -0.45), Vec3::new(0.015, 0.95, 0.03), q, WOOD),
         Kind::Gun => m.add_box(Vec3::new(0.15, y + 1.2, -0.5), Vec3::new(0.025, 0.025, 0.6), q, DARK),
     }
+    m.part(kind.arms(), y + SHOULDER);
     m
 }
 
@@ -237,12 +297,20 @@ fn soldier_lod(kind: Kind, team: [f32; 3], variant: usize) -> MeshB {
     let horse = HORSES[variant % VARIANTS];
     let y = if kind.mounted() {
         m.add_box(Vec3::new(0.0, 1.25, 0.0), Vec3::new(0.28, 0.32, 0.85), q, horse);
+        m.add_box(Vec3::new(0.0, 1.75, -1.05), Vec3::new(0.11, 0.3, 0.2), Quat::from_rotation_x(-0.6), horse);
+        // The rider's legs, astride.
+        m.add_box(Vec3::new(0.0, 1.62, -0.04), Vec3::new(0.32, 0.26, 0.1), q, DARK);
+        m.part(Part::Body, 0.0);
         m.add_box(Vec3::new(0.0, 0.5, -0.6), Vec3::new(0.22, 0.5, 0.08), q, darker(horse, 0.8));
+        m.part(Part::HorseFrontLeft, HORSE_HIP);
         m.add_box(Vec3::new(0.0, 0.5, 0.6), Vec3::new(0.22, 0.5, 0.08), q, darker(horse, 0.8));
-        m.add_box(Vec3::new(0.0, 1.75, -1.05), Vec3::new(0.11, 0.3, 0.2), Quat::from_rotation_x(0.6), horse);
+        m.part(Part::HorseBackLeft, HORSE_HIP);
         1.05
     } else {
-        m.add_box(Vec3::new(0.0, 0.42, 0.0), Vec3::new(0.17, 0.42, 0.1), q, DARK);
+        m.add_box(Vec3::new(-0.09, 0.42, 0.0), Vec3::new(0.08, 0.42, 0.1), q, DARK);
+        m.part(Part::LeftLeg, HIP);
+        m.add_box(Vec3::new(0.09, 0.42, 0.0), Vec3::new(0.08, 0.42, 0.1), q, DARK);
+        m.part(Part::RightLeg, HIP);
         0.0
     };
     // Torso and shoulders in one, slightly brighter than the near armour
@@ -255,12 +323,14 @@ fn soldier_lod(kind: Kind, team: [f32; 3], variant: usize) -> MeshB {
         m.add_cone(Vec3::new(0.0, y + 1.55, 0.0), 0.26, 0.14, 5, DARK);
     }
     m.add_box(Vec3::new(0.0, y + 2.05, 0.18), Vec3::new(0.16, 0.3, 0.01), q, flag_color(kind, team));
+    m.part(Part::Body, y + HIP);
     match kind {
         Kind::Spear => m.add_box(Vec3::new(0.18, y + 1.15, -0.9), Vec3::new(0.025, 0.025, 1.9), Quat::from_rotation_x(-0.1), WOOD),
         Kind::CavSpear => m.add_box(Vec3::new(0.25, y + 1.3, -0.7), Vec3::new(0.025, 0.025, 1.5), Quat::from_rotation_x(-0.15), WOOD),
         Kind::Polearm => m.add_box(Vec3::new(0.25, y + 1.3, -0.35), Vec3::new(0.025, 1.15, 0.025), Quat::from_rotation_x(-0.5), WOOD),
         _ => {}
     }
+    m.part(kind.arms(), y + SHOULDER);
     m
 }
 
@@ -343,6 +413,9 @@ mod tests {
         for kind in [Kind::Spear, Kind::Sword, Kind::Polearm, Kind::Bow, Kind::Gun, Kind::CavSpear, Kind::CavBow, Kind::General] {
             assert_outward(&format!("{kind:?}"), &soldier(kind, [0.7, 0.1, 0.1], 0));
             assert_outward(&format!("{kind:?} far"), &soldier_lod(kind, [0.7, 0.1, 0.1], 0));
+            for m in [soldier(kind, [0.7, 0.1, 0.1], 0), soldier_lod(kind, [0.7, 0.1, 0.1], 0)] {
+                assert_eq!(m.parts.len(), m.pos.len(), "{kind:?}: vertices without a body part");
+            }
         }
         for kind in [Tree::Cedar, Tree::Pine, Tree::Broadleaf, Tree::Bush] {
             let mut m = MeshB::default();

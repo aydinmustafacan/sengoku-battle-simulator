@@ -6,6 +6,7 @@ use crate::meshes::*;
 use game_core::camera::*;
 use game_core::state::*;
 use crate::ground::{ground_material, river_alpha, GroundMaterial, GroundPlugin};
+use crate::soldier_anim::{Gait, SoldierAnimPlugin, SoldierExt, SoldierMaterial};
 use crate::terrain_tex::{grass_color, kind_color, srgb_to_linear};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::anti_alias::smaa::{Smaa, SmaaPreset};
@@ -15,6 +16,7 @@ use bevy::light::{Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfig
 use bevy::pbr::{AtmosphereSettings, ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel};
 use bevy::post_process::bloom::Bloom;
 use bevy::render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection};
+use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy::asset::RenderAssetUsages;
@@ -34,6 +36,7 @@ struct Soldier3d {
     idx: usize,
     lod: bool,
     look: Look,
+    gait: Gait,
 }
 
 /// Which soldier mesh an entity uses: side, kind and variant.
@@ -74,7 +77,7 @@ const LOD_DIST: f32 = 140.0;
 impl Plugin for Render3dPlugin {
     fn build(&self, app: &mut App) {
         let in_3d = in_state(AppState::Battle).and_then(in_state(ViewMode::ThreeD));
-        app.add_plugins((GroundPlugin, crate::sky_light::SkyLightPlugin))
+        app.add_plugins((GroundPlugin, SoldierAnimPlugin, crate::sky_light::SkyLightPlugin))
             .init_resource::<Scene3d>()
             .add_systems(OnExit(ViewMode::ThreeD), despawn_3d)
             .add_systems(OnExit(AppState::Battle), despawn_3d)
@@ -396,6 +399,7 @@ fn spawn_scene(
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut grounds: ResMut<Assets<GroundMaterial>>,
+    mut soldiers: ResMut<Assets<SoldierMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut media: ResMut<Assets<ScatteringMedium>>,
     rig: Res<CamRig>,
@@ -465,6 +469,10 @@ fn spawn_scene(
 
     // Soldiers.
     let unit_mat = mats.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.8, ..default() });
+    let soldier_mat = soldiers.add(SoldierMaterial {
+        base: StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.8, ..default() },
+        extension: SoldierExt {},
+    });
     for side in 0..2u8 {
         let team = team_rgb(&br, side);
         for kind in [Kind::Spear, Kind::Sword, Kind::Polearm, Kind::Bow, Kind::Gun, Kind::CavSpear, Kind::CavBow, Kind::General] {
@@ -482,10 +490,11 @@ fn spawn_scene(
         let look = (s.side, kind, (hash01(i as u32, 1) * VARIANTS as f32) as usize);
         commands.spawn((
             Mesh3d(scene.far[&look].clone()),
-            MeshMaterial3d(unit_mat.clone()),
+            MeshMaterial3d(soldier_mat.clone()),
+            MeshTag::default(),
             // sync_soldiers only writes position and rotation, so the height stays.
             Transform::from_translation(w3(t, s.pos, 0.0)).with_scale(Vec3::splat(0.94 + 0.12 * hash01(i as u32, 2))),
-            Soldier3d { idx: i, lod: true, look },
+            Soldier3d { idx: i, lod: true, look, gait: Gait::new(hash01(i as u32, 4)) },
             View3d,
             ss.clone(),
         ));
@@ -637,13 +646,15 @@ fn sync_soldiers(
     scene: Res<Scene3d>,
     time: Res<Time>,
     cams: Query<&GlobalTransform, With<MainCam>>,
-    mut q: Query<(&mut Soldier3d, &mut Transform, &mut Visibility, &mut Mesh3d)>,
+    mut q: Query<(&mut Soldier3d, &mut Transform, &mut Visibility, &mut Mesh3d, &mut MeshTag)>,
 ) {
     let b = &br.battle;
     let t = &b.terrain;
     let cam = cams.single().map(|g| g.translation()).unwrap_or(Vec3::ZERO);
-    let now = time.elapsed_secs();
-    for (mut s3, mut tf, mut vis, mut mesh) in &mut q {
+    let dt = time.delta_secs();
+    // The simulation's timers step at its tick rate; carry them between ticks.
+    let since_tick = br.alpha * DT;
+    for (mut s3, mut tf, mut vis, mut mesh, mut tag) in &mut q {
         let s = &b.soldiers[s3.idx];
         if s.state == SoldierState::Escaped || (s.alive() && !br.unit_visible(s.unit)) {
             vis.set_if_neq(Visibility::Hidden);
@@ -658,20 +669,14 @@ fn sync_soldiers(
         if s.alive() {
             // Nobody stands perfectly square in the ranks.
             rot *= Quat::from_rotation_y((hash01(s3.idx as u32, 3) - 0.5) * 0.24);
-            let speed = s.vel.length();
-            let phase = now * (4.0 + speed * 2.5) + s3.idx as f32 * 1.7;
-            let mounted = b.defs.defs[b.units[s.unit as usize].def].class.is_cavalry();
-            pos.y += phase.sin().abs() * (speed.min(4.0) * if mounted { 0.05 } else { 0.03 });
-            if s.attack_anim > 0.0 {
-                let a = (s.attack_anim / 0.45 * std::f32::consts::PI).sin();
-                rot *= Quat::from_rotation_x(-0.35 * a);
-                pos += dir * 0.3 * a;
-            }
-            if s.fire_anim > 0.0 {
-                rot *= Quat::from_rotation_x(0.08);
-            }
+            let mounted = s3.look.1.mounted();
+            // Jumps (spawning, coming back into view) are not steps.
+            let moved = Vec2::new(tf.translation.x, tf.translation.z).distance(Vec2::new(pos.x, pos.z));
+            s3.gait.advance(if moved < 3.0 { moved } else { 0.0 }, s.vel.length(), mounted, dt);
+            tag.set_if_neq(s3.gait.tag(s.attack_anim - since_tick, s.fire_anim - since_tick, mounted));
         } else {
             // Corpse: fallen over.
+            tag.set_if_neq(MeshTag::default());
             rot *= Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2) * Quat::from_rotation_z(((s3.idx * 31) % 7) as f32 * 0.4);
             pos.y += 0.15;
         }
