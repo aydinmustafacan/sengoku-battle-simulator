@@ -7,7 +7,7 @@ use game_core::camera::*;
 use game_core::state::*;
 use crate::ground::{ground_material, river_alpha, GroundMaterial, GroundPlugin};
 use crate::smoke::{puff_tag, SmokeMaterial, SmokePlugin};
-use crate::soldier_anim::{Gait, SoldierAnimPlugin, SoldierExt, SoldierMaterial};
+use crate::soldier_anim::{Fall, Gait, SoldierAnimPlugin, SoldierExt, SoldierMaterial};
 use crate::terrain_tex::{grass_color, kind_color, srgb_to_linear};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::anti_alias::smaa::{Smaa, SmaaPreset};
@@ -676,23 +676,33 @@ fn sync_soldiers(
         }
         vis.set_if_neq(Visibility::Inherited);
         let p = br.soldier_pos(s3.idx);
-        let ground = t.height_at(p);
         let dir = Vec3::new(s.facing.x, 0.0, -s.facing.y);
-        let mut pos = Vec3::new(p.x, ground, -p.y);
         let mut rot = Transform::IDENTITY.looking_to(dir, Vec3::Y).rotation;
+        let mounted = s3.look.1.mounted();
+        let pos;
         if s.alive() {
+            pos = w3(t, p, 0.0);
             // Nobody stands perfectly square in the ranks.
             rot *= Quat::from_rotation_y((hash01(s3.idx as u32, 3) - 0.5) * 0.24);
-            let mounted = s3.look.1.mounted();
             // Jumps (spawning, coming back into view) are not steps.
             let moved = Vec2::new(tf.translation.x, tf.translation.z).distance(Vec2::new(pos.x, pos.z));
             s3.gait.advance(if moved < 3.0 { moved } else { 0.0 }, s.vel.length(), mounted, dt);
             tag.set_if_neq(s3.gait.tag(s.attack_anim - since_tick, s.fire_anim - since_tick, mounted));
+        } else if Fall::is_settled(&tag) {
+            pos = tf.translation;
+            rot = tf.rotation;
         } else {
-            // Corpse: fallen over.
-            tag.set_if_neq(MeshTag::default());
-            rot *= Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2) * Quat::from_rotation_z(((s3.idx * 31) % 7) as f32 * 0.4);
-            pos.y += 0.15;
+            let age = b.tick.saturating_sub(s.died_at) as f32 * DT + since_tick;
+            let fall = Fall::new(s3.idx as u32, age, mounted);
+            tag.set_if_neq(fall.tag());
+            pos = w3(t, p, fall.lift());
+            // Lie along the slope, not level with the horizon.
+            let slope = Vec3::new(
+                t.height_at(p - Vec2::X) - t.height_at(p + Vec2::X),
+                2.0,
+                t.height_at(p + Vec2::Y) - t.height_at(p - Vec2::Y),
+            );
+            rot = Quat::IDENTITY.slerp(Quat::from_rotation_arc(Vec3::Y, slope.normalize()), fall.tilt()) * rot * fall.rotation();
         }
         // Leave the standing and the fallen untouched: Bevy re-uploads whatever changes.
         let scale = tf.scale;

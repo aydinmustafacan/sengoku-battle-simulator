@@ -3,12 +3,14 @@
 //! Every vertex carries its [`Part`] and joint height in its UVs, and every
 //! soldier a packed [`MeshTag`]. The GPU does the posing, so soldiers with the
 //! same mesh still draw as one batch.
+use crate::render3d::hash01;
 use bevy::asset::embedded_asset;
 use bevy::mesh::MeshTag;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
 use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
+use std::f32::consts::{FRAC_PI_2, PI};
 
 pub type SoldierMaterial = ExtendedMaterial<StandardMaterial, SoldierExt>;
 
@@ -47,12 +49,14 @@ pub enum Part {
     Thrust = 3,
     /// Arms with a weapon that cuts.
     Swing = 4,
-    /// Arms with a bow or gun.
+    /// Arms with a gun.
     Shoot = 5,
     HorseFrontLeft = 6,
     HorseFrontRight = 7,
     HorseBackLeft = 8,
     HorseBackRight = 9,
+    /// Arms with a bow.
+    Bow = 10,
 }
 
 /// Seconds the simulation runs `attack_anim` and `fire_anim` for.
@@ -119,6 +123,66 @@ impl Gait {
     }
 }
 
+/// How a soldier topples, from the moment of death. It depends only on the
+/// soldier and the time since, so it survives pausing and switching views.
+#[derive(Clone, Copy)]
+pub struct Fall {
+    /// 0 at death, 1 when lying still.
+    progress: f32,
+    /// 0 upright, 1 flat.
+    tilt: f32,
+    mounted: bool,
+    backwards: bool,
+    /// Turn while falling, in radians.
+    twist: f32,
+}
+
+impl Fall {
+    pub fn new(idx: u32, age: f32, mounted: bool) -> Fall {
+        let time = if mounted { 0.95 } else { 0.7 } + 0.3 * hash01(idx, 9);
+        let progress = (age / time).clamp(0.0, 1.0);
+        // Speeds up like anything falling, lands at three quarters, bounces once.
+        let tilt = if progress < 0.75 {
+            (progress / 0.75).powi(2)
+        } else {
+            1.0 - 0.05 * ((progress - 0.75) * 4.0 * PI).sin()
+        };
+        Fall { progress, tilt, mounted, backwards: hash01(idx, 10) < 0.6, twist: (hash01(idx, 11) - 0.5) * 2.4 }
+    }
+
+    /// Rotation relative to the way the soldier faced. Men fall on their face
+    /// or back, horses on their side.
+    pub fn rotation(&self) -> Quat {
+        let side = if self.backwards { 1.0 } else { -1.0 };
+        let angle = side * self.tilt * FRAC_PI_2;
+        if self.mounted {
+            Quat::from_rotation_y(self.twist * 0.3 * self.tilt) * Quat::from_rotation_z(angle)
+        } else {
+            Quat::from_rotation_y(self.twist * self.tilt) * Quat::from_rotation_x(angle)
+        }
+    }
+
+    /// Lifts the model, whose origin is at the feet, to lie on the ground
+    /// rather than halfway in it.
+    pub fn lift(&self) -> f32 {
+        self.tilt * if self.mounted { 0.3 } else if self.backwards { 0.19 } else { 0.15 }
+    }
+
+    pub fn tilt(&self) -> f32 {
+        self.tilt
+    }
+
+    /// Bits: 0-7 progress, 26 mounted, 27 fallen.
+    pub fn tag(&self) -> MeshTag {
+        MeshTag::new((self.progress * 255.0) as u32 | (self.mounted as u32) << 26 | 1 << 27)
+    }
+
+    /// The tag of a body that has come to rest and needs no more updates.
+    pub fn is_settled(tag: &MeshTag) -> bool {
+        tag.value & (1 << 27) != 0 && tag.value & 0xff == 255
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,6 +198,22 @@ mod tests {
             g.advance(0.0, 0.0, false, 1.0 / 60.0);
         }
         assert_eq!(g.tag(0.0, 0.0, false).value, 0, "stopped");
+    }
+
+    #[test]
+    fn everyone_ends_up_lying_flat() {
+        for idx in 0..200 {
+            for mounted in [false, true] {
+                let start = Fall::new(idx, 0.0, mounted);
+                assert!((start.rotation() * Vec3::Y).y > 0.999);
+                assert!(!Fall::is_settled(&start.tag()));
+                let end = Fall::new(idx, 5.0, mounted);
+                assert!((end.rotation() * Vec3::Y).y.abs() < 0.01);
+                // A horse on its side still has its nose level.
+                assert!(!mounted || (end.rotation() * Vec3::Z).y.abs() < 0.01);
+                assert!(Fall::is_settled(&end.tag()));
+            }
+        }
     }
 
     #[test]

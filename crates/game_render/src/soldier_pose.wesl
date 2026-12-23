@@ -29,6 +29,41 @@ fn turn(p: Pose, joint: vec2<f32>, angle: f32) -> Pose {
     );
 }
 
+/// Limbs of a dying soldier. `t` runs from 0 to 1; the instance transform
+/// topples the body as a whole.
+fn fallen(start: Pose, part: u32, joint: f32, t: f32, mounted: bool) -> Pose {
+    var p = start;
+    let limp = smoothstep(0.1, 0.8, t);
+    if mounted {
+        // The horse draws its legs in.
+        if part >= 6u && part <= 9u {
+            let front = part <= 7u;
+            let near = f32(part & 1u);
+            p = turn(p, vec2(joint, select(0.6, -0.6, front)), select(-0.5, 0.6, front) * limp * (0.5 + near));
+        }
+        return p;
+    }
+    // The knees give way first; seen from outside, the legs shorten.
+    let buckle = 0.3 * smoothstep(0.0, 0.35, t) * (1.0 - smoothstep(0.45, 0.85, t));
+    if part == 1u || part == 2u {
+        let side = select(1.0, -1.0, part == 1u);
+        p.position.x += side * (HIP - p.position.y) * 0.28 * limp;
+        p.position.y *= 1.0 - buckle;
+        return p;
+    }
+    // Weapons end up along the body, so they lie on the ground with it.
+    let shoulder = vec2(joint, 0.0);
+    if part == 3u || part == 5u {
+        p = turn(p, shoulder, 1.5 * limp);
+    } else if part == 4u {
+        p = turn(p, shoulder, 0.75 * limp);
+    } else if part == 10u {
+        p.position.z += 0.35 * limp;
+    }
+    p.position.y -= HIP * buckle;
+    return p;
+}
+
 fn pose(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, tag: u32) -> Pose {
     var p = Pose(position, normal);
     if tag == 0u {
@@ -36,6 +71,9 @@ fn pose(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, tag: u32) -> Pose
     }
     let part = u32(uv.x + 0.5);
     let mounted = (tag & 0x04000000u) != 0u;
+    if (tag & 0x08000000u) != 0u {
+        return fallen(p, part, uv.y, f32(tag & 0xffu) / 255.0, mounted);
+    }
     let phase = f32(tag & 0xffu) / 256.0 * TAU;
     let stride = f32((tag >> 8u) & 63u) / 63.0 * 0.9;
     let attack = f32((tag >> 14u) & 63u) / 63.0;
@@ -63,12 +101,12 @@ fn pose(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, tag: u32) -> Pose
         p.position.z += 0.25 * wind - 0.55 * strike;
     } else if part == 4u {
         p = turn(p, shoulder, 1.3 * wind - 0.75 * strike);
-    } else if part == 5u {
+    } else if part == 5u || part == 10u {
         p = turn(p, shoulder, 0.16 * recoil);
         p.position.z += 0.10 * recoil;
     }
     // A slight swing of the arms with the step.
-    if part >= 3u && part <= 5u {
+    if (part >= 3u && part <= 5u) || part == 10u {
         p = turn(p, shoulder, sin(phase * 2.0) * stride * 0.06);
     }
 

@@ -162,7 +162,8 @@ impl Kind {
         match self {
             Kind::Spear | Kind::CavSpear => Part::Thrust,
             Kind::Sword | Kind::Polearm | Kind::General => Part::Swing,
-            Kind::Bow | Kind::CavBow | Kind::Gun => Part::Shoot,
+            Kind::Gun => Part::Shoot,
+            Kind::Bow | Kind::CavBow => Part::Bow,
         }
     }
 }
