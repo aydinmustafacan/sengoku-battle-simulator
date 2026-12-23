@@ -40,7 +40,7 @@ pub struct GroundExt {
     /// Tiling noise. R: fine height, GB: its slope, A: soft blotches.
     #[texture(103)]
     #[sampler(104)]
-    noise: Handle<Image>,
+    pub(crate) noise: Handle<Image>,
 }
 
 impl MaterialExtension for GroundExt {

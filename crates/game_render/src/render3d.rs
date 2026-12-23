@@ -6,6 +6,7 @@ use crate::meshes::*;
 use game_core::camera::*;
 use game_core::state::*;
 use crate::ground::{ground_material, river_alpha, GroundMaterial, GroundPlugin};
+use crate::smoke::{puff_tag, SmokeMaterial, SmokePlugin};
 use crate::soldier_anim::{Gait, SoldierAnimPlugin, SoldierExt, SoldierMaterial};
 use crate::terrain_tex::{grass_color, kind_color, srgb_to_linear};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
@@ -51,7 +52,7 @@ struct Puff {
     life: f32,
     grow: f32,
     dust: bool,
-    stage: usize,
+    seed: u8,
 }
 #[derive(Component)]
 struct RainDrop;
@@ -67,8 +68,9 @@ struct Scene3d {
     arrow_mat: Handle<StandardMaterial>,
     bullet_mat: Handle<StandardMaterial>,
     puff_mesh: Handle<Mesh>,
-    smoke_mats: Vec<Handle<StandardMaterial>>,
-    dust_mats: Vec<Handle<StandardMaterial>>,
+    puff_mat: Handle<SmokeMaterial>,
+    /// Puffs spawned so far, to vary their looks.
+    puffs: u32,
     dust_timer: f32,
 }
 
@@ -77,7 +79,7 @@ const LOD_DIST: f32 = 140.0;
 impl Plugin for Render3dPlugin {
     fn build(&self, app: &mut App) {
         let in_3d = in_state(AppState::Battle).and_then(in_state(ViewMode::ThreeD));
-        app.add_plugins((GroundPlugin, SoldierAnimPlugin, crate::sky_light::SkyLightPlugin))
+        app.add_plugins((GroundPlugin, SoldierAnimPlugin, SmokePlugin, crate::sky_light::SkyLightPlugin))
             .init_resource::<Scene3d>()
             .add_systems(OnExit(ViewMode::ThreeD), despawn_3d)
             .add_systems(OnExit(AppState::Battle), despawn_3d)
@@ -137,6 +139,9 @@ struct Lighting {
     sun_dir: Vec3,
     sun_color: Color,
     illuminance: f32,
+    /// Gun smoke on the sunlit and shaded side. Final colours: smoke isn't lit
+    /// by the scene, so it has to be told how dark it is.
+    smoke: (Color, Color),
     /// Flat ambient, on top of whatever the atmosphere supplies.
     ambient: f32,
     ev100: f32,
@@ -169,6 +174,12 @@ impl Lighting {
             sun_dir: match time {
                 TimeOfDay::Dusk => Vec3::new(-1.0, -0.2, -0.3),
                 _ => Vec3::new(-0.6, -0.75, -0.4),
+            },
+            smoke: match (time, clear) {
+                (TimeOfDay::Day, true) => (Color::srgb(0.95, 0.94, 0.91), Color::srgb(0.6, 0.64, 0.7)),
+                (TimeOfDay::Day, false) => (Color::srgb(0.76, 0.77, 0.78), Color::srgb(0.6, 0.62, 0.65)),
+                (TimeOfDay::Dusk, _) => (Color::srgb(0.86, 0.72, 0.56), Color::srgb(0.4, 0.38, 0.4)),
+                (TimeOfDay::Night, _) => (Color::srgb(0.27, 0.31, 0.39), Color::srgb(0.13, 0.16, 0.22)),
             },
             sun_color,
             illuminance: if clear { illuminance } else { illuminance * 0.45 },
@@ -400,6 +411,7 @@ fn spawn_scene(
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut grounds: ResMut<Assets<GroundMaterial>>,
     mut soldiers: ResMut<Assets<SoldierMaterial>>,
+    mut smokes: ResMut<Assets<SmokeMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut media: ResMut<Assets<ScatteringMedium>>,
     rig: Res<CamRig>,
@@ -449,7 +461,9 @@ fn spawn_scene(
     ));
 
     let wetness = if b.setup.weather == Weather::Rain { 1.0 } else { 0.0 };
-    let ground_mat = grounds.add(ground_material(&b.setup.map, t, wetness, &mut images));
+    let ground = ground_material(&b.setup.map, t, wetness, &mut images);
+    let noise = ground.extension.noise.clone();
+    let ground_mat = grounds.add(ground);
     commands.spawn((Mesh3d(meshes.add(terrain_mesh(&b.setup.map, t))), MeshMaterial3d(ground_mat.clone()), View3d, ss.clone()));
     commands.spawn((Mesh3d(meshes.add(surroundings_mesh(t))), MeshMaterial3d(ground_mat), NotShadowCaster, View3d, ss.clone()));
     if let Some(wm) = water_mesh(t) {
@@ -526,13 +540,13 @@ fn spawn_scene(
         unlit: true,
         ..default()
     });
-    scene.puff_mesh = meshes.add(Sphere::new(1.0).mesh().ico(1).unwrap());
-    scene.smoke_mats = (0..6)
-        .map(|k| mats.add(StandardMaterial { base_color: Color::srgba(0.86, 0.86, 0.84, 0.5 - k as f32 * 0.08), alpha_mode: AlphaMode::Blend, unlit: true, ..default() }))
-        .collect();
-    scene.dust_mats = (0..6)
-        .map(|k| mats.add(StandardMaterial { base_color: Color::srgba(0.62, 0.55, 0.42, 0.35 - k as f32 * 0.055), alpha_mode: AlphaMode::Blend, unlit: true, ..default() }))
-        .collect();
+    scene.puff_mesh = meshes.add(Rectangle::new(2.0, 2.0));
+    scene.puff_mat = smokes.add(SmokeMaterial {
+        lit: look.smoke.0.into(),
+        shade: look.smoke.1.into(),
+        sun: (-look.sun_dir.normalize()).extend(0.0),
+        noise,
+    });
     if b.setup.weather == Weather::Rain {
         let drop_mesh = meshes.add(Cuboid::new(0.015, 0.9, 0.015));
         let drop_mat = mats.add(StandardMaterial { base_color: Color::srgba(0.8, 0.85, 0.95, 0.45), alpha_mode: AlphaMode::Blend, unlit: true, ..default() });
@@ -761,17 +775,20 @@ fn puffs(
     time: Res<Time>,
     br: Res<BattleRes>,
     mut scene: ResMut<Scene3d>,
-    mut q: Query<(Entity, &mut Puff, &mut Transform, &mut MeshMaterial3d<StandardMaterial>)>,
+    cam: Single<&Transform, (With<MainCam>, Without<Puff>)>,
+    mut q: Query<(Entity, &mut Puff, &mut Transform, &mut MeshTag)>,
 ) {
     let b = &br.battle;
     let t = &b.terrain;
-    let spawn = |commands: &mut Commands, pos: Vec3, dust: bool, scene: &Scene3d| {
-        let mats = if dust { &scene.dust_mats } else { &scene.smoke_mats };
+    let spawn = |commands: &mut Commands, pos: Vec3, dust: bool, scene: &mut Scene3d| {
+        scene.puffs = scene.puffs.wrapping_add(1);
+        let seed = (hash01(scene.puffs, 5) * 256.0) as u8;
         commands.spawn((
             Mesh3d(scene.puff_mesh.clone()),
-            MeshMaterial3d(mats[0].clone()),
+            MeshMaterial3d(scene.puff_mat.clone()),
+            puff_tag(0.0, seed, dust),
             Transform::from_translation(pos).with_scale(Vec3::splat(0.8)),
-            Puff { age: 0.0, life: if dust { 2.5 } else { 7.0 }, grow: if dust { 2.5 } else { 4.0 }, dust, stage: 0 },
+            Puff { age: 0.0, life: if dust { 2.5 } else { 7.0 }, grow: if dust { 2.5 } else { 4.0 }, dust, seed },
             NotShadowCaster,
             View3d,
             DespawnOnExit(AppState::Battle),
@@ -787,7 +804,9 @@ fn puffs(
             for k in 0..6usize {
                 let off = Vec2::new(((k * 37) % 13) as f32 / 13.0 - 0.5, 0.0) * u.files as f32 * 1.2;
                 let p = u.anchor + sim_core::math::local_to_world(off, u.facing) + u.facing * 1.5;
-                spawn(&mut commands, w3(t, p, 1.4), false, &scene);
+                let jitter = |salt| hash01(scene.puffs, salt) - 0.5;
+                let (side, rise) = (Vec2::new(jitter(6), jitter(7)) * 2.0, jitter(8) * 0.6);
+                spawn(&mut commands, w3(t, p + side, 1.5 + rise), false, &mut scene);
             }
         }
     }
@@ -803,26 +822,24 @@ fn puffs(
             if let Some(&sid) = u.soldiers.iter().find(|&&s| b.soldiers[s as usize].alive()) {
                 let s = &b.soldiers[sid as usize];
                 if s.vel.length() > 6.0 && b.terrain.kind_at(s.pos) != TerrainKind::ShallowWater {
-                    spawn(&mut commands, w3(t, s.pos - s.facing * 1.5, 0.5), true, &scene);
+                    spawn(&mut commands, w3(t, s.pos - s.facing * 1.5, 0.5), true, &mut scene);
                 }
             }
         }
     }
     let dt = time.delta_secs() * if br.paused { 0.0 } else { br.speed.min(2.0) };
-    for (e, mut p, mut tf, mut mat) in &mut q {
+    for (e, mut p, mut tf, mut tag) in &mut q {
         p.age += dt;
         if p.age >= p.life {
             commands.entity(e).despawn();
             continue;
         }
         let f = p.age / p.life;
-        tf.scale = Vec3::splat(0.8 + f * p.grow);
+        // Puffs billow out fast, then hang.
+        tf.scale = Vec3::splat((0.8 + f.sqrt() * p.grow) * (0.8 + p.seed as f32 / 256.0 * 0.5));
+        tf.rotation = cam.rotation;
         tf.translation += Vec3::new(0.5, if p.dust { 0.3 } else { 0.25 }, -0.2) * dt;
-        let stage = ((f * 6.0) as usize).min(5);
-        if stage != p.stage {
-            p.stage = stage;
-            mat.0 = if p.dust { scene.dust_mats[stage].clone() } else { scene.smoke_mats[stage].clone() };
-        }
+        tag.set_if_neq(puff_tag(f, p.seed, p.dust));
     }
 }
 
