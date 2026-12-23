@@ -119,6 +119,9 @@ cargo run --release -p game -- --quick --3d --spectate --follow   # watch AI vs 
 # Repeatable 3D screenshot and frame time; renders offscreen, so it works with the screen locked:
 cargo run --release -p game -- --quick --3d --spectate --mute --focus 400,150 --dist 110 --pitch 0.4 \
   --offscreen 3200x1800 --after 8 --fps --screenshot shot.png
+# Worst case for the renderer: two large armies fighting from the first seconds:
+cargo run --release -p game -- --quick --melee --budget 30000 --3d --spectate --mute --follow --dist 60 \
+  --offscreen 3200x1800 --after 14 --fps --screenshot melee.png
 ```
 
 ### Scripted input (automated play-testing)

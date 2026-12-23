@@ -134,7 +134,7 @@ struct Lighting {
     sun_dir: Vec3,
     sun_color: Color,
     illuminance: f32,
-    /// Flat ambient; zero when the atmosphere supplies it.
+    /// Flat ambient, on top of whatever the atmosphere supplies.
     ambient: f32,
     ev100: f32,
     temperature: f32,
@@ -147,9 +147,11 @@ impl Lighting {
         use bevy::light::light_consts::lux;
         let clear = weather == Weather::Clear;
         let atmosphere = clear && time != TimeOfDay::Night;
+        let bounce = if time == TimeOfDay::Dusk { 1000.0 } else { 7000.0 };
         let (sun_color, illuminance, ambient) = match time {
-            // The atmosphere tints and dims raw sunlight itself.
-            _ if atmosphere => (Color::WHITE, lux::RAW_SUNLIGHT, 0.0),
+            // The atmosphere tints and dims raw sunlight itself, and lights the shade.
+            // It leaves out the light bouncing off the ground, so shade needs a little more.
+            _ if atmosphere => (Color::WHITE, lux::RAW_SUNLIGHT, bounce),
             TimeOfDay::Day => (Color::srgb(1.0, 0.97, 0.9), 9000.0, 450.0),
             TimeOfDay::Dusk => (Color::srgb(1.0, 0.65, 0.4), 3500.0, 250.0),
             TimeOfDay::Night => (Color::srgb(0.6, 0.7, 1.0), 1100.0, 200.0),

@@ -16,7 +16,7 @@ const STRAW = vec3(0.34, 0.29, 0.10);
 const EARTH = vec3(0.17, 0.115, 0.050);
 const ROAD = vec3(0.36, 0.26, 0.155);
 const STONE = vec3(0.27, 0.25, 0.21);
-const LITTER = vec3(0.060, 0.062, 0.022);
+const LITTER = vec3(0.095, 0.098, 0.038);
 const MUD = vec3(0.105, 0.075, 0.042);
 const RICE = vec3(0.13, 0.27, 0.045);
 const PADDY_WATER = vec3(0.045, 0.060, 0.050);
@@ -75,7 +75,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // Forest floor: leaf litter and moss.
     let forest = smoothstep(0.30, 0.62, m.g + blotch) * inside;
-    let floor_color = mix(LITTER, vec3(0.105, 0.060, 0.026), smoothstep(0.4, 0.7, mid.r)) * (0.6 + 0.8 * fine.r);
+    let floor_color = mix(LITTER, vec3(0.155, 0.098, 0.046), smoothstep(0.4, 0.7, mid.r)) * (0.6 + 0.8 * fine.r);
     color = mix(color, floor_color, 0.9 * forest);
 
     // Paddies: plots between earth banks, some flooded, some green with rice.

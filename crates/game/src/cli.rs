@@ -5,6 +5,7 @@
 //!              [--screenshot out.png --after SECONDS]
 //!              [--focus X,Y] [--dist M] [--pitch R]   fixed camera, in sim metres
 //!              [--offscreen WxH]   render to an image; works with the screen locked
+//!              [--melee]   with --quick --spectate: armies start face to face and attack
 //!              [--fps]   vsync off; print the mean frame time before the screenshot
 use game_ui::menu::{quick_setup, start_battle, StartArgs};
 use game_core::args::CliArgs;
@@ -24,6 +25,8 @@ struct CliRun {
     started: bool,
     timer: f32,
     shot_taken: bool,
+    /// Rounds of `--melee` attack orders given.
+    attack_orders: u32,
     /// Frames and seconds measured for `--fps`.
     frames: u32,
     measured: f32,
@@ -95,6 +98,10 @@ fn quick_start(
     if cli.has("--dusk") {
         setup.time_of_day = TimeOfDay::Dusk;
     }
+    if cli.has("--melee") {
+        // Let both deployment zones reach the middle, for `face_off`.
+        setup.map.deploy_depth = setup.map.depth * 0.5 - 21.0;
+    }
     start_battle(&mut commands, &content, StartArgs { setup, title, difficulty: Difficulty::Normal, tutorial, fog: true, spectate: cli.has("--spectate") });
     next_view.set(if cli.has("--3d") { ViewMode::ThreeD } else { ViewMode::TwoD });
     next.set(AppState::Battle);
@@ -108,8 +115,16 @@ fn screenshot(cli: Res<CliArgs>, mut run: ResMut<CliRun>, time: Res<Time<Real>>,
             br.speed = sp;
         }
         if br.battle.phase == Phase::Deployment && cli.has("--spectate") {
+            if cli.has("--melee") {
+                face_off(&mut br.battle);
+            }
             let _ = br.battle.issue(0, Command::StartBattle);
         }
+    }
+    // Every second, so the AIs' own plans don't pull the armies apart.
+    if cli.has("--melee") && run.timer as u32 >= run.attack_orders {
+        run.attack_orders += 1;
+        attack_nearest(&mut br.battle);
     }
     run.timer += time.delta_secs();
     let after: f32 = cli.get("--after").and_then(|s| s.parse().ok()).unwrap_or(5.0);
@@ -132,6 +147,42 @@ fn screenshot(cli: Res<CliArgs>, mut run: ResMut<CliRun>, time: Res<Time<Real>>,
     }
     if run.shot_taken && run.timer >= after + 2.0 {
         exit.write(AppExit::Success);
+    }
+}
+
+/// `--melee`: line both armies up at the middle of the map, so a worst-case
+/// fight starts within seconds.
+fn face_off(b: &mut Battle) {
+    const GAP: f32 = 24.0;
+    let middle = b.map().depth * 0.5;
+    for side in 0..2u8 {
+        // Plain lines; the AI may have split its army up.
+        b.default_deployment(side);
+        let ahead = if side == 0 { 1.0 } else { -1.0 };
+        let front = b.units.iter().filter(|u| u.side == side).map(|u| u.anchor.y * ahead).fold(f32::MIN, f32::max);
+        let shift = (middle * ahead - GAP * 0.5) - front;
+        let moves: Vec<_> = b.units.iter().filter(|u| u.side == side)
+            .map(|u| (u.id, u.anchor + Vec2::Y * shift * ahead, u.facing))
+            .collect();
+        for (unit, pos, facing) in moves {
+            if let Err(e) = b.issue(side, Command::Deploy { unit, pos, facing, files: None }) {
+                warn!("--melee: unit {unit} stays where it was: {e:?}");
+            }
+        }
+    }
+}
+
+fn attack_nearest(b: &mut Battle) {
+    let orders: Vec<_> = b.units.iter()
+        .filter(|u| u.alive > 0 && !u.in_melee)
+        .filter_map(|u| {
+            let foe = b.units.iter().filter(|e| e.side != u.side && e.alive > 0 && !e.is_routing())
+                .min_by(|a, c| a.centroid.distance_squared(u.centroid).total_cmp(&c.centroid.distance_squared(u.centroid)))?;
+            Some((u.side, Command::Attack { unit: u.id, target: foe.id, run: true }))
+        })
+        .collect();
+    for (side, order) in orders {
+        let _ = b.issue(side, order);
     }
 }
 
