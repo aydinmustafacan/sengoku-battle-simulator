@@ -4,6 +4,8 @@ use bevy::prelude::Resource;
 use sim_core::replay::ReplayPlayer;
 use sim_core::Battle;
 
+/// Only one ever exists, so the variants' sizes don't matter.
+#[allow(clippy::large_enum_variant)]
 #[derive(Resource)]
 pub enum Commanders {
     Live {

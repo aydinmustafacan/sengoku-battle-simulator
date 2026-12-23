@@ -188,7 +188,6 @@ pub struct Summary {
 }
 
 /// Plays every seed twice (sides swapped). Index 0 of the arrays is A.
-#[allow(clippy::too_many_arguments)]
 pub fn duel(
     maps: &[(String, MapDef)],
     defs: &DefLibrary,

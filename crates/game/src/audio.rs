@@ -205,7 +205,6 @@ fn make_sounds(mut commands: Commands, mut assets: ResMut<Assets<AudioSource>>) 
     });
 }
 
-#[allow(clippy::too_many_arguments)]
 fn play_battle_sounds(
     mut commands: Commands,
     time: Res<Time>,

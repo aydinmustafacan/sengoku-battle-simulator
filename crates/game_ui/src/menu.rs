@@ -94,7 +94,6 @@ fn heading(ui: &mut egui::Ui, t: &str) {
     ui.label(egui::RichText::new(t).size(18.0).strong().color(egui::Color32::from_rgb(230, 200, 140)));
 }
 
-#[allow(clippy::too_many_arguments)]
 fn menu_ui(
     mut contexts: EguiContexts,
     mut commands: Commands,

@@ -9,7 +9,7 @@ use game_core::state::*;
 use crate::ground::{ground_material, river_alpha, GroundMaterial, GroundPlugin};
 use crate::smoke::{puff_tag, SmokeMaterial, SmokePlugin};
 use crate::soldier_anim::{Fall, Gait, SoldierAnimPlugin, SoldierExt, SoldierMaterial};
-use crate::terrain_tex::{grass_color, kind_color, srgb_to_linear};
+use crate::terrain_tex::{grass_color, kind_color};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::anti_alias::smaa::{Smaa, SmaaPreset};
 use bevy::camera::{Exposure, Hdr};
@@ -404,7 +404,6 @@ fn team_rgb(session: &BattleSession, side: u8) -> [f32; 3] {
     session.battle.setup.armies[side as usize].color
 }
 
-#[allow(clippy::too_many_arguments)]
 fn spawn_scene(
     mut commands: Commands,
     mut scene: ResMut<Scene3d>,
@@ -969,5 +968,4 @@ fn gizmos_3d(mut g: Gizmos, session: Res<BattleSession>, selection: Res<Selectio
         terrain_rect(&mut g, t, p.dest - p.facing * depth * 0.5, Vec2::new(p.files as f32 * def.spacing_x, depth.max(1.0)), p.facing, Color::WHITE);
         terrain_line(&mut g, t, p.dest, p.dest + p.facing * 6.0, Color::WHITE);
     }
-    let _ = srgb_to_linear(0.5);
 }

@@ -288,8 +288,6 @@ impl Battle {
         let defs = &self.defs.defs;
         let terrain = &self.terrain;
         let grid = &self.grid;
-        let weather_fatigue = 1.0;
-        let _ = weather_fatigue;
 
         let results: Vec<Option<(Vec2, Vec2, Vec2, f32)>> = (0..soldiers.len())
             .into_par_iter()

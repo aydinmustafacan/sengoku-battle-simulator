@@ -151,7 +151,6 @@ pub fn group_placements(b: &Battle, units: &[UnitId], dest: Vec2) -> Vec<Placeme
         .collect()
 }
 
-#[allow(clippy::too_many_arguments)]
 fn mouse_orders(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -282,7 +281,6 @@ fn mouse_orders(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn hotkeys(
     keys: Res<ButtonInput<KeyCode>>,
     egui: Res<EguiWantsInput>,

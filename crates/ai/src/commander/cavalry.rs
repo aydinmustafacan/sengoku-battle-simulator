@@ -57,9 +57,7 @@ impl AiCommander {
                         None => CavState::Wait,
                         Some(te) => {
                             let rear = te.pos - te.facing * (te.radius + 45.0);
-                            if u.centroid.distance(waypoint) < 25.0 || u.centroid.distance(rear) < 40.0 {
-                                CavState::Charge { target, since: b.tick }
-                            } else if u.in_melee {
+                            if u.centroid.distance(waypoint) < 25.0 || u.centroid.distance(rear) < 40.0 || u.in_melee {
                                 CavState::Charge { target, since: b.tick }
                             } else {
                                 CavState::Flank { target, waypoint: b.terrain.nearest_passable(rear + right * flank_side * 20.0) }

@@ -76,7 +76,6 @@ fn hud_hotkeys(keys: Res<ButtonInput<KeyCode>>, egui: Res<EguiWantsInput>, mut h
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn hud(
     mut contexts: EguiContexts,
     mut session: ResMut<BattleSession>,

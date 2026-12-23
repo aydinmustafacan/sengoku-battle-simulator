@@ -1,0 +1,2 @@
+# Bevy systems take one argument per resource or query; 16 is Bevy's own limit.
+too-many-arguments-threshold = 16

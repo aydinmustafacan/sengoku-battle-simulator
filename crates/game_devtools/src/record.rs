@@ -86,7 +86,6 @@ impl Plugin for RecordPlugin {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn record_input(
     mut rec: ResMut<Recorder>,
     time: Res<Time<Real>>,

@@ -83,10 +83,8 @@ fn narrate(session: &mut BattleSession, e: &BattleEvent) {
             let ours = side == player;
             session.push_log(if ours { "Our general has fallen!".into() } else { "The enemy general is slain!".to_string() }, !ours);
         }
-        BattleEvent::RallyCry { unit } => {
-            if side_of(unit) == player {
-                session.push_log("The general rallies the troops!".into(), true);
-            }
+        BattleEvent::RallyCry { unit } if side_of(unit) == player => {
+            session.push_log("The general rallies the troops!".into(), true);
         }
         _ => {}
     }

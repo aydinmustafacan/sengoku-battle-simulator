@@ -28,8 +28,6 @@ struct Smoke2d {
     life: f32,
 }
 
-/// Map texture (also used by the minimap).
-
 #[derive(Resource, Default)]
 struct Scene2d {
     spawned: bool,
@@ -315,8 +313,7 @@ fn sync_labels(session: Res<BattleSession>, cam: Res<Cam2d>, mut q: Query<(&Unit
             c = c.mix(&Color::srgb(1.0, 0.6, 0.6), 0.5);
         }
         color.0 = c;
-        let up = if session.player == 0 { 1.0 } else { 1.0 };
-        tf.translation = Vec3::new(u.centroid.x, u.centroid.y + (u.radius + 3.0) * up + 6.0 * cam.scale, 50.0);
+        tf.translation = Vec3::new(u.centroid.x, u.centroid.y + (u.radius + 3.0) + 6.0 * cam.scale, 50.0);
         tf.scale = Vec3::splat((cam.scale * 0.7).max(0.06));
     }
 }
