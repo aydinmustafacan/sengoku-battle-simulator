@@ -8,6 +8,8 @@ mod cli;
 
 use bevy::camera::{CameraOutputMode, MsaaWriteback};
 use bevy::prelude::*;
+use bevy::render::settings::{WgpuFeatures, WgpuSettings};
+use bevy::render::RenderPlugin;
 use bevy::render::render_resource::BlendState;
 use bevy::window::PresentMode;
 use bevy_egui::{EguiGlobalSettings, EguiPlugin, PrimaryEguiContext};
@@ -32,6 +34,16 @@ fn main() {
                 present_mode,
                 ..default()
             }),
+            ..default()
+        }).set(RenderPlugin {
+            render_creation: WgpuSettings {
+                // With texture arrays Bevy searches a list of reflection probes for
+                // every pixel. We only have the sky, and the single-map path draws
+                // the same picture about 3.5 ms a frame faster (M1 Pro, 3200x1800).
+                disabled_features: Some(WgpuFeatures::TEXTURE_BINDING_ARRAY),
+                ..default()
+            }
+            .into(),
             ..default()
         }))
         .add_plugins(EguiPlugin::default())

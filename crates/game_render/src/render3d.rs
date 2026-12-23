@@ -644,10 +644,10 @@ fn sync_soldiers(
     for (mut s3, mut tf, mut vis, mut mesh) in &mut q {
         let s = &b.soldiers[s3.idx];
         if s.state == SoldierState::Escaped || (s.alive() && !br.unit_visible(s.unit)) {
-            *vis = Visibility::Hidden;
+            vis.set_if_neq(Visibility::Hidden);
             continue;
         }
-        *vis = Visibility::Inherited;
+        vis.set_if_neq(Visibility::Inherited);
         let p = br.soldier_pos(s3.idx);
         let ground = t.height_at(p);
         let dir = Vec3::new(s.facing.x, 0.0, -s.facing.y);
@@ -673,8 +673,9 @@ fn sync_soldiers(
             rot *= Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2) * Quat::from_rotation_z(((s3.idx * 31) % 7) as f32 * 0.4);
             pos.y += 0.15;
         }
-        tf.translation = pos;
-        tf.rotation = rot;
+        // Leave the standing and the fallen untouched: Bevy re-uploads whatever changes.
+        let scale = tf.scale;
+        tf.set_if_neq(Transform { translation: pos, rotation: rot, scale });
         // LOD swap with hysteresis.
         let d = cam.distance(pos);
         let want_far = if s3.lod { d > LOD_DIST - 10.0 } else { d > LOD_DIST + 10.0 };
