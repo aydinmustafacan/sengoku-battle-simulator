@@ -8,9 +8,12 @@
 use crate::render3d::hash01;
 use bevy::asset::{embedded_asset, RenderAssetUsages};
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
-use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline};
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, Extent3d, TextureDimension, TextureFormat};
+use bevy::render::render_resource::{
+    AsBindGroup, Extent3d, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureDimension, TextureFormat,
+};
 use bevy::shader::ShaderRef;
 use sim_core::math::dist_to_polyline;
 use sim_core::{MapDef, Terrain, TerrainKind};
@@ -46,6 +49,24 @@ pub struct GroundExt {
 impl MaterialExtension for GroundExt {
     fn fragment_shader() -> ShaderRef {
         "embedded://game_render/ground.wesl".into()
+    }
+
+    /// Swaps Bevy's sky lighting for the shader's own cheaper version. Bevy's
+    /// also reflects the sky, which earth and grass are too matte to show.
+    fn specialize(
+        _: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        _: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        if let Some(fragment) = &mut descriptor.fragment {
+            for def in &mut fragment.shader_defs {
+                if *def == "ENVIRONMENT_MAP".into() {
+                    *def = "GROUND_SKY_LIGHT".into();
+                }
+            }
+        }
+        Ok(())
     }
 }
 

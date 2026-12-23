@@ -5,6 +5,15 @@ import bevy_pbr::render::{
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
 };
 
+// The sky's diffuse light. Bevy declares these same bindings, but only under
+// ENVIRONMENT_MAP, which ground.rs turns off.
+@if(GROUND_SKY_LIGHT)
+import bevy_pbr::render::mesh_view_bindings::{light_probes, view};
+@if(GROUND_SKY_LIGHT)
+@group(1) @binding(0) var sky_diffuse: texture_cube<f32>;
+@if(GROUND_SKY_LIGHT)
+@group(1) @binding(2) var sky_sampler: sampler;
+
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> params: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var masks: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var masks_sampler: sampler;
@@ -131,6 +140,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(pbr);
+@if(GROUND_SKY_LIGHT)
+    if light_probes.view_cubemap_index >= 0 {
+        // Cube maps are left-handed.
+        let sky = textureSampleLevel(sky_diffuse, sky_sampler, pbr.N * vec3(1.0, 1.0, -1.0), 0.0).rgb;
+        let light = sky * light_probes.intensity_for_view * view.exposure;
+        out.color = vec4(out.color.rgb + color * light * pbr.diffuse_occlusion, out.color.a);
+    }
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     return out;
 }

@@ -13,7 +13,7 @@ use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::anti_alias::smaa::{Smaa, SmaaPreset};
 use bevy::camera::{Exposure, Hdr};
 use bevy::light::atmosphere::ScatteringMedium;
-use bevy::light::{Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfigBuilder, NotShadowCaster};
+use bevy::light::{Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfigBuilder, NotShadowCaster, ShadowFilteringMethod};
 use bevy::pbr::{AtmosphereSettings, ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel};
 use bevy::post_process::bloom::Bloom;
 use bevy::render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection};
@@ -74,7 +74,8 @@ struct Scene3d {
     dust_timer: f32,
 }
 
-const LOD_DIST: f32 = 140.0;
+/// Beyond this many metres soldiers use the simpler mesh.
+const LOD_DIST: f32 = 80.0;
 
 impl Plugin for Render3dPlugin {
     fn build(&self, app: &mut App) {
@@ -433,7 +434,10 @@ fn spawn_scene(
         // SSAO can't run with MSAA, so SMAA does the anti-aliasing.
         (Hdr, Msaa::Off, Smaa { preset: SmaaPreset::Medium }),
         ScreenSpaceAmbientOcclusion { quality_level: ScreenSpaceAmbientOcclusionQualityLevel::Low, ..default() },
-        Bloom { intensity: 0.08, ..Bloom::NATURAL },
+        // Each halving of the glow is a separate pass, and passes cost more than
+        // the pixels in them, so start small.
+        Bloom { intensity: 0.08, max_mip_dimension: 128, ..Bloom::NATURAL },
+        ShadowFilteringMethod::Hardware2x2,
         look.grading(),
         Exposure { ev100: look.ev100 },
         MainCam,
@@ -443,7 +447,18 @@ fn spawn_scene(
     if look.atmosphere {
         cam.insert((
             // The map is about a kilometre across; the default 32 km haze range wastes the LUT.
-            AtmosphereSettings { aerial_view_lut_max_distance: 6000.0, ..default() },
+            // The sky tables are redrawn every frame. They hold smooth gradients,
+            // so they can be coarser than the defaults.
+            AtmosphereSettings {
+                aerial_view_lut_max_distance: 6000.0,
+                transmittance_lut_size: UVec2::new(128, 64),
+                transmittance_lut_samples: 20,
+                multiscattering_lut_size: UVec2::splat(16),
+                multiscattering_lut_dirs: 32,
+                multiscattering_lut_samples: 10,
+                sky_view_lut_size: UVec2::new(200, 100),
+                ..default()
+            },
             AtmosphereEnvironmentMapLight { size: UVec2::splat(64), ..default() },
         ));
         commands.spawn((Atmosphere::earth(media.add(ScatteringMedium::default())), View3d, ss.clone()));
@@ -454,7 +469,7 @@ fn spawn_scene(
     commands.insert_resource(GlobalAmbientLight { color: Color::srgb(0.75, 0.8, 1.0), brightness: look.ambient, ..default() });
     commands.spawn((
         DirectionalLight { illuminance: look.illuminance, color: look.sun_color, shadow_maps_enabled: true, ..default() },
-        CascadeShadowConfigBuilder { maximum_distance: 450.0, first_cascade_far_bound: 60.0, ..default() }.build(),
+        CascadeShadowConfigBuilder { maximum_distance: 450.0, first_cascade_far_bound: 60.0, num_cascades: 3, ..default() }.build(),
         Transform::default().looking_to(look.sun_dir, Vec3::Y),
         View3d,
         ss.clone(),
