@@ -51,6 +51,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $BEVY_LINUX_DEPS
       - uses: Swatinem/rust-cache@v2
         with:
+          # The key doesn't notice changes to a profile in Cargo.toml: rename this then.
+          key: profile-ci
           # A failing check is no reason to build Bevy again next time.
           cache-on-failure: true
       - run: cargo test --locked --workspace --profile ci
