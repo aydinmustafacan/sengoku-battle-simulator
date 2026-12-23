@@ -6,6 +6,11 @@ use crate::view::SideView;
 use sim_core::math::{right_of, safe_norm};
 use sim_core::*;
 
+/// How far the line advances before it dresses its ranks again.
+const STEP: f32 = 35.0;
+/// How far from the enemy the advancing line stops, for the missiles to work.
+pub(super) const STAND_OFF: f32 = 140.0;
+
 /// How favourable it is for `ours` to fight `theirs` in melee (-1..1).
 fn matchup(ours: UnitClass, theirs: UnitClass) -> f32 {
     use UnitClass::*;
@@ -95,11 +100,11 @@ impl AiCommander {
         }
         let line_centre = line.iter().map(|u| u.centroid).sum::<Vec2>() / line.len() as f32;
         let anchor = *self.line_anchor.get_or_insert(line_centre + self.line_facing * 2.0);
-        let target = self.enemy_target_point(b, view);
+        let settled = line.iter().all(|u| !u.marching && u.cohesion_err < 3.0);
+        let target = self.search_target(b, view, anchor, settled).unwrap_or_else(|| self.enemy_target_point(b, view));
         let facing = safe_norm(target - anchor, self.line_facing);
         let nearest_enemy = view.nearest_active(anchor, |e| !e.class.is_cavalry() || e.in_melee).map(|e| e.pos.distance(anchor));
         let any_melee = line.iter().any(|u| u.in_melee);
-        let settled = line.iter().all(|u| !u.marching && u.cohesion_err < 3.0);
 
         // Engagement decision: close in once the enemy is near, or after the
         // missiles have had time to work.
@@ -223,8 +228,15 @@ impl AiCommander {
         let new_anchor = match self.plan {
             Plan::HoldHighGround { pos } | Plan::MissileDefence { pos } => pos,
             Plan::AdvanceInLine | Plan::RefuseFlank { .. } => {
-                if settled && enemy_dist > 150.0 && !receive {
-                    let step = 35.0_f32.min((target - anchor).length() - 140.0).max(0.0);
+                if self.searching.is_some() {
+                    // Nobody in sight to keep a distance from: go right up to it.
+                    if settled {
+                        anchor + facing * STEP.min((target - anchor).length())
+                    } else {
+                        anchor
+                    }
+                } else if settled && enemy_dist > 150.0 && !receive {
+                    let step = STEP.min((target - anchor).length() - STAND_OFF).max(0.0);
                     anchor + facing * step
                 } else {
                     anchor

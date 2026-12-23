@@ -6,7 +6,7 @@
         Key("Enter"),
         Require(Phase(Battle)),
         SetSpeed(40),
-        WaitUntil(Exists(SeenEnemy), 30),
+        WaitUntil(Exists(SeenEnemy), 45),
         SetSpeed(1),
         Focus(At(SeenEnemy)),
         Wait(0.5),

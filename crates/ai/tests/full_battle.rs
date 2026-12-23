@@ -30,6 +30,11 @@ fn fight(seed: u64, a: Difficulty, b: Difficulty) -> Outcome {
         time_of_day: TimeOfDay::Day,
         time_limit_s: 600.0,
     };
+    play(setup, a, b)
+}
+
+fn play(setup: BattleSetup, a: Difficulty, b: Difficulty) -> Outcome {
+    let seed = setup.seed;
     let mut bt = Battle::new(setup, DefLibrary::builtin());
     let mut ais = [
         AiCommander::new(0, AiConfig { difficulty: a, cheat_vision: false }, seed),
@@ -67,4 +72,31 @@ fn ai_battle_replays_identically() {
     let a = fight(4, Difficulty::Hard, Difficulty::Easy);
     let b = fight(4, Difficulty::Hard, Difficulty::Easy);
     assert_eq!((a.winner, a.ticks, a.hash), (b.winner, b.ticks, b.hash));
+}
+
+#[test]
+fn armies_that_pass_each_other_unseen_still_meet() {
+    // The ridges of Mountain Pass hide these two from each other as they cross
+    // the valley, so each ends up at the other's empty starting place.
+    let maps = sim_core::content::load_maps(&sim_core::content::find_assets_dir());
+    let map = maps.into_iter().find(|(stem, _)| stem == "mountain_pass").expect("mountain_pass exists").1;
+    let army = |units: &[&str]| ArmySetup {
+        name: "Army".into(),
+        color: [1.0; 3],
+        units: units.iter().map(|s| s.to_string()).collect(),
+        no_general: false,
+    };
+    let setup = BattleSetup {
+        map,
+        armies: [
+            army(&["yari_ashigaru", "yari_ashigaru", "yumi_samurai", "yumi_ashigaru"]),
+            army(&["yari_ashigaru", "yari_ashigaru", "teppo_ashigaru", "yari_ashigaru", "yumi_ashigaru"]),
+        ],
+        seed: 22,
+        weather: Weather::Clear,
+        time_of_day: TimeOfDay::Day,
+        time_limit_s: 2400.0,
+    };
+    let o = play(setup, Difficulty::Normal, Difficulty::Normal);
+    assert!(!o.reason.contains("Time"), "{} after {} ticks", o.reason, o.ticks);
 }
