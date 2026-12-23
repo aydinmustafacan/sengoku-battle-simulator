@@ -1,7 +1,8 @@
-// Two AIs in a narrow pass, in fog.
+// Two AIs in a narrow pass, in fog. They march past each other behind the
+// ridges, and have to search for one another.
 (
     name: "mountain pass in fog",
-    launch: ["--quick", "--spectate", "--seed", "4", "--budget", "3000", "--map", "mountain_pass", "--weather", "fog"],
+    launch: ["--quick", "--spectate", "--seed", "3", "--budget", "3000", "--map", "mountain_pass", "--weather", "fog"],
     window: Some((1600, 900)),
     steps: [
         Require(UiVisible("Fog / Day")),

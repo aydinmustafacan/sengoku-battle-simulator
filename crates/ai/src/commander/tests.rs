@@ -174,3 +174,25 @@ fn orders_target_only_existing_units() {
         }
     }
 }
+
+#[test]
+fn searches_the_map_for_an_enemy_who_is_not_where_expected() {
+    // By night, an enemy who stays in a far corner is out of sight
+    // from where they were expected and from the centre.
+    let mut b = battle(flat_map(), &["yari_ashigaru", "yari_ashigaru"], &["yari_ashigaru"], 1);
+    b.setup.time_of_day = TimeOfDay::Night;
+    b.setup.time_limit_s = 3600.0;
+    let corner = Vec2::new(60.0, b.terrain.depth() - 40.0);
+    let enemy = b.units.iter().find(|u| u.side == 1).unwrap().id;
+    b.issue(1, Command::Deploy { unit: enemy, pos: corner, facing: -Vec2::Y, files: Some(20) }).unwrap();
+    let mut b = started(b);
+    let mut a = AiCommander::new(0, AiConfig { difficulty: Difficulty::Normal, cheat_vision: false }, 7);
+    while !b.visible[0][enemy as usize] {
+        for c in a.think(&b) {
+            let _ = b.issue(0, c);
+        }
+        b.step();
+        assert!(b.phase == Phase::Battle, "never found them; searching {:?}, line at {:?}", a.searching, a.line_anchor);
+    }
+    assert!(a.searching.is_some_and(|tried| tried > 1), "found too easily for this test: {:?}", a.searching);
+}

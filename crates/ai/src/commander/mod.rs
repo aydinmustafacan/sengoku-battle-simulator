@@ -3,6 +3,7 @@
 //!
 //! - [`general`]: strategic plan (hold ground, advance, missile defence, refuse a flank)
 //! - [`line`]: the main battle line and its formation
+//! - [`search`]: where to look when the enemy isn't where we expected
 //! - [`missile`], [`reserve`], [`cavalry`] (incl. horse archers), [`general_unit`]
 mod cavalry;
 mod general;
@@ -10,6 +11,7 @@ mod general_unit;
 mod line;
 mod missile;
 mod reserve;
+mod search;
 #[cfg(test)]
 mod tests;
 
@@ -43,6 +45,11 @@ pub struct AiCommander {
     last_enemy_dist: Option<(u64, f32)>,
     enemy_closing: bool,
     receiving: bool,
+    /// Looking for an enemy that wasn't where we expected: how many places
+    /// have been tried (see `search.rs`).
+    searching: Option<usize>,
+    /// The last tick with an enemy in sight.
+    last_contact: u64,
     rng: ChaCha8Rng,
     /// Human-readable trace of recent decisions (debug overlay).
     pub thoughts: Vec<String>,
@@ -68,6 +75,8 @@ impl AiCommander {
             last_enemy_dist: None,
             enemy_closing: false,
             receiving: false,
+            searching: None,
+            last_contact: 0,
             rng: ChaCha8Rng::seed_from_u64(seed ^ 0xA1A1),
             thoughts: Vec::new(),
         }
