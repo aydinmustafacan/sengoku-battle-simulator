@@ -119,6 +119,9 @@ fn launch_problems(launch: &[String], content: &Content) -> Vec<String> {
     if let Some(s) = value("--scenario").filter(|s| !content.scenarios.iter().any(|(stem, _)| stem == *s)) {
         out.push(format!("no scenario '{s}'"));
     }
+    if let Some(w) = value("--weather").filter(|w| !matches!(w.as_str(), "rain" | "fog")) {
+        out.push(format!("no weather '{w}' (rain or fog)"));
+    }
     for flag in ["--input-script", "--record-script", "--script-out", "--script-report", "--sturdy"] {
         if launch.iter().any(|a| a == flag) {
             out.push(format!("'{flag}' only works on the command line"));
@@ -399,16 +402,21 @@ mod tests {
         let mut seen = 0;
         for f in std::fs::read_dir(content.assets.join("scripts")).unwrap() {
             let path = f.unwrap().path();
+            if path.is_dir() {
+                continue; // `parts/` is checked through the scripts that include it
+            }
             let loaded = load(&path, &content).unwrap_or_else(|p| panic!("{p:#?}"));
             assert_eq!(loaded.places.len(), loaded.script.steps.len());
             // Each step's name is what stands on the line reported for it.
-            let text = std::fs::read_to_string(&path).unwrap();
-            let source: Vec<&str> = text.lines().collect();
             for (step, place) in loaded.script.steps.iter().zip(&loaded.places) {
                 let debug = format!("{step:?}");
                 let name = debug.split('(').next().unwrap();
-                let line: usize = place.split([':', ' ']).nth(1).unwrap().parse().unwrap();
-                assert!(source[line - 1].contains(name), "{place} should hold {name}");
+                let mut at = place.split([':', ' ']);
+                let file = at.next().unwrap();
+                let line: usize = at.next().unwrap().parse().unwrap();
+                let text = [path.with_file_name(file), path.with_file_name("parts").join(file)];
+                let text = text.iter().find_map(|f| std::fs::read_to_string(f).ok()).unwrap();
+                assert!(text.lines().nth(line - 1).unwrap().contains(name), "{place} should hold {name}");
             }
             seen += 1;
         }
@@ -430,6 +438,7 @@ mod tests {
         assert_problem(&launch(r#""--quick", "7""#), "unexpected '7'");
         assert_problem(&launch(r#""--quick", "--map", "open_plain""#), "no map 'open_plain'");
         assert_problem(&launch(r#""--scenario", "nope""#), "no scenario 'nope'");
+        assert_problem(&launch(r#""--quick", "--weather", "snow""#), "no weather 'snow'");
         assert_problem(&launch(r#""--script-out", "x""#), "only works on the command line");
     }
 

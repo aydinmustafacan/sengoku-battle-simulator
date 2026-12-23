@@ -60,6 +60,36 @@ opt-level = 1
 [profile.dev.package."*"]
 opt-level = 3
 
+# For CI's tests. Optimising Bevy is most of a clean build, and no test needs
+# it. What the simulation runs on is optimised: that is where tests spend time.
+[profile.ci]
+inherits = "dev"
+debug = false
+
+[profile.ci.package]
+"*" = { opt-level = 0 }
+sim_core = { opt-level = 3 }
+ai = { opt-level = 3 }
+bitflags = { opt-level = 3 }
+chacha20 = { opt-level = 3 }
+crossbeam-deque = { opt-level = 3 }
+crossbeam-epoch = { opt-level = 3 }
+crossbeam-utils = { opt-level = 3 }
+either = { opt-level = 3 }
+getrandom = { opt-level = 3 }
+glam = { opt-level = 3 }
+ppv-lite86 = { opt-level = 3 }
+rand = { opt-level = 3 }
+rand_chacha = { opt-level = 3 }
+rand_core = { opt-level = 3 }
+rayon = { opt-level = 3 }
+rayon-core = { opt-level = 3 }
+ron = { opt-level = 3 }
+serde = { opt-level = 3 }
+serde_core = { opt-level = 3 }
+typeid = { opt-level = 3 }
+zerocopy = { opt-level = 3 }
+
 [profile.release]
 codegen-units = 1
 lto = "thin"

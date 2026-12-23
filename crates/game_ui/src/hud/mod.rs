@@ -34,8 +34,20 @@ impl Plugin for HudPlugin {
         app.init_resource::<HudState>()
             .add_systems(OnEnter(AppState::Battle), |mut hs: ResMut<HudState>| *hs = HudState::default())
             .add_systems(Update, hud_hotkeys.before(SimSet).run_if(in_state(AppState::Battle)))
-            .add_systems(EguiPrimaryContextPass, hud.run_if(in_state(AppState::Battle)));
+            .add_systems(EguiPrimaryContextPass, (hud, drop_keyboard_focus).chain().run_if(in_state(AppState::Battle)));
     }
+}
+
+/// egui's Tab key focuses the next button, and while a widget has the focus
+/// the game's own keys are off. The HUD has nothing to type into, so in battle
+/// the keyboard always belongs to the game (where Tab switches the view).
+fn drop_keyboard_focus(mut contexts: EguiContexts) {
+    let Ok(ctx) = contexts.ctx_mut() else { return };
+    ctx.memory_mut(|m| {
+        if let Some(id) = m.focused() {
+            m.surrender_focus(id);
+        }
+    });
 }
 
 /// The active view and both cameras, which the HUD moves together.

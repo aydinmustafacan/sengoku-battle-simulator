@@ -1,0 +1,10 @@
+// Two AIs in a narrow pass, in fog.
+(
+    name: "mountain pass in fog",
+    launch: ["--quick", "--spectate", "--seed", "4", "--budget", "3000", "--map", "mountain_pass", "--weather", "fog"],
+    window: Some((1600, 900)),
+    steps: [
+        Require(UiVisible("Fog / Day")),
+        Include("parts/watch_battle.ron"),
+    ],
+)

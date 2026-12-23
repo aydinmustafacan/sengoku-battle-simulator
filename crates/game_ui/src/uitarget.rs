@@ -67,6 +67,8 @@ pub fn find(targets: &[UiTarget], label: &str) -> Option<UiTarget> {
 
 /// Tracked versions of egui's widgets.
 pub trait UiExt {
+    /// Text that scripts can look for with `UiVisible`.
+    fn tlabel(&mut self, text: impl Into<WidgetText>) -> Response;
     fn tbutton(&mut self, text: impl Into<WidgetText>) -> Response;
     /// A button whose script name differs from its text (e.g. several "+" buttons).
     fn tbutton_named(&mut self, text: impl Into<WidgetText>, name: &str) -> Response;
@@ -76,6 +78,13 @@ pub trait UiExt {
 }
 
 impl UiExt for Ui {
+    fn tlabel(&mut self, text: impl Into<WidgetText>) -> Response {
+        let text = text.into();
+        let label = text.text().to_string();
+        let r = self.label(text);
+        track(&r, &label);
+        r
+    }
     fn tbutton(&mut self, text: impl Into<WidgetText>) -> Response {
         let text = text.into();
         let label = text.text().to_string();

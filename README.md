@@ -131,6 +131,7 @@ cargo run --release -p game -- --quick --melee --budget 30000 --3d --spectate --
 cargo run --release -p game -- --mute --input-script assets/scripts/smoke.ron
 cargo run --release -p game -- --mute --input-script assets/scripts/menu_flow.ron
 cargo run --release -p game -- --mute --input-script assets/scripts/fight.ron
+.claude/skills/verify/playtest.sh       # all of them, a few at a time
 ```
 
 A script (RON; every step and check is listed in `crates/game_devtools/src/script.rs`)
@@ -180,7 +181,11 @@ label, then checks the result:
 `smoke.ron` covers battlefield controls in 2D and 3D (57 checks);
 `menu_flow.ron` clicks through menu, custom battle, HUD, pause menu, retreat,
 results and replay (46 checks; it saves a replay into `replays/`);
-`fight.ron` lets two AI armies fight to a result (10 checks).
+`tutorial.ron` plays the tutorial by its checklist and wins;
+`rout_and_rally.ron` has a unit break, flee, regroup and be rallied.
+The others let two AI armies fight to a result: `fight.ron`, the three historical
+scenarios, and three more maps in rain, in fog and by night. The steps they share are
+in `assets/scripts/parts/`.
 
 ### Recording a session
 

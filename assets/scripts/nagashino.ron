@@ -1,0 +1,11 @@
+// The historical scenario, played by two AIs.
+(
+    name: "Nagashino",
+    launch: ["--scenario", "1_nagashino", "--spectate"],
+    window: Some((1600, 900)),
+    steps: [
+        Require(UiVisible("Nagashino, 1575")),
+        Require(UiVisible("Clear / Day")),
+        Include("parts/watch_battle.ron"),
+    ],
+)

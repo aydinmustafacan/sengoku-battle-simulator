@@ -1,0 +1,23 @@
+// Watches a battle between two AIs from deployment to the result, looking at
+// the clash in both views. For scripts launched with `--spectate`.
+(
+    steps: [
+        Require(Phase(Deployment)),
+        Key("Enter"),
+        Require(Phase(Battle)),
+        SetSpeed(40),
+        WaitUntil(Exists(SeenEnemy), 30),
+        SetSpeed(1),
+        Focus(At(SeenEnemy)),
+        Wait(0.5),
+        Screenshot("contact_2d.png"),
+        Key("Tab"),
+        Expect(View(ThreeD)),
+        Focus(At(SeenEnemy)),
+        Wait(0.5),
+        Screenshot("contact_3d.png"),
+        Key("Tab"),
+        Expect(View(TwoD)),
+        Include("to_result.ron"),
+    ],
+)

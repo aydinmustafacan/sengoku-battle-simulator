@@ -1,0 +1,11 @@
+// The historical scenario (fog, the biggest armies), played by two AIs.
+(
+    name: "Sekigahara",
+    launch: ["--scenario", "3_sekigahara", "--spectate"],
+    window: Some((1600, 900)),
+    steps: [
+        Require(UiVisible("Sekigahara, 1600")),
+        Require(UiVisible("Fog / Day")),
+        Include("parts/watch_battle.ron"),
+    ],
+)
