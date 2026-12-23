@@ -112,6 +112,10 @@ fn narrate(br: &mut BattleRes, e: &BattleEvent) {
 }
 
 fn hot_reload_units(time: Res<Time>, content: Res<Content>, mut br: ResMut<BattleRes>) {
+    // A replay brings its own stats and reloads.
+    if br.is_replay() {
+        return;
+    }
     br.reload_timer -= time.delta_secs();
     if br.reload_timer > 0.0 {
         return;
@@ -124,11 +128,8 @@ fn hot_reload_units(time: Res<Time>, content: Res<Content>, mut br: ResMut<Battl
         Some(old) if old != mtime => {
             br.units_mtime = Some(mtime);
             let text = std::fs::read_to_string(&path).unwrap_or_default();
-            match DefLibrary::from_ron(&text) {
-                Ok(lib) => {
-                    let n = br.battle.defs.hot_reload_from(&lib);
-                    br.push_log(format!("Unit stats reloaded ({n} types)"), true);
-                }
+            match br.battle.reload_stats(&text) {
+                Ok(n) => br.push_log(format!("Unit stats reloaded ({n} types)"), true),
                 Err(e) => br.push_log(format!("units.ron error: {e}"), false),
             }
         }

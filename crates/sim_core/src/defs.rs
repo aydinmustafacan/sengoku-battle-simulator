@@ -177,7 +177,7 @@ impl DefLibrary {
     /// Replace stats of existing definitions from a freshly loaded library
     /// (hot reload). Unknown ids are ignored; the soldier count is kept since
     /// it cannot change mid-battle.
-    pub fn hot_reload_from(&mut self, other: &DefLibrary) -> usize {
+    pub(crate) fn hot_reload_from(&mut self, other: &DefLibrary) -> usize {
         let mut n = 0;
         for d in self.defs.iter_mut() {
             if let Some(o) = other.get(&d.id) {

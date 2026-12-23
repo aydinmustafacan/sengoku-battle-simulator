@@ -55,6 +55,15 @@ pub struct BattleResult {
     pub units: Vec<UnitResult>,
 }
 
+/// A unit as one side last saw it, so that nothing newer leaks through fog of war.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sighting {
+    pub alive: u32,
+    pub radius: f32,
+    pub facing: Vec2,
+    pub routing: bool,
+}
+
 pub struct Battle {
     pub tick: u64,
     pub phase: Phase,
@@ -68,9 +77,15 @@ pub struct Battle {
     pub(crate) grid: SpatialGrid,
     /// visible[side][unit]: whether `side` currently sees `unit`.
     pub visible: [Vec<bool>; 2],
+    /// Where `side` last saw each unit.
     pub last_seen: [Vec<Option<Vec2>>; 2],
+    /// What each unit looked like at that moment. Kept beside `last_seen`
+    /// (not in it) because the frozen `ai_baseline` reads that field.
+    pub last_sighting: [Vec<Option<Sighting>>; 2],
     pub(crate) general_dead: [bool; 2],
     pub log: Vec<LoggedCommand>,
+    /// Unit-stat reloads made during this battle (replays need them).
+    pub stat_reloads: Vec<StatReload>,
     pending: Vec<(u8, Command)>,
     pub events: Vec<BattleEvent>,
     pub result: Option<BattleResult>,
@@ -92,8 +107,10 @@ impl Battle {
             grid,
             visible: [Vec::new(), Vec::new()],
             last_seen: [Vec::new(), Vec::new()],
+            last_sighting: [Vec::new(), Vec::new()],
             general_dead: [false; 2],
             log: Vec::new(),
+            stat_reloads: Vec::new(),
             pending: Vec::new(),
             events: Vec::new(),
             result: None,
@@ -116,6 +133,7 @@ impl Battle {
         let n = b.units.len();
         b.visible = [vec![false; n], vec![false; n]];
         b.last_seen = [vec![None; n], vec![None; n]];
+        b.last_sighting = [vec![None; n], vec![None; n]];
         for side in 0..2u8 {
             b.default_deployment(side);
         }
@@ -383,6 +401,15 @@ impl Battle {
         self.log.push(LoggedCommand { tick: self.tick, side, cmd: cmd.clone() });
         self.pending.push((side, cmd));
         Ok(())
+    }
+
+    /// Replace unit stats mid-battle (hot reload) and log it, so that a replay
+    /// makes the same change at the same point. Returns the types updated.
+    pub fn reload_stats(&mut self, units_ron: &str) -> Result<usize, String> {
+        let lib = DefLibrary::from_ron(units_ron)?;
+        let n = self.defs.hot_reload_from(&lib);
+        self.stat_reloads.push(StatReload { tick: self.tick, after_commands: self.log.len(), units_ron: units_ron.to_string() });
+        Ok(n)
     }
 
     fn apply_command(&mut self, side: u8, cmd: Command) {

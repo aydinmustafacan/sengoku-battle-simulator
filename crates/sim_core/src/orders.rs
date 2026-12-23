@@ -41,6 +41,15 @@ pub struct LoggedCommand {
     pub cmd: Command,
 }
 
+/// A mid-battle change of unit stats: made at `tick`, once the first
+/// `after_commands` entries of the command log had been issued.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StatReload {
+    pub tick: u64,
+    pub after_commands: usize,
+    pub units_ron: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommandError {
     NoSuchUnit,

@@ -181,10 +181,10 @@ fn main() {
             let replay = Replay::from_battle(&b, &units_ron);
             let text = replay.to_ron();
             let back = Replay::from_ron(&text).expect("replay parses");
-            let mut p = ReplayPlayer::new(&back).expect("replay loads");
-            let ok = p.run_to_end();
+            let (mut b2, mut p) = ReplayPlayer::start(&back).expect("replay loads");
+            let ok = p.run_to_end(&mut b2);
             println!("battle: {} after {:.0}s, {} commands, hash {:x}", o.reason, o.duration, b.log.len(), o.hash);
-            println!("replay: tick {} hash {:x} -> {}", p.battle.tick, p.battle.state_hash(), if ok { "MATCH" } else { "MISMATCH" });
+            println!("replay: tick {} hash {:x} -> {}", b2.tick, b2.state_hash(), if ok { "MATCH" } else { "MISMATCH" });
             if !ok { std::process::exit(1); }
         }
         "trace" => {
