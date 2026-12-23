@@ -1,0 +1,10 @@
+// Two AIs on a map with fords, in rain at dusk.
+(
+    name: "river in the rain at dusk",
+    launch: ["--quick", "--spectate", "--seed", "3", "--budget", "3000", "--map", "river_crossing", "--weather", "rain", "--dusk"],
+    window: Some((1600, 900)),
+    steps: [
+        Require(UiVisible("Rain / Dusk")),
+        Include("parts/watch_battle.ron"),
+    ],
+)

@@ -28,16 +28,20 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 ```
 
+CI runs the tests with `--profile ci`, which leaves Bevy unoptimised so that a
+build without a cache is quick. Locally the dev profile saves a second build.
+
 ## Play-tests (by hand)
 
 ```sh
 .claude/skills/verify/playtest.sh
 ```
 
-Runs `smoke.ron` (battlefield controls, 2D and 3D), `menu_flow.ron` (menu to
-results and replay) and `fight.ron` (two AI armies to a result) at the same
-time; about a minute, plus the build. It opens three game windows, so it needs a
-logged-in desktop. Pass script files to run those instead. If it can't run (no
+Runs every script in `assets/scripts`, four at a time (`PLAYTEST_JOBS`); about
+a minute, plus the build. They cover the controls (`smoke`), the menus
+(`menu_flow`), the tutorial, morale (`rout_and_rally`), and AI battles on every
+map, in each weather and time of day. It opens game windows, so it needs a
+logged-in desktop. Pass script files to run only those. If it can't run (no
 desktop, remote session), say in the PR that the play-tests were not run.
 
 **Refactors must not change the end state.** Run it *before* editing and note
@@ -48,6 +52,8 @@ hash is fine: say so in the PR.
 
 A matching hash covers the simulation, not looks. For visible changes, open the
 screenshots in the printed folder and compare them with the baseline's.
+An all-black one means that other windows covered the game, not that rendering
+is broken: run that script again with `PLAYTEST_JOBS=1`.
 
 A failed check leaves a screenshot and a dump of every unit in that folder.
 When adding a control or a screen, add steps for it to one of the scripts.

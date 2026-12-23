@@ -21,11 +21,6 @@
         Expect(NoCommandErrors),
         Screenshot("fight.png"),
 
-        Log("--- fight to the end"),
-        SetSpeed(40),
-        WaitUntil(Screen(Results), 90),
-        Require(Phase(Ended)),
-        Expect(Not(Winner(Draw))),
-        Screenshot("results.png"),
+        Include("parts/to_result.ron"),
     ],
 )

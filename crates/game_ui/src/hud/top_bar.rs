@@ -20,7 +20,7 @@ pub(super) fn show(
     egui::Panel::top("top").show(root, |ui| {
         ui.horizontal(|ui| {
             let t = session.battle.time_s();
-            ui.label(egui::RichText::new(&session.title).strong().size(16.0));
+            ui.tlabel(egui::RichText::new(&session.title).strong().size(16.0));
             ui.separator();
             ui.label(egui::RichText::new(format!("{:02}:{:02}", (t / 60.0) as u32, (t % 60.0) as u32)).monospace().size(16.0));
             ui.separator();
@@ -41,7 +41,7 @@ pub(super) fn show(
                 }
             }
             ui.separator();
-            ui.label(format!("{} / {}", session.battle.setup.weather.label(), session.battle.setup.time_of_day.label()));
+            ui.tlabel(format!("{} / {}", session.battle.setup.weather.label(), session.battle.setup.time_of_day.label()));
             ui.separator();
             // Balance of power (only what the player can see of the enemy).
             let mine = session.battle.side_strength(player);

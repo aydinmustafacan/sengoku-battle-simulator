@@ -10,7 +10,8 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Runs on main always finish: they save the cache that every new PR starts from.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -35,6 +36,9 @@ jobs:
       - run: rustup toolchain install $RUST_VERSION --profile minimal --component clippy && rustup default $RUST_VERSION
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $BEVY_LINUX_DEPS
       - uses: Swatinem/rust-cache@v2
+        with:
+          # A failing check is no reason to build Bevy again next time.
+          cache-on-failure: true
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Ship build (no dev tools)
         run: cargo clippy --locked -p game --no-default-features -- -D warnings
@@ -46,6 +50,11 @@ jobs:
       - run: rustup toolchain install $RUST_VERSION --profile minimal && rustup default $RUST_VERSION
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $BEVY_LINUX_DEPS
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --locked --workspace
+        with:
+          # The key doesn't notice changes to a profile in Cargo.toml: rename this then.
+          key: profile-ci
+          # A failing check is no reason to build Bevy again next time.
+          cache-on-failure: true
+      - run: cargo test --locked --workspace --profile ci
       - name: The renderers must not depend on the AI
         run: "! cargo tree --locked -p game_render -e normal --prefix none | grep -E '^(ai|game_session) '"

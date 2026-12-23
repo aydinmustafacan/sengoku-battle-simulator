@@ -1,4 +1,5 @@
 //! Tutorial checklist: steps tick off as the player does them.
+use crate::uitarget::UiExt;
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
 use game_core::input::DragState;
@@ -76,7 +77,7 @@ fn tutorial_ui(
             } else {
                 ("[ ]", egui::Color32::GRAY)
             };
-            ui.label(egui::RichText::new(format!("{mark} {step}")).color(col));
+            ui.tlabel(egui::RichText::new(format!("{mark} {step}")).color(col));
         }
         ui.separator();
         ui.label(egui::RichText::new(

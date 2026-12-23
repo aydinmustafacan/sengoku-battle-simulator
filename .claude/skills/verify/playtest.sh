@@ -7,9 +7,11 @@
 #
 # Prints each script's checks and end-state hash; exits 1 if any script fails.
 # PLAYTEST_LIMIT: seconds before a stuck game is killed (default 180).
+# PLAYTEST_JOBS: games to run at once (default 4).
 set -u
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
 limit=${PLAYTEST_LIMIT:-180}
+jobs=${PLAYTEST_JOBS:-4}
 
 scripts=()
 for s in "$@"; do
@@ -40,18 +42,29 @@ run() { # name script
     wait $game
 }
 
-pids=() names=()
+# A few at a time: each game wants the GPU and several cores.
+names=() running=()
 for i in "${!scripts[@]}"; do
-    name="$i-$(basename "${scripts[$i]}" .ron)"
-    (run "$name" "${scripts[$i]}") &
-    pids+=($!) names+=("$name")
+    names+=("$i-$(basename "${scripts[$i]}" .ron)")
 done
+worker() { # takes the next script nobody has claimed until none is left
+    for i in "${!scripts[@]}"; do
+        mkdir "$out/claim-$i" 2>/dev/null || continue
+        if (run "${names[$i]}" "${scripts[$i]}"); then touch "$out/claim-$i/passed"; fi
+    done
+}
+for _ in $(seq "$jobs"); do
+    worker 2>/dev/null &
+    running+=($!)
+done
+wait "${running[@]}"
 
 status=0
-for i in "${!pids[@]}"; do
-    if wait "${pids[$i]}"; then result=PASS; else result=FAIL status=1; fi
+for i in "${!names[@]}"; do
+    if [ -e "$out/claim-$i/passed" ]; then result=PASS; else result=FAIL status=1; fi
     echo "== $result ${names[$i]}"
     grep -E 'FAIL|panicked|end state|passed,' "$out/${names[$i]}/log.txt"
+    rm -r "$out/claim-$i"
 done
 echo "logs, reports and screenshots: $out"
 exit $status

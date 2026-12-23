@@ -1,0 +1,13 @@
+// Lets a running battle play out at high speed, up to the results screen.
+(
+    steps: [
+        Log("--- fight to the end"),
+        SetSpeed(40),
+        WaitUntil(Screen(Results), 90),
+        Require(Phase(Ended)),
+        // A draw means that the armies never got to grips.
+        Expect(Not(Winner(Draw))),
+        Expect(NoCommandErrors),
+        Screenshot("results.png"),
+    ],
+)

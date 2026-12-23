@@ -1,0 +1,10 @@
+// Two AIs in woods by night, with the shortest sight.
+(
+    name: "forest at night",
+    launch: ["--quick", "--spectate", "--seed", "3", "--budget", "3000", "--map", "forest_hills", "--night"],
+    window: Some((1600, 900)),
+    steps: [
+        Require(UiVisible("Clear / Night")),
+        Include("parts/watch_battle.ron"),
+    ],
+)

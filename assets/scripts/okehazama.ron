@@ -1,0 +1,11 @@
+// The historical scenario (rain), played by two AIs.
+(
+    name: "Okehazama",
+    launch: ["--scenario", "2_okehazama", "--spectate"],
+    window: Some((1600, 900)),
+    steps: [
+        Require(UiVisible("Okehazama, 1560")),
+        Require(UiVisible("Rain / Day")),
+        Include("parts/watch_battle.ron"),
+    ],
+)
