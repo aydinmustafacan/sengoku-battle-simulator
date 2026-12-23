@@ -143,16 +143,22 @@ label, then checks the result:
     window: Some((1600, 900)),
     steps: [
         ClickUi("Start Battle"),
-        Click(Left, At(Own(0))),
+        Require(Phase(Deployment)),            // a failure here ends the script
+        Click(Left, At(OwnNamed("Yari Ashigaru I"))),
         Drag(Right, World(330, 170), World(470, 170), 0.3),
         Chord(["Ctrl", "1"]),
         Expect(Order(Own(0), Move)),
         WaitUntil(Exists(SeenEnemy), 60),
+        Expect(Any([Morale(Own(0), Steady), AliveBetween(Own(0), 100, 120)])),
         Screenshot("shot.png"),
     ],
 )
 ```
 
+- The script is checked before it starts: misspelled fields, launch flags, map
+  names, keys and unit types are reported as `file:line`, and the game exits
+  with code 2. `cargo test -p game_devtools` checks the shipped scripts too.
+- Failures name the script line and the latest `Log` heading.
 - Steps are sent as real window events before Bevy's input systems run, so
   the game and the egui UI handle them like a player's input.
 - While a script runs it owns the input (real mouse/keyboard events are
@@ -165,9 +171,9 @@ label, then checks the result:
   `report.txt`, screenshots, and for each failed check a screenshot plus the
   UI, battle state and every unit. The game exits with code 1 if a check failed.
 
-`smoke.ron` covers battlefield controls in 2D and 3D (55 checks);
+`smoke.ron` covers battlefield controls in 2D and 3D (57 checks);
 `menu_flow.ron` clicks through menu, custom battle, HUD, pause menu, retreat,
-results and replay (44 checks; it saves a replay into `replays/`).
+results and replay (46 checks; it saves a replay into `replays/`).
 
 ### Recording a session
 

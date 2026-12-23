@@ -13,10 +13,15 @@
 //! is repeatable. The header can launch a battle (`launch: ["--quick", ...]`)
 //! and fix the window size.
 //!
+//! The whole script is checked before it starts (see `validate.rs`): unknown
+//! fields, flags, keys and unit types are reported with their line, and the
+//! game exits with code 2.
+//!
 //! Output goes to `--script-out` (default `target/script-runs/<script name>`):
 //! `report.txt`, the script's screenshots, and a screenshot plus a unit dump
 //! for every failed check. The game exits with code 0 if every check passed,
 //! 1 otherwise (unless `keep_open: true`).
+use crate::validate::{cond_units, Loaded};
 use bevy::input::keyboard::{Key, KeyboardFocusLost, KeyboardInput};
 use bevy::input::mouse::{MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel};
 use bevy::input::{ButtonState, InputSystems};
@@ -33,7 +38,7 @@ use game_core::session::*;
 use game_core::state::*;
 use game_ui::uitarget::{self, UiTarget};
 use serde::{Deserialize, Serialize};
-use sim_core::{Order, Phase, UnitId};
+use sim_core::{MoraleState, Order, Phase, UnitId};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -42,9 +47,13 @@ pub const FRAME_DT: f64 = 1.0 / 60.0;
 
 // ------------------------------------------------------------------ format
 
-/// A unit, found by its place in its army's list (generals excluded).
-#[derive(Deserialize, Clone, Copy, Debug)]
+/// A unit, found by name or by its place in its army's list (generals excluded).
+#[derive(Deserialize, Clone, Debug)]
 pub enum UnitRef {
+    /// The player's unit with this name, as on its card: "Katana Samurai I".
+    OwnNamed(String),
+    /// The enemy unit with this name.
+    EnemyNamed(String),
     /// n-th non-general unit of the player's army.
     Own(u32),
     /// n-th non-general unit of the enemy army.
@@ -109,6 +118,14 @@ pub enum Screen {
     Results,
 }
 
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
+pub enum Outcome {
+    /// The player's side won.
+    Player,
+    Enemy,
+    Draw,
+}
+
 #[derive(Deserialize, Clone, Debug)]
 pub enum Cond {
     SelectionCount(usize),
@@ -124,11 +141,21 @@ pub enum Cond {
     FilesBetween(UnitRef, u32, u32),
     Running(UnitRef, bool),
     FireAtWill(UnitRef, bool),
+    /// Soldiers still fighting in the unit, inclusive.
+    AliveBetween(UnitRef, u32, u32),
+    /// Morale points, inclusive (steady units have roughly 30 to 80).
+    MoraleBetween(UnitRef, f32, f32),
+    /// `Steady`, `Wavering`, `Routing` or `Shattered`.
+    Morale(UnitRef, MoraleState),
+    /// Running away: `Routing` or `Shattered`.
+    Routing(UnitRef, bool),
     GroupSize(usize, usize),
     Paused(bool),
     Speed(f32),
     View(View),
     Phase(BattlePhase),
+    /// The battle is over with this result.
+    Winner(Outcome),
     /// Which screen the app is on.
     Screen(Screen),
     /// No player command has been rejected since the last `ClearErrors`.
@@ -145,12 +172,16 @@ pub enum Cond {
     /// Exact sim state, as written at the end of a recording.
     BattleTick(u64),
     BattleHash(String),
+    /// The condition fails. It still has to make sense: a named unit that is
+    /// not in the battle is an error, not a success.
     Not(Box<Cond>),
     All(Vec<Cond>),
+    Any(Vec<Cond>),
 }
 
 /// One frame of recorded raw input (see `record.rs`).
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(deny_unknown_fields)]
 pub struct RawFrame {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor: Option<(f32, f32)>,
@@ -171,6 +202,7 @@ pub struct RawFrame {
 pub enum Step {
     Wait(f32),
     WaitFrames(u32),
+    /// Print a heading; failures below it quote it.
     Log(String),
     MoveMouse(Point),
     Click(Btn, Point),
@@ -195,6 +227,9 @@ pub enum Step {
     Focus(Point),
     /// Check now, retrying for up to 1 s (orders take effect on the next sim tick).
     Expect(Cond),
+    /// Like `Expect`, but a failure ends the script: for things the following
+    /// steps can't do without.
+    Require(Cond),
     /// Check exactly now, without retrying (for recorded end states).
     ExpectNow(Cond),
     /// Wait until the condition holds, failing after the timeout.
@@ -212,6 +247,7 @@ pub enum Step {
 }
 
 #[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
 pub struct Script {
     #[serde(default)]
     pub name: String,
@@ -257,6 +293,10 @@ pub fn ron_options() -> ron::Options {
 pub struct ScriptRunner {
     script: Script,
     path: String,
+    /// Source line of each step.
+    step_lines: Vec<usize>,
+    /// The latest `Log` heading.
+    section: String,
     out_dir: PathBuf,
     report: PathBuf,
     wait_for_battle: bool,
@@ -279,6 +319,14 @@ pub struct ScriptRunner {
     done: Option<f32>,
 }
 
+impl ScriptRunner {
+    /// `file:line` of the current step.
+    fn place(&self) -> String {
+        let file = Path::new(&self.path).file_name().unwrap_or_default().to_string_lossy();
+        format!("{file}:{}", self.step_lines.get(self.idx).copied().unwrap_or(0))
+    }
+}
+
 pub struct ScriptPlugin;
 
 /// The script driver (it writes synthetic input before `InputSystems`).
@@ -291,7 +339,13 @@ impl Plugin for ScriptPlugin {
         let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
         let Some(path) = get("--input-script") else { return };
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read input script {path}: {e}"));
-        let script: Script = ron_options().from_str(&text).unwrap_or_else(|e| panic!("bad input script {path}: {e}"));
+        let Loaded { script, lines: step_lines } =
+            crate::validate::load(&path, &text, app.world().resource::<Content>()).unwrap_or_else(|problems| {
+                for p in problems {
+                    println!("[script] FAIL {p}");
+                }
+                std::process::exit(2);
+            });
         let stem = Path::new(&path).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "script".into());
         let out_dir = get("--script-out").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("target/script-runs").join(&stem));
         let _ = std::fs::create_dir_all(&out_dir);
@@ -333,6 +387,8 @@ impl Plugin for ScriptPlugin {
             .insert_resource(ScriptRunner {
                 script,
                 path,
+                step_lines,
+                section: String::new(),
                 out_dir,
                 report,
                 wait_for_battle,
@@ -428,48 +484,60 @@ impl Io<'_, '_> {
         })
     }
 
-    fn unit(&self, r: UnitRef) -> Option<UnitId> {
-        let session = self.session.as_ref()?;
+    /// The unit a reference names; `Err` explains why there is none.
+    fn unit(&self, r: &UnitRef) -> Result<UnitId, String> {
+        let session = self.session.as_ref().ok_or("no battle running")?;
         let b = &session.battle;
+        let (me, foe) = (session.player, 1 - session.player);
         let nth = |side: u8, n: u32| b.units.iter().filter(|u| u.side == side && !u.is_general).nth(n as usize).map(|u| u.id);
-        match r {
-            UnitRef::Own(n) => nth(session.player, n),
-            UnitRef::Enemy(n) => nth(1 - session.player, n),
-            UnitRef::General => b.general_unit(session.player).map(|u| u.id),
-            UnitRef::Id(i) => b.units.get(i as usize).map(|u| u.id),
+        let named = |side: u8, name: &str| {
+            let mut army = b.units.iter().filter(|u| u.side == side);
+            army.clone().find(|u| u.name == name).map(|u| u.id).ok_or_else(|| {
+                let names: Vec<&str> = army.by_ref().map(|u| u.name.as_str()).collect();
+                format!("no unit '{name}' in that army (it has: {})", names.join(", "))
+            })
+        };
+        let found = match r {
+            UnitRef::OwnNamed(n) => return named(me, n),
+            UnitRef::EnemyNamed(n) => return named(foe, n),
+            UnitRef::Own(n) => nth(me, *n),
+            UnitRef::Enemy(n) => nth(foe, *n),
+            UnitRef::General => b.general_unit(me).map(|u| u.id),
+            UnitRef::Id(i) => b.units.get(*i as usize).map(|u| u.id),
             UnitRef::SeenEnemy => {
-                let own: Vec<Vec2> = b.units.iter().filter(|u| u.side == session.player && u.alive > 0).map(|u| u.centroid).collect();
+                let own: Vec<Vec2> = b.units.iter().filter(|u| u.side == me && u.alive > 0).map(|u| u.centroid).collect();
                 let c = own.iter().copied().sum::<Vec2>() / own.len().max(1) as f32;
                 b.units
                     .iter()
-                    .filter(|u| u.side != session.player && u.alive > 0 && session.unit_visible(u.id))
+                    .filter(|u| u.side != me && u.alive > 0 && session.unit_visible(u.id))
                     .min_by(|a, d| a.centroid.distance_squared(c).total_cmp(&d.centroid.distance_squared(c)))
                     .map(|u| u.id)
             }
-        }
+        };
+        found.ok_or_else(|| format!("no unit {r:?}"))
     }
 
-    /// A battlefield point, if the point names one.
-    fn world(&self, p: &Point) -> Option<Vec2> {
-        let session = self.session.as_ref()?;
-        let clock = self.clock.as_ref()?;
+    /// The battlefield point that `p` names; `Err` explains why there is none.
+    fn world(&self, p: &Point) -> Result<Vec2, String> {
+        let (Some(session), Some(clock)) = (&self.session, &self.clock) else { return Err("no battle running".into()) };
         let b = &session.battle;
         match p {
-            Point::World(x, y) => Some(Vec2::new(*x, *y)),
+            Point::World(x, y) => Ok(Vec2::new(*x, *y)),
             Point::At(r) => {
-                let u = &b.units[self.unit(*r)? as usize];
+                let u = &b.units[self.unit(r)? as usize];
                 b.soldiers
                     .iter()
                     .enumerate()
                     .filter(|(_, s)| s.unit == u.id && s.alive())
                     .map(|(i, _)| clock.soldier_pos(&session.battle, i))
                     .min_by(|a, c| a.distance_squared(u.centroid).total_cmp(&c.distance_squared(u.centroid)))
+                    .ok_or_else(|| format!("{} has no soldiers left", u.name))
             }
             Point::Rel(r, dx, dy) => {
-                let u = &b.units[self.unit(*r)? as usize];
-                Some(u.anchor + sim_core::math::local_to_world(Vec2::new(*dx, *dy), u.facing))
+                let u = &b.units[self.unit(r)? as usize];
+                Ok(u.anchor + sim_core::math::local_to_world(Vec2::new(*dx, *dy), u.facing))
             }
-            Point::Screen(..) | Point::ScreenFrac(..) | Point::Ui(_) => None,
+            Point::Screen(..) | Point::ScreenFrac(..) | Point::Ui(_) => Err(format!("{p:?} is not a battlefield point")),
         }
     }
 
@@ -484,7 +552,7 @@ impl Io<'_, '_> {
                 Vec2::new(c.x, c.y)
             }
             _ => {
-                let w = self.world(p).ok_or_else(|| format!("{p:?} does not resolve (no battle or no such unit?)"))?;
+                let w = self.world(p)?;
                 let session = self.session.as_ref().ok_or("no battle")?;
                 let mode = self.mode.as_ref().map(|m| *m.get()).unwrap_or(ViewMode::TwoD);
                 let (cam, gt) = self.cams.single().map_err(|_| "no main camera")?;
@@ -577,30 +645,46 @@ impl Io<'_, '_> {
                 return ok(over == *v, format!("over UI = {over}"));
             }
             Cond::Not(inner) => {
+                let mut units = Vec::new();
+                if !matches!(**inner, Cond::Exists(_)) {
+                    cond_units(inner, &mut units);
+                }
+                for r in units {
+                    if matches!(r, UnitRef::OwnNamed(_) | UnitRef::EnemyNamed(_)) {
+                        self.unit(r)?;
+                    }
+                }
                 return match self.check(inner) {
                     Ok(()) => Err(format!("{inner:?} holds")),
                     Err(_) => Ok(()),
-                }
+                };
             }
             Cond::All(cs) => return cs.iter().try_for_each(|c| self.check(c)),
+            Cond::Any(cs) => {
+                let mut why = Vec::new();
+                for c in cs {
+                    match self.check(c) {
+                        Ok(()) => return Ok(()),
+                        Err(e) => why.push(e),
+                    }
+                }
+                return Err(format!("none holds: {}", why.join("; ")));
+            }
             _ => {}
         }
         let (Some(session), Some(selection), Some(clock)) = (&self.session, &self.selection, &self.clock) else {
             return Err("no battle running".into());
         };
-        let unit = |r: UnitRef| -> Result<&sim_core::Unit, String> {
-            let id = self.unit(r).ok_or_else(|| format!("no unit {r:?}"))?;
-            Ok(&session.battle.units[id as usize])
-        };
+        let unit = |r: &UnitRef| -> Result<&sim_core::Unit, String> { Ok(&session.battle.units[self.unit(r)? as usize]) };
         match c {
             Cond::SelectionCount(n) => ok(selection.units.len() == *n, format!("selection has {} units", selection.units.len())),
             Cond::Selected(r) => {
-                let u = unit(*r)?;
+                let u = unit(r)?;
                 ok(selection.units.contains(&u.id), format!("{} (id {}) not selected; selection {:?}", u.name, u.id, selection.units))
             }
-            Cond::Hovered(r) => ok(selection.hovered == Some(unit(*r)?.id), format!("hovered is {:?}", selection.hovered)),
+            Cond::Hovered(r) => ok(selection.hovered == Some(unit(r)?.id), format!("hovered is {:?}", selection.hovered)),
             Cond::Order(r, k) => {
-                let u = unit(*r)?;
+                let u = unit(r)?;
                 let kind = match u.order {
                     Order::Idle => OrderKind::Idle,
                     Order::Move { .. } => OrderKind::Move,
@@ -610,16 +694,16 @@ impl Io<'_, '_> {
                 ok(kind == *k, format!("{} order is {:?}", u.name, u.order))
             }
             Cond::Attacking(a, t) => {
-                let u = unit(*a)?;
-                let tid = unit(*t)?.id;
+                let u = unit(a)?;
+                let tid = unit(t)?.id;
                 ok(
                     matches!(u.order, Order::Attack { target, .. } if target == tid),
                     format!("{} order is {:?}, wanted attack on {tid}", u.name, u.order),
                 )
             }
             Cond::DestNear(r, p, rad) | Cond::AnchorNear(r, p, rad) => {
-                let u = unit(*r)?;
-                let target = self.world(p).ok_or_else(|| format!("{p:?} is not a battlefield point"))?;
+                let u = unit(r)?;
+                let target = self.world(p)?;
                 let at = match (c, &u.order) {
                     (Cond::DestNear(..), Order::Move { dest, .. }) => *dest,
                     _ => u.anchor,
@@ -638,7 +722,7 @@ impl Io<'_, '_> {
                 )
             }
             Cond::Facing(r, x, y, deg) => {
-                let u = unit(*r)?;
+                let u = unit(r)?;
                 let want = Vec2::new(*x, *y).normalize_or_zero();
                 let f = match u.order {
                     Order::Move { facing, .. } => facing,
@@ -648,11 +732,11 @@ impl Io<'_, '_> {
                 ok(ang <= *deg, format!("{} faces ({:.2}, {:.2}), {ang:.0}° off", u.name, f.x, f.y))
             }
             Cond::FilesBetween(r, lo, hi) => {
-                let u = unit(*r)?;
+                let u = unit(r)?;
                 ok(u.files >= *lo && u.files <= *hi, format!("{} has {} files", u.name, u.files))
             }
             Cond::Running(r, v) => {
-                let u = unit(*r)?;
+                let u = unit(r)?;
                 let run = match u.order {
                     Order::Move { run, .. } | Order::Attack { run, .. } => run,
                     _ => u.run,
@@ -660,8 +744,24 @@ impl Io<'_, '_> {
                 ok(run == *v, format!("{} run = {run}", u.name))
             }
             Cond::FireAtWill(r, v) => {
-                let u = unit(*r)?;
+                let u = unit(r)?;
                 ok(u.fire_at_will == *v, format!("{} fire_at_will = {}", u.name, u.fire_at_will))
+            }
+            Cond::AliveBetween(r, lo, hi) => {
+                let u = unit(r)?;
+                ok((*lo..=*hi).contains(&u.alive), format!("{} has {} of {} soldiers", u.name, u.alive, u.initial))
+            }
+            Cond::MoraleBetween(r, lo, hi) => {
+                let u = unit(r)?;
+                ok((*lo..=*hi).contains(&u.morale), format!("{} has morale {:.1}", u.name, u.morale))
+            }
+            Cond::Morale(r, m) => {
+                let u = unit(r)?;
+                ok(u.morale_state == *m, format!("{} is {:?}", u.name, u.morale_state))
+            }
+            Cond::Routing(r, v) => {
+                let u = unit(r)?;
+                ok(u.is_routing() == *v, format!("{} is {:?}", u.name, u.morale_state))
             }
             Cond::GroupSize(g, n) => {
                 let len = selection.groups.get(*g).map_or(0, |v| v.len());
@@ -685,8 +785,17 @@ impl Io<'_, '_> {
                 };
                 ok(session.battle.phase == want, format!("phase is {:?}", session.battle.phase))
             }
+            Cond::Winner(want) => {
+                let r = session.battle.result.as_ref().ok_or("the battle is not over")?;
+                let won = match r.winner {
+                    None => Outcome::Draw,
+                    Some(side) if side == session.player => Outcome::Player,
+                    Some(_) => Outcome::Enemy,
+                };
+                ok(won == *want, format!("winner is {won:?}: {}", r.reason))
+            }
             Cond::NoCommandErrors => ok(session.cmd_errors.is_empty(), format!("rejected: {}", session.cmd_errors.join("; "))),
-            Cond::Exists(r) => ok(self.unit(*r).is_some(), format!("no unit {r:?}")),
+            Cond::Exists(r) => self.unit(r).map(|_| ()),
             Cond::BattleTick(t) => ok(session.battle.tick == *t, format!("tick is {}", session.battle.tick)),
             Cond::BattleHash(h) => {
                 let now = format!("{:016x}", session.battle.state_hash());
@@ -916,8 +1025,14 @@ fn drive_script(mut run: ResMut<ScriptRunner>, mut io: Io) {
 
 fn record(run: &mut ScriptRunner, io: &mut Io, pass: bool, what: String) {
     let tick = io.session.as_ref().map_or(0, |b| b.battle.tick);
-    let line =
-        format!("[script] {} step {} (frame {}, tick {tick}): {what}", if pass { "PASS" } else { "FAIL" }, run.idx + 1, run.frames_total);
+    let section = if run.section.is_empty() { String::new() } else { format!(" in \"{}\"", run.section) };
+    let line = format!(
+        "[script] {} {}{section} (step {}, frame {}, tick {tick}): {what}",
+        if pass { "PASS" } else { "FAIL" },
+        run.place(),
+        run.idx + 1,
+        run.frames_total
+    );
     println!("{line}");
     run.lines.push(line);
     if pass {
@@ -947,7 +1062,7 @@ fn record(run: &mut ScriptRunner, io: &mut Io, pass: bool, what: String) {
 }
 
 fn note(run: &mut ScriptRunner, what: String) {
-    let line = format!("[script]      step {}: {what}", run.idx + 1);
+    let line = format!("[script]      {}: {what}", run.place());
     println!("{line}");
     run.lines.push(line);
 }
@@ -1003,6 +1118,7 @@ fn exec(run: &mut ScriptRunner, io: &mut Io, step: &Step, dt: f32) -> Flow {
         }
         Step::Log(s) => {
             note(run, s.clone());
+            run.section = s.trim_matches(['-', ' ']).to_string();
             Flow::Next
         }
         Step::MoveMouse(p) => match io.screen(p) {
@@ -1142,7 +1258,7 @@ fn exec(run: &mut ScriptRunner, io: &mut Io, step: &Step, dt: f32) -> Flow {
         }
         Step::Focus(p) => {
             match io.world(p) {
-                Some(w) => {
+                Ok(w) => {
                     if let Some(c) = io.cam2.as_mut() {
                         c.center = w;
                     }
@@ -1150,8 +1266,8 @@ fn exec(run: &mut ScriptRunner, io: &mut Io, step: &Step, dt: f32) -> Flow {
                         r.focus = w;
                     }
                 }
-                None => {
-                    record(run, io, false, format!("Focus: {p:?} is not a battlefield point"));
+                Err(e) => {
+                    record(run, io, false, format!("Focus: {e}"));
                     return Flow::Next;
                 }
             }
@@ -1162,7 +1278,7 @@ fn exec(run: &mut ScriptRunner, io: &mut Io, step: &Step, dt: f32) -> Flow {
                 Flow::Next
             }
         }
-        Step::Expect(c) | Step::WaitUntil(c, _) | Step::ExpectNow(c) => {
+        Step::Expect(c) | Step::Require(c) | Step::WaitUntil(c, _) | Step::ExpectNow(c) => {
             let timeout = match step {
                 Step::WaitUntil(_, t) => *t,
                 Step::ExpectNow(_) => 0.0,
@@ -1175,6 +1291,12 @@ fn exec(run: &mut ScriptRunner, io: &mut Io, step: &Step, dt: f32) -> Flow {
                 }
                 Err(e) if run.t >= timeout => {
                     record(run, io, false, format!("{c:?}: {e}"));
+                    if matches!(step, Step::Require(_)) {
+                        let skipped = run.script.steps.len() - run.idx - 1;
+                        note(run, format!("required, so the last {skipped} steps were skipped"));
+                        run.idx = run.script.steps.len();
+                        return Flow::Stay;
+                    }
                     Flow::Next
                 }
                 Err(_) => Flow::Stay,
