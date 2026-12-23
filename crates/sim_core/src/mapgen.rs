@@ -129,10 +129,7 @@ impl MapDef {
         if side == 0 {
             (Vec2::new(m, m), Vec2::new(self.width - m, m + self.deploy_depth))
         } else {
-            (
-                Vec2::new(m, self.depth - m - self.deploy_depth),
-                Vec2::new(self.width - m, self.depth - m),
-            )
+            (Vec2::new(m, self.depth - m - self.deploy_depth), Vec2::new(self.width - m, self.depth - m))
         }
     }
 
@@ -213,15 +210,8 @@ impl MapDef {
                 }
                 for (r, rp) in self.rivers.iter().zip(&river_pts) {
                     if dist_to_polyline(p, rp) < r.width * 0.5 {
-                        let at_ford = r
-                            .fords
-                            .iter()
-                            .any(|f| p.distance(Vec2::new(f.0, f.1)) < r.width.max(14.0) * 0.9);
-                        k = if r.deep && !at_ford {
-                            TerrainKind::DeepWater
-                        } else {
-                            TerrainKind::ShallowWater
-                        };
+                        let at_ford = r.fords.iter().any(|f| p.distance(Vec2::new(f.0, f.1)) < r.width.max(14.0) * 0.9);
+                        k = if r.deep && !at_ford { TerrainKind::DeepWater } else { TerrainKind::ShallowWater };
                         water[cy * cols + cx] = base_h(p) - 0.6;
                     }
                 }

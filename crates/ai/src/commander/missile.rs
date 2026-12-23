@@ -1,8 +1,8 @@
 //! Foot missile units: screen ahead of the line, fall back when threatened, focus fire.
+use super::AiCommander;
 use crate::config::Difficulty;
 use crate::plan::{Plan, Role};
 use crate::view::SideView;
-use super::AiCommander;
 use sim_core::math::right_of;
 use sim_core::*;
 
@@ -31,13 +31,19 @@ impl AiCommander {
             }
             if ammo == 0 {
                 // Out of ammunition: join the line from behind as a weak reserve.
-                out.push((u.id, Command::Move { unit: u.id, dest: b.terrain.nearest_passable(behind), facing: Some(facing), files: None, run: false }));
+                out.push((
+                    u.id,
+                    Command::Move { unit: u.id, dest: b.terrain.nearest_passable(behind), facing: Some(facing), files: None, run: false },
+                ));
                 continue;
             }
             match threat {
                 Some((d, _)) if d < 55.0 && self.cfg.difficulty != Difficulty::Easy => {
                     // Fall back behind the line.
-                    out.push((u.id, Command::Move { unit: u.id, dest: Self::inside(b, behind, 40.0), facing: Some(facing), files: None, run: true }));
+                    out.push((
+                        u.id,
+                        Command::Move { unit: u.id, dest: Self::inside(b, behind, 40.0), facing: Some(facing), files: None, run: true },
+                    ));
                 }
                 _ => {
                     let in_front = u.centroid.distance(behind) > u.centroid.distance(ahead);
@@ -47,8 +53,25 @@ impl AiCommander {
                     let arrows_behind = matches!(self.plan, Plan::MissileDefence { .. }) && !bullets;
                     // Stay ahead until the fight starts, then keep shooting from wherever we are.
                     if !self.engaged || in_front || arrows_behind {
-                        let dest = if arrows_behind { behind } else if self.engaged && bullets { ahead } else if self.engaged { behind } else { ahead };
-                        out.push((u.id, Command::Move { unit: u.id, dest: b.terrain.nearest_passable(dest), facing: Some(facing), files: None, run: false }));
+                        let dest = if arrows_behind {
+                            behind
+                        } else if self.engaged && bullets {
+                            ahead
+                        } else if self.engaged {
+                            behind
+                        } else {
+                            ahead
+                        };
+                        out.push((
+                            u.id,
+                            Command::Move {
+                                unit: u.id,
+                                dest: b.terrain.nearest_passable(dest),
+                                facing: Some(facing),
+                                files: None,
+                                run: false,
+                            },
+                        ));
                     }
                     if !u.fire_at_will {
                         out.push((u.id, Command::FireAtWill { unit: u.id, on: true }));

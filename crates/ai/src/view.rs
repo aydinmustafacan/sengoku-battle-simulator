@@ -61,14 +61,10 @@ impl SideView {
         self.enemies.iter().filter(|e| !e.routing)
     }
     pub fn nearest_active(&self, p: Vec2, filter: impl Fn(&Known) -> bool) -> Option<&Known> {
-        self.active()
-            .filter(|e| filter(e))
-            .min_by(|a, b| a.pos.distance(p).partial_cmp(&b.pos.distance(p)).unwrap())
+        self.active().filter(|e| filter(e)).min_by(|a, b| a.pos.distance(p).partial_cmp(&b.pos.distance(p)).unwrap())
     }
     pub fn centre(&self) -> Option<Vec2> {
-        let (sum, w) = self
-            .active()
-            .fold((Vec2::ZERO, 0.0), |(s, w), e| (s + e.pos * e.alive as f32, w + e.alive as f32));
+        let (sum, w) = self.active().fold((Vec2::ZERO, 0.0), |(s, w), e| (s + e.pos * e.alive as f32, w + e.alive as f32));
         (w > 0.0).then(|| sum / w)
     }
 }

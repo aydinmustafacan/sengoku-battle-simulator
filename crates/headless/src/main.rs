@@ -53,8 +53,18 @@ fn setup_sized(map: MapDef, defs: &DefLibrary, budget: u32, seed: u64, max_units
     BattleSetup {
         map,
         armies: [
-            ArmySetup { name: format!("South ({})", sa.label()), color: [0.8, 0.15, 0.1], units: compose_army(defs, budget, sa, &mut rng, max_units), no_general: false },
-            ArmySetup { name: format!("North ({})", sb.label()), color: [0.1, 0.25, 0.8], units: compose_army(defs, budget, sb, &mut rng, max_units), no_general: false },
+            ArmySetup {
+                name: format!("South ({})", sa.label()),
+                color: [0.8, 0.15, 0.1],
+                units: compose_army(defs, budget, sa, &mut rng, max_units),
+                no_general: false,
+            },
+            ArmySetup {
+                name: format!("North ({})", sb.label()),
+                color: [0.1, 0.25, 0.8],
+                units: compose_army(defs, budget, sb, &mut rng, max_units),
+                no_general: false,
+            },
         ],
         seed,
         weather: Weather::Clear,
@@ -122,7 +132,11 @@ fn main() {
                 }
                 let names = [setup.armies[0].name.clone(), setup.armies[1].name.clone()];
                 let (_, o) = run_ai_battle(setup, defs.clone(), da, db);
-                let w = match o.winner { Some(0) => 0, Some(1) => 1, _ => 2 };
+                let w = match o.winner {
+                    Some(0) => 0,
+                    Some(1) => 1,
+                    _ => 2,
+                };
                 wins[w] += 1;
                 total_dur += o.duration;
                 if o.reason.contains("Time") {
@@ -135,13 +149,26 @@ fn main() {
                 }
                 println!(
                     "#{k:<3} {stem:<16} {} vs {} -> {} ({:.0}s) {}",
-                    names[0], names[1],
-                    match o.winner { Some(s) => names[s as usize].clone(), None => "draw".into() },
-                    o.duration, o.reason
+                    names[0],
+                    names[1],
+                    match o.winner {
+                        Some(s) => names[s as usize].clone(),
+                        None => "draw".into(),
+                    },
+                    o.duration,
+                    o.reason
                 );
             }
-            println!("\n== {n} battles in {:.1?}: South({}) {} / North({}) {} / draw {} | avg {:.0}s | timeouts {timeouts}",
-                t0.elapsed(), da.label(), wins[0], db.label(), wins[1], wins[2], total_dur / n as f32);
+            println!(
+                "\n== {n} battles in {:.1?}: South({}) {} / North({}) {} / draw {} | avg {:.0}s | timeouts {timeouts}",
+                t0.elapsed(),
+                da.label(),
+                wins[0],
+                db.label(),
+                wins[1],
+                wins[2],
+                total_dur / n as f32
+            );
             println!("kills per soldier fielded:");
             for (t, (k, s)) in kills {
                 println!("  {t:<18} {:.2}  ({k} kills / {s} fielded)", k as f32 / s.max(1) as f32);
@@ -160,9 +187,13 @@ fn main() {
             let ticks = 20 * 240;
             let mut done = 0;
             for _ in 0..ticks {
-                if b.phase != Phase::Battle { break; }
+                if b.phase != Phase::Battle {
+                    break;
+                }
                 for ai in ais.iter_mut() {
-                    for c in ai.think(&b) { let _ = b.issue(ai.side, c); }
+                    for c in ai.think(&b) {
+                        let _ = b.issue(ai.side, c);
+                    }
                 }
                 let t = Instant::now();
                 b.step();
@@ -171,7 +202,12 @@ fn main() {
                 total += ms;
                 done += 1;
             }
-            println!("ticks {done}: avg {:.2} ms/tick, worst {:.2} ms  (budget at 20 Hz = 50 ms; realtime x{:.1})", total / done as f64, worst, 50.0 / (total / done as f64));
+            println!(
+                "ticks {done}: avg {:.2} ms/tick, worst {:.2} ms  (budget at 20 Hz = 50 ms; realtime x{:.1})",
+                total / done as f64,
+                worst,
+                50.0 / (total / done as f64)
+            );
         }
         "replay-check" => {
             let seed: u64 = args.num("--seed", 77);
@@ -185,7 +221,9 @@ fn main() {
             let ok = p.run_to_end(&mut b2);
             println!("battle: {} after {:.0}s, {} commands, hash {:x}", o.reason, o.duration, b.log.len(), o.hash);
             println!("replay: tick {} hash {:x} -> {}", b2.tick, b2.state_hash(), if ok { "MATCH" } else { "MISMATCH" });
-            if !ok { std::process::exit(1); }
+            if !ok {
+                std::process::exit(1);
+            }
         }
         "trace" => {
             let seed: u64 = args.num("--seed", 1);
@@ -195,22 +233,46 @@ fn main() {
             let setup = setup_for(map, &defs, args.num("--budget", 9000), seed);
             let mut b = Battle::new(setup, defs.clone());
             let mut ais = [AiCommander::new(0, AiConfig::default(), seed), AiCommander::new(1, AiConfig::default(), seed + 1)];
-            for ai in ais.iter_mut() { ai.deploy(&mut b); }
+            for ai in ais.iter_mut() {
+                ai.deploy(&mut b);
+            }
             b.issue(0, Command::StartBattle).unwrap();
             while b.phase == Phase::Battle {
                 for ai in ais.iter_mut() {
-                    for c in ai.think(&b) { let _ = b.issue(ai.side, c); }
+                    for c in ai.think(&b) {
+                        let _ = b.issue(ai.side, c);
+                    }
                 }
                 b.step();
                 if b.tick.is_multiple_of(20 * every) {
                     println!("===== t={:.0}s", b.time_s());
                     for ai in &ais {
-                        println!(" side {} plan {:?} thoughts {:?}", ai.side, ai.plan, ai.thoughts.iter().rev().take(3).collect::<Vec<_>>());
+                        println!(
+                            " side {} plan {:?} thoughts {:?}",
+                            ai.side,
+                            ai.plan,
+                            ai.thoughts.iter().rev().take(3).collect::<Vec<_>>()
+                        );
                     }
                     for u in &b.units {
-                        if u.alive == 0 { continue; }
-                        println!("  s{} {:<22} {:?} {:>3}/{:<3} {:<9} mor {:>5.1} fat {:.2} melee {} ({:.0},{:.0}) {:?}",
-                            u.side, u.name, ais[u.side as usize].role_of(u.id), u.alive, u.initial, u.morale_state.label(), u.morale, u.fatigue, u.in_melee, u.centroid.x, u.centroid.y, u.order);
+                        if u.alive == 0 {
+                            continue;
+                        }
+                        println!(
+                            "  s{} {:<22} {:?} {:>3}/{:<3} {:<9} mor {:>5.1} fat {:.2} melee {} ({:.0},{:.0}) {:?}",
+                            u.side,
+                            u.name,
+                            ais[u.side as usize].role_of(u.id),
+                            u.alive,
+                            u.initial,
+                            u.morale_state.label(),
+                            u.morale,
+                            u.fatigue,
+                            u.in_melee,
+                            u.centroid.x,
+                            u.centroid.y,
+                            u.order
+                        );
                     }
                 }
             }
@@ -228,8 +290,17 @@ fn main() {
             let s = duel::duel(&pool, &defs, a, bspec, seeds, seed0, budget, setup_for);
             println!(
                 "{} vs {}: score {:.1}% ± {:.1} (95% CI) | W {} D {} L {} | {} battles in {:.0?} | avg {:.0}s, timeouts {}",
-                a.label(), bspec.label(), s.score * 100.0, s.ci95 * 100.0, s.wins, s.draws, s.losses,
-                s.wins + s.draws + s.losses, t0.elapsed(), s.avg_duration, s.timeouts
+                a.label(),
+                bspec.label(),
+                s.score * 100.0,
+                s.ci95 * 100.0,
+                s.wins,
+                s.draws,
+                s.losses,
+                s.wins + s.draws + s.losses,
+                t0.elapsed(),
+                s.avg_duration,
+                s.timeouts
             );
             println!("  {} score by the plans it used:", a.label());
             for (k, (sum, n)) in &s.by_plan {
@@ -238,7 +309,10 @@ fn main() {
             for (who, spec) in [(0, a), (1, bspec)] {
                 println!(
                     "  {:<12} infantry time in forest {:>4.1}% | soldiers lost {:>4.1}% | plans {:?}",
-                    spec.label(), s.forest[who] * 100.0, s.loss_rate[who] * 100.0, s.plan_counts[who]
+                    spec.label(),
+                    s.forest[who] * 100.0,
+                    s.loss_rate[who] * 100.0,
+                    s.plan_counts[who]
                 );
             }
         }

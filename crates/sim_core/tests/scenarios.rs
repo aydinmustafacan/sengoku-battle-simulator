@@ -11,23 +11,12 @@ fn flat_map() -> MapDef {
 }
 
 fn army(units: &[&str]) -> ArmySetup {
-    ArmySetup {
-        name: "Test".into(),
-        color: [1.0, 0.0, 0.0],
-        units: units.iter().map(|s| s.to_string()).collect(),
-        no_general: true,
-    }
+    ArmySetup { name: "Test".into(), color: [1.0, 0.0, 0.0], units: units.iter().map(|s| s.to_string()).collect(), no_general: true }
 }
 
 fn battle(map: MapDef, a: &[&str], b: &[&str], seed: u64) -> Battle {
-    let setup = BattleSetup {
-        map,
-        armies: [army(a), army(b)],
-        seed,
-        weather: Weather::Clear,
-        time_of_day: TimeOfDay::Day,
-        time_limit_s: 600.0,
-    };
+    let setup =
+        BattleSetup { map, armies: [army(a), army(b)], seed, weather: Weather::Clear, time_of_day: TimeOfDay::Day, time_limit_s: 600.0 };
     let mut bt = Battle::new(setup, DefLibrary::builtin());
     bt.issue(0, Command::StartBattle).unwrap();
     bt

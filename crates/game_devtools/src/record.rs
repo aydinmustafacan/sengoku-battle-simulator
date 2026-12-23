@@ -16,14 +16,14 @@
 //! It can run together with `--input-script`: the recording then captures
 //! the script's synthetic input (used to test that recordings replay exactly).
 use crate::script::{frame_limiter, parse_key, ron_options, Btn, RawFrame, FRAME_DT};
-use game_core::session::*;
-use game_core::state::*;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input::mouse::{MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel};
 use bevy::input::{ButtonState, InputSystems};
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::{CursorMoved, PrimaryWindow};
+use game_core::session::*;
+use game_core::state::*;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -155,7 +155,8 @@ fn record_input(
     if motion != Vec2::ZERO {
         f.motion = Some((round(motion.x), round(motion.y)));
     }
-    let empty = f.cursor.is_none() && f.motion.is_none() && f.buttons.is_empty() && f.keys.is_empty() && f.wheel.is_none() && f.wheel_px.is_none();
+    let empty =
+        f.cursor.is_none() && f.motion.is_none() && f.buttons.is_empty() && f.keys.is_empty() && f.wheel.is_none() && f.wheel_px.is_none();
     if !empty {
         let frame = rec.frame;
         rec.wait_until(frame);
@@ -197,7 +198,8 @@ impl Recorder {
             out += &format!("// Keys not recorded (no script name): {}\n", self.skipped_keys.join(", "));
         }
         out += "(\n";
-        out += &format!("    name: \"recording {}\",\n", self.path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default());
+        out +=
+            &format!("    name: \"recording {}\",\n", self.path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default());
         out += &format!("    launch: [{launch}],\n");
         out += &format!("    window: {window},\n");
         out += "    immediate: true,\n    realtime: true,\n    steps: [\n";

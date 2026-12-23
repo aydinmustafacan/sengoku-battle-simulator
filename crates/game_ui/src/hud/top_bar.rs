@@ -7,7 +7,14 @@ use game_core::state::ViewMode;
 use sim_core::Command;
 use sim_core::Phase;
 
-pub(super) fn show(root: &mut egui::Ui, session: &mut BattleSession, clock: &mut SimClock, hs: &mut HudState, view: &mut View, fps: Option<f64>) {
+pub(super) fn show(
+    root: &mut egui::Ui,
+    session: &mut BattleSession,
+    clock: &mut SimClock,
+    hs: &mut HudState,
+    view: &mut View,
+    fps: Option<f64>,
+) {
     let player = session.player;
     let phase = session.battle.phase;
     egui::Panel::top("top").show(root, |ui| {
@@ -49,7 +56,10 @@ pub(super) fn show(root: &mut egui::Ui, session: &mut BattleSession, clock: &mut
             ui.label("Balance");
             ui.add(egui::ProgressBar::new(frac).desired_width(160.0).fill(c32(session.side_color(player))));
             ui.separator();
-            let label = match view.mode.get() { ViewMode::TwoD => "Switch to 3D (Tab)", ViewMode::ThreeD => "Switch to 2D (Tab)" };
+            let label = match view.mode.get() {
+                ViewMode::TwoD => "Switch to 3D (Tab)",
+                ViewMode::ThreeD => "Switch to 2D (Tab)",
+            };
             if ui.tbutton(label).clicked() {
                 view.switch();
             }

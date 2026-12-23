@@ -1,9 +1,9 @@
 //! The general's own unit: rally shaky units, stay safe behind the centre.
+use super::AiCommander;
 use crate::config::Difficulty;
 use crate::plan::Role;
 use crate::view::SideView;
 use rand::RngExt;
-use super::AiCommander;
 use sim_core::math::safe_norm;
 use sim_core::*;
 

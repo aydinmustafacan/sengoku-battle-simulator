@@ -17,13 +17,6 @@
 //! `report.txt`, the script's screenshots, and a screenshot plus a unit dump
 //! for every failed check. The game exits with code 0 if every check passed,
 //! 1 otherwise (unless `keep_open: true`).
-use game_core::input::ScriptCursor;
-use game_core::camera::Cam2d;
-use game_core::camera::CamRig;
-use game_core::camera::*;
-use game_core::session::*;
-use game_core::state::*;
-use game_ui::uitarget::{self, UiTarget};
 use bevy::input::keyboard::{Key, KeyboardFocusLost, KeyboardInput};
 use bevy::input::mouse::{MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel};
 use bevy::input::{ButtonState, InputSystems};
@@ -32,6 +25,13 @@ use bevy::render::view::screenshot::{save_to_disk, Screenshot};
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::{CursorMoved, PrimaryWindow, WindowEvent};
 use bevy_egui::{EguiContext, PrimaryEguiContext};
+use game_core::camera::Cam2d;
+use game_core::camera::CamRig;
+use game_core::camera::*;
+use game_core::input::ScriptCursor;
+use game_core::session::*;
+use game_core::state::*;
+use game_ui::uitarget::{self, UiTarget};
 use serde::{Deserialize, Serialize};
 use sim_core::{Order, Phase, UnitId};
 use std::io::Write as _;
@@ -612,7 +612,10 @@ impl Io<'_, '_> {
             Cond::Attacking(a, t) => {
                 let u = unit(*a)?;
                 let tid = unit(*t)?.id;
-                ok(matches!(u.order, Order::Attack { target, .. } if target == tid), format!("{} order is {:?}, wanted attack on {tid}", u.name, u.order))
+                ok(
+                    matches!(u.order, Order::Attack { target, .. } if target == tid),
+                    format!("{} order is {:?}, wanted attack on {tid}", u.name, u.order),
+                )
             }
             Cond::DestNear(r, p, rad) | Cond::AnchorNear(r, p, rad) => {
                 let u = unit(*r)?;
@@ -621,7 +624,18 @@ impl Io<'_, '_> {
                     (Cond::DestNear(..), Order::Move { dest, .. }) => *dest,
                     _ => u.anchor,
                 };
-                ok(at.distance(target) <= *rad, format!("{} is {:.1} m from ({:.0}, {:.0}) (at {:.0}, {:.0})", u.name, at.distance(target), target.x, target.y, at.x, at.y))
+                ok(
+                    at.distance(target) <= *rad,
+                    format!(
+                        "{} is {:.1} m from ({:.0}, {:.0}) (at {:.0}, {:.0})",
+                        u.name,
+                        at.distance(target),
+                        target.x,
+                        target.y,
+                        at.x,
+                        at.y
+                    ),
+                )
             }
             Cond::Facing(r, x, y, deg) => {
                 let u = unit(*r)?;
@@ -704,7 +718,10 @@ impl Io<'_, '_> {
             rows
         };
         for (r, id) in rows {
-            let scr = self.screen(&Point::At(UnitRef::Id(id))).map(|s| format!("({:.0}, {:.0})", s.x, s.y)).unwrap_or_else(|_| "off screen".into());
+            let scr = self
+                .screen(&Point::At(UnitRef::Id(id)))
+                .map(|s| format!("({:.0}, {:.0})", s.x, s.y))
+                .unwrap_or_else(|_| "off screen".into());
             let session = self.session.as_ref().unwrap();
             let u = &session.battle.units[id as usize];
             out.push(format!(
@@ -730,10 +747,32 @@ pub fn parse_key(name: &str) -> Option<(KeyCode, Key)> {
     }
     if let Some(l) = n.strip_prefix("Key").filter(|l| l.len() == 1) {
         let codes = [
-            KeyCode::KeyA, KeyCode::KeyB, KeyCode::KeyC, KeyCode::KeyD, KeyCode::KeyE, KeyCode::KeyF, KeyCode::KeyG,
-            KeyCode::KeyH, KeyCode::KeyI, KeyCode::KeyJ, KeyCode::KeyK, KeyCode::KeyL, KeyCode::KeyM, KeyCode::KeyN,
-            KeyCode::KeyO, KeyCode::KeyP, KeyCode::KeyQ, KeyCode::KeyR, KeyCode::KeyS, KeyCode::KeyT, KeyCode::KeyU,
-            KeyCode::KeyV, KeyCode::KeyW, KeyCode::KeyX, KeyCode::KeyY, KeyCode::KeyZ,
+            KeyCode::KeyA,
+            KeyCode::KeyB,
+            KeyCode::KeyC,
+            KeyCode::KeyD,
+            KeyCode::KeyE,
+            KeyCode::KeyF,
+            KeyCode::KeyG,
+            KeyCode::KeyH,
+            KeyCode::KeyI,
+            KeyCode::KeyJ,
+            KeyCode::KeyK,
+            KeyCode::KeyL,
+            KeyCode::KeyM,
+            KeyCode::KeyN,
+            KeyCode::KeyO,
+            KeyCode::KeyP,
+            KeyCode::KeyQ,
+            KeyCode::KeyR,
+            KeyCode::KeyS,
+            KeyCode::KeyT,
+            KeyCode::KeyU,
+            KeyCode::KeyV,
+            KeyCode::KeyW,
+            KeyCode::KeyX,
+            KeyCode::KeyY,
+            KeyCode::KeyZ,
         ];
         let c = l.chars().next()?;
         let i = (c as u8).checked_sub(b'A')? as usize;
@@ -741,16 +780,34 @@ pub fn parse_key(name: &str) -> Option<(KeyCode, Key)> {
     }
     if let Some(d) = n.strip_prefix("Digit") {
         let codes = [
-            KeyCode::Digit0, KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4,
-            KeyCode::Digit5, KeyCode::Digit6, KeyCode::Digit7, KeyCode::Digit8, KeyCode::Digit9,
+            KeyCode::Digit0,
+            KeyCode::Digit1,
+            KeyCode::Digit2,
+            KeyCode::Digit3,
+            KeyCode::Digit4,
+            KeyCode::Digit5,
+            KeyCode::Digit6,
+            KeyCode::Digit7,
+            KeyCode::Digit8,
+            KeyCode::Digit9,
         ];
         let i: usize = d.parse().ok()?;
         return codes.get(i).map(|k| (*k, ch(d)));
     }
     if let Some(f) = n.strip_prefix('F').and_then(|d| d.parse::<usize>().ok()) {
         let codes = [
-            KeyCode::F1, KeyCode::F2, KeyCode::F3, KeyCode::F4, KeyCode::F5, KeyCode::F6,
-            KeyCode::F7, KeyCode::F8, KeyCode::F9, KeyCode::F10, KeyCode::F11, KeyCode::F12,
+            KeyCode::F1,
+            KeyCode::F2,
+            KeyCode::F3,
+            KeyCode::F4,
+            KeyCode::F5,
+            KeyCode::F6,
+            KeyCode::F7,
+            KeyCode::F8,
+            KeyCode::F9,
+            KeyCode::F10,
+            KeyCode::F11,
+            KeyCode::F12,
         ];
         return codes.get(f.checked_sub(1)?).map(|k| (*k, Key::Unidentified(bevy::input::keyboard::NativeKey::Unidentified)));
     }
@@ -859,7 +916,8 @@ fn drive_script(mut run: ResMut<ScriptRunner>, mut io: Io) {
 
 fn record(run: &mut ScriptRunner, io: &mut Io, pass: bool, what: String) {
     let tick = io.session.as_ref().map_or(0, |b| b.battle.tick);
-    let line = format!("[script] {} step {} (frame {}, tick {tick}): {what}", if pass { "PASS" } else { "FAIL" }, run.idx + 1, run.frames_total);
+    let line =
+        format!("[script] {} step {} (frame {}, tick {tick}): {what}", if pass { "PASS" } else { "FAIL" }, run.idx + 1, run.frames_total);
     println!("{line}");
     run.lines.push(line);
     if pass {
@@ -896,7 +954,12 @@ fn note(run: &mut ScriptRunner, what: String) {
 
 fn finish(run: &mut ScriptRunner, io: &mut Io) {
     if let Some(session) = io.session.as_ref() {
-        let l = format!("[script] end state: tick {} hash {:016x} after {} frames", session.battle.tick, session.battle.state_hash(), run.frames_total);
+        let l = format!(
+            "[script] end state: tick {} hash {:016x} after {} frames",
+            session.battle.tick,
+            session.battle.state_hash(),
+            run.frames_total
+        );
         println!("{l}");
         run.lines.push(l);
     }
@@ -925,10 +988,18 @@ fn exec(run: &mut ScriptRunner, io: &mut Io, step: &Step, dt: f32) -> Flow {
     run.t += dt;
     match step {
         Step::Wait(s) => {
-            if run.t >= *s - 1e-4 { Flow::Next } else { Flow::Stay }
+            if run.t >= *s - 1e-4 {
+                Flow::Next
+            } else {
+                Flow::Stay
+            }
         }
         Step::WaitFrames(n) => {
-            if frame + 1 >= *n { Flow::NextFrame } else { Flow::Stay }
+            if frame + 1 >= *n {
+                Flow::NextFrame
+            } else {
+                Flow::Stay
+            }
         }
         Step::Log(s) => {
             note(run, s.clone());
@@ -958,7 +1029,9 @@ fn exec(run: &mut ScriptRunner, io: &mut Io, step: &Step, dt: f32) -> Flow {
                 if let Point::Ui(label) = &p {
                     let t = io.ui_target(label);
                     let ready = match &t {
-                        Ok(t) => t.enabled && run.ui_last.is_some_and(|r| r.min.distance(t.rect.min) < 0.5 && r.max.distance(t.rect.max) < 0.5),
+                        Ok(t) => {
+                            t.enabled && run.ui_last.is_some_and(|r| r.min.distance(t.rect.min) < 0.5 && r.max.distance(t.rect.max) < 0.5)
+                        }
                         Err(_) => false,
                     };
                     run.ui_last = t.as_ref().ok().map(|t| t.rect);
@@ -993,7 +1066,11 @@ fn exec(run: &mut ScriptRunner, io: &mut Io, step: &Step, dt: f32) -> Flow {
             // Phase 2: press and release on alternate frames.
             let k = frame - at - 1;
             io.button(b, k.is_multiple_of(2));
-            if k + 1 >= clicks * 2 { Flow::NextFrame } else { Flow::Stay }
+            if k + 1 >= clicks * 2 {
+                Flow::NextFrame
+            } else {
+                Flow::Stay
+            }
         }
         Step::Drag(b, from, to, secs) => {
             if frame == 0 {
@@ -1079,7 +1156,11 @@ fn exec(run: &mut ScriptRunner, io: &mut Io, step: &Step, dt: f32) -> Flow {
                 }
             }
             // Give the cameras a frame to move.
-            if frame < 2 { Flow::Stay } else { Flow::Next }
+            if frame < 2 {
+                Flow::Stay
+            } else {
+                Flow::Next
+            }
         }
         Step::Expect(c) | Step::WaitUntil(c, _) | Step::ExpectNow(c) => {
             let timeout = match step {
@@ -1113,7 +1194,17 @@ fn exec(run: &mut ScriptRunner, io: &mut Io, step: &Step, dt: f32) -> Flow {
         }
         Step::DumpUi => {
             for t in io.ui_targets() {
-                note(run, format!("UI '{}' at ({:.0}, {:.0}) enabled {} selected {:?}", t.label, t.rect.center().x, t.rect.center().y, t.enabled, t.selected));
+                note(
+                    run,
+                    format!(
+                        "UI '{}' at ({:.0}, {:.0}) enabled {} selected {:?}",
+                        t.label,
+                        t.rect.center().x,
+                        t.rect.center().y,
+                        t.enabled,
+                        t.selected
+                    ),
+                );
             }
             Flow::Next
         }
@@ -1170,7 +1261,11 @@ fn key_steps(run: &mut ScriptRunner, io: &mut Io, step: &Step, keys: &[String], 
         record(run, io, false, format!("{step:?}: {e}"));
         return Flow::Next;
     }
-    if frame + 1 == 2 * n { Flow::NextFrame } else { Flow::Stay }
+    if frame + 1 == 2 * n {
+        Flow::NextFrame
+    } else {
+        Flow::Stay
+    }
 }
 
 /// The input kinds `Io::drop_real_input` discards, as mirrored in `WindowEvent`.

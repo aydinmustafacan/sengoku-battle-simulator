@@ -1,9 +1,9 @@
 //! Strategic layer: choose and revise the battle plan from the army's make-up,
 //! the ground and what can be seen of the enemy.
+use super::AiCommander;
 use crate::config::{ablated, Difficulty};
 use crate::plan::Plan;
 use crate::view::{Known, SideView};
-use super::AiCommander;
 use sim_core::math::right_of;
 use sim_core::*;
 
@@ -11,11 +11,7 @@ impl AiCommander {
     pub(super) fn prefers_defence(&self, b: &Battle, view: Option<&SideView>) -> bool {
         let mine: Vec<&Unit> = b.units.iter().filter(|u| u.side == self.side && u.is_active()).collect();
         let my_power: f32 = mine.iter().map(|u| Self::power(b, u)).sum();
-        let missile_power: f32 = mine
-            .iter()
-            .filter(|u| b.defs.defs[u.def].class.is_missile())
-            .map(|u| Self::power(b, u))
-            .sum();
+        let missile_power: f32 = mine.iter().filter(|u| b.defs.defs[u.def].class.is_missile()).map(|u| Self::power(b, u)).sum();
         let enemy_power = view.map(|v| v.active().map(|e| e.power).sum::<f32>()).unwrap_or(0.0);
         missile_power > my_power * 0.35 || enemy_power > my_power * 1.25
     }
@@ -52,10 +48,7 @@ impl AiCommander {
             self.first_contact = Some(b.tick);
         }
         let held_long = b.tick.saturating_sub(self.plan_since) > 20 * 240;
-        let enemy_close = self
-            .line_anchor
-            .and_then(|a| view.nearest_active(a, |_| true).map(|e| e.pos.distance(a)))
-            .unwrap_or(f32::MAX);
+        let enemy_close = self.line_anchor.and_then(|a| view.nearest_active(a, |_| true).map(|e| e.pos.distance(a))).unwrap_or(f32::MAX);
         let new_plan = match self.plan {
             Plan::HoldHighGround { pos } => {
                 // Give up holding if the enemy won't come or we clearly outnumber them.
@@ -93,7 +86,11 @@ impl AiCommander {
                     self.sighted = true;
                     let theirs = Self::missile_share_seen(view);
                     let centre = self.line_anchor.unwrap_or_else(|| self.own_centre(b));
-                    if self.cfg.difficulty != Difficulty::Easy && !ablated("missile_defence") && self.missile_share(b) > 0.35 && theirs < self.missile_share(b) - 0.15 {
+                    if self.cfg.difficulty != Difficulty::Easy
+                        && !ablated("missile_defence")
+                        && self.missile_share(b) > 0.35
+                        && theirs < self.missile_share(b) - 0.15
+                    {
                         Plan::MissileDefence { pos: centre }
                     } else if self.cfg.difficulty == Difficulty::Hard && !ablated("refuse_flank") {
                         match self.enemy_cavalry_wing(b, view) {
@@ -156,7 +153,11 @@ impl AiCommander {
                 full += m.ammo * u.alive;
             }
         }
-        if full == 0 { 0.0 } else { left as f32 / full as f32 }
+        if full == 0 {
+            0.0
+        } else {
+            left as f32 / full as f32
+        }
     }
 
     /// If the enemy's cavalry clearly outweighs ours and sits on one wing,

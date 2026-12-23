@@ -19,10 +19,7 @@ pub fn find_assets_dir() -> PathBuf {
         }
     }
     candidates.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets"));
-    candidates
-        .into_iter()
-        .find(|p| p.join("maps").is_dir())
-        .unwrap_or_else(|| PathBuf::from("assets"))
+    candidates.into_iter().find(|p| p.join("maps").is_dir()).unwrap_or_else(|| PathBuf::from("assets"))
 }
 
 fn load_dir<T>(dir: &Path, parse: impl Fn(&str) -> Result<T, String>) -> Vec<(String, T)> {

@@ -135,10 +135,7 @@ impl Terrain {
         Vec2::new((cx as f32 + 0.5) * self.cell, (cy as f32 + 0.5) * self.cell)
     }
     pub fn clamp_inside(&self, p: Vec2) -> Vec2 {
-        Vec2::new(
-            p.x.clamp(1.0, self.width() - 1.0),
-            p.y.clamp(1.0, self.depth() - 1.0),
-        )
+        Vec2::new(p.x.clamp(1.0, self.width() - 1.0), p.y.clamp(1.0, self.depth() - 1.0))
     }
     /// Speed multiplier from slope when moving in direction `dir` (unit).
     pub fn slope_factor(&self, p: Vec2, dir: Vec2) -> f32 {
@@ -168,13 +165,12 @@ impl Terrain {
             // Forest blocks once the ray has passed through a deep belt of trees
             // (soldiers at the forest edge can still see out / be seen).
             let d_from_ends = (t * dist).min((1.0 - t) * dist);
-            if self.kind_at(p) == TerrainKind::Forest && line_h < ground + 10.0
-                && d_from_ends > 10.0 {
-                    forest_run += step;
-                    if forest_run > 28.0 {
-                        return false;
-                    }
+            if self.kind_at(p) == TerrainKind::Forest && line_h < ground + 10.0 && d_from_ends > 10.0 {
+                forest_run += step;
+                if forest_run > 28.0 {
+                    return false;
                 }
+            }
         }
         true
     }

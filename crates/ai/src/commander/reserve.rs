@@ -1,8 +1,8 @@
 //! The reserve: plug threats to the line and, on Hard, hit locked enemies in the flank.
+use super::AiCommander;
 use crate::config::{ablated, Difficulty};
 use crate::plan::Role;
 use crate::view::SideView;
-use super::AiCommander;
 use sim_core::math::right_of;
 use sim_core::*;
 
@@ -21,10 +21,18 @@ impl AiCommander {
                 .iter()
                 .filter(|o| o.side == self.side && o.alive > 0 && (o.in_melee || o.flanked > 0))
                 .filter_map(|o| {
-                    view.nearest_active(o.centroid, |e| e.visible).filter(|e| e.pos.distance(o.centroid) < o.radius + e.radius + 25.0).map(|e| {
-                        let priority = if b.defs.defs[o.def].class.is_missile() { 0.0 } else if o.flanked > 0 { 20.0 } else { 60.0 };
-                        (priority + e.pos.distance(u.centroid) * 0.3, e.id)
-                    })
+                    view.nearest_active(o.centroid, |e| e.visible).filter(|e| e.pos.distance(o.centroid) < o.radius + e.radius + 25.0).map(
+                        |e| {
+                            let priority = if b.defs.defs[o.def].class.is_missile() {
+                                0.0
+                            } else if o.flanked > 0 {
+                                20.0
+                            } else {
+                                60.0
+                            };
+                            (priority + e.pos.distance(u.centroid) * 0.3, e.id)
+                        },
+                    )
                 })
                 .min_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
             if let Some((_, target)) = threat {
@@ -44,7 +52,10 @@ impl AiCommander {
                     let side = if (u.centroid - e.pos).dot(right_of(e.facing)) >= 0.0 { 1.0 } else { -1.0 };
                     let flank = Self::inside(b, e.pos + right_of(e.facing) * side * (e.radius + 25.0), 30.0);
                     if u.centroid.distance(flank) > 30.0 && u.centroid.distance(e.pos) > e.radius + 30.0 {
-                        out.push((u.id, Command::Move { unit: u.id, dest: flank, facing: None, files: None, run: u.centroid.distance(flank) < 90.0 }));
+                        out.push((
+                            u.id,
+                            Command::Move { unit: u.id, dest: flank, facing: None, files: None, run: u.centroid.distance(flank) < 90.0 },
+                        ));
                     } else {
                         out.push((u.id, Command::Attack { unit: u.id, target: e.id, run: true }));
                     }

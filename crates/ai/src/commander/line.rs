@@ -1,8 +1,8 @@
 //! The main battle line: formation slots, advancing, engaging and resting.
+use super::AiCommander;
 use crate::config::{ablated, Difficulty};
 use crate::plan::{Plan, Role};
 use crate::view::SideView;
-use super::AiCommander;
 use sim_core::math::{right_of, safe_norm};
 use sim_core::*;
 
@@ -109,7 +109,9 @@ impl AiCommander {
         let should_engage = any_melee
             || enemy_dist < 70.0
             || (self.cfg.difficulty == Difficulty::Easy && view.active().any(|e| e.visible))
-            || (matches!(self.plan, Plan::AdvanceInLine | Plan::RefuseFlank { .. }) && enemy_dist < 220.0 && (!have_missiles || contact_time > 20 * 75));
+            || (matches!(self.plan, Plan::AdvanceInLine | Plan::RefuseFlank { .. })
+                && enemy_dist < 220.0
+                && (!have_missiles || contact_time > 20 * 75));
         if should_engage && !self.engaged {
             self.engaged = true;
             self.note(format!("[{:.0}s] Line engages", b.time_s()));
@@ -123,9 +125,8 @@ impl AiCommander {
                 }
                 let my_class = b.defs.defs[u.def].class;
                 let foot = !my_class.is_cavalry();
-                let closest = view
-                    .nearest_active(u.centroid, |e| e.visible)
-                    .map(|e| (e.pos.distance(u.centroid) - e.radius - u.radius, e.class));
+                let closest =
+                    view.nearest_active(u.centroid, |e| e.visible).map(|e| (e.pos.distance(u.centroid) - e.radius - u.radius, e.class));
                 // Exhausted infantry that chases routers into arrow fire loses
                 // battles it had won: rest instead, unless the enemy is upon us.
                 if let Some(rest_at) = self.rest_threshold() {
@@ -150,7 +151,13 @@ impl AiCommander {
                     .filter(|e| e.visible)
                     // Foot soldiers can't catch horsemen: don't chase cavalry
                     // (or the general) that isn't already fighting.
-                    .filter(|e| !(disciplined && foot && (e.class.is_cavalry() || e.class == UnitClass::General) && !e.in_melee && e.pos.distance(u.centroid) > e.radius + 25.0))
+                    .filter(|e| {
+                        !(disciplined
+                            && foot
+                            && (e.class.is_cavalry() || e.class == UnitClass::General)
+                            && !e.in_melee
+                            && e.pos.distance(u.centroid) > e.radius + 25.0)
+                    })
                     .map(|e| {
                         let d = e.pos.distance(u.centroid);
                         let ahead = safe_norm(e.pos - u.centroid, u.facing).dot(facing);
@@ -159,7 +166,8 @@ impl AiCommander {
                             score += 80.0; // don't chase horses
                         }
                         if self.cfg.difficulty != Difficulty::Easy {
-                            score -= matchup(b.defs.defs[u.def].class, e.class) * if self.cfg.difficulty == Difficulty::Hard { 40.0 } else { 15.0 };
+                            score -= matchup(b.defs.defs[u.def].class, e.class)
+                                * if self.cfg.difficulty == Difficulty::Hard { 40.0 } else { 15.0 };
                         }
                         if self.cfg.difficulty == Difficulty::Easy {
                             score = d; // just the nearest

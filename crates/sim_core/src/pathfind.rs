@@ -139,10 +139,7 @@ pub fn find_path(t: &Terrain, from: Vec2, to: Vec2, cavalry: bool) -> Vec<Vec2> 
     }
     cells.reverse();
     let raw: Vec<Vec2> = cells.iter().map(|&c| t.cell_center(c % cols, c / cols)).collect();
-    let costs: Vec<f32> = cells
-        .iter()
-        .map(|&c| cell_cost(t, c % cols, c / cols, cavalry))
-        .collect();
+    let costs: Vec<f32> = cells.iter().map(|&c| cell_cost(t, c % cols, c / cols, cavalry)).collect();
 
     // String pulling.
     let mut out = Vec::new();
@@ -190,12 +187,7 @@ mod tests {
     fn paths_around_deep_river_through_ford() {
         let mut m = MapDef::test_field();
         m.forests.clear();
-        m.rivers.push(River {
-            points: vec![(0.0, 400.0), (800.0, 400.0)],
-            width: 20.0,
-            deep: true,
-            fords: vec![(700.0, 400.0)],
-        });
+        m.rivers.push(River { points: vec![(0.0, 400.0), (800.0, 400.0)], width: 20.0, deep: true, fords: vec![(700.0, 400.0)] });
         let t = m.build();
         let p = find_path(&t, Vec2::new(100.0, 300.0), Vec2::new(100.0, 500.0), false);
         assert!(p.len() > 1);

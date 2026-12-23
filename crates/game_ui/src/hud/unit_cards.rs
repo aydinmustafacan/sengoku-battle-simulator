@@ -17,7 +17,10 @@ pub(super) fn show(root: &mut egui::Ui, session: &BattleSession, selection: &mut
                     let selected = selection.units.contains(&id);
                     let frame = egui::Frame::group(ui.style())
                         .fill(if selected { egui::Color32::from_rgb(70, 60, 30) } else { egui::Color32::from_rgb(30, 30, 34) })
-                        .stroke(egui::Stroke::new(if selected { 2.0 } else { 1.0 }, if u.alive == 0 { egui::Color32::DARK_GRAY } else { c32(morale_color(u.morale_state)) }));
+                        .stroke(egui::Stroke::new(
+                            if selected { 2.0 } else { 1.0 },
+                            if u.alive == 0 { egui::Color32::DARK_GRAY } else { c32(morale_color(u.morale_state)) },
+                        ));
                     let resp = frame
                         .show(ui, |ui| {
                             ui.set_width(118.0);
@@ -25,13 +28,26 @@ pub(super) fn show(root: &mut egui::Ui, session: &BattleSession, selection: &mut
                                 ui.label(egui::RichText::new(&u.name).small().strong());
                                 ui.label(egui::RichText::new(format!("{} {}/{}", class_abbrev(def.class), u.alive, u.initial)).small());
                                 let morale_f = (u.morale / 60.0).clamp(0.0, 1.0);
-                                ui.add(egui::ProgressBar::new(morale_f).desired_width(110.0).desired_height(6.0).fill(c32(morale_color(u.morale_state))));
+                                ui.add(
+                                    egui::ProgressBar::new(morale_f)
+                                        .desired_width(110.0)
+                                        .desired_height(6.0)
+                                        .fill(c32(morale_color(u.morale_state))),
+                                );
                                 let mut extra = fatigue_label(u.fatigue).to_string();
                                 if let Some(m) = &def.missile {
                                     let total = (m.ammo * u.initial).max(1);
-                                    extra += &format!(" | ammo {:.0}%", session.battle.unit_ammo(id as usize) as f32 / total as f32 * 100.0);
+                                    extra +=
+                                        &format!(" | ammo {:.0}%", session.battle.unit_ammo(id as usize) as f32 / total as f32 * 100.0);
                                 }
-                                ui.label(egui::RichText::new(if u.alive == 0 { "Destroyed".to_string() } else { format!("{} | {extra}", u.morale_state.label()) }).small());
+                                ui.label(
+                                    egui::RichText::new(if u.alive == 0 {
+                                        "Destroyed".to_string()
+                                    } else {
+                                        format!("{} | {extra}", u.morale_state.label())
+                                    })
+                                    .small(),
+                                );
                             });
                         })
                         .response

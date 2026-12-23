@@ -15,14 +15,7 @@ impl SpatialGrid {
     pub fn new(width: f32, depth: f32, cell: f32) -> Self {
         let cols = (width / cell).ceil() as usize + 1;
         let rows = (depth / cell).ceil() as usize + 1;
-        SpatialGrid {
-            cell,
-            cols,
-            rows,
-            starts: vec![0; cols * rows + 1],
-            items: Vec::new(),
-            tmp_cell: Vec::new(),
-        }
+        SpatialGrid { cell, cols, rows, starts: vec![0; cols * rows + 1], items: Vec::new(), tmp_cell: Vec::new() }
     }
 
     #[inline]

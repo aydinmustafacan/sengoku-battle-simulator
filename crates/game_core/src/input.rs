@@ -5,8 +5,8 @@ use crate::state::*;
 use bevy::prelude::*;
 use bevy_egui::input::EguiWantsInput;
 use sim_core::math::{local_to_world, right_of, safe_norm};
-use sim_core::*;
 use sim_core::Command;
+use sim_core::*;
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CursorSet;
@@ -52,7 +52,11 @@ pub struct ScriptCursor {
 
 impl ScriptCursor {
     pub fn screen(&self, win: &Window) -> Option<Vec2> {
-        if self.active { self.pos } else { win.cursor_position() }
+        if self.active {
+            self.pos
+        } else {
+            win.cursor_position()
+        }
     }
 }
 
@@ -228,12 +232,7 @@ fn mouse_orders(
     }
 
     // ---- Right button: move / attack (click) or form a line (drag).
-    let ordered: Vec<UnitId> = selection
-        .units
-        .iter()
-        .copied()
-        .filter(|&u| session.battle.units[u as usize].is_active())
-        .collect();
+    let ordered: Vec<UnitId> = selection.units.iter().copied().filter(|&u| session.battle.units[u as usize].is_active()).collect();
     if session.replay {
         return;
     }
@@ -314,8 +313,16 @@ fn hotkeys(
     }
     let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::SuperLeft) || keys.pressed(KeyCode::ControlRight);
     let digits = [
-        KeyCode::Digit0, KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4,
-        KeyCode::Digit5, KeyCode::Digit6, KeyCode::Digit7, KeyCode::Digit8, KeyCode::Digit9,
+        KeyCode::Digit0,
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+        KeyCode::Digit5,
+        KeyCode::Digit6,
+        KeyCode::Digit7,
+        KeyCode::Digit8,
+        KeyCode::Digit9,
     ];
     for (i, k) in digits.iter().enumerate() {
         if keys.just_pressed(*k) {

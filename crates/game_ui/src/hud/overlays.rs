@@ -16,7 +16,11 @@ pub(super) fn battle_log(ctx: &egui::Context, session: &BattleSession) {
         .show(ctx, |ui| {
             for l in session.log.iter().rev().take(7) {
                 let col = if l.good { egui::Color32::from_rgb(170, 230, 170) } else { egui::Color32::from_rgb(255, 160, 140) };
-                ui.label(egui::RichText::new(format!("[{:02}:{:02}] {}", (l.time / 60.0) as u32, (l.time % 60.0) as u32, l.text)).small().color(col));
+                ui.label(
+                    egui::RichText::new(format!("[{:02}:{:02}] {}", (l.time / 60.0) as u32, (l.time % 60.0) as u32, l.text))
+                        .small()
+                        .color(col),
+                );
             }
         });
 }
@@ -27,20 +31,17 @@ pub(super) fn hover_tooltip(ctx: &egui::Context, session: &BattleSession, select
         if drag.box_rect.is_none() {
             let u = &session.battle.units[h as usize];
             let def = &session.battle.defs.defs[u.def];
-            egui::Area::new(egui::Id::new("hover"))
-                .fixed_pos(pos + egui::vec2(18.0, 10.0))
-                .interactable(false)
-                .show(ctx, |ui| {
-                    egui::Frame::popup(ui.style()).show(ui, |ui| {
-                        let side = if u.side == player { "" } else { "Enemy " };
-                        ui.label(egui::RichText::new(format!("{side}{}", u.name)).strong());
-                        ui.label(format!("{} men - {} - {}", u.alive, u.morale_state.label(), fatigue_label(u.fatigue)));
-                        ui.label(def.class.label());
-                        if u.side != player && !selection.units.is_empty() {
-                            ui.label(egui::RichText::new("Right-click to attack, double-click to charge").small().italics());
-                        }
-                    });
+            egui::Area::new(egui::Id::new("hover")).fixed_pos(pos + egui::vec2(18.0, 10.0)).interactable(false).show(ctx, |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    let side = if u.side == player { "" } else { "Enemy " };
+                    ui.label(egui::RichText::new(format!("{side}{}", u.name)).strong());
+                    ui.label(format!("{} men - {} - {}", u.alive, u.morale_state.label(), fatigue_label(u.fatigue)));
+                    ui.label(def.class.label());
+                    if u.side != player && !selection.units.is_empty() {
+                        ui.label(egui::RichText::new("Right-click to attack, double-click to charge").small().italics());
+                    }
                 });
+            });
         }
     }
 }

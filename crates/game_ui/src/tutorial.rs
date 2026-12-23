@@ -1,11 +1,11 @@
 //! Tutorial checklist: steps tick off as the player does them.
+use bevy::prelude::*;
+use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
 use game_core::input::DragState;
 use game_core::session::*;
 use game_core::state::*;
-use bevy::prelude::*;
-use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
-use sim_core::*;
 use sim_core::Command;
+use sim_core::*;
 
 pub struct TutorialPlugin;
 

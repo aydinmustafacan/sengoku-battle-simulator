@@ -1,13 +1,13 @@
 //! Top-down 2D tactical view.
-use game_core::input::{CursorSet, CursorWorld, DragState, ScriptCursor};
-use game_core::camera::*;
-use game_core::session::*;
-use game_core::state::*;
 use crate::terrain_tex::terrain_image;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_egui::input::EguiWantsInput;
+use game_core::camera::*;
+use game_core::input::{CursorSet, CursorWorld, DragState, ScriptCursor};
+use game_core::session::*;
+use game_core::state::*;
 use sim_core::*;
 
 pub struct Render2dPlugin;
@@ -34,7 +34,6 @@ struct Scene2d {
     proj_pool: usize,
 }
 
-
 impl Plugin for Render2dPlugin {
     fn build(&self, app: &mut App) {
         let in_2d = in_state(AppState::Battle).and_then(in_state(ViewMode::TwoD));
@@ -46,9 +45,7 @@ impl Plugin for Render2dPlugin {
             .add_systems(Update, (camera_2d, cursor_2d).chain().in_set(CursorSet).run_if(in_2d.clone()))
             .add_systems(
                 Update,
-                (sync_soldiers, sync_projectiles, sync_labels, smoke_2d, gizmos_2d)
-                    .after(game_core::session::SimSet)
-                    .run_if(in_2d),
+                (sync_soldiers, sync_projectiles, sync_labels, smoke_2d, gizmos_2d).after(game_core::session::SimSet).run_if(in_2d),
             );
     }
 }
@@ -80,7 +77,13 @@ fn soldier_color(session: &BattleSession, unit: &Unit, def: &UnitDef, general: b
     Color::srgb(c.x, c.y, c.z)
 }
 
-fn spawn_scene(mut commands: Commands, mut scene: ResMut<Scene2d>, session: Res<BattleSession>, map: Option<Res<MapTexture>>, cam: Res<Cam2d>) {
+fn spawn_scene(
+    mut commands: Commands,
+    mut scene: ResMut<Scene2d>,
+    session: Res<BattleSession>,
+    map: Option<Res<MapTexture>>,
+    cam: Res<Cam2d>,
+) {
     if scene.spawned {
         return;
     }
@@ -154,10 +157,18 @@ fn camera_2d(
     let dt = time.delta_secs();
     let mut pan = Vec2::ZERO;
     if !egui.wants_any_keyboard_input() {
-        if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) { pan.y += 1.0; }
-        if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) { pan.y -= 1.0; }
-        if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) { pan.x -= 1.0; }
-        if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) { pan.x += 1.0; }
+        if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) {
+            pan.y += 1.0;
+        }
+        if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) {
+            pan.y -= 1.0;
+        }
+        if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) {
+            pan.x -= 1.0;
+        }
+        if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) {
+            pan.x += 1.0;
+        }
     }
     let s = cam.scale;
     cam.center += pan * 900.0 * s * dt;
@@ -195,7 +206,9 @@ fn cursor_2d(
 }
 
 fn sync_soldiers(
-    session: Res<BattleSession>, clock: Res<SimClock>, selection: Res<Selection>,
+    session: Res<BattleSession>,
+    clock: Res<SimClock>,
+    selection: Res<Selection>,
     mut q: Query<(&SoldierSprite, &mut Transform, &mut Sprite, &mut Visibility), Without<WeaponSprite>>,
     mut wq: Query<(&WeaponSprite, &mut Transform, &mut Visibility), Without<SoldierSprite>>,
 ) {
@@ -294,7 +307,11 @@ fn sync_projectiles(
     }
 }
 
-fn sync_labels(session: Res<BattleSession>, cam: Res<Cam2d>, mut q: Query<(&UnitLabel, &mut Text2d, &mut TextColor, &mut Transform, &mut Visibility)>) {
+fn sync_labels(
+    session: Res<BattleSession>,
+    cam: Res<Cam2d>,
+    mut q: Query<(&UnitLabel, &mut Text2d, &mut TextColor, &mut Transform, &mut Visibility)>,
+) {
     let b = &session.battle;
     for (UnitLabel(id), mut text, mut color, mut tf, mut vis) in &mut q {
         let u = &b.units[*id as usize];
@@ -318,7 +335,13 @@ fn sync_labels(session: Res<BattleSession>, cam: Res<Cam2d>, mut q: Query<(&Unit
     }
 }
 
-fn smoke_2d(mut commands: Commands, time: Res<Time>, session: Res<BattleSession>, clock: Res<SimClock>, mut q: Query<(Entity, &mut Smoke2d, &mut Sprite, &mut Transform)>) {
+fn smoke_2d(
+    mut commands: Commands,
+    time: Res<Time>,
+    session: Res<BattleSession>,
+    clock: Res<SimClock>,
+    mut q: Query<(Entity, &mut Smoke2d, &mut Sprite, &mut Transform)>,
+) {
     for e in &session.frame_events {
         if let BattleEvent::Fired { kind: MissileKind::Bullet, unit, .. } = e {
             if !session.unit_visible(*unit) {

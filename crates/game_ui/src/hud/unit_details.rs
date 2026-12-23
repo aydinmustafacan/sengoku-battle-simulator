@@ -19,14 +19,35 @@ pub(super) fn show(ctx: &egui::Context, session: &mut BattleSession, selection: 
         .show(ctx, |ui| {
             ui.label(egui::RichText::new(format!("{} - {}", def.class.label(), order_label(&session.battle, &u))).italics());
             ui.label(format!("Soldiers {}/{}   kills {}", u.alive, u.initial, u.kills));
-            ui.label(format!("Fatigue: {} ({:.0}%)   combat x{:.2}", fatigue_label(u.fatigue), u.fatigue * 100.0, fatigue_combat(u.fatigue)));
+            ui.label(format!(
+                "Fatigue: {} ({:.0}%)   combat x{:.2}",
+                fatigue_label(u.fatigue),
+                u.fatigue * 100.0,
+                fatigue_combat(u.fatigue)
+            ));
             if let Some(m) = &def.missile {
-                ui.label(format!("Ammo {}   range {:.0} m   fire at will: {}", session.battle.unit_ammo(id as usize), m.range, if u.fire_at_will { "on" } else { "off" }));
+                ui.label(format!(
+                    "Ammo {}   range {:.0} m   fire at will: {}",
+                    session.battle.unit_ammo(id as usize),
+                    m.range,
+                    if u.fire_at_will { "on" } else { "off" }
+                ));
             }
-            ui.label(format!("Attack {:.0}  Defence {:.0}  Armour {:.0}  Charge {:.0}", def.melee_attack, def.melee_defence, def.armour, def.charge_bonus));
-            ui.label(format!("Terrain: {}  height {:.0} m", session.battle.terrain.kind_at(u.centroid).label(), session.battle.terrain.height_at(u.centroid)));
+            ui.label(format!(
+                "Attack {:.0}  Defence {:.0}  Armour {:.0}  Charge {:.0}",
+                def.melee_attack, def.melee_defence, def.armour, def.charge_bonus
+            ));
+            ui.label(format!(
+                "Terrain: {}  height {:.0} m",
+                session.battle.terrain.kind_at(u.centroid).label(),
+                session.battle.terrain.height_at(u.centroid)
+            ));
             ui.separator();
-            ui.label(egui::RichText::new(format!("Morale: {} ({:.0})", u.morale_state.label(), u.morale)).color(c32(morale_color(u.morale_state))).strong());
+            ui.label(
+                egui::RichText::new(format!("Morale: {} ({:.0})", u.morale_state.label(), u.morale))
+                    .color(c32(morale_color(u.morale_state)))
+                    .strong(),
+            );
             for (why, v) in &u.morale_breakdown {
                 let col = if *v >= 0.0 { egui::Color32::LIGHT_GREEN } else { egui::Color32::from_rgb(255, 140, 120) };
                 ui.label(egui::RichText::new(format!("{v:+5.0}  {why}")).monospace().small().color(col));
@@ -36,17 +57,26 @@ pub(super) fn show(ctx: &egui::Context, session: &mut BattleSession, selection: 
                 ui.horizontal_wrapped(|ui| {
                     let sel = selection.units.clone();
                     if ui.tbutton("Halt (H)").clicked() {
-                        for &s in &sel { session.issue(Command::Halt { unit: s }); }
+                        for &s in &sel {
+                            session.issue(Command::Halt { unit: s });
+                        }
                     }
                     if ui.tbutton(if u.run { "Walk (R)" } else { "Run (R)" }).clicked() {
-                        for &s in &sel { session.issue(Command::SetRun { unit: s, run: !u.run }); }
+                        for &s in &sel {
+                            session.issue(Command::SetRun { unit: s, run: !u.run });
+                        }
                     }
                     if def.missile.is_some() && ui.tbutton(if u.fire_at_will { "Hold fire (F)" } else { "Fire at will (F)" }).clicked() {
-                        for &s in &sel { session.issue(Command::FireAtWill { unit: s, on: !u.fire_at_will }); }
+                        for &s in &sel {
+                            session.issue(Command::FireAtWill { unit: s, on: !u.fire_at_will });
+                        }
                     }
                     if u.is_general {
                         let ready = u.rally_cooldown <= 0.0;
-                        let rally = ui.add_enabled(ready, egui::Button::new(if ready { "Rally! (G)".to_string() } else { format!("Rally ({:.0}s)", u.rally_cooldown) }));
+                        let rally = ui.add_enabled(
+                            ready,
+                            egui::Button::new(if ready { "Rally! (G)".to_string() } else { format!("Rally ({:.0}s)", u.rally_cooldown) }),
+                        );
                         track(&rally, "Rally");
                         if rally.clicked() {
                             session.issue(Command::Rally { unit: id });
@@ -56,8 +86,12 @@ pub(super) fn show(ctx: &egui::Context, session: &mut BattleSession, selection: 
                 ui.horizontal(|ui| {
                     ui.label("Frontage:");
                     let mut change = 0i32;
-                    if ui.tbutton("narrower").clicked() { change = -1; }
-                    if ui.tbutton("wider").clicked() { change = 1; }
+                    if ui.tbutton("narrower").clicked() {
+                        change = -1;
+                    }
+                    if ui.tbutton("wider").clicked() {
+                        change = 1;
+                    }
                     if change != 0 {
                         let files = ((u.files as i32) + change * (u.files as i32 / 5).max(2)).clamp(1, u.alive as i32) as u32;
                         session.issue(Command::Move { unit: id, dest: u.anchor, facing: Some(u.facing), files: Some(files), run: false });
@@ -75,8 +109,22 @@ fn order_label(b: &Battle, u: &Unit) -> String {
         return "Fighting in melee".into();
     }
     match &u.order {
-        Order::Idle => if u.missile_target.is_some() { "Shooting".into() } else if u.braced { "Holding (braced)".into() } else { "Holding".into() },
-        Order::Move { run, .. } => if *run { "Running".into() } else { "Marching".into() },
+        Order::Idle => {
+            if u.missile_target.is_some() {
+                "Shooting".into()
+            } else if u.braced {
+                "Holding (braced)".into()
+            } else {
+                "Holding".into()
+            }
+        }
+        Order::Move { run, .. } => {
+            if *run {
+                "Running".into()
+            } else {
+                "Marching".into()
+            }
+        }
         Order::Attack { target, run } => format!("{} {}", if *run { "Charging" } else { "Attacking" }, b.units[*target as usize].name),
         Order::Flee => "Fleeing".into(),
     }

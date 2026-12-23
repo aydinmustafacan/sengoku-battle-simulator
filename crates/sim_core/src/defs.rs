@@ -20,10 +20,7 @@ impl UnitClass {
         matches!(self, UnitClass::MissileInfantry | UnitClass::MissileCavalry)
     }
     pub fn is_melee_infantry(self) -> bool {
-        matches!(
-            self,
-            UnitClass::SpearInfantry | UnitClass::SwordInfantry | UnitClass::PolearmInfantry
-        )
+        matches!(self, UnitClass::SpearInfantry | UnitClass::SwordInfantry | UnitClass::PolearmInfantry)
     }
     pub fn label(self) -> &'static str {
         match self {
@@ -131,11 +128,7 @@ impl UnitDef {
     /// Rough fighting value of one soldier, used by AI and army balance.
     pub fn power(&self) -> f32 {
         let melee = self.melee_attack + self.melee_defence + self.armour * 0.4 + self.charge_bonus * 0.3;
-        let missile = self
-            .missile
-            .as_ref()
-            .map(|m| (m.damage + m.ap_damage) * m.accuracy * 60.0 / m.reload)
-            .unwrap_or(0.0);
+        let missile = self.missile.as_ref().map(|m| (m.damage + m.ap_damage) * m.accuracy * 60.0 / m.reload).unwrap_or(0.0);
         (melee + missile) * (self.hp / 40.0) * if self.class.is_cavalry() { 1.6 } else { 1.0 }
     }
 }
@@ -157,12 +150,7 @@ pub const BUILTIN_UNITS: &str = include_str!("../../../assets/data/units.ron");
 impl DefLibrary {
     pub fn from_ron(text: &str) -> Result<Self, String> {
         let file: UnitFile = ron::from_str(text).map_err(|e| e.to_string())?;
-        let by_id = file
-            .units
-            .iter()
-            .enumerate()
-            .map(|(i, d)| (d.id.clone(), i))
-            .collect();
+        let by_id = file.units.iter().enumerate().map(|(i, d)| (d.id.clone(), i)).collect();
         Ok(DefLibrary { defs: file.units, by_id })
     }
     pub fn builtin() -> Self {

@@ -83,7 +83,14 @@ impl MeshB {
             let d0 = Vec3::new(a0.cos(), 0.0, a0.sin());
             let d1 = Vec3::new(a1.cos(), 0.0, a1.sin());
             let n = ((d0 + d1) * 0.5).normalize();
-            self.quad(base + d0 * radius, base + d0 * radius + Vec3::Y * height, base + d1 * radius + Vec3::Y * height, base + d1 * radius, n, col);
+            self.quad(
+                base + d0 * radius,
+                base + d0 * radius + Vec3::Y * height,
+                base + d1 * radius + Vec3::Y * height,
+                base + d1 * radius,
+                n,
+                col,
+            );
         }
     }
 
@@ -125,7 +132,11 @@ impl MeshB {
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.nor)
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.col)
             .with_inserted_indices(Indices::U32(self.idx));
-        if self.parts.is_empty() { mesh } else { mesh.with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.parts) }
+        if self.parts.is_empty() {
+            mesh
+        } else {
+            mesh.with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.parts)
+        }
     }
 }
 
@@ -148,7 +159,13 @@ impl Kind {
             SpearInfantry => Kind::Spear,
             SwordInfantry => Kind::Sword,
             PolearmInfantry => Kind::Polearm,
-            MissileInfantry => if missile == Some(sim_core::MissileKind::Bullet) { Kind::Gun } else { Kind::Bow },
+            MissileInfantry => {
+                if missile == Some(sim_core::MissileKind::Bullet) {
+                    Kind::Gun
+                } else {
+                    Kind::Bow
+                }
+            }
             Cavalry => Kind::CavSpear,
             MissileCavalry => Kind::CavBow,
             General => Kind::General,
@@ -197,7 +214,11 @@ fn is_samurai(kind: Kind) -> bool {
 }
 
 fn flag_color(kind: Kind, team: [f32; 3]) -> [f32; 3] {
-    if kind == Kind::General { [0.95, 0.8, 0.15] } else { team }
+    if kind == Kind::General {
+        [0.95, 0.8, 0.15]
+    } else {
+        team
+    }
 }
 
 fn soldier(kind: Kind, team: [f32; 3], variant: usize) -> MeshB {
@@ -277,7 +298,9 @@ fn soldier(kind: Kind, team: [f32; 3], variant: usize) -> MeshB {
             m.add_box(Vec3::new(0.25, y + 1.2, -0.3), Vec3::new(0.02, 1.0, 0.02), Quat::from_rotation_x(-0.5), WOOD);
             m.add_box(Vec3::new(0.25, y + 2.05, -0.75), Vec3::new(0.02, 0.22, 0.04), Quat::from_rotation_x(-0.5), STEEL);
         }
-        Kind::Sword | Kind::General => m.add_box(Vec3::new(0.25, y + 1.1, -0.35), Vec3::new(0.015, 0.03, 0.45), Quat::from_rotation_x(0.5), STEEL),
+        Kind::Sword | Kind::General => {
+            m.add_box(Vec3::new(0.25, y + 1.1, -0.35), Vec3::new(0.015, 0.03, 0.45), Quat::from_rotation_x(0.5), STEEL)
+        }
         Kind::Bow | Kind::CavBow => m.add_box(Vec3::new(-0.28, y + 1.2, -0.45), Vec3::new(0.015, 0.95, 0.03), q, WOOD),
         Kind::Gun => m.add_box(Vec3::new(0.15, y + 1.2, -0.5), Vec3::new(0.025, 0.025, 0.6), q, DARK),
     }

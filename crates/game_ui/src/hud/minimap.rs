@@ -9,13 +9,12 @@ pub(super) fn show(ctx: &egui::Context, tex: egui::TextureId, session: &BattleSe
     let t = &session.battle.terrain;
     let size = 210.0;
     let aspect = t.depth() / t.width();
-    egui::Window::new("Map")
-        .anchor(egui::Align2::RIGHT_BOTTOM, [-8.0, -8.0])
-        .resizable(false)
-        .collapsible(true)
-        .title_bar(false)
-        .show(ctx, |ui| {
-            let resp = ui.add(egui::Image::new(egui::load::SizedTexture::new(tex, egui::vec2(size, size * aspect))).sense(egui::Sense::click_and_drag()));
+    egui::Window::new("Map").anchor(egui::Align2::RIGHT_BOTTOM, [-8.0, -8.0]).resizable(false).collapsible(true).title_bar(false).show(
+        ctx,
+        |ui| {
+            let resp = ui.add(
+                egui::Image::new(egui::load::SizedTexture::new(tex, egui::vec2(size, size * aspect))).sense(egui::Sense::click_and_drag()),
+            );
             track(&resp, "Minimap");
             let rect = resp.rect;
             let painter = ui.painter_at(rect);
@@ -36,5 +35,6 @@ pub(super) fn show(ctx: &egui::Context, tex: egui::TextureId, session: &BattleSe
                     view.look_at(p);
                 }
             }
-        });
+        },
+    );
 }

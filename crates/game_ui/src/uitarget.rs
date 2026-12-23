@@ -52,22 +52,14 @@ fn track_state(resp: &Response, label: &str, selected: Option<bool>) {
 /// The widgets drawn in the most recent UI pass.
 pub fn current(ctx: &egui::Context) -> Vec<UiTarget> {
     let now = ctx.cumulative_pass_nr();
-    ctx.data(|d| d.get_temp::<Targets>(key()))
-        .filter(|t| now.saturating_sub(t.pass) <= 1)
-        .map(|t| t.items)
-        .unwrap_or_default()
+    ctx.data(|d| d.get_temp::<Targets>(key())).filter(|t| now.saturating_sub(t.pass) <= 1).map(|t| t.items).unwrap_or_default()
 }
 
 /// Finds a widget: an exact label match wins over a substring match, and
 /// among several matches the last drawn (topmost window) wins.
 pub fn find(targets: &[UiTarget], label: &str) -> Option<UiTarget> {
     let label = label.trim();
-    targets
-        .iter()
-        .rev()
-        .find(|t| t.label == label)
-        .or_else(|| targets.iter().rev().find(|t| t.label.contains(label)))
-        .cloned()
+    targets.iter().rev().find(|t| t.label == label).or_else(|| targets.iter().rev().find(|t| t.label.contains(label))).cloned()
 }
 
 /// Tracked versions of egui's widgets.

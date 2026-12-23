@@ -7,15 +7,40 @@ use serde::{Deserialize, Serialize};
 pub enum Command {
     /// Move so that the front-rank centre ends at `dest`, facing `facing`,
     /// optionally with a new frontage of `files` soldiers.
-    Move { unit: UnitId, dest: Vec2, facing: Option<Vec2>, files: Option<u32>, run: bool },
-    Attack { unit: UnitId, target: UnitId, run: bool },
-    Halt { unit: UnitId },
-    SetRun { unit: UnitId, run: bool },
-    FireAtWill { unit: UnitId, on: bool },
+    Move {
+        unit: UnitId,
+        dest: Vec2,
+        facing: Option<Vec2>,
+        files: Option<u32>,
+        run: bool,
+    },
+    Attack {
+        unit: UnitId,
+        target: UnitId,
+        run: bool,
+    },
+    Halt {
+        unit: UnitId,
+    },
+    SetRun {
+        unit: UnitId,
+        run: bool,
+    },
+    FireAtWill {
+        unit: UnitId,
+        on: bool,
+    },
     /// General's ability: steadies nearby wavering and routing units.
-    Rally { unit: UnitId },
+    Rally {
+        unit: UnitId,
+    },
     /// Instant placement during deployment.
-    Deploy { unit: UnitId, pos: Vec2, facing: Vec2, files: Option<u32> },
+    Deploy {
+        unit: UnitId,
+        pos: Vec2,
+        facing: Vec2,
+        files: Option<u32>,
+    },
     StartBattle,
 }
 

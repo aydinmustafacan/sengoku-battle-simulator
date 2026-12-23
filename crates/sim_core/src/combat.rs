@@ -44,7 +44,13 @@ impl Battle {
             if let Some(t) = self.soldiers[i].target {
                 let ts = &self.soldiers[t as usize];
                 let d = ts.pos.distance(self.soldiers[i].pos);
-                let leash = if moving_order { 2.5 } else if engage { 12.0 } else { 6.0 };
+                let leash = if moving_order {
+                    2.5
+                } else if engage {
+                    12.0
+                } else {
+                    6.0
+                };
                 if !ts.alive() || d > leash {
                     self.soldiers[i].target = None;
                 }
@@ -54,7 +60,13 @@ impl Battle {
             if self.soldiers[i].target.is_none() && (i as u64 + self.tick).is_multiple_of(4) {
                 let me = self.soldiers[i].pos;
                 let side = self.soldiers[i].side;
-                let search = if moving_order { radius + 1.4 } else if engage { 6.0 } else { 4.0 };
+                let search = if moving_order {
+                    radius + 1.4
+                } else if engage {
+                    6.0
+                } else {
+                    4.0
+                };
                 let mut best: Option<(f32, SoldierId)> = None;
                 let soldiers = &self.soldiers;
                 self.grid.query(me, search, |j| {

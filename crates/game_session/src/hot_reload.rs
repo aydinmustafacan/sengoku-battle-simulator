@@ -15,7 +15,12 @@ pub(crate) fn reset_watch(mut watch: ResMut<UnitFileWatch>) {
     *watch = UnitFileWatch::default();
 }
 
-pub(crate) fn hot_reload_units(time: Res<Time>, content: Res<Content>, mut watch: ResMut<UnitFileWatch>, mut session: ResMut<BattleSession>) {
+pub(crate) fn hot_reload_units(
+    time: Res<Time>,
+    content: Res<Content>,
+    mut watch: ResMut<UnitFileWatch>,
+    mut session: ResMut<BattleSession>,
+) {
     // A replay brings its own stats and reloads.
     if session.replay {
         return;

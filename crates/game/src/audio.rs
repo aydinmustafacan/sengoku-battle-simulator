@@ -2,12 +2,12 @@
 //! steel clashes, matchlock reports, bow releases, hoof thunder, taiko war
 //! drums and the horagai conch horn. Volume falls off with distance from
 //! the camera focus.
+use bevy::audio::{AudioSource, PlaybackMode, Volume};
+use bevy::prelude::*;
 use game_core::camera::Cam2d;
 use game_core::camera::CamRig;
 use game_core::session::*;
 use game_core::state::*;
-use bevy::audio::{AudioSource, PlaybackMode, Volume};
-use bevy::prelude::*;
 use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use sim_core::*;
@@ -44,7 +44,13 @@ struct Sfx;
 impl Plugin for AudioFxPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, make_sounds)
-            .insert_resource(AudioState { cooldowns: [0.0; 8], drum_timer: 0.0, last_phase: Phase::Deployment, rng: ChaCha8Rng::seed_from_u64(5), muted: std::env::args().any(|a| a == "--mute") })
+            .insert_resource(AudioState {
+                cooldowns: [0.0; 8],
+                drum_timer: 0.0,
+                last_phase: Phase::Deployment,
+                rng: ChaCha8Rng::seed_from_u64(5),
+                muted: std::env::args().any(|a| a == "--mute"),
+            })
             .add_systems(OnEnter(AppState::Battle), |mut s: ResMut<AudioState>| s.last_phase = Phase::Deployment)
             .add_systems(Update, play_battle_sounds.after(game_core::session::SimSet).run_if(in_state(AppState::Battle)));
     }
@@ -88,7 +94,11 @@ impl Synth {
         (0..n)
             .map(|i| {
                 let t = i as f32 / RATE as f32;
-                let ring: f32 = partials.iter().enumerate().map(|(k, p)| (t * base * p * std::f32::consts::TAU).sin() * (-t * (9.0 + k as f32 * 6.0)).exp() / (k + 1) as f32).sum();
+                let ring: f32 = partials
+                    .iter()
+                    .enumerate()
+                    .map(|(k, p)| (t * base * p * std::f32::consts::TAU).sin() * (-t * (9.0 + k as f32 * 6.0)).exp() / (k + 1) as f32)
+                    .sum();
                 let hit = self.noise() * (-t * 90.0).exp();
                 (ring * 0.5 + hit * 0.6) * 0.8
             })
@@ -210,7 +220,8 @@ fn play_battle_sounds(
     time: Res<Time>,
     sounds: Option<Res<Sounds>>,
     mut st: ResMut<AudioState>,
-    session: Res<BattleSession>, clock: Res<SimClock>,
+    session: Res<BattleSession>,
+    clock: Res<SimClock>,
     mode: Res<State<ViewMode>>,
     cam2: Res<Cam2d>,
     rig: Res<CamRig>,
@@ -230,27 +241,28 @@ fn play_battle_sounds(
     };
     let hearing = 120.0 + zoom * 1.2;
     let mut active = playing.iter().count();
-    let mut play = |commands: &mut Commands, st: &mut AudioState, h: &Handle<AudioSource>, slot: usize, cd: f32, pos: Option<Vec2>, vol: f32| {
-        if st.cooldowns[slot] > 0.0 || active >= 28 {
-            return;
-        }
-        let att = match pos {
-            Some(p) => (1.0 - p.distance(focus) / hearing).clamp(0.0, 1.0).powf(1.5),
-            None => 1.0,
+    let mut play =
+        |commands: &mut Commands, st: &mut AudioState, h: &Handle<AudioSource>, slot: usize, cd: f32, pos: Option<Vec2>, vol: f32| {
+            if st.cooldowns[slot] > 0.0 || active >= 28 {
+                return;
+            }
+            let att = match pos {
+                Some(p) => (1.0 - p.distance(focus) / hearing).clamp(0.0, 1.0).powf(1.5),
+                None => 1.0,
+            };
+            if att < 0.03 {
+                return;
+            }
+            st.cooldowns[slot] = cd;
+            active += 1;
+            let speed = 0.9 + st.rng.random::<f32>() * 0.2;
+            commands.spawn((
+                AudioPlayer(h.clone()),
+                PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * att), speed, ..default() },
+                Sfx,
+                DespawnOnExit(AppState::Battle),
+            ));
         };
-        if att < 0.03 {
-            return;
-        }
-        st.cooldowns[slot] = cd;
-        active += 1;
-        let speed = 0.9 + st.rng.random::<f32>() * 0.2;
-        commands.spawn((
-            AudioPlayer(h.clone()),
-            PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * att), speed, ..default() },
-            Sfx,
-            DespawnOnExit(AppState::Battle),
-        ));
-    };
 
     let b = &session.battle;
     if st.last_phase == Phase::Deployment && b.phase == Phase::Battle {

@@ -1,12 +1,12 @@
 //! Main menu: custom battles, historical scenarios, tutorial and replays;
 //! plus the results screen.
+use crate::uitarget::{track, UiExt};
+use ai::{army_cost, compose_army, ArmyStyle, Difficulty};
+use bevy::prelude::*;
+use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
 use game_core::session::*;
 use game_core::state::*;
 use game_session::{save_replay, start_battle, start_replay, StartArgs};
-use ai::{army_cost, compose_army, ArmyStyle, Difficulty};
-use bevy::prelude::*;
-use crate::uitarget::{track, UiExt};
-use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use sim_core::*;
@@ -50,8 +50,15 @@ impl Default for MenuState {
             budget: 8000,
             ai_style: ArmyStyle::Balanced,
             units: vec![
-                "yari_ashigaru", "yari_ashigaru", "yari_ashigaru", "yumi_ashigaru", "yumi_ashigaru", "teppo_ashigaru",
-                "katana_samurai", "yari_cavalry", "yari_cavalry",
+                "yari_ashigaru",
+                "yari_ashigaru",
+                "yari_ashigaru",
+                "yumi_ashigaru",
+                "yumi_ashigaru",
+                "teppo_ashigaru",
+                "katana_samurai",
+                "yari_cavalry",
+                "yari_cavalry",
             ]
             .into_iter()
             .map(String::from)
@@ -418,7 +425,9 @@ fn results_ui(
                 heading(ui, name);
                 ui.label(format!(
                     "Fielded {} | killed {} | fled the field {} | remaining {}",
-                    r.initial[side], r.dead[side], r.escaped[side],
+                    r.initial[side],
+                    r.dead[side],
+                    r.escaped[side],
                     r.initial[side] - r.dead[side] - r.escaped[side]
                 ));
                 egui::Grid::new(format!("units{side}")).striped(true).show(ui, |ui| {

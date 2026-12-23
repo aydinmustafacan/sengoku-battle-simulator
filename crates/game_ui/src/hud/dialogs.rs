@@ -28,7 +28,7 @@ pub(super) fn confirm_retreat(ctx: &egui::Context, session: &mut BattleSession, 
         ui.horizontal(|ui| {
             if ui.tbutton("Retreat").clicked() {
                 let player = session.player;
-                    let winner = Some(1 - player);
+                let winner = Some(1 - player);
                 let name = session.battle.setup.armies[player as usize].name.clone();
                 session.battle.finish(winner, format!("{name} retreated from the field"));
                 hs.confirm_retreat = false;
@@ -55,13 +55,16 @@ pub(super) fn pause_menu(ctx: &egui::Context, clock: &mut SimClock, hs: &mut Hud
                 quit = true;
             }
             ui.add_space(6.0);
-            ui.label(egui::RichText::new(
-                "Left-click / drag: select   Right-click: move / attack   Right-drag: form line\n\
+            ui.label(
+                egui::RichText::new(
+                    "Left-click / drag: select   Right-click: move / attack   Right-drag: form line\n\
                  Double right-click or R: run/charge   H: halt   F: fire at will   G: general's rally\n\
                  Ctrl+1-9: set group, 1-9: select group, Ctrl+A: select all\n\
                  WASD/arrows: pan   wheel: zoom   Q/E or middle-drag: rotate (3D)\n\
                  Space: pause   +/-: speed   Tab: 2D/3D   `: AI debug",
-            ).small());
+                )
+                .small(),
+            );
         });
     });
     quit
