@@ -1,7 +1,11 @@
 //! 2D and 3D battle views.
+pub mod ground;
 pub mod meshes;
 pub mod render2d;
 pub mod render3d;
+pub mod sky_light;
+pub mod smoke;
+pub mod soldier_anim;
 pub mod terrain_tex;
 
 pub use render2d::Render2dPlugin;

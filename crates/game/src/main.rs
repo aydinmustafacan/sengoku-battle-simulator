@@ -6,7 +6,11 @@
 mod audio;
 mod cli;
 
+use bevy::camera::{CameraOutputMode, MsaaWriteback};
 use bevy::prelude::*;
+use bevy::render::settings::{WgpuFeatures, WgpuSettings};
+use bevy::render::RenderPlugin;
+use bevy::render::render_resource::BlendState;
 use bevy::window::PresentMode;
 use bevy_egui::{EguiGlobalSettings, EguiPlugin, PrimaryEguiContext};
 use game_core::args::CliArgs;
@@ -19,15 +23,27 @@ fn main() {
         eprintln!("this build has no dev tools; rebuild with `--features devtools` to use --input-script / --record-script");
         std::process::exit(2);
     }
+    // `--fps` measures frame cost, so don't wait for the display.
+    let present_mode = if args.has("--fps") { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync };
     let mut app = App::new();
     app
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "Sengoku Battle Simulator".into(),
                 resolution: (1600, 900).into(),
-                present_mode: PresentMode::AutoVsync,
+                present_mode,
                 ..default()
             }),
+            ..default()
+        }).set(RenderPlugin {
+            render_creation: WgpuSettings {
+                // With texture arrays Bevy searches a list of reflection probes for
+                // every pixel. We only have the sky, and the single-map path draws
+                // the same picture about 3.5 ms a frame faster (M1 Pro, 3200x1800).
+                disabled_features: Some(WgpuFeatures::TEXTURE_BINDING_ARRAY),
+                ..default()
+            }
+            .into(),
             ..default()
         }))
         .add_plugins(EguiPlugin::default())
@@ -64,10 +80,23 @@ fn main() {
 
 /// A persistent overlay camera that owns the egui context; it renders only
 /// the UI (an unused render layer), on top of whichever view is active.
+///
+/// It starts from a transparent texture and is blended over the finished view,
+/// because the 3D camera (HDR, no MSAA) can't share a render texture with it.
+/// Its MSAA must match the 2D camera's: Bevy shares their depth texture.
 fn spawn_ui_camera(mut commands: Commands) {
     commands.spawn((
         Camera2d,
-        Camera { order: 100, clear_color: ClearColorConfig::None, ..default() },
+        Camera {
+            order: 100,
+            clear_color: ClearColorConfig::Custom(Color::NONE),
+            output_mode: CameraOutputMode::Write {
+                blend_state: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                clear_color: ClearColorConfig::Default,
+            },
+            msaa_writeback: MsaaWriteback::Off,
+            ..default()
+        },
         bevy::camera::visibility::RenderLayers::layer(31),
         PrimaryEguiContext,
     ));

@@ -116,6 +116,12 @@ cargo run --release -p headless -- bench            # ~6,000 soldiers, ms per ti
 cargo run --release -p headless -- replay-check     # record a battle, replay it, compare state hashes
 cargo run --release -p headless -- trace --map open_plains --every 60
 cargo run --release -p game -- --quick --3d --spectate --follow   # watch AI vs AI
+# Repeatable 3D screenshot and frame time; renders offscreen, so it works with the screen locked:
+cargo run --release -p game -- --quick --3d --spectate --mute --focus 400,150 --dist 110 --pitch 0.4 \
+  --offscreen 3200x1800 --after 8 --fps --screenshot shot.png
+# Worst case for the renderer: two large armies fighting from the first seconds:
+cargo run --release -p game -- --quick --melee --budget 30000 --3d --spectate --mute --follow --dist 60 \
+  --offscreen 3200x1800 --after 14 --fps --screenshot melee.png
 ```
 
 ### Scripted input (automated play-testing)
@@ -177,3 +183,7 @@ in real time (60 fps).
 
 Replays are saved from the results screen to `replays/`. Each one contains the
 setup, the unit file and the full command log, and plays back exactly.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -15,7 +15,7 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-license = "MIT OR Apache-2.0"
+license = "MIT"
 
 [workspace.dependencies]
 sim_core = { path = "crates/sim_core" }
@@ -40,6 +40,7 @@ bevy = { version = "0.20.1", default-features = false, features = [
     "bevy_window", "bevy_winit", "x11", "wayland",
     # rendering
     "bevy_render", "bevy_core_pipeline", "bevy_post_process",
+    "bevy_anti_alias", "smaa_luts",
     "bevy_camera", "bevy_color", "bevy_image", "bevy_mesh", "bevy_shader", "bevy_material",
     "bevy_sprite", "bevy_sprite_render",
     "bevy_pbr", "bevy_light", "tonemapping_luts", "ktx2", "zstd_rust",

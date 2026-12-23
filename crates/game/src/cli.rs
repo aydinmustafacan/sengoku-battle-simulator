@@ -3,12 +3,18 @@
 //!   battle-sim --quick [--3d] [--map STEM] [--scenario STEM] [--spectate]
 //!              [--weather rain|fog] [--night] [--speed N]
 //!              [--screenshot out.png --after SECONDS]
+//!              [--focus X,Y] [--dist M] [--pitch R]   fixed camera, in sim metres
+//!              [--offscreen WxH]   render to an image; works with the screen locked
+//!              [--melee]   with --quick --spectate: armies start face to face and attack
+//!              [--fps]   vsync off; print the mean frame time before the screenshot
 use game_ui::menu::{quick_setup, start_battle, StartArgs};
 use game_core::args::CliArgs;
 use game_core::camera::{Cam2d, CamRig};
 use game_core::state::*;
 use ai::Difficulty;
+use bevy::camera::RenderTarget;
 use bevy::prelude::*;
+use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::screenshot::{save_to_disk, Screenshot};
 use sim_core::*;
 use sim_core::Command;
@@ -19,6 +25,13 @@ struct CliRun {
     started: bool,
     timer: f32,
     shot_taken: bool,
+    /// Rounds of `--melee` attack orders given.
+    attack_orders: u32,
+    /// Frames and seconds measured for `--fps`.
+    frames: u32,
+    measured: f32,
+    /// The render target of `--offscreen`.
+    offscreen: Option<Handle<Image>>,
 }
 
 pub struct CliPlugin;
@@ -26,7 +39,27 @@ pub struct CliPlugin;
 impl Plugin for CliPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CliRun>()
+            .add_systems(PostStartup, retarget_cameras)
+            .add_systems(PreUpdate, retarget_cameras)
             .add_systems(Update, (quick_start.run_if(in_state(AppState::Menu)), screenshot, follow.after(game_core::bridge::SimSet).run_if(in_state(AppState::Battle))));
+    }
+}
+
+/// `--offscreen WxH`: point every camera at one image instead of the window.
+fn retarget_cameras(
+    cli: Res<CliArgs>,
+    mut run: ResMut<CliRun>,
+    mut images: ResMut<Assets<Image>>,
+    mut commands: Commands,
+    cameras: Query<Entity, Added<Camera>>,
+) {
+    let Some((w, h)) = cli.get("--offscreen").and_then(|s| {
+        let (w, h) = s.split_once('x')?;
+        Some((w.parse().ok()?, h.parse().ok()?))
+    }) else { return };
+    for e in &cameras {
+        let image = run.offscreen.get_or_insert_with(|| images.add(Image::new_target_texture(w, h, TextureFormat::Rgba8UnormSrgb, None))).clone();
+        commands.entity(e).insert(RenderTarget::Image(image.into()));
     }
 }
 
@@ -65,12 +98,16 @@ fn quick_start(
     if cli.has("--dusk") {
         setup.time_of_day = TimeOfDay::Dusk;
     }
+    if cli.has("--melee") {
+        // Let both deployment zones reach the middle, for `face_off`.
+        setup.map.deploy_depth = setup.map.depth * 0.5 - 21.0;
+    }
     start_battle(&mut commands, &content, StartArgs { setup, title, difficulty: Difficulty::Normal, tutorial, fog: true, spectate: cli.has("--spectate") });
     next_view.set(if cli.has("--3d") { ViewMode::ThreeD } else { ViewMode::TwoD });
     next.set(AppState::Battle);
 }
 
-fn screenshot(cli: Res<CliArgs>, mut run: ResMut<CliRun>, time: Res<Time>, mut commands: Commands, br: Option<ResMut<BattleRes>>, mut exit: MessageWriter<AppExit>) {
+fn screenshot(cli: Res<CliArgs>, mut run: ResMut<CliRun>, time: Res<Time<Real>>, mut commands: Commands, br: Option<ResMut<BattleRes>>, mut exit: MessageWriter<AppExit>) {
     let Some(path) = cli.get("--screenshot").map(String::from) else { return };
     let Some(mut br) = br else { return };
     if run.timer == 0.0 {
@@ -78,17 +115,74 @@ fn screenshot(cli: Res<CliArgs>, mut run: ResMut<CliRun>, time: Res<Time>, mut c
             br.speed = sp;
         }
         if br.battle.phase == Phase::Deployment && cli.has("--spectate") {
+            if cli.has("--melee") {
+                face_off(&mut br.battle);
+            }
             let _ = br.battle.issue(0, Command::StartBattle);
         }
     }
+    // Every second, so the AIs' own plans don't pull the armies apart.
+    if cli.has("--melee") && run.timer as u32 >= run.attack_orders {
+        run.attack_orders += 1;
+        attack_nearest(&mut br.battle);
+    }
     run.timer += time.delta_secs();
     let after: f32 = cli.get("--after").and_then(|s| s.parse().ok()).unwrap_or(5.0);
+    // Skip the first half: pipelines are still compiling.
+    if !run.shot_taken && run.timer > after * 0.5 {
+        run.frames += 1;
+        run.measured += time.delta_secs();
+    }
     if !run.shot_taken && run.timer >= after {
         run.shot_taken = true;
-        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        if cli.has("--fps") {
+            let ms = run.measured * 1000.0 / run.frames.max(1) as f32;
+            println!("frame time: {ms:.2} ms ({:.0} fps) over {} frames", 1000.0 / ms, run.frames);
+        }
+        let shot = match &run.offscreen {
+            Some(image) => Screenshot::image(image.clone()),
+            None => Screenshot::primary_window(),
+        };
+        commands.spawn(shot).observe(save_to_disk(path));
     }
     if run.shot_taken && run.timer >= after + 2.0 {
         exit.write(AppExit::Success);
+    }
+}
+
+/// `--melee`: line both armies up at the middle of the map, so a worst-case
+/// fight starts within seconds.
+fn face_off(b: &mut Battle) {
+    const GAP: f32 = 24.0;
+    let middle = b.map().depth * 0.5;
+    for side in 0..2u8 {
+        // Plain lines; the AI may have split its army up.
+        b.default_deployment(side);
+        let ahead = if side == 0 { 1.0 } else { -1.0 };
+        let front = b.units.iter().filter(|u| u.side == side).map(|u| u.anchor.y * ahead).fold(f32::MIN, f32::max);
+        let shift = (middle * ahead - GAP * 0.5) - front;
+        let moves: Vec<_> = b.units.iter().filter(|u| u.side == side)
+            .map(|u| (u.id, u.anchor + Vec2::Y * shift * ahead, u.facing))
+            .collect();
+        for (unit, pos, facing) in moves {
+            if let Err(e) = b.issue(side, Command::Deploy { unit, pos, facing, files: None }) {
+                warn!("--melee: unit {unit} stays where it was: {e:?}");
+            }
+        }
+    }
+}
+
+fn attack_nearest(b: &mut Battle) {
+    let orders: Vec<_> = b.units.iter()
+        .filter(|u| u.alive > 0 && !u.in_melee)
+        .filter_map(|u| {
+            let foe = b.units.iter().filter(|e| e.side != u.side && e.alive > 0 && !e.is_routing())
+                .min_by(|a, c| a.centroid.distance_squared(u.centroid).total_cmp(&c.centroid.distance_squared(u.centroid)))?;
+            Some((u.side, Command::Attack { unit: u.id, target: foe.id, run: true }))
+        })
+        .collect();
+    for (side, order) in orders {
+        let _ = b.issue(side, order);
     }
 }
 
@@ -99,6 +193,17 @@ fn follow(
     mut cam2: ResMut<Cam2d>,
     mut rig: ResMut<CamRig>,
 ) {
+    // A fixed viewpoint makes screenshots and frame times comparable.
+    let fixed = cli.get("--focus").and_then(|s| {
+        let (x, y) = s.split_once(',')?;
+        Some(Vec2::new(x.parse().ok()?, y.parse().ok()?))
+    });
+    if let Some(p) = fixed {
+        rig.focus = p;
+        cam2.center = p;
+        view_args(&cli, &mut cam2, &mut rig);
+        return;
+    }
     if !cli.has("--follow") {
         return;
     }
@@ -113,9 +218,15 @@ fn follow(
         return;
     }
     let c = pts.iter().copied().sum::<Vec2>() / pts.len() as f32;
-    let target = if let Some(i) = pts.iter().position(|p| p.distance(c) < 1e9) { pts[i].lerp(c, 0.5) } else { c };
+    // The unit nearest the middle: the middle itself may be empty ground.
+    let target = pts.iter().copied().min_by(|a, b| a.distance_squared(c).total_cmp(&b.distance_squared(c))).unwrap_or(c);
     rig.focus = rig.focus.lerp(target, 0.05);
     cam2.center = cam2.center.lerp(target, 0.05);
+    view_args(&cli, &mut cam2, &mut rig);
+}
+
+/// `--dist`, `--pitch` (3D) and `--zoom` (2D).
+fn view_args(cli: &CliArgs, cam2: &mut Cam2d, rig: &mut CamRig) {
     if let Some(d) = cli.get("--dist").and_then(|s| s.parse().ok()) {
         rig.dist = d;
     }
