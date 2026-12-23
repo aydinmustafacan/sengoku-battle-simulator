@@ -1,6 +1,7 @@
 //! Top-down 2D tactical view.
 use game_core::input::{CursorSet, CursorWorld, DragState, ScriptCursor};
 use game_core::camera::*;
+use game_core::session::*;
 use game_core::state::*;
 use crate::terrain_tex::terrain_image;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
@@ -48,14 +49,14 @@ impl Plugin for Render2dPlugin {
             .add_systems(
                 Update,
                 (sync_soldiers, sync_projectiles, sync_labels, smoke_2d, gizmos_2d)
-                    .after(game_core::bridge::SimSet)
+                    .after(game_core::session::SimSet)
                     .run_if(in_2d),
             );
     }
 }
 
-fn create_map_texture(mut commands: Commands, br: Res<BattleRes>, mut images: ResMut<Assets<Image>>) {
-    let img = terrain_image(&br.battle.terrain, 2.0, true);
+fn create_map_texture(mut commands: Commands, session: Res<BattleSession>, mut images: ResMut<Assets<Image>>) {
+    let img = terrain_image(&session.battle.terrain, 2.0, true);
     commands.insert_resource(MapTexture(images.add(img)));
 }
 
@@ -67,8 +68,8 @@ fn despawn_2d(mut commands: Commands, q: Query<Entity, With<View2d>>, mut scene:
     scene.proj_pool = 0;
 }
 
-fn soldier_color(br: &BattleRes, unit: &Unit, def: &UnitDef, general: bool) -> Color {
-    let base = br.side_color(unit.side).to_srgba();
+fn soldier_color(session: &BattleSession, unit: &Unit, def: &UnitDef, general: bool) -> Color {
+    let base = session.side_color(unit.side).to_srgba();
     let mut c = Vec3::new(base.red, base.green, base.blue);
     if def.class.is_cavalry() {
         c *= 0.75;
@@ -81,13 +82,13 @@ fn soldier_color(br: &BattleRes, unit: &Unit, def: &UnitDef, general: bool) -> C
     Color::srgb(c.x, c.y, c.z)
 }
 
-fn spawn_scene(mut commands: Commands, mut scene: ResMut<Scene2d>, br: Res<BattleRes>, map: Option<Res<MapTexture>>, cam: Res<Cam2d>) {
+fn spawn_scene(mut commands: Commands, mut scene: ResMut<Scene2d>, session: Res<BattleSession>, map: Option<Res<MapTexture>>, cam: Res<Cam2d>) {
     if scene.spawned {
         return;
     }
     let Some(map) = map else { return };
     scene.spawned = true;
-    let t = &br.battle.terrain;
+    let t = &session.battle.terrain;
     commands.spawn((
         Camera2d,
         MainCam,
@@ -102,12 +103,12 @@ fn spawn_scene(mut commands: Commands, mut scene: ResMut<Scene2d>, br: Res<Battl
         View2d,
         DespawnOnExit(AppState::Battle),
     ));
-    for (i, s) in br.battle.soldiers.iter().enumerate() {
-        let unit = &br.battle.units[s.unit as usize];
-        let def = &br.battle.defs.defs[unit.def];
+    for (i, s) in session.battle.soldiers.iter().enumerate() {
+        let unit = &session.battle.units[s.unit as usize];
+        let def = &session.battle.defs.defs[unit.def];
         let size = if def.class.is_cavalry() { Vec2::new(0.9, 2.2) } else { Vec2::new(0.62, 0.42) };
         commands.spawn((
-            Sprite { color: soldier_color(&br, unit, def, s.is_general), custom_size: Some(size), ..default() },
+            Sprite { color: soldier_color(&session, unit, def, s.is_general), custom_size: Some(size), ..default() },
             Transform::from_xyz(s.pos.x, s.pos.y, 2.0),
             SoldierSprite(i),
             View2d,
@@ -128,7 +129,7 @@ fn spawn_scene(mut commands: Commands, mut scene: ResMut<Scene2d>, br: Res<Battl
             ));
         }
     }
-    for u in &br.battle.units {
+    for u in &session.battle.units {
         commands.spawn((
             Text2d::new(""),
             TextFont { font_size: FontSize::Px(22.0), ..default() },
@@ -148,7 +149,7 @@ fn camera_2d(
     scroll: Res<AccumulatedMouseScroll>,
     time: Res<Time>,
     egui: Res<EguiWantsInput>,
-    br: Res<BattleRes>,
+    session: Res<BattleSession>,
     mut cam: ResMut<Cam2d>,
     mut q: Query<(&mut Transform, &mut Projection), With<MainCam>>,
 ) {
@@ -168,7 +169,7 @@ fn camera_2d(
     if !egui.wants_any_pointer_input() && scroll.delta.y != 0.0 {
         cam.scale = (cam.scale * (1.0 - scroll.delta.y.clamp(-5.0, 5.0) * 0.1)).clamp(0.04, 2.5);
     }
-    let t = &br.battle.terrain;
+    let t = &session.battle.terrain;
     cam.center = cam.center.clamp(Vec2::ZERO, Vec2::new(t.width(), t.depth()));
     for (mut tf, mut proj) in &mut q {
         tf.translation.x = cam.center.x;
@@ -196,31 +197,31 @@ fn cursor_2d(
 }
 
 fn sync_soldiers(
-    br: Res<BattleRes>,
+    session: Res<BattleSession>, clock: Res<SimClock>, selection: Res<Selection>,
     mut q: Query<(&SoldierSprite, &mut Transform, &mut Sprite, &mut Visibility), Without<WeaponSprite>>,
     mut wq: Query<(&WeaponSprite, &mut Transform, &mut Visibility), Without<SoldierSprite>>,
 ) {
-    let b = &br.battle;
+    let b = &session.battle;
     let t = b.time_s();
     for (SoldierSprite(i), mut tf, mut sprite, mut vis) in &mut q {
         let s = &b.soldiers[*i];
         let unit = &b.units[s.unit as usize];
         let def = &b.defs.defs[unit.def];
-        if s.state == SoldierState::Escaped || (s.alive() && !br.unit_visible(s.unit)) {
+        if s.state == SoldierState::Escaped || (s.alive() && !session.unit_visible(s.unit)) {
             *vis = Visibility::Hidden;
             continue;
         }
         *vis = Visibility::Inherited;
-        let mut pos = br.soldier_pos(*i);
+        let mut pos = clock.soldier_pos(&session.battle, *i);
         let angle = s.facing.y.atan2(s.facing.x) - std::f32::consts::FRAC_PI_2;
-        let mut color = soldier_color(&br, unit, def, s.is_general);
+        let mut color = soldier_color(&session, unit, def, s.is_general);
         if s.alive() {
             let lunge = if s.attack_anim > 0.0 { (s.attack_anim / 0.45 * std::f32::consts::PI).sin() * 0.35 } else { 0.0 };
             pos += s.facing * lunge;
             tf.translation = pos.extend(2.0);
-            if br.selection.contains(&s.unit) {
+            if selection.units.contains(&s.unit) {
                 color = color.mix(&Color::WHITE, 0.4);
-            } else if br.hovered == Some(s.unit) {
+            } else if selection.hovered == Some(s.unit) {
                 color = color.mix(&Color::WHITE, 0.2);
             }
             if unit.is_routing() && (t * 4.0).sin() > 0.0 {
@@ -238,12 +239,12 @@ fn sync_soldiers(
     }
     for (WeaponSprite(i), mut tf, mut vis) in &mut wq {
         let s = &b.soldiers[*i];
-        if !s.alive() || !br.unit_visible(s.unit) {
+        if !s.alive() || !session.unit_visible(s.unit) {
             *vis = Visibility::Hidden;
             continue;
         }
         *vis = Visibility::Inherited;
-        let pos = br.soldier_pos(*i);
+        let pos = clock.soldier_pos(&session.battle, *i);
         let right = sim_core::math::right_of(s.facing);
         let thrust = if s.attack_anim > 0.0 { (s.attack_anim / 0.45 * std::f32::consts::PI).sin() * 0.6 } else { 0.0 };
         let p = pos + right * 0.22 + s.facing * (0.9 + thrust);
@@ -254,11 +255,11 @@ fn sync_soldiers(
 
 fn sync_projectiles(
     mut commands: Commands,
-    br: Res<BattleRes>,
+    session: Res<BattleSession>,
     mut scene: ResMut<Scene2d>,
     mut q: Query<(&ProjSprite, &mut Transform, &mut Sprite, &mut Visibility)>,
 ) {
-    let projs = &br.battle.projectiles;
+    let projs = &session.battle.projectiles;
     while scene.proj_pool < projs.len() {
         commands.spawn((
             Sprite { color: Color::WHITE, custom_size: Some(Vec2::new(0.08, 1.0)), ..default() },
@@ -270,7 +271,7 @@ fn sync_projectiles(
         ));
         scene.proj_pool += 1;
     }
-    let t = &br.battle.terrain;
+    let t = &session.battle.terrain;
     for (ProjSprite(i), mut tf, mut sprite, mut vis) in &mut q {
         let Some(p) = projs.get(*i) else {
             *vis = Visibility::Hidden;
@@ -295,11 +296,11 @@ fn sync_projectiles(
     }
 }
 
-fn sync_labels(br: Res<BattleRes>, cam: Res<Cam2d>, mut q: Query<(&UnitLabel, &mut Text2d, &mut TextColor, &mut Transform, &mut Visibility)>) {
-    let b = &br.battle;
+fn sync_labels(session: Res<BattleSession>, cam: Res<Cam2d>, mut q: Query<(&UnitLabel, &mut Text2d, &mut TextColor, &mut Transform, &mut Visibility)>) {
+    let b = &session.battle;
     for (UnitLabel(id), mut text, mut color, mut tf, mut vis) in &mut q {
         let u = &b.units[*id as usize];
-        if u.alive == 0 || !br.unit_visible(*id) {
+        if u.alive == 0 || !session.unit_visible(*id) {
             *vis = Visibility::Hidden;
             continue;
         }
@@ -310,23 +311,23 @@ fn sync_labels(br: Res<BattleRes>, cam: Res<Cam2d>, mut q: Query<(&UnitLabel, &m
             text.0 = label;
         }
         let mut c = morale_color(u.morale_state);
-        if u.side != br.player {
+        if u.side != session.player {
             c = c.mix(&Color::srgb(1.0, 0.6, 0.6), 0.5);
         }
         color.0 = c;
-        let up = if br.player == 0 { 1.0 } else { 1.0 };
+        let up = if session.player == 0 { 1.0 } else { 1.0 };
         tf.translation = Vec3::new(u.centroid.x, u.centroid.y + (u.radius + 3.0) * up + 6.0 * cam.scale, 50.0);
         tf.scale = Vec3::splat((cam.scale * 0.7).max(0.06));
     }
 }
 
-fn smoke_2d(mut commands: Commands, time: Res<Time>, br: Res<BattleRes>, mut q: Query<(Entity, &mut Smoke2d, &mut Sprite, &mut Transform)>) {
-    for e in &br.frame_events {
+fn smoke_2d(mut commands: Commands, time: Res<Time>, session: Res<BattleSession>, clock: Res<SimClock>, mut q: Query<(Entity, &mut Smoke2d, &mut Sprite, &mut Transform)>) {
+    for e in &session.frame_events {
         if let BattleEvent::Fired { kind: MissileKind::Bullet, unit, .. } = e {
-            if !br.unit_visible(*unit) {
+            if !session.unit_visible(*unit) {
                 continue;
             }
-            let u = &br.battle.units[*unit as usize];
+            let u = &session.battle.units[*unit as usize];
             let n = 4.min(u.alive as usize);
             for k in 0..n {
                 let off = Vec2::new(((k * 37) % 11) as f32 - 5.0, ((k * 53) % 7) as f32 - 3.0) * (u.radius / 6.0);
@@ -341,7 +342,7 @@ fn smoke_2d(mut commands: Commands, time: Res<Time>, br: Res<BattleRes>, mut q: 
             }
         }
     }
-    let dt = time.delta_secs() * if br.paused { 0.0 } else { br.speed };
+    let dt = time.delta_secs() * if clock.paused { 0.0 } else { clock.speed };
     for (e, mut s, mut sprite, mut tf) in &mut q {
         s.age += dt;
         if s.age >= s.life {
@@ -364,28 +365,28 @@ fn unit_rect(b: &Battle, u: &Unit) -> (Vec2, Vec2, f32) {
     (c, Vec2::new(w, depth), angle)
 }
 
-fn gizmos_2d(mut g: Gizmos, br: Res<BattleRes>, drag: Res<DragState>) {
-    let b = &br.battle;
+fn gizmos_2d(mut g: Gizmos, session: Res<BattleSession>, selection: Res<Selection>, drag: Res<DragState>) {
+    let b = &session.battle;
     let rot = |a: f32| Rot2::radians(a);
     if b.phase == Phase::Deployment {
-        let (min, max) = b.map().deploy_zone(br.player);
+        let (min, max) = b.map().deploy_zone(session.player);
         g.rect_2d(Isometry2d::from_translation((min + max) * 0.5), max - min, Color::srgba(1.0, 1.0, 0.4, 0.8));
     }
     // Last known positions of hidden enemies.
-    for u in b.units.iter().filter(|u| u.side != br.player && u.alive > 0) {
-        if !br.unit_visible(u.id) {
-            if let Some(p) = b.last_seen[br.player as usize][u.id as usize] {
+    for u in b.units.iter().filter(|u| u.side != session.player && u.alive > 0) {
+        if !session.unit_visible(u.id) {
+            if let Some(p) = b.last_seen[session.player as usize][u.id as usize] {
                 g.circle_2d(Isometry2d::from_translation(p), 6.0, Color::srgba(1.0, 0.3, 0.3, 0.35));
             }
         }
     }
-    if let Some(h) = br.hovered {
+    if let Some(h) = selection.hovered {
         let u = &b.units[h as usize];
         let (c, size, a) = unit_rect(b, u);
-        let col = if u.side == br.player { Color::srgba(1.0, 1.0, 1.0, 0.6) } else { Color::srgba(1.0, 0.3, 0.2, 0.8) };
+        let col = if u.side == session.player { Color::srgba(1.0, 1.0, 1.0, 0.6) } else { Color::srgba(1.0, 0.3, 0.2, 0.8) };
         g.rect_2d(Isometry2d::new(c, rot(a)), size, col);
     }
-    for &id in &br.selection {
+    for &id in &selection.units {
         let u = &b.units[id as usize];
         if u.alive == 0 {
             continue;

@@ -16,6 +16,7 @@
 //! It can run together with `--input-script`: the recording then captures
 //! the script's synthetic input (used to test that recordings replay exactly).
 use crate::script::{frame_limiter, parse_key, ron_options, Btn, RawFrame, FRAME_DT};
+use game_core::session::*;
 use game_core::state::*;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input::mouse::{MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel};
@@ -222,7 +223,7 @@ fn finish_recording(
     mut rec: ResMut<Recorder>,
     mut exit: MessageReader<AppExit>,
     state: Res<State<AppState>>,
-    br: Option<Res<BattleRes>>,
+    session: Option<Res<BattleSession>>,
 ) {
     if rec.finished || exit.read().next().is_none() {
         return;
@@ -237,9 +238,9 @@ fn finish_recording(
         AppState::Results => "Results",
     };
     let mut tail = vec![format!("ExpectNow(Screen({screen})),")];
-    if let Some(br) = br {
-        tail.push(format!("ExpectNow(BattleTick({})),", br.battle.tick));
-        tail.push(format!("ExpectNow(BattleHash(\"{:016x}\")),", br.battle.state_hash()));
+    if let Some(session) = session {
+        tail.push(format!("ExpectNow(BattleTick({})),", session.battle.tick));
+        tail.push(format!("ExpectNow(BattleHash(\"{:016x}\")),", session.battle.state_hash()));
     }
     rec.write(&tail);
     println!("[record] wrote {} ({} frames, {} steps)", rec.path.display(), rec.frame, rec.steps.len() + tail.len());

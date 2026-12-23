@@ -21,6 +21,7 @@ use game_core::input::ScriptCursor;
 use game_core::camera::Cam2d;
 use game_core::camera::CamRig;
 use game_core::camera::*;
+use game_core::session::*;
 use game_core::state::*;
 use game_ui::uitarget::{self, UiTarget};
 use bevy::input::keyboard::{Key, KeyboardFocusLost, KeyboardInput};
@@ -374,7 +375,9 @@ struct Io<'w, 's> {
     mode: Option<Res<'w, State<ViewMode>>>,
     app_state: Res<'w, State<AppState>>,
     cursor: ResMut<'w, ScriptCursor>,
-    br: Option<ResMut<'w, BattleRes>>,
+    session: Option<ResMut<'w, BattleSession>>,
+    selection: Option<Res<'w, Selection>>,
+    clock: Option<Res<'w, SimClock>>,
     cam2: Option<ResMut<'w, Cam2d>>,
     rig: Option<ResMut<'w, CamRig>>,
     egui_wants: Option<Res<'w, bevy_egui::input::EguiWantsInput>>,
@@ -426,20 +429,20 @@ impl Io<'_, '_> {
     }
 
     fn unit(&self, r: UnitRef) -> Option<UnitId> {
-        let br = self.br.as_ref()?;
-        let b = &br.battle;
+        let session = self.session.as_ref()?;
+        let b = &session.battle;
         let nth = |side: u8, n: u32| b.units.iter().filter(|u| u.side == side && !u.is_general).nth(n as usize).map(|u| u.id);
         match r {
-            UnitRef::Own(n) => nth(br.player, n),
-            UnitRef::Enemy(n) => nth(1 - br.player, n),
-            UnitRef::General => b.general_unit(br.player).map(|u| u.id),
+            UnitRef::Own(n) => nth(session.player, n),
+            UnitRef::Enemy(n) => nth(1 - session.player, n),
+            UnitRef::General => b.general_unit(session.player).map(|u| u.id),
             UnitRef::Id(i) => b.units.get(i as usize).map(|u| u.id),
             UnitRef::SeenEnemy => {
-                let own: Vec<Vec2> = b.units.iter().filter(|u| u.side == br.player && u.alive > 0).map(|u| u.centroid).collect();
+                let own: Vec<Vec2> = b.units.iter().filter(|u| u.side == session.player && u.alive > 0).map(|u| u.centroid).collect();
                 let c = own.iter().copied().sum::<Vec2>() / own.len().max(1) as f32;
                 b.units
                     .iter()
-                    .filter(|u| u.side != br.player && u.alive > 0 && br.unit_visible(u.id))
+                    .filter(|u| u.side != session.player && u.alive > 0 && session.unit_visible(u.id))
                     .min_by(|a, d| a.centroid.distance_squared(c).total_cmp(&d.centroid.distance_squared(c)))
                     .map(|u| u.id)
             }
@@ -448,8 +451,9 @@ impl Io<'_, '_> {
 
     /// A battlefield point, if the point names one.
     fn world(&self, p: &Point) -> Option<Vec2> {
-        let br = self.br.as_ref()?;
-        let b = &br.battle;
+        let session = self.session.as_ref()?;
+        let clock = self.clock.as_ref()?;
+        let b = &session.battle;
         match p {
             Point::World(x, y) => Some(Vec2::new(*x, *y)),
             Point::At(r) => {
@@ -458,7 +462,7 @@ impl Io<'_, '_> {
                     .iter()
                     .enumerate()
                     .filter(|(_, s)| s.unit == u.id && s.alive())
-                    .map(|(i, _)| br.soldier_pos(i))
+                    .map(|(i, _)| clock.soldier_pos(&session.battle, i))
                     .min_by(|a, c| a.distance_squared(u.centroid).total_cmp(&c.distance_squared(u.centroid)))
             }
             Point::Rel(r, dx, dy) => {
@@ -481,10 +485,10 @@ impl Io<'_, '_> {
             }
             _ => {
                 let w = self.world(p).ok_or_else(|| format!("{p:?} does not resolve (no battle or no such unit?)"))?;
-                let br = self.br.as_ref().ok_or("no battle")?;
+                let session = self.session.as_ref().ok_or("no battle")?;
                 let mode = self.mode.as_ref().map(|m| *m.get()).unwrap_or(ViewMode::TwoD);
                 let (cam, gt) = self.cams.single().map_err(|_| "no main camera")?;
-                cam.world_to_viewport(gt, sim_to_world(mode, &br.battle.terrain, w, 1.0))
+                cam.world_to_viewport(gt, sim_to_world(mode, &session.battle.terrain, w, 1.0))
                     .map_err(|e| format!("{p:?} is not visible: {e:?}"))?
             }
         };
@@ -581,18 +585,20 @@ impl Io<'_, '_> {
             Cond::All(cs) => return cs.iter().try_for_each(|c| self.check(c)),
             _ => {}
         }
-        let br = self.br.as_ref().ok_or("no battle running")?;
+        let (Some(session), Some(selection), Some(clock)) = (&self.session, &self.selection, &self.clock) else {
+            return Err("no battle running".into());
+        };
         let unit = |r: UnitRef| -> Result<&sim_core::Unit, String> {
             let id = self.unit(r).ok_or_else(|| format!("no unit {r:?}"))?;
-            Ok(&br.battle.units[id as usize])
+            Ok(&session.battle.units[id as usize])
         };
         match c {
-            Cond::SelectionCount(n) => ok(br.selection.len() == *n, format!("selection has {} units", br.selection.len())),
+            Cond::SelectionCount(n) => ok(selection.units.len() == *n, format!("selection has {} units", selection.units.len())),
             Cond::Selected(r) => {
                 let u = unit(*r)?;
-                ok(br.selection.contains(&u.id), format!("{} (id {}) not selected; selection {:?}", u.name, u.id, br.selection))
+                ok(selection.units.contains(&u.id), format!("{} (id {}) not selected; selection {:?}", u.name, u.id, selection.units))
             }
-            Cond::Hovered(r) => ok(br.hovered == Some(unit(*r)?.id), format!("hovered is {:?}", br.hovered)),
+            Cond::Hovered(r) => ok(selection.hovered == Some(unit(*r)?.id), format!("hovered is {:?}", selection.hovered)),
             Cond::Order(r, k) => {
                 let u = unit(*r)?;
                 let kind = match u.order {
@@ -644,11 +650,11 @@ impl Io<'_, '_> {
                 ok(u.fire_at_will == *v, format!("{} fire_at_will = {}", u.name, u.fire_at_will))
             }
             Cond::GroupSize(g, n) => {
-                let len = br.groups.get(*g).map_or(0, |v| v.len());
+                let len = selection.groups.get(*g).map_or(0, |v| v.len());
                 ok(len == *n, format!("group {g} has {len} units"))
             }
-            Cond::Paused(v) => ok(br.paused == *v, format!("paused = {}", br.paused)),
-            Cond::Speed(v) => ok((br.speed - v).abs() < 1e-3, format!("speed = {}", br.speed)),
+            Cond::Paused(v) => ok(clock.paused == *v, format!("paused = {}", clock.paused)),
+            Cond::Speed(v) => ok((clock.speed - v).abs() < 1e-3, format!("speed = {}", clock.speed)),
             Cond::View(v) => {
                 let m = self.mode.as_ref().map(|m| *m.get());
                 let want = match v {
@@ -663,14 +669,14 @@ impl Io<'_, '_> {
                     BattlePhase::Battle => Phase::Battle,
                     BattlePhase::Ended => Phase::Ended,
                 };
-                ok(br.battle.phase == want, format!("phase is {:?}", br.battle.phase))
+                ok(session.battle.phase == want, format!("phase is {:?}", session.battle.phase))
             }
-            Cond::NoCommandErrors => ok(br.cmd_errors.is_empty(), format!("rejected: {}", br.cmd_errors.join("; "))),
+            Cond::NoCommandErrors => ok(session.cmd_errors.is_empty(), format!("rejected: {}", session.cmd_errors.join("; "))),
             Cond::Exists(r) => ok(self.unit(*r).is_some(), format!("no unit {r:?}")),
-            Cond::BattleTick(t) => ok(br.battle.tick == *t, format!("tick is {}", br.battle.tick)),
+            Cond::BattleTick(t) => ok(session.battle.tick == *t, format!("tick is {}", session.battle.tick)),
             Cond::BattleHash(h) => {
-                let now = format!("{:016x}", br.battle.state_hash());
-                ok(now == h.to_lowercase(), format!("hash is {now} (tick {})", br.battle.tick))
+                let now = format!("{:016x}", session.battle.state_hash());
+                ok(now == h.to_lowercase(), format!("hash is {now} (tick {})", session.battle.tick))
             }
             _ => unreachable!(),
         }
@@ -678,13 +684,13 @@ impl Io<'_, '_> {
 
     fn dump_units(&mut self) -> Vec<String> {
         let mut out = Vec::new();
-        let Some(br) = self.br.as_ref() else { return vec!["(no battle)".into()] };
+        let Some(session) = self.session.as_ref() else { return vec!["(no battle)".into()] };
         let rows: Vec<(String, UnitId)> = {
             let mut rows = Vec::new();
-            for side in [br.player, 1 - br.player] {
+            for side in [session.player, 1 - session.player] {
                 let mut n = 0;
-                for u in br.battle.units.iter().filter(|u| u.side == side) {
-                    let r = match (u.is_general, side == br.player) {
+                for u in session.battle.units.iter().filter(|u| u.side == side) {
+                    let r = match (u.is_general, side == session.player) {
                         (true, true) => "General".to_string(),
                         (true, false) => "(enemy gen)".to_string(),
                         (false, own) => {
@@ -699,8 +705,8 @@ impl Io<'_, '_> {
         };
         for (r, id) in rows {
             let scr = self.screen(&Point::At(UnitRef::Id(id))).map(|s| format!("({:.0}, {:.0})", s.x, s.y)).unwrap_or_else(|_| "off screen".into());
-            let br = self.br.as_ref().unwrap();
-            let u = &br.battle.units[id as usize];
+            let session = self.session.as_ref().unwrap();
+            let u = &session.battle.units[id as usize];
             out.push(format!(
                 "{r:<11} id {:>2} {:<20} alive {:>3} anchor ({:.0}, {:.0}) facing ({:.2}, {:.2}) files {} {:?} order {:?} screen {scr}",
                 u.id, u.name, u.alive, u.anchor.x, u.anchor.y, u.facing.x, u.facing.y, u.files, u.morale_state, u.order
@@ -812,7 +818,7 @@ fn drive_script(mut run: ResMut<ScriptRunner>, mut io: Io) {
     if !run.script.immediate {
         // Start once the battle (or the menu) is on screen and has settled.
         let ready = if run.wait_for_battle {
-            io.br.is_some() && !io.cams.is_empty() && *io.app_state.get() == AppState::Battle
+            io.session.is_some() && !io.cams.is_empty() && *io.app_state.get() == AppState::Battle
         } else {
             io.win().is_some()
         };
@@ -852,7 +858,7 @@ fn drive_script(mut run: ResMut<ScriptRunner>, mut io: Io) {
 }
 
 fn record(run: &mut ScriptRunner, io: &mut Io, pass: bool, what: String) {
-    let tick = io.br.as_ref().map_or(0, |b| b.battle.tick);
+    let tick = io.session.as_ref().map_or(0, |b| b.battle.tick);
     let line = format!("[script] {} step {} (frame {}, tick {tick}): {what}", if pass { "PASS" } else { "FAIL" }, run.idx + 1, run.frames_total);
     println!("{line}");
     run.lines.push(line);
@@ -871,10 +877,10 @@ fn record(run: &mut ScriptRunner, io: &mut Io, pass: bool, what: String) {
     let mut ui: Vec<String> = io.ui_targets().into_iter().map(|t| t.label).collect();
     ui.dedup();
     run.lines.push(format!("           screen: {:?}, UI: {}", io.app_state.get(), ui.join(" | ")));
-    if let Some(br) = io.br.as_ref() {
+    if let (Some(session), Some(selection), Some(clock)) = (&io.session, &io.selection, &io.clock) {
         run.lines.push(format!(
             "           battle: {:?} tick {} paused {} speed {} selection {:?}",
-            br.battle.phase, br.battle.tick, br.paused, br.speed, br.selection
+            session.battle.phase, session.battle.tick, clock.paused, clock.speed, selection.units
         ));
     }
     for l in io.dump_units() {
@@ -889,8 +895,8 @@ fn note(run: &mut ScriptRunner, what: String) {
 }
 
 fn finish(run: &mut ScriptRunner, io: &mut Io) {
-    if let Some(br) = io.br.as_ref() {
-        let l = format!("[script] end state: tick {} hash {:016x} after {} frames", br.battle.tick, br.battle.state_hash(), run.frames_total);
+    if let Some(session) = io.session.as_ref() {
+        let l = format!("[script] end state: tick {} hash {:016x} after {} frames", session.battle.tick, session.battle.state_hash(), run.frames_total);
         println!("{l}");
         run.lines.push(l);
     }
@@ -1094,8 +1100,8 @@ fn exec(run: &mut ScriptRunner, io: &mut Io, step: &Step, dt: f32) -> Flow {
             }
         }
         Step::ClearErrors => {
-            if let Some(br) = io.br.as_mut() {
-                br.cmd_errors.clear();
+            if let Some(session) = io.session.as_mut() {
+                session.cmd_errors.clear();
             }
             Flow::Next
         }

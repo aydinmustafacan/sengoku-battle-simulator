@@ -21,6 +21,7 @@ dynamic = ["bevy/dynamic_linking"]
 sim_core.workspace = true
 ai.workspace = true
 game_core.workspace = true
+game_session.workspace = true
 game_render.workspace = true
 game_ui.workspace = true
 game_devtools = { workspace = true, optional = true }

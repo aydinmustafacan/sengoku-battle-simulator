@@ -96,9 +96,10 @@ crates/sim_core   pure-Rust deterministic simulation (no engine dependency)
 crates/ai         enemy commander + army composition
 crates/ai_baseline frozen copy of the AI, kept as a fixed benchmark opponent
 crates/headless   AI-vs-AI batches, benchmark, replay verification, traces
-crates/game_core     Bevy resources for the battle, sim bridge, input, camera state, CLI args
+crates/game_core     Bevy resources for the battle, input, camera state, CLI args (no AI dependency)
+crates/game_session  starts battles and replays, steps the sim, lets the AI or a recording give orders
 crates/game_render   2D and 3D renderers (depends on game_core only)
-crates/game_ui       egui menus, HUD, tutorial (depends on game_core only)
+crates/game_ui       egui menus, HUD (one module per panel), tutorial
 crates/game_devtools input scripts and recording (optional, feature `devtools`)
 crates/game          the `battle-sim` binary: wires the plugins, audio, CLI quick-start
 assets/data       units.ron (hot-reloaded while the game runs)

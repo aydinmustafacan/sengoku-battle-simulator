@@ -7,9 +7,10 @@
 //!              [--offscreen WxH]   render to an image; works with the screen locked
 //!              [--melee]   with --quick --spectate: armies start face to face and attack
 //!              [--fps]   vsync off; print the mean frame time before the screenshot
-use game_ui::menu::{quick_setup, start_battle, StartArgs};
+use game_session::{quick_setup, start_battle, StartArgs};
 use game_core::args::CliArgs;
 use game_core::camera::{Cam2d, CamRig};
+use game_core::session::*;
 use game_core::state::*;
 use ai::Difficulty;
 use bevy::camera::RenderTarget;
@@ -41,7 +42,7 @@ impl Plugin for CliPlugin {
         app.init_resource::<CliRun>()
             .add_systems(PostStartup, retarget_cameras)
             .add_systems(PreUpdate, retarget_cameras)
-            .add_systems(Update, (quick_start.run_if(in_state(AppState::Menu)), screenshot, follow.after(game_core::bridge::SimSet).run_if(in_state(AppState::Battle))));
+            .add_systems(Update, (quick_start.run_if(in_state(AppState::Menu)), screenshot, follow.after(game_core::session::SimSet).run_if(in_state(AppState::Battle))));
     }
 }
 
@@ -107,24 +108,24 @@ fn quick_start(
     next.set(AppState::Battle);
 }
 
-fn screenshot(cli: Res<CliArgs>, mut run: ResMut<CliRun>, time: Res<Time<Real>>, mut commands: Commands, br: Option<ResMut<BattleRes>>, mut exit: MessageWriter<AppExit>) {
+fn screenshot(cli: Res<CliArgs>, mut run: ResMut<CliRun>, time: Res<Time<Real>>, mut commands: Commands, session: Option<ResMut<BattleSession>>, clock: Option<ResMut<SimClock>>, mut exit: MessageWriter<AppExit>) {
     let Some(path) = cli.get("--screenshot").map(String::from) else { return };
-    let Some(mut br) = br else { return };
+    let (Some(mut session), Some(mut clock)) = (session, clock) else { return };
     if run.timer == 0.0 {
         if let Some(sp) = cli.get("--speed").and_then(|s| s.parse().ok()) {
-            br.speed = sp;
+            clock.speed = sp;
         }
-        if br.battle.phase == Phase::Deployment && cli.has("--spectate") {
+        if session.battle.phase == Phase::Deployment && cli.has("--spectate") {
             if cli.has("--melee") {
-                face_off(&mut br.battle);
+                face_off(&mut session.battle);
             }
-            let _ = br.battle.issue(0, Command::StartBattle);
+            let _ = session.battle.issue(0, Command::StartBattle);
         }
     }
     // Every second, so the AIs' own plans don't pull the armies apart.
     if cli.has("--melee") && run.timer as u32 >= run.attack_orders {
         run.attack_orders += 1;
-        attack_nearest(&mut br.battle);
+        attack_nearest(&mut session.battle);
     }
     run.timer += time.delta_secs();
     let after: f32 = cli.get("--after").and_then(|s| s.parse().ok()).unwrap_or(5.0);
@@ -189,7 +190,7 @@ fn attack_nearest(b: &mut Battle) {
 /// `--follow`: keep the camera on the fighting (for demos and screenshots).
 fn follow(
     cli: Res<CliArgs>,
-    br: Res<BattleRes>,
+    session: Res<BattleSession>,
     mut cam2: ResMut<Cam2d>,
     mut rig: ResMut<CamRig>,
 ) {
@@ -207,7 +208,7 @@ fn follow(
     if !cli.has("--follow") {
         return;
     }
-    let b = &br.battle;
+    let b = &session.battle;
     let fighting: Vec<Vec2> = b.units.iter().filter(|u| u.alive > 0 && u.in_melee).map(|u| u.centroid).collect();
     let pts: Vec<Vec2> = if fighting.is_empty() {
         b.units.iter().filter(|u| u.alive > 0 && !u.is_routing()).map(|u| u.centroid).collect()

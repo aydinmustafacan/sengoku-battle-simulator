@@ -1,5 +1,6 @@
 //! Tutorial checklist: steps tick off as the player does them.
 use game_core::input::DragState;
+use game_core::session::*;
 use game_core::state::*;
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
@@ -36,30 +37,31 @@ impl Plugin for TutorialPlugin {
 
 fn tutorial_ui(
     mut contexts: EguiContexts,
-    br: Res<BattleRes>,
+    session: Res<BattleSession>,
+    selection: Res<Selection>,
     drag: Res<DragState>,
     mode: Res<State<ViewMode>>,
     mut ts: ResMut<TutorialState>,
 ) {
-    if !br.tutorial {
+    if !session.tutorial {
         return;
     }
     let Ok(ctx) = contexts.ctx_mut() else { return };
-    let b = &br.battle;
+    let b = &session.battle;
     if *mode.get() == ViewMode::ThreeD {
         ts.seen_3d = true;
     }
-    let mine = |f: &dyn Fn(&Command) -> bool| b.log.iter().any(|l| l.side == br.player && f(&l.cmd));
+    let mine = |f: &dyn Fn(&Command) -> bool| b.log.iter().any(|l| l.side == session.player && f(&l.cmd));
     let checks = [
-        !br.selection.is_empty(),
+        !selection.units.is_empty(),
         mine(&|c| matches!(c, Command::Move { .. } | Command::Deploy { .. })),
         drag.line_drag_used,
         b.phase != Phase::Deployment,
         ts.seen_3d,
         mine(&|c| matches!(c, Command::Attack { .. })),
-        b.units.iter().any(|u| u.side == br.player && u.in_melee && b.defs.defs[u.def].class == UnitClass::Cavalry),
+        b.units.iter().any(|u| u.side == session.player && u.in_melee && b.defs.defs[u.def].class == UnitClass::Cavalry),
         mine(&|c| matches!(c, Command::Rally { .. })),
-        b.result.as_ref().is_some_and(|r| r.winner == Some(br.player)),
+        b.result.as_ref().is_some_and(|r| r.winner == Some(session.player)),
     ];
     for (d, c) in ts.done.iter_mut().zip(checks) {
         *d |= c;

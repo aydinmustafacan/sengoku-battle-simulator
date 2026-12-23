@@ -4,6 +4,7 @@
 use game_core::input::{CursorSet, CursorWorld, DragState, ScriptCursor};
 use crate::meshes::*;
 use game_core::camera::*;
+use game_core::session::*;
 use game_core::state::*;
 use crate::ground::{ground_material, river_alpha, GroundMaterial, GroundPlugin};
 use crate::smoke::{puff_tag, SmokeMaterial, SmokePlugin};
@@ -89,7 +90,7 @@ impl Plugin for Render3dPlugin {
             .add_systems(
                 Update,
                 (sync_soldiers, sync_banners, sync_projectiles, puffs, rain, gizmos_3d)
-                    .after(game_core::bridge::SimSet)
+                    .after(game_core::session::SimSet)
                     .run_if(in_3d),
             );
     }
@@ -399,15 +400,15 @@ fn forest_meshes(t: &Terrain) -> Vec<Mesh> {
     out
 }
 
-fn team_rgb(br: &BattleRes, side: u8) -> [f32; 3] {
-    br.battle.setup.armies[side as usize].color
+fn team_rgb(session: &BattleSession, side: u8) -> [f32; 3] {
+    session.battle.setup.armies[side as usize].color
 }
 
 #[allow(clippy::too_many_arguments)]
 fn spawn_scene(
     mut commands: Commands,
     mut scene: ResMut<Scene3d>,
-    br: Res<BattleRes>,
+    session: Res<BattleSession>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut grounds: ResMut<Assets<GroundMaterial>>,
@@ -421,7 +422,7 @@ fn spawn_scene(
         return;
     }
     scene.spawned = true;
-    let b = &br.battle;
+    let b = &session.battle;
     let t = &b.terrain;
     let sky = sky_color(b);
     let ss = DespawnOnExit(AppState::Battle);
@@ -503,7 +504,7 @@ fn spawn_scene(
         extension: SoldierExt {},
     });
     for side in 0..2u8 {
-        let team = team_rgb(&br, side);
+        let team = team_rgb(&session, side);
         for kind in [Kind::Spear, Kind::Sword, Kind::Polearm, Kind::Bow, Kind::Gun, Kind::CavSpear, Kind::CavBow, Kind::General] {
             for v in 0..VARIANTS {
                 scene.near.insert((side, kind, v), meshes.add(soldier_mesh(kind, team, v)));
@@ -537,7 +538,7 @@ fn spawn_scene(
             _ => [0.95, 0.8, 0.2],
         };
         commands.spawn((
-            Mesh3d(meshes.add(banner_mesh(team_rgb(&br, u.side), accent))),
+            Mesh3d(meshes.add(banner_mesh(team_rgb(&session, u.side), accent))),
             MeshMaterial3d(unit_mat.clone()),
             Transform::from_translation(w3(t, u.centroid, 0.0)),
             Banner3d(u.id),
@@ -589,12 +590,12 @@ fn camera_3d(
     scroll: Res<AccumulatedMouseScroll>,
     time: Res<Time>,
     egui: Res<EguiWantsInput>,
-    br: Res<BattleRes>,
+    session: Res<BattleSession>,
     mut rig: ResMut<CamRig>,
     mut q: Query<&mut Transform, With<MainCam>>,
 ) {
     let dt = time.delta_secs();
-    let t = &br.battle.terrain;
+    let t = &session.battle.terrain;
     if !egui.wants_any_keyboard_input() {
         let mut f = 0.0;
         let mut r = 0.0;
@@ -634,7 +635,7 @@ fn camera_3d(
 fn cursor_3d(
     windows: Query<&Window, With<PrimaryWindow>>,
     cams: Query<(&Camera, &GlobalTransform), With<MainCam>>,
-    br: Res<BattleRes>,
+    session: Res<BattleSession>,
     script: Res<ScriptCursor>,
     mut cursor: ResMut<CursorWorld>,
 ) {
@@ -645,7 +646,7 @@ fn cursor_3d(
     cursor.screen = Some(sp);
     let Ok((cam, gt)) = cams.single() else { return };
     let Ok(ray) = cam.viewport_to_world(gt, sp) else { return };
-    let t = &br.battle.terrain;
+    let t = &session.battle.terrain;
     let below = |p: Vec3| p.y <= t.height_at(Vec2::new(p.x, -p.z));
     let mut prev = 0.0;
     let step = 2.0;
@@ -671,26 +672,26 @@ fn cursor_3d(
 }
 
 fn sync_soldiers(
-    br: Res<BattleRes>,
+    session: Res<BattleSession>, clock: Res<SimClock>,
     scene: Res<Scene3d>,
     time: Res<Time>,
     cams: Query<&GlobalTransform, With<MainCam>>,
     mut q: Query<(&mut Soldier3d, &mut Transform, &mut Visibility, &mut Mesh3d, &mut MeshTag)>,
 ) {
-    let b = &br.battle;
+    let b = &session.battle;
     let t = &b.terrain;
     let cam = cams.single().map(|g| g.translation()).unwrap_or(Vec3::ZERO);
     let dt = time.delta_secs();
     // The simulation's timers step at its tick rate; carry them between ticks.
-    let since_tick = br.alpha * DT;
+    let since_tick = clock.alpha * DT;
     for (mut s3, mut tf, mut vis, mut mesh, mut tag) in &mut q {
         let s = &b.soldiers[s3.idx];
-        if s.state == SoldierState::Escaped || (s.alive() && !br.unit_visible(s.unit)) {
+        if s.state == SoldierState::Escaped || (s.alive() && !session.unit_visible(s.unit)) {
             vis.set_if_neq(Visibility::Hidden);
             continue;
         }
         vis.set_if_neq(Visibility::Inherited);
-        let p = br.soldier_pos(s3.idx);
+        let p = clock.soldier_pos(&session.battle, s3.idx);
         let dir = Vec3::new(s.facing.x, 0.0, -s.facing.y);
         let mut rot = Transform::IDENTITY.looking_to(dir, Vec3::Y).rotation;
         let mounted = s3.look.1.mounted();
@@ -733,11 +734,11 @@ fn sync_soldiers(
     }
 }
 
-fn sync_banners(br: Res<BattleRes>, time: Res<Time>, mut q: Query<(&Banner3d, &mut Transform, &mut Visibility)>) {
-    let b = &br.battle;
+fn sync_banners(session: Res<BattleSession>, selection: Res<Selection>, time: Res<Time>, mut q: Query<(&Banner3d, &mut Transform, &mut Visibility)>) {
+    let b = &session.battle;
     for (Banner3d(id), mut tf, mut vis) in &mut q {
         let u = &b.units[*id as usize];
-        if u.alive == 0 || !br.unit_visible(*id) {
+        if u.alive == 0 || !session.unit_visible(*id) {
             *vis = Visibility::Hidden;
             continue;
         }
@@ -750,18 +751,18 @@ fn sync_banners(br: Res<BattleRes>, time: Res<Time>, mut q: Query<(&Banner3d, &m
             rot *= Quat::from_rotation_x(0.5 + (time.elapsed_secs() * 3.0).sin() * 0.1);
         }
         tf.rotation = rot;
-        let sel = br.selection.contains(id) || br.hovered == Some(*id);
+        let sel = selection.units.contains(id) || selection.hovered == Some(*id);
         tf.scale = Vec3::splat(if sel { 1.35 } else { 1.0 });
     }
 }
 
 fn sync_projectiles(
     mut commands: Commands,
-    br: Res<BattleRes>,
+    session: Res<BattleSession>,
     mut scene: ResMut<Scene3d>,
     mut q: Query<(&Proj3d, &mut Transform, &mut Visibility, &mut Mesh3d, &mut MeshMaterial3d<StandardMaterial>)>,
 ) {
-    let projs = &br.battle.projectiles;
+    let projs = &session.battle.projectiles;
     while scene.proj_pool < projs.len() {
         commands.spawn((
             Mesh3d(scene.arrow_mesh.clone()),
@@ -798,12 +799,12 @@ fn sync_projectiles(
 fn puffs(
     mut commands: Commands,
     time: Res<Time>,
-    br: Res<BattleRes>,
+    session: Res<BattleSession>, clock: Res<SimClock>,
     mut scene: ResMut<Scene3d>,
     cam: Single<&Transform, (With<MainCam>, Without<Puff>)>,
     mut q: Query<(Entity, &mut Puff, &mut Transform, &mut MeshTag)>,
 ) {
-    let b = &br.battle;
+    let b = &session.battle;
     let t = &b.terrain;
     let spawn = |commands: &mut Commands, pos: Vec3, dust: bool, scene: &mut Scene3d| {
         scene.puffs = scene.puffs.wrapping_add(1);
@@ -820,9 +821,9 @@ fn puffs(
         ));
     };
     let count = q.iter().count();
-    for e in &br.frame_events {
+    for e in &session.frame_events {
         if let BattleEvent::Fired { kind: MissileKind::Bullet, unit, .. } = e {
-            if !br.unit_visible(*unit) || count > 400 {
+            if !session.unit_visible(*unit) || count > 400 {
                 continue;
             }
             let u = &b.units[*unit as usize];
@@ -837,9 +838,9 @@ fn puffs(
     }
     // Dust behind galloping horses.
     scene.dust_timer -= time.delta_secs();
-    if scene.dust_timer <= 0.0 && !br.paused && count < 400 {
+    if scene.dust_timer <= 0.0 && !clock.paused && count < 400 {
         scene.dust_timer = 0.25;
-        for u in b.units.iter().filter(|u| u.alive > 0 && br.unit_visible(u.id)) {
+        for u in b.units.iter().filter(|u| u.alive > 0 && session.unit_visible(u.id)) {
             let def = &b.defs.defs[u.def];
             if !def.class.is_cavalry() {
                 continue;
@@ -852,7 +853,7 @@ fn puffs(
             }
         }
     }
-    let dt = time.delta_secs() * if br.paused { 0.0 } else { br.speed.min(2.0) };
+    let dt = time.delta_secs() * if clock.paused { 0.0 } else { clock.speed.min(2.0) };
     for (e, mut p, mut tf, mut tag) in &mut q {
         p.age += dt;
         if p.age >= p.life {
@@ -868,8 +869,8 @@ fn puffs(
     }
 }
 
-fn rain(time: Res<Time>, br: Res<BattleRes>, rig: Res<CamRig>, mut q: Query<&mut Transform, With<RainDrop>>) {
-    let t = &br.battle.terrain;
+fn rain(time: Res<Time>, session: Res<BattleSession>, rig: Res<CamRig>, mut q: Query<&mut Transform, With<RainDrop>>) {
+    let t = &session.battle.terrain;
     let c = w3(t, rig.focus, 0.0);
     let dt = time.delta_secs();
     for mut tf in &mut q {
@@ -909,16 +910,16 @@ fn terrain_circle(g: &mut Gizmos, t: &Terrain, c: Vec2, r: f32, col: Color) {
     g.linestrip(pts, col);
 }
 
-fn gizmos_3d(mut g: Gizmos, br: Res<BattleRes>, drag: Res<DragState>) {
-    let b = &br.battle;
+fn gizmos_3d(mut g: Gizmos, session: Res<BattleSession>, selection: Res<Selection>, drag: Res<DragState>) {
+    let b = &session.battle;
     let t = &b.terrain;
     if b.phase == Phase::Deployment {
-        let (min, max) = b.map().deploy_zone(br.player);
+        let (min, max) = b.map().deploy_zone(session.player);
         terrain_rect(&mut g, t, (min + max) * 0.5, max - min, Vec2::Y, Color::srgb(1.0, 1.0, 0.4));
     }
-    for u in b.units.iter().filter(|u| u.side != br.player && u.alive > 0) {
-        if !br.unit_visible(u.id) {
-            if let Some(p) = b.last_seen[br.player as usize][u.id as usize] {
+    for u in b.units.iter().filter(|u| u.side != session.player && u.alive > 0) {
+        if !session.unit_visible(u.id) {
+            if let Some(p) = b.last_seen[session.player as usize][u.id as usize] {
                 terrain_circle(&mut g, t, p, 6.0, Color::srgba(1.0, 0.3, 0.3, 0.5));
             }
         }
@@ -929,13 +930,13 @@ fn gizmos_3d(mut g: Gizmos, br: Res<BattleRes>, drag: Res<DragState>) {
         let depth = formation_depth(u.files, u.alive, def) + 1.5;
         (u.centroid, Vec2::new(w, depth))
     };
-    if let Some(h) = br.hovered {
+    if let Some(h) = selection.hovered {
         let u = &b.units[h as usize];
         let (c, s) = unit_box(u);
-        let col = if u.side == br.player { Color::srgba(1.0, 1.0, 1.0, 0.7) } else { Color::srgb(1.0, 0.3, 0.2) };
+        let col = if u.side == session.player { Color::srgba(1.0, 1.0, 1.0, 0.7) } else { Color::srgb(1.0, 0.3, 0.2) };
         terrain_rect(&mut g, t, c, s, u.facing, col);
     }
-    for &id in &br.selection {
+    for &id in &selection.units {
         let u = &b.units[id as usize];
         if u.alive == 0 {
             continue;
