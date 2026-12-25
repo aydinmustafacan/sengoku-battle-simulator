@@ -2,6 +2,7 @@
 //!
 //!   battle-sim --quick [--3d] [--map STEM] [--scenario STEM] [--spectate]
 //!              [--weather rain|fog] [--night] [--speed N]
+//!              [--defend] [--time-limit SECONDS]   0 for no limit
 //!              [--screenshot out.png --after SECONDS]
 //!              [--focus X,Y] [--dist M] [--pitch R]   fixed camera, in sim metres
 //!              [--offscreen WxH]   render to an image; works with the screen locked
@@ -96,6 +97,7 @@ fn quick_start(
                     weather: sc.weather,
                     time_of_day: sc.time_of_day,
                     time_limit_s: sc.time_limit_s,
+                    attacker: Some(sc.attacker),
                 },
                 sc.name.clone(),
                 sc.tutorial,
@@ -117,6 +119,12 @@ fn quick_start(
     }
     if cli.has("--dusk") {
         setup.time_of_day = TimeOfDay::Dusk;
+    }
+    if cli.has("--defend") {
+        setup.attacker = Some(1);
+    }
+    if let Some(s) = cli.get("--time-limit").and_then(|s| s.parse().ok()) {
+        setup.time_limit_s = s;
     }
     if cli.has("--melee") {
         // Let both deployment zones reach the middle, for `face_off`.

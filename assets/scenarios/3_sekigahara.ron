@@ -4,6 +4,7 @@
     map: "sekigahara",
     weather: Fog,
     time_of_day: Day,
+    attacker: 0,
     armies: (
         (name: "Eastern Army", color: (0.15, 0.3, 0.75), units: [
             "yari_ashigaru", "yari_ashigaru", "yari_ashigaru", "yari_ashigaru", "teppo_ashigaru", "teppo_ashigaru", "yumi_ashigaru",

@@ -1,0 +1,7 @@
+# Architecture decision records
+
+Decisions that shape the game or its code, and why they were made. One file
+each, numbered. A decision that no longer holds is marked as superseded by a
+newer record, not rewritten.
+
+- [1. Battles have a time limit, an attacker and a defender](0001-time-limit-and-battle-roles.md)

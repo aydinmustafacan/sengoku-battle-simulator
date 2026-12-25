@@ -15,8 +15,15 @@ fn army(units: &[&str]) -> ArmySetup {
 }
 
 fn battle(map: MapDef, a: &[&str], b: &[&str], seed: u64) -> Battle {
-    let setup =
-        BattleSetup { map, armies: [army(a), army(b)], seed, weather: Weather::Clear, time_of_day: TimeOfDay::Day, time_limit_s: 600.0 };
+    let setup = BattleSetup {
+        map,
+        armies: [army(a), army(b)],
+        seed,
+        weather: Weather::Clear,
+        time_of_day: TimeOfDay::Day,
+        time_limit_s: 600.0,
+        attacker: None,
+    };
     let mut bt = Battle::new(setup, DefLibrary::builtin());
     bt.issue(0, Command::StartBattle).unwrap();
     bt
@@ -120,6 +127,7 @@ fn full_battle_ends_by_rout() {
         weather: Weather::Clear,
         time_of_day: TimeOfDay::Day,
         time_limit_s: 1800.0,
+        attacker: None,
     };
     let mut b = Battle::new(setup, DefLibrary::builtin());
     b.issue(0, Command::StartBattle).unwrap();

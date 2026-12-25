@@ -14,6 +14,7 @@ fn main() {
         weather: Weather::Clear,
         time_of_day: TimeOfDay::Day,
         time_limit_s: 600.0,
+        attacker: None,
     };
     let mut b = Battle::new(setup, DefLibrary::builtin());
     b.issue(0, Command::StartBattle).unwrap();

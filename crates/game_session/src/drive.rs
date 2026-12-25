@@ -46,6 +46,7 @@ fn step_sim(
         }
         clock.remember(&session.battle);
         session.battle.step();
+        warn_of_time(session);
         let events = session.battle.events.clone();
         for e in &events {
             narrate(session, e);
@@ -59,6 +60,20 @@ fn step_sim(
         clock.acc = 0.0; // can't keep up: drop time rather than spiral
     }
     clock.alpha = (clock.acc / DT).clamp(0.0, 1.0);
+}
+
+/// Says how much time is left at five minutes and at one.
+fn warn_of_time(session: &mut BattleSession) {
+    let b = &session.battle;
+    let (Some(left), Some(attacker)) = (b.ticks_left(), b.setup.attacker) else { return };
+    let left = match left {
+        l if l == 300 * TICK_HZ as u64 => "5 minutes",
+        l if l == 60 * TICK_HZ as u64 => "1 minute",
+        _ => return,
+    };
+    let attacking = attacker == session.player;
+    let rest = if attacking { "destroy the enemy or they hold the field" } else { "hold on" };
+    session.push_log(format!("{left} left: {rest}!"), !attacking);
 }
 
 fn narrate(session: &mut BattleSession, e: &BattleEvent) {

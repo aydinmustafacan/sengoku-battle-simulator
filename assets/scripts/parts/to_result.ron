@@ -5,7 +5,8 @@
         SetSpeed(40),
         WaitUntil(Screen(Results), 90),
         Require(Phase(Ended)),
-        // A draw means that the armies never got to grips.
+        // Otherwise the armies never got to grips.
+        Expect(Not(UiVisible("Time is up"))),
         Expect(Not(Winner(Draw))),
         Expect(NoCommandErrors),
         Screenshot("results.png"),

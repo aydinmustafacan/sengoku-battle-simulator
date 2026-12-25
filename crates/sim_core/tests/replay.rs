@@ -16,6 +16,7 @@ fn battle() -> Battle {
         weather: Weather::Clear,
         time_of_day: TimeOfDay::Day,
         time_limit_s: 600.0,
+        attacker: None,
     };
     Battle::new(setup, DefLibrary::builtin())
 }

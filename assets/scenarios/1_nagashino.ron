@@ -4,6 +4,7 @@
     map: "shitara_plain",
     weather: Clear,
     time_of_day: Day,
+    attacker: 1,
     armies: (
         (name: "Oda-Tokugawa", color: (0.8, 0.65, 0.1), units: [
             "teppo_ashigaru", "teppo_ashigaru", "teppo_ashigaru", "teppo_ashigaru", "teppo_ashigaru", "teppo_ashigaru",

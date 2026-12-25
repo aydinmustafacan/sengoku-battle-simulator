@@ -65,6 +65,11 @@ Requires Rust 1.85+ (uses Bevy 0.16).
   recover them, and the general's death shakes the whole army.
 - **Fog of war**: each side only sees what its units can see. Forests hide units.
   Weather and time of day cut sight range.
+- **Attacker and defender**: battles last at most 20 minutes. The attacker must
+  destroy 80% of the defender by then, or the defender wins. An army that has
+  lost 80%, not counting units that may still rally, retreats early once there
+  has been no fighting for a minute
+  ([why](docs/adr/0001-time-limit-and-battle-roles.md)).
 
 ## AI
 
@@ -87,7 +92,7 @@ The AI respects fog of war. Difficulty changes reaction time and decision
 quality (matchups, focus fire, fatigue discipline, plans), not unit stats.
 How each difficulty compares, and how to measure changes, is in
 `docs/AI_RESULTS.md`. A plan for training the AI with reinforcement learning
-is in `docs/RL_PLAN.md`.
+is in `docs/RL_PLAN.md`. Design decisions are recorded in `docs/adr`.
 
 ## Project layout
 
@@ -180,9 +185,10 @@ label, then checks the result:
 
 `smoke.ron` covers battlefield controls in 2D and 3D (57 checks);
 `menu_flow.ron` clicks through menu, custom battle, HUD, pause menu, retreat,
-results and replay (46 checks; it saves a replay into `replays/`);
+results and replay (49 checks; it saves a replay into `replays/`);
 `tutorial.ron` plays the tutorial by its checklist and wins;
-`rout_and_rally.ron` has a unit break, flee, regroup and be rallied.
+`rout_and_rally.ron` has a unit break, flee, regroup and be rallied;
+`time_limit.ron` lets the clock run out.
 The others let two AI armies fight to a result: `fight.ron`, the three historical
 scenarios, and three more maps in rain, in fog and by night. The steps they share are
 in `assets/scripts/parts/`.

@@ -31,6 +31,11 @@ pub fn start_battle(commands: &mut Commands, content: &Content, a: StartArgs) {
     let mut session = BattleSession::new(battle, content.units_ron.clone(), a.title);
     session.tutorial = a.tutorial;
     session.fog_of_war = a.fog;
+    if let (Some(attacker), Some(ticks)) = (session.battle.setup.attacker, session.battle.ticks_left()) {
+        let minutes = ticks / (60 * TICK_HZ as u64);
+        let line = format!("{} attacks and has {minutes} min to win", session.battle.setup.armies[attacker as usize].name);
+        session.push_log(line, true);
+    }
     session.push_log("Deploy your army, then press Start Battle".into(), true);
     insert(commands, session, Commanders::Live { enemy, player });
 }
@@ -58,6 +63,7 @@ pub fn quick_setup(content: &Content, map_stem: Option<&str>, seed: u64, budget:
         seed,
         weather: Weather::Clear,
         time_of_day: TimeOfDay::Day,
-        time_limit_s: 2400.0,
+        time_limit_s: TIME_LIMIT_S,
+        attacker: Some(0),
     }
 }

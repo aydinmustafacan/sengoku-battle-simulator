@@ -6,6 +6,7 @@ use game_core::session::{BattleSession, SimClock};
 use game_core::state::ViewMode;
 use sim_core::Command;
 use sim_core::Phase;
+use sim_core::TICK_HZ;
 
 pub(super) fn show(
     root: &mut egui::Ui,
@@ -19,10 +20,9 @@ pub(super) fn show(
     let phase = session.battle.phase;
     egui::Panel::top("top").show(root, |ui| {
         ui.horizontal(|ui| {
-            let t = session.battle.time_s();
             ui.tlabel(egui::RichText::new(&session.title).strong().size(16.0));
             ui.separator();
-            ui.label(egui::RichText::new(format!("{:02}:{:02}", (t / 60.0) as u32, (t % 60.0) as u32)).monospace().size(16.0));
+            show_clock(ui, session);
             ui.separator();
             if phase == Phase::Deployment {
                 ui.label(egui::RichText::new("DEPLOYMENT").color(egui::Color32::YELLOW).strong());
@@ -53,8 +53,16 @@ pub(super) fn show(
                 .map(|u| u.alive as f32 * session.battle.defs.defs[u.def].power())
                 .sum();
             let frac = if mine + theirs > 0.0 { mine / (mine + theirs) } else { 0.5 };
+            // Each army's role is on its own end of the bar.
+            let role = |side: u8| match session.battle.setup.attacker {
+                Some(a) if a == side => "Attacker",
+                Some(_) => "Defender",
+                None => "",
+            };
             ui.label("Balance");
+            ui.tlabel(role(player));
             ui.add(egui::ProgressBar::new(frac).desired_width(160.0).fill(c32(session.side_color(player))));
+            ui.label(role(1 - player));
             ui.separator();
             let label = match view.mode.get() {
                 ViewMode::TwoD => "Switch to 3D (Tab)",
@@ -80,4 +88,28 @@ pub(super) fn show(
             });
         });
     });
+}
+
+/// The time left, or the time since the start if there is no limit.
+fn show_clock(ui: &mut egui::Ui, session: &BattleSession) {
+    let b = &session.battle;
+    let clock = |ticks: u64| {
+        let s = ticks / TICK_HZ as u64;
+        format!("{:02}:{:02}", s / 60, s % 60)
+    };
+    let Some(left) = b.ticks_left() else {
+        ui.label(egui::RichText::new(clock(b.tick)).monospace().size(16.0));
+        return;
+    };
+    let mut text = egui::RichText::new(format!("{} left", clock(left))).monospace().size(16.0);
+    if left <= 60 * TICK_HZ as u64 {
+        text = text.color(egui::Color32::from_rgb(230, 80, 60));
+    } else if left <= 300 * TICK_HZ as u64 {
+        text = text.color(egui::Color32::YELLOW);
+    }
+    let r = ui.label(text);
+    if let Some(a) = b.setup.attacker {
+        let (attacker, defender) = (&b.setup.armies[a as usize].name, &b.setup.armies[1 - a as usize].name);
+        r.on_hover_text(format!("{attacker} must destroy 80% of {defender} before the time is up, or {defender} wins."));
+    }
 }
