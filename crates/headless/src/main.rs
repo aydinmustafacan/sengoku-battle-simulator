@@ -69,7 +69,8 @@ fn setup_sized(map: MapDef, defs: &DefLibrary, budget: u32, seed: u64, max_units
         seed,
         weather: Weather::Clear,
         time_of_day: TimeOfDay::Day,
-        time_limit_s: 40.0 * 60.0,
+        time_limit_s: TIME_LIMIT_S,
+        attacker: Some(0),
     }
 }
 

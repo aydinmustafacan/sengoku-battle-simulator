@@ -1,0 +1,18 @@
+// Nobody attacks, so the defender wins when the time is up.
+(
+    name: "time limit",
+    launch: ["--quick", "--seed", "3", "--budget", "3000", "--map", "open_plains", "--defend", "--time-limit", "66"],
+    window: Some((1600, 900)),
+    steps: [
+        Require(UiVisible("Defender")),
+        Key("Enter"),
+        Require(Phase(Battle)),
+        RunTicks(200),
+        Screenshot("one_minute_left.png"),
+        SetSpeed(20),
+        WaitUntil(Screen(Results), 30),
+        Expect(UiVisible("Time is up: ")),
+        Expect(Winner(Player)),
+        Screenshot("results.png"),
+    ],
+)

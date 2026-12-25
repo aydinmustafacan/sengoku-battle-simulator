@@ -80,7 +80,15 @@ pub struct ArmySetup {
     pub no_general: bool,
 }
 
+/// How long a battle lasts at most, unless it says otherwise.
+pub const TIME_LIMIT_S: f32 = 20.0 * 60.0;
+
 fn d_limit() -> f32 {
+    TIME_LIMIT_S
+}
+
+/// For replays that don't say.
+fn d_old_limit() -> f32 {
     40.0 * 60.0
 }
 
@@ -92,8 +100,13 @@ pub struct BattleSetup {
     pub seed: u64,
     pub weather: Weather,
     pub time_of_day: TimeOfDay,
-    #[serde(default = "d_limit")]
+    /// 0 for no limit.
+    #[serde(default = "d_old_limit")]
     pub time_limit_s: f32,
+    /// The side that must win before the time is up. None in replays from
+    /// before there were roles, which are played back by the old rules.
+    #[serde(default)]
+    pub attacker: Option<u8>,
 }
 
 /// A pre-made battle, e.g. a historical scenario or the tutorial.
@@ -106,8 +119,12 @@ pub struct ScenarioDef {
     pub armies: [ArmySetup; 2],
     pub weather: Weather,
     pub time_of_day: TimeOfDay,
+    /// 0 for no limit.
     #[serde(default = "d_limit")]
     pub time_limit_s: f32,
+    /// Index into `armies`; the player has the first one.
+    #[serde(default)]
+    pub attacker: u8,
     #[serde(default)]
     pub tutorial: bool,
 }

@@ -7,6 +7,7 @@ const FLAGS: &[(&str, bool)] = &[
     ("--3d", false),
     ("--after", true),
     ("--budget", true),
+    ("--defend", false),
     ("--dist", true),
     ("--dusk", false),
     ("--focus", true),
@@ -29,6 +30,7 @@ const FLAGS: &[(&str, bool)] = &[
     ("--spectate", false),
     ("--speed", true),
     ("--sturdy", false),
+    ("--time-limit", true),
     ("--weather", true),
     ("--zoom", true),
 ];

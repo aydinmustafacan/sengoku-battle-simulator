@@ -37,6 +37,8 @@ pub struct MenuState {
     status: String,
     fog: bool,
     spectate: bool,
+    /// The attacking side; the player is side 0.
+    attacker: u8,
 }
 
 impl Default for MenuState {
@@ -69,6 +71,7 @@ impl Default for MenuState {
             status: String::new(),
             fog: true,
             spectate: false,
+            attacker: 0,
         }
     }
 }
@@ -143,6 +146,12 @@ fn menu_ui(
                                     sc.armies[0].units.len() + 1,
                                     sc.armies[1].units.len() + 1
                                 ));
+                                let role = if sc.attacker == 0 { "You attack" } else { "You defend" };
+                                ui.label(if sc.time_limit_s > 0.0 {
+                                    format!("{role} | {:.0} minutes", sc.time_limit_s / 60.0)
+                                } else {
+                                    format!("{role} | no time limit")
+                                });
                             });
                             if ui.tbutton_named(egui::RichText::new("Play").size(16.0), &format!("Play {}", sc.name)).clicked() {
                                 if let Some(map) = content.map(&sc.map) {
@@ -154,6 +163,7 @@ fn menu_ui(
                                             weather: sc.weather,
                                             time_of_day: sc.time_of_day,
                                             time_limit_s: sc.time_limit_s,
+                                            attacker: Some(sc.attacker),
                                         },
                                         title: sc.name.clone(),
                                         difficulty: m.difficulty,
@@ -249,6 +259,17 @@ fn custom_tab(ui: &mut egui::Ui, m: &mut MenuState, content: &Content, start: &m
             }
         });
         track(&combo.response, "Time of day");
+        ui.horizontal(|ui| {
+            ui.label("Your army:");
+            ui.tselectable_value(&mut m.attacker, 0, "Attacks");
+            ui.tselectable_value(&mut m.attacker, 1, "Defends");
+        });
+        let minutes = TIME_LIMIT_S / 60.0;
+        ui.label(egui::RichText::new(if m.attacker == 0 {
+            format!("Destroy 80% of the enemy within {minutes:.0} minutes, or they hold the field.")
+        } else {
+            format!("Keep more than 20% of your army in the fight for {minutes:.0} minutes.")
+        }).italics());
         ui.add_space(6.0);
         heading(ui, "Opponent");
         ui.horizontal(|ui| {
@@ -369,7 +390,8 @@ fn custom_tab(ui: &mut egui::Ui, m: &mut MenuState, content: &Content, start: &m
                     seed: m.seed,
                     weather: m.weather,
                     time_of_day: m.time,
-                    time_limit_s: 40.0 * 60.0,
+                    time_limit_s: TIME_LIMIT_S,
+                    attacker: Some(m.attacker),
                 },
                 title: content.maps[m.map].1.name.clone(),
                 difficulty: m.difficulty,
@@ -415,7 +437,7 @@ fn results_ui(
             };
             ui.label(egui::RichText::new(title).size(40.0).strong().color(col));
             ui.label(egui::RichText::new(&session.title).size(18.0));
-            ui.label(format!("{} - battle lasted {}:{:02}", r.reason, (r.duration_s / 60.0) as u32, (r.duration_s % 60.0) as u32));
+            ui.tlabel(format!("{} - battle lasted {}:{:02}", r.reason, (r.duration_s / 60.0) as u32, (r.duration_s % 60.0) as u32));
         });
         ui.separator();
         ui.columns(2, |cols| {

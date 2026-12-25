@@ -6,8 +6,15 @@ fn main() {
     m.forests.clear();
     let a =
         || ArmySetup { name: "A".into(), color: [1.0, 0.0, 0.0], units: units.iter().map(|s| s.to_string()).collect(), no_general: false };
-    let setup =
-        BattleSetup { map: m, armies: [a(), a()], seed: 9, weather: Weather::Clear, time_of_day: TimeOfDay::Day, time_limit_s: 1800.0 };
+    let setup = BattleSetup {
+        map: m,
+        armies: [a(), a()],
+        seed: 9,
+        weather: Weather::Clear,
+        time_of_day: TimeOfDay::Day,
+        time_limit_s: 1800.0,
+        attacker: None,
+    };
     let mut b = Battle::new(setup, DefLibrary::builtin());
     b.issue(0, Command::StartBattle).unwrap();
     let t0 = std::time::Instant::now();

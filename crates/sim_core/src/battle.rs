@@ -7,7 +7,7 @@ use crate::orders::*;
 use crate::setup::*;
 use crate::spatial::SpatialGrid;
 use crate::terrain::Terrain;
-use crate::{DT, TICK_HZ};
+use crate::DT;
 use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
@@ -83,6 +83,8 @@ pub struct Battle {
     /// (not in it) because the frozen `ai_baseline` reads that field.
     pub last_sighting: [Vec<Option<Sighting>>; 2],
     pub(crate) general_dead: [bool; 2],
+    /// The last tick with any fighting.
+    pub(crate) last_fight: u64,
     pub log: Vec<LoggedCommand>,
     /// Unit-stat reloads made during this battle (replays need them).
     pub stat_reloads: Vec<StatReload>,
@@ -109,6 +111,7 @@ impl Battle {
             last_seen: [Vec::new(), Vec::new()],
             last_sighting: [Vec::new(), Vec::new()],
             general_dead: [false; 2],
+            last_fight: 0,
             log: Vec::new(),
             stat_reloads: Vec::new(),
             pending: Vec::new(),
@@ -619,31 +622,6 @@ impl Battle {
             }
             self.step();
         }
-    }
-
-    fn check_end(&mut self) {
-        // An army has lost when what still fights is a remnant: less than a
-        // tenth of its (non-general) soldiers in units that haven't broken.
-        // The general quits the field rather than fight on with a handful;
-        // without this, a lone fast unit could drag a battle to the time limit.
-        let mut fighting = [0u32; 2];
-        let mut initial = [0u32; 2];
-        for u in self.units.iter().filter(|u| !u.is_general) {
-            initial[u.side as usize] += u.initial;
-            if u.is_active() {
-                fighting[u.side as usize] += u.alive;
-            }
-        }
-        let active = [0, 1].map(|s| fighting[s] > 0 && fighting[s] * 10 >= initial[s]);
-        let limit = (self.setup.time_limit_s * TICK_HZ as f32) as u64;
-        let (winner, reason) = match (active[0], active[1]) {
-            (true, false) => (Some(0), format!("{} has been routed", self.setup.armies[1].name)),
-            (false, true) => (Some(1), format!("{} has been routed", self.setup.armies[0].name)),
-            (false, false) => (None, "Both armies have broken".to_string()),
-            (true, true) if self.tick >= limit => (None, "Time limit reached".to_string()),
-            _ => return,
-        };
-        self.finish(winner, reason);
     }
 
     /// End the battle now (also used for "retreat" / surrender).

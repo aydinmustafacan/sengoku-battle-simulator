@@ -29,6 +29,7 @@ fn fight(seed: u64, a: Difficulty, b: Difficulty) -> Outcome {
         weather: Weather::Clear,
         time_of_day: TimeOfDay::Day,
         time_limit_s: 600.0,
+        attacker: None,
     };
     play(setup, a, b)
 }
@@ -96,6 +97,7 @@ fn armies_that_pass_each_other_unseen_still_meet() {
         weather: Weather::Clear,
         time_of_day: TimeOfDay::Day,
         time_limit_s: 2400.0,
+        attacker: None,
     };
     let o = play(setup, Difficulty::Normal, Difficulty::Normal);
     assert!(!o.reason.contains("Time"), "{} after {} ticks", o.reason, o.ticks);

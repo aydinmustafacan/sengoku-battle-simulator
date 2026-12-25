@@ -6,6 +6,7 @@
     steps: [
         Require(UiVisible("Nagashino, 1575")),
         Require(UiVisible("Clear / Day")),
+        Require(UiVisible("Defender")),
         Include("parts/watch_battle.ron"),
     ],
 )
