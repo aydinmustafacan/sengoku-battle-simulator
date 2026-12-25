@@ -1,10 +1,10 @@
 //! Cavalry: wait on the wings, ride round to the rear, charge, withdraw and repeat.
 //! Horse archers skirmish and turn into light cavalry when out of arrows.
 use super::AiCommander;
-use crate::config::Difficulty;
+use crate::config::{ablated, Difficulty};
 use crate::params::ticks;
 use crate::plan::Role;
-use crate::view::SideView;
+use crate::view::{Known, SideView};
 use sim_core::math::{right_of, safe_norm};
 use sim_core::*;
 
@@ -12,15 +12,27 @@ use sim_core::*;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum CavState {
     Wait,
-    Flank { target: UnitId, waypoint: Vec2 },
-    Charge { target: UnitId, since: u64 },
-    Withdraw { until: u64 },
+    /// Ride to the target's rear, first by way of `via` to stay clear of its
+    /// friends. `side` is -1 (left) or 1 (right).
+    Flank {
+        target: UnitId,
+        waypoint: Vec2,
+        via: Option<Vec2>,
+        side: f32,
+    },
+    Charge {
+        target: UnitId,
+        since: u64,
+    },
+    Withdraw {
+        until: u64,
+    },
 }
 
 impl AiCommander {
     pub(super) fn cavalry_layer(&mut self, b: &Battle, view: &SideView, out: &mut Vec<(UnitId, Command)>) {
         let cav = self.own(b, Role::Cavalry);
-        let p = self.cfg.params.clone();
+        let p = self.p.clone();
         let anchor = self.line_anchor.unwrap_or_else(|| self.own_centre(b));
         let facing = self.line_facing;
         let right = right_of(facing);
@@ -40,11 +52,12 @@ impl AiCommander {
                                 let te = view.enemies.iter().find(|e| e.id == t).unwrap();
                                 // Ride around to the target's rear.
                                 let rear = te.pos - te.facing * (te.radius + p.cav_rear);
+                                let (flank_side, via) = self.safer_side(b, u, te, flank_side);
                                 let wp = b.terrain.nearest_passable(rear + right * flank_side * 30.0);
                                 if simple || u.centroid.distance(rear) < 50.0 {
                                     CavState::Charge { target: t, since: b.tick }
                                 } else {
-                                    CavState::Flank { target: t, waypoint: wp }
+                                    CavState::Flank { target: t, waypoint: wp, via, side: flank_side }
                                 }
                             }
                             None => CavState::Wait,
@@ -53,7 +66,7 @@ impl AiCommander {
                         CavState::Wait
                     }
                 }
-                CavState::Flank { target, waypoint } => {
+                CavState::Flank { target, waypoint, via, side } => {
                     let te = view.enemies.iter().find(|e| e.id == target && !e.routing);
                     match te {
                         None => CavState::Wait,
@@ -62,7 +75,12 @@ impl AiCommander {
                             if u.centroid.distance(waypoint) < 25.0 || u.centroid.distance(rear) < 40.0 || u.in_melee {
                                 CavState::Charge { target, since: b.tick }
                             } else {
-                                CavState::Flank { target, waypoint: b.terrain.nearest_passable(rear + right * flank_side * 20.0) }
+                                CavState::Flank {
+                                    target,
+                                    waypoint: b.terrain.nearest_passable(rear + right * side * 20.0),
+                                    via: via.filter(|v| u.centroid.distance(*v) > 40.0),
+                                    side,
+                                }
                             }
                         }
                     }
@@ -112,8 +130,9 @@ impl AiCommander {
                 CavState::Wait => {
                     out.push((u.id, Command::Move { unit: u.id, dest: wait_pos, facing: Some(facing), files: None, run: false }))
                 }
-                CavState::Flank { waypoint, .. } => {
-                    out.push((u.id, Command::Move { unit: u.id, dest: waypoint, facing: None, files: None, run: true }))
+                CavState::Flank { waypoint, via, .. } => {
+                    let dest = via.unwrap_or(waypoint);
+                    out.push((u.id, Command::Move { unit: u.id, dest, facing: None, files: None, run: true }))
                 }
                 CavState::Charge { target, .. } => out.push((u.id, Command::Attack { unit: u.id, target, run: true })),
                 CavState::Withdraw { .. } => {
@@ -127,6 +146,21 @@ impl AiCommander {
         }
     }
 
+    /// Which side to ride round (-1 left, 1 right): the planned one, unless the
+    /// other is clearly safer. Also a place to go by if the straight way is worse.
+    fn safer_side(&self, b: &Battle, u: &Unit, target: &Known, planned: f32) -> (f32, Option<Vec2>) {
+        if self.cfg.difficulty == Difficulty::Easy || ablated("influence") {
+            return (planned, None);
+        }
+        let right = right_of(self.line_facing);
+        let rear = target.pos - target.facing * (target.radius + self.p.cav_rear);
+        let via = |side: f32| Self::inside(b, target.pos + right * side * (target.radius + 120.0), 40.0);
+        let danger = |side: f32| self.influence.danger_along(&[u.centroid, via(side), rear]);
+        let side = if danger(-planned) < danger(planned) * 0.7 { -planned } else { planned };
+        let straight = self.influence.danger_along(&[u.centroid, rear]);
+        (side, (danger(side) < straight * 0.7).then(|| via(side)))
+    }
+
     fn pick_cav_target(&self, view: &SideView, u: &Unit) -> Option<UnitId> {
         let careful = self.cfg.difficulty != Difficulty::Easy;
         view.active()
@@ -136,11 +170,14 @@ impl AiCommander {
                 let d = e.pos.distance(u.centroid);
                 let mut score = d;
                 if e.class.is_missile() && !e.class.is_cavalry() {
-                    score -= self.cfg.params.cav_missile;
+                    score -= self.p.cav_missile;
                 }
                 if e.in_melee {
-                    score -= self.cfg.params.cav_locked;
+                    score -= self.p.cav_locked;
                 }
+                // Alone out there, or in the middle of its friends?
+                let friends = self.influence.theirs(e.pos) - e.power;
+                score += self.p.cav_wary * (friends / (self.influence.ours(e.pos) + e.power).max(1.0)).clamp(0.0, 2.0);
                 if e.class == UnitClass::General {
                     score -= 40.0;
                 }

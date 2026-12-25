@@ -3,7 +3,7 @@
 use super::AiCommander;
 use crate::config::{ablated, Difficulty};
 use crate::params::ticks;
-use crate::plan::{Plan, Role};
+use crate::plan::Role;
 use crate::view::SideView;
 use sim_core::math::right_of;
 use sim_core::*;
@@ -24,7 +24,7 @@ impl AiCommander {
 
     /// An attacker who is running out of time.
     pub(super) fn in_a_hurry(&self, b: &Battle) -> bool {
-        self.attacks(b) && b.ticks_left().is_some_and(|t| t < ticks(self.cfg.params.hurry_s))
+        self.attacks(b) && b.ticks_left().is_some_and(|t| t < ticks(self.p.hurry_s))
     }
 
     /// Distance from the line to the nearest enemy who isn't on horseback.
@@ -35,7 +35,7 @@ impl AiCommander {
     /// Whether an attacker's line, gathered before the enemy, goes in. All at
     /// once: units that go in singly are beaten singly.
     pub(super) fn assault_now(&mut self, b: &Battle, view: &SideView, line_centre: Vec2) -> bool {
-        if Self::foot_distance(view, line_centre) > self.cfg.params.assemble + 25.0 {
+        if Self::foot_distance(view, line_centre) > self.p.assemble + 25.0 {
             self.assembled_since = None;
             return false;
         }
@@ -43,20 +43,18 @@ impl AiCommander {
         let line = self.own(b, Role::Line);
         let fatigue = line.iter().map(|u| u.fatigue).sum::<f32>() / line.len().max(1) as f32;
         let gathered = line.iter().all(|u| !u.marching);
-        gathered && fatigue < self.cfg.params.rested || b.tick > since + ticks(self.cfg.params.rest_at_most_s) || self.in_a_hurry(b)
+        gathered && fatigue < self.p.rested || b.tick > since + ticks(self.p.rest_at_most_s) || self.in_a_hurry(b)
     }
 
     /// The line is on its way in, but too far away to charge.
     pub(super) fn walking_up(&self, view: &SideView, line_centre: Vec2) -> bool {
-        (self.cfg.params.charge..f32::MAX).contains(&Self::foot_distance(view, line_centre))
+        (self.p.charge..f32::MAX).contains(&Self::foot_distance(view, line_centre))
     }
 
     /// An assault that has been beaten off, or has run out of enemies nearby:
     /// gather again before the next one. Easy goes in on sight, and keeps going.
     pub(super) fn assault_over(&self, b: &Battle, view: &SideView, line_centre: Vec2) -> bool {
-        self.cfg.difficulty != Difficulty::Easy
-            && !self.in_a_hurry(b)
-            && Self::foot_distance(view, line_centre) > self.cfg.params.assemble + 40.0
+        self.cfg.difficulty != Difficulty::Easy && !self.in_a_hurry(b) && Self::foot_distance(view, line_centre) > self.p.assemble + 40.0
     }
 
     /// The line has been dressing its ranks for too long.
@@ -67,7 +65,7 @@ impl AiCommander {
     /// Note a new place for the line to form up, and when to stop waiting for it.
     pub(super) fn form_up_by(&mut self, b: &Battle, distance: f32) {
         // Infantry walks about 1.4 m/s, and slower through water.
-        self.dressed_by = b.tick + ticks(self.cfg.params.dress_at_most_s) + (distance * TICK_HZ as f32) as u64;
+        self.dressed_by = b.tick + ticks(self.p.dress_at_most_s) + (distance * TICK_HZ as f32) as u64;
     }
 
     /// Where an attacker's line forms up next. It crosses a river in one go:
@@ -105,28 +103,5 @@ impl AiCommander {
             return centre;
         }
         self.find_high_ground(b, centre, 200.0).unwrap_or(centre)
-    }
-
-    /// Whether a defender keeps to its position, or marches out.
-    pub(super) fn keep_defending(&mut self, b: &Battle, view: &SideView, pos: Vec2) -> Plan {
-        let us: f32 = b.units.iter().filter(|u| u.side == self.side && u.is_active()).map(|u| Self::power(b, u)).sum();
-        let them: f32 = view.active().map(|e| e.power).sum();
-        // Only a fight shows how strong they really are; before that we may
-        // have seen just their first few units.
-        let won = self.fought && them > 0.0 && us > them * 1.8;
-        let line = self.own(b, Role::Line);
-        let shot_at = line.iter().any(|u| u.under_fire > 2.0) && !line.iter().any(|u| u.in_melee);
-        // Shooting back is as good an answer as going out there.
-        if !shot_at || self.missile_ammo_share(b) > 0.3 && self.missile_share(b) >= Self::missile_share_seen(view) {
-            self.shot_at_since = None;
-        } else if self.shot_at_since.is_none() {
-            self.shot_at_since = Some(b.tick);
-        }
-        let suffering = self.shot_at_since.is_some_and(|t| b.tick > t + ticks(self.cfg.params.shot_at_s));
-        if won || suffering {
-            Plan::AdvanceInLine
-        } else {
-            Plan::HoldPosition { pos }
-        }
     }
 }

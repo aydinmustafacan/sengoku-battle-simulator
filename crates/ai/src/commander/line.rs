@@ -60,7 +60,7 @@ impl AiCommander {
             let mut p = anchor + right * along;
             // Echelon: the refused wing stands progressively further back.
             if refused != 0.0 && along * refused > 0.0 {
-                p -= facing * (along.abs() / (total * 0.5).max(1.0)) * self.cfg.params.echelon;
+                p -= facing * (along.abs() / (total * 0.5).max(1.0)) * self.p.echelon;
             }
             let dest = self.clear_ground(b, p, facing);
             out.push((u.id, Command::Move { unit: u.id, dest, facing: Some(facing), files: None, run: false }));
@@ -91,7 +91,7 @@ impl AiCommander {
 
     pub(super) fn line_layer(&mut self, b: &Battle, view: &SideView, out: &mut Vec<(UnitId, Command)>) {
         self.update_roles(b);
-        let p = self.cfg.params.clone();
+        let p = self.p.clone();
         let line = self.own(b, Role::Line);
         if line.is_empty() {
             return;

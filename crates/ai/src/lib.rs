@@ -8,14 +8,19 @@
 //! The AI reads the battle only through a [`SideView`] filtered by its own
 //! line of sight unless `cheat_vision` is enabled.
 //!
-//! Layout: [`config`] (difficulty), [`params`] (tunable numbers), [`plan`] (plans and roles), [`view`]
-//! (fog-filtered perception), `commander` (the decision layers), and
+//! Layout: [`config`] (difficulty), [`params`] (tunable numbers),
+//! [`personality`] (what a general values), [`plan`] (plans and roles), [`view`]
+//! (fog-filtered perception), [`influence`] and [`composition`] (what the
+//! general makes of it), `commander` (the decision layers), and
 //! `army` (army composition under a point budget).
 
 mod army;
 mod commander;
+pub mod composition;
 pub mod config;
+pub mod influence;
 pub mod params;
+pub mod personality;
 pub mod plan;
 #[cfg(test)]
 mod test_util;
@@ -23,7 +28,9 @@ pub mod view;
 
 pub use army::{army_cost, compose_army, ArmyStyle};
 pub use commander::AiCommander;
+pub use composition::ArmyKind;
 pub use config::{AiConfig, Difficulty};
 pub use params::{AiParams, ParamSpec};
+pub use personality::Personality;
 pub use plan::{Plan, Role};
 pub use view::{Known, SideView};

@@ -1,12 +1,12 @@
 //! Main menu: custom battles, historical scenarios, tutorial and replays;
 //! plus the results screen.
 use crate::uitarget::{track, UiExt};
-use ai::{army_cost, compose_army, ArmyStyle, Difficulty};
+use ai::{army_cost, compose_army, ArmyStyle, Difficulty, Personality};
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
 use game_core::session::*;
 use game_core::state::*;
-use game_session::{save_replay, start_battle, start_replay, StartArgs};
+use game_session::{save_replay, scenario_generals, start_battle, start_replay, StartArgs};
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use sim_core::*;
@@ -30,6 +30,8 @@ pub struct MenuState {
     difficulty: Difficulty,
     budget: u32,
     ai_style: ArmyStyle,
+    /// None for whoever the seed brings.
+    general: Option<Personality>,
     units: Vec<String>,
     view: ViewMode,
     seed: u64,
@@ -51,6 +53,7 @@ impl Default for MenuState {
             difficulty: Difficulty::Normal,
             budget: 8000,
             ai_style: ArmyStyle::Balanced,
+            general: None,
             units: vec![
                 "yari_ashigaru",
                 "yari_ashigaru",
@@ -167,6 +170,7 @@ fn menu_ui(
                                         },
                                         title: sc.name.clone(),
                                         difficulty: m.difficulty,
+                                        generals: scenario_generals(sc),
                                         tutorial: sc.tutorial,
                                         fog: true,
                                         spectate: false,
@@ -283,6 +287,14 @@ fn custom_tab(ui: &mut egui::Ui, m: &mut MenuState, content: &Content, start: &m
             }
         });
         track(&combo.response, "Enemy army style");
+        let named = m.general.map_or("Random", Personality::label);
+        let combo = egui::ComboBox::from_label("Enemy general").selected_text(named).show_ui(ui, |ui| {
+            ui.tselectable_value(&mut m.general, None, "Random").on_hover_text("Decided by the seed.");
+            for p in Personality::ALL {
+                ui.tselectable_value(&mut m.general, Some(p), p.label()).on_hover_text(p.description());
+            }
+        });
+        track(&combo.response, "Enemy general");
         ui.tcheckbox(&mut m.fog, "Fog of war (line of sight)");
         ui.tcheckbox(&mut m.spectate, "Spectate (AI commands both armies)");
         ui.horizontal(|ui| {
@@ -397,6 +409,7 @@ fn custom_tab(ui: &mut egui::Ui, m: &mut MenuState, content: &Content, start: &m
                 },
                 title: content.maps[m.map].1.name.clone(),
                 difficulty: m.difficulty,
+                generals: [None, m.general],
                 tutorial: false,
                 fog: m.fog,
                 spectate: m.spectate,

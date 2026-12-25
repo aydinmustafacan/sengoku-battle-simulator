@@ -47,6 +47,46 @@ macro_rules! params {
 }
 
 params! {
+    /// How much the numbers below change with the kinds of the two armies.
+    adapt = 1.0, 0.0, 2.0;
+    /// How far cavalry goes out of its way to avoid enemy support: metres for
+    /// a target as strongly supported as we are.
+    cav_wary = 80.0, 0.0, 300.0;
+    /// The same for archers choosing a place in the line.
+    missile_wary = 0.5, 0.0, 1.0;
+
+    // --- weights of the general's plans (utility.rs)
+    /// Extra score of the plan in progress, doubled for the first `commit_s`.
+    commitment = 0.15, 0.0, 0.5;
+    commit_s = 30.0, 5.0, 90.0;
+    /// Easy misjudges each plan by up to this much.
+    easy_noise = 0.25, 0.0, 0.6;
+    /// How long a waiting army takes to lose all patience.
+    patience_s = 240.0, 60.0, 600.0;
+    /// Advance: always, for each unit of ln(us / them), for having waited, and
+    /// against it for being tired.
+    advance = 0.7, 0.2, 1.5;
+    advance_power = 0.5, 0.0, 2.0;
+    advance_waited = 0.4, 0.0, 1.5;
+    advance_tired = 0.0, 0.0, 1.0;
+    /// Added to an advance if their horse is all on one wing.
+    refuse = 0.35, -0.3, 1.0;
+    /// Wait, on high ground or behind our arrows.
+    wait_power = 1.0, 0.0, 2.0;
+    wait_waited = 0.8, 0.0, 2.0;
+    wait_tired = 0.0, 0.0, 1.0;
+    high_ground = 0.3, 0.0, 1.0;
+    high_shoots = 1.8, 0.0, 3.0;
+    shoot = 0.2, -0.5, 1.0;
+    shoot_shoots = 1.0, 0.0, 3.0;
+    shoot_edge = 1.5, 0.0, 3.0;
+    shoot_spent = 0.9, 0.0, 2.0;
+    /// A defender stays put, unless the fight is won or the arrows are too many.
+    defend = 1.0, 0.5, 1.5;
+    leave_power = 2.0, 0.0, 3.0;
+    leave_clock = 0.0, 0.0, 1.0;
+    leave_suffering = 1.4, 0.0, 2.0;
+
     // --- the time limit (objective.rs)
     /// With less time than this left, an attacker stops waiting for anything.
     hurry_s = 480.0, 240.0, 720.0;

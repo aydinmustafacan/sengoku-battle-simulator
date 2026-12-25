@@ -19,6 +19,23 @@ pub enum Plan {
 }
 
 impl Plan {
+    pub(crate) const KINDS: usize = 5;
+
+    pub(crate) fn index(&self) -> usize {
+        match self {
+            Plan::HoldHighGround { .. } => 0,
+            Plan::HoldPosition { .. } => 1,
+            Plan::AdvanceInLine => 2,
+            Plan::MissileDefence { .. } => 3,
+            Plan::RefuseFlank { .. } => 4,
+        }
+    }
+
+    /// The same plan, perhaps for another place or wing.
+    pub(crate) fn same_kind(&self, other: &Plan) -> bool {
+        self.index() == other.index()
+    }
+
     pub fn label(&self) -> &'static str {
         match self {
             Plan::HoldHighGround { .. } => "Hold the high ground",

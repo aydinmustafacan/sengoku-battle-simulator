@@ -9,6 +9,7 @@
 //!
 //! An AI is `easy|normal|hard` (the current `ai` crate), `v2:easy|...` or
 //! `base:easy|...` (the frozen `ai_baseline_v2` and `ai_baseline` crates).
+//! `hard/cunning` is Hard with that personality.
 //! `--params FILE` gives A other numbers (see `ai::AiParams`).
 use rayon::prelude::*;
 use sim_core::*;
@@ -27,6 +28,8 @@ pub enum Version {
 pub struct Spec {
     pub version: Version,
     pub level: u8, // 0 easy, 1 normal, 2 hard
+    /// Whose character the current AI has.
+    pub personality: ai::Personality,
     /// Numbers for the current AI instead of its own.
     pub params: Option<ai::AiParams>,
 }
@@ -38,12 +41,17 @@ impl Spec {
             Some(("v2", r)) => (Version::V2, r),
             _ => (Version::Current, s),
         };
+        let (lvl, name) = lvl.split_once('/').unwrap_or((lvl, "balanced"));
+        let personality = ai::Personality::parse(name).unwrap_or_else(|| {
+            eprintln!("no personality '{name}'");
+            std::process::exit(2);
+        });
         let level = match lvl {
             "easy" => 0,
             "hard" => 2,
             _ => 1,
         };
-        Spec { version, level, params: None }
+        Spec { version, level, personality, params: None }
     }
     pub fn label(&self) -> String {
         let version = match self.version {
@@ -52,13 +60,17 @@ impl Spec {
             Version::V2 => "v2:",
         };
         let own = if self.params.is_some() { "*" } else { "" };
-        format!("{version}{}{own}", ["easy", "normal", "hard"][self.level as usize])
+        let who = match self.personality {
+            ai::Personality::Balanced => String::new(),
+            p => format!("/{}", p.label().to_lowercase()),
+        };
+        format!("{version}{}{who}{own}", ["easy", "normal", "hard"][self.level as usize])
     }
 }
 
 /// Any of the AIs behind one interface.
 pub enum Commander {
-    New(ai::AiCommander),
+    New(Box<ai::AiCommander>),
     Base(ai_baseline::AiCommander),
     V2(ai_baseline_v2::AiCommander),
 }
@@ -80,11 +92,11 @@ impl Commander {
         match spec.version {
             Version::Current => {
                 let d = [ai::Difficulty::Easy, ai::Difficulty::Normal, ai::Difficulty::Hard][level];
-                let mut cfg = ai::AiConfig::new(d);
+                let mut cfg = ai::AiConfig { personality: spec.personality, ..ai::AiConfig::new(d) };
                 if let Some(p) = &spec.params {
                     cfg.params = p.clone();
                 }
-                Commander::New(ai::AiCommander::new(side, cfg, seed))
+                Commander::New(Box::new(ai::AiCommander::new(side, cfg, seed)))
             }
             Version::Base => {
                 use ai_baseline::*;

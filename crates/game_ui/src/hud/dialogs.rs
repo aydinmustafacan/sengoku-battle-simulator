@@ -1,6 +1,7 @@
 //! Windows opened on demand: AI debug, retreat confirmation, pause menu.
 use super::HudState;
 use crate::uitarget::UiExt;
+use ai::AiCommander;
 use bevy_egui::egui;
 use game_core::session::{BattleSession, SimClock};
 use game_session::Commanders;
@@ -9,7 +10,16 @@ pub(super) fn ai_debug(ctx: &egui::Context, session: &mut BattleSession, command
     egui::Window::new("AI commander (`)").anchor(egui::Align2::RIGHT_TOP, [-8.0, 40.0]).show(ctx, |ui| {
         match commanders {
             Commanders::Live { enemy, .. } => {
-                ui.label(format!("Difficulty: {}  Plan: {}", enemy.cfg.difficulty.label(), enemy.plan.label()));
+                ui.label(format!("{} {} general", enemy.cfg.difficulty.label(), enemy.cfg.personality.label()));
+                ui.label(format!("Plan: {}", enemy.plan.label()));
+                let mut scores = enemy.scores.clone();
+                scores.sort_by(|a, b| b.1.total_cmp(&a.1));
+                for (plan, score) in scores {
+                    ui.label(egui::RichText::new(format!("{score:>6.2}  {}", plan.label())).small().monospace());
+                }
+                ui.label(format!("Armies: theirs {}, yours {}", enemy.kinds.0.label(), enemy.kinds.1.label()));
+                influence_map(ui, enemy);
+                ui.separator();
                 for t in enemy.thoughts.iter().rev() {
                     ui.label(egui::RichText::new(t).small().monospace());
                 }
@@ -20,6 +30,27 @@ pub(super) fn ai_debug(ctx: &egui::Context, session: &mut BattleSession, command
         }
         ui.tcheckbox(&mut session.fog_of_war, "Fog of war for you");
     });
+}
+
+/// Who holds the field, as the AI sees it: its side blue, the enemy's red.
+fn influence_map(ui: &mut egui::Ui, ai: &AiCommander) {
+    let Some(size) = ai.influence.size() else { return };
+    let scale = 220.0 / size.x;
+    let (area, _) = ui.allocate_exact_size(egui::vec2(220.0, size.y * scale), egui::Sense::hover());
+    let paint = ui.painter_at(area);
+    paint.rect_filled(area, 0.0, egui::Color32::from_gray(30));
+    let cell = egui::Vec2::splat(ai.influence.cell() * scale);
+    for (p, control) in ai.influence.cells().filter(|c| c.1.abs() > 0.02) {
+        let strength = (control.abs() * 200.0) as u8;
+        let colour = if control > 0.0 {
+            egui::Color32::from_rgba_unmultiplied(80, 130, 255, strength)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(255, 80, 60, strength)
+        };
+        // North is up, as on the battle map.
+        let at = area.left_bottom() + egui::vec2(p.x, -p.y) * scale;
+        paint.rect_filled(egui::Rect::from_center_size(at, cell), 0.0, colour);
+    }
 }
 
 pub(super) fn confirm_retreat(ctx: &egui::Context, session: &mut BattleSession, hs: &mut HudState) {

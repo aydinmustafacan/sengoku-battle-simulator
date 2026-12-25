@@ -33,10 +33,7 @@ impl AiCommander {
             n => Self::search_place(b, side, n - 1, attacks),
         };
         let tried = match self.searching {
-            None if settled
-                && b.tick > self.last_contact + LOST_AFTER
-                && anchor.distance(expected) < self.cfg.params.stand_off + ARRIVED =>
-            {
+            None if settled && b.tick > self.last_contact + LOST_AFTER && anchor.distance(expected) < self.p.stand_off + ARRIVED => {
                 self.note(format!("[{:.0}s] Nobody here: search for them", b.time_s()));
                 0
             }

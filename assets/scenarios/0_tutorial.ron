@@ -7,6 +7,7 @@
     tutorial: true,
     time_limit_s: 0.0,
     attacker: 0,
+    generals: ("Balanced", "Balanced"),
     armies: (
         (name: "Your army", color: (0.75, 0.12, 0.1), units: ["yari_ashigaru", "yari_ashigaru", "yari_ashigaru", "yumi_ashigaru", "yari_cavalry"]),
         (name: "Bandit lord", color: (0.35, 0.35, 0.4), units: ["yari_ashigaru", "yari_ashigaru", "yumi_ashigaru"]),

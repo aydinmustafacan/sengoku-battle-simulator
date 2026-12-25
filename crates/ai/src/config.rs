@@ -1,5 +1,6 @@
 //! Difficulty levels and AI configuration.
 use crate::params::AiParams;
+use crate::personality::Personality;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Difficulty {
@@ -32,19 +33,21 @@ pub struct AiConfig {
     /// See through fog of war.
     pub cheat_vision: bool,
     pub params: AiParams,
+    pub personality: Personality,
 }
 
 impl AiConfig {
     /// A fair opponent: it sees only what its units see.
     pub fn new(difficulty: Difficulty) -> Self {
-        AiConfig { difficulty, cheat_vision: false, params: AiParams::default() }
+        AiConfig { difficulty, cheat_vision: false, params: AiParams::default(), personality: Personality::Balanced }
     }
 }
 
 /// Developer switch for measuring what each behaviour is worth: the
 /// `AI_ABLATE` environment variable lists behaviours to turn off, e.g.
 /// `AI_ABLATE=missile_defence,reserve` (see `headless duel`). Names:
-/// rest, no_chase, missile_defence, refuse_flank, reserve, forest, receive, roles.
+/// rest, no_chase, missile_defence, refuse_flank, reserve, forest, receive, roles,
+/// influence, composition.
 pub(crate) fn ablated(name: &str) -> bool {
     use std::sync::OnceLock;
     static OFF: OnceLock<Vec<String>> = OnceLock::new();

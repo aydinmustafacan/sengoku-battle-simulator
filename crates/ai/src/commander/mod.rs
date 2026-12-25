@@ -2,6 +2,7 @@
 //! shared by the decision layers. Each layer lives in its own submodule:
 //!
 //! - [`general`]: strategic plan (hold ground, advance, missile defence, refuse a flank)
+//! - [`utility`]: how plans are scored against each other
 //! - [`line`]: the main battle line and its formation
 //! - [`objective`]: what the battle's time limit asks of the attacker and the defender
 //! - [`search`]: where to look when the enemy isn't where we expected
@@ -16,12 +17,16 @@ mod reserve;
 mod search;
 #[cfg(test)]
 mod tests;
+mod utility;
 
+use crate::composition::{adapt, ArmyKind};
 use crate::config::{ablated, AiConfig, Difficulty};
+use crate::influence::Influence;
+use crate::params::AiParams;
 use crate::plan::{Plan, Role};
 use crate::view::SideView;
 use cavalry::CavState;
-use rand::SeedableRng;
+use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use sim_core::math::safe_norm;
 use sim_core::*;
@@ -41,8 +46,21 @@ pub struct AiCommander {
     line_facing: Vec2,
     engaged: bool,
     first_contact: Option<u64>,
-    /// The first-sight re-plan has been made.
-    sighted: bool,
+    /// `cfg.params`, adapted to who fights whom.
+    p: AiParams,
+    /// What kind of army we have, and they as far as we have seen.
+    pub kinds: (ArmyKind, ArmyKind),
+    pub influence: Influence,
+    /// When each enemy was last in sight.
+    seen_at: BTreeMap<UnitId, u64>,
+    /// The plans that were possible at the last decision, with their scores.
+    pub scores: Vec<(Plan, f32)>,
+    /// Waited for an enemy who didn't come.
+    lost_patience: bool,
+    /// How wrong this general is about each plan (Easy).
+    misjudges: [f32; Plan::KINDS],
+    /// Where high ground was last looked for, and what was found.
+    hill: Option<(Vec2, Option<Vec2>)>,
     /// (tick, distance) to the nearest enemy, sampled every 5 s, to see them coming.
     last_enemy_dist: Option<(u64, f32)>,
     enemy_closing: bool,
@@ -66,9 +84,17 @@ pub struct AiCommander {
 }
 
 impl AiCommander {
-    pub fn new(side: u8, cfg: AiConfig, seed: u64) -> Self {
+    pub fn new(side: u8, mut cfg: AiConfig, seed: u64) -> Self {
+        cfg.params = cfg.personality.apply(&cfg.params);
+        let mut rng = ChaCha8Rng::seed_from_u64(seed ^ 0xA1A1);
+        let wrong = if cfg.difficulty == Difficulty::Easy { cfg.params.easy_noise } else { 0.0 };
+        let misjudges = std::array::from_fn(|_| if wrong > 0.0 { rng.random_range(-wrong..wrong) } else { 0.0 });
         AiCommander {
             side,
+            p: cfg.params.clone(),
+            kinds: Default::default(),
+            influence: Influence::default(),
+            seen_at: BTreeMap::new(),
             cfg,
             plan: Plan::AdvanceInLine,
             roles: BTreeMap::new(),
@@ -81,7 +107,10 @@ impl AiCommander {
             line_facing: if side == 0 { Vec2::Y } else { -Vec2::Y },
             engaged: false,
             first_contact: None,
-            sighted: false,
+            scores: Vec::new(),
+            lost_patience: false,
+            misjudges,
+            hill: None,
             last_enemy_dist: None,
             enemy_closing: false,
             receiving: false,
@@ -91,7 +120,7 @@ impl AiCommander {
             shot_at_since: None,
             searching: None,
             last_contact: 0,
-            rng: ChaCha8Rng::seed_from_u64(seed ^ 0xA1A1),
+            rng,
             thoughts: Vec::new(),
         }
     }
@@ -113,8 +142,8 @@ impl AiCommander {
         }
         match self.cfg.difficulty {
             Difficulty::Easy => None,
-            Difficulty::Normal => Some(self.cfg.params.rest_normal),
-            Difficulty::Hard => Some(self.cfg.params.rest_hard),
+            Difficulty::Normal => Some(self.p.rest_normal),
+            Difficulty::Hard => Some(self.p.rest_hard),
         }
     }
 
@@ -132,9 +161,15 @@ impl AiCommander {
             return;
         }
         if let Some(hill) = self.find_high_ground(b, (zmin + zmax) * 0.5, 260.0) {
-            let defends = self.defends(b) && self.cfg.difficulty != Difficulty::Easy;
-            if b.in_deploy_zone(self.side, hill) && (defends || self.prefers_defence(b, None)) {
-                self.plan = if self.defends(b) { Plan::HoldPosition { pos: hill } } else { Plan::HoldHighGround { pos: hill } };
+            let plan = if self.defends(b) {
+                (self.cfg.difficulty != Difficulty::Easy).then_some(Plan::HoldPosition { pos: hill })
+            } else {
+                let situation = self.situation(b, None);
+                let plans = self.score_plans(b, None, &situation, Some(hill));
+                utility::best(&plans).filter(|p| p.holds().is_some())
+            };
+            if let Some(plan) = plan.filter(|_| b.in_deploy_zone(self.side, hill)) {
+                self.plan = plan;
                 self.line_anchor = Some(hill);
                 self.line_facing = safe_norm(enemy_c - hill, self.line_facing);
                 for (id, cmd) in self.formation_orders(b, hill, self.line_facing) {
@@ -205,6 +240,7 @@ impl AiCommander {
 
         if b.tick >= self.next_general {
             self.next_general = b.tick + self.cfg.difficulty.think_interval() * 3;
+            self.look(b, &view);
             self.general_layer(b, &view);
         }
         self.line_layer(b, &view, &mut out);
@@ -236,6 +272,28 @@ impl AiCommander {
             }
         }
         cmds
+    }
+
+    /// Take stock of the field before deciding anything.
+    fn look(&mut self, b: &Battle, view: &SideView) {
+        for e in view.enemies.iter().filter(|e| e.visible) {
+            self.seen_at.insert(e.id, b.tick);
+        }
+        if self.cfg.difficulty == Difficulty::Easy {
+            return;
+        }
+        if !ablated("influence") {
+            let age = |id| b.tick.saturating_sub(self.seen_at.get(&id).copied().unwrap_or(0)) as f32 / TICK_HZ as f32;
+            self.influence = Influence::new(b, view, age);
+        }
+        if !ablated("composition") {
+            let kinds = (ArmyKind::ours(b, self.side), ArmyKind::theirs(view));
+            if kinds != self.kinds {
+                self.kinds = kinds;
+                self.p = adapt(&self.cfg.params, kinds.0, kinds.1);
+                self.note(format!("[{:.0}s] We are a {} army, they {}", b.time_s(), kinds.0.label(), kinds.1.label()));
+            }
+        }
     }
 
     fn own_centre(&self, b: &Battle) -> Vec2 {

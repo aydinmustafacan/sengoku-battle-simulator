@@ -9,6 +9,11 @@
         Require(Phase(Battle)),
         Expect(Morale(OwnNamed("Yari Ashigaru I"), Steady)),
 
+        // Or the archers win the battle before the end of this script.
+        Click(Left, At(OwnNamed("Yumi Ashigaru I"))),
+        Key("F"),
+        Expect(FireAtWill(OwnNamed("Yumi Ashigaru I"), false)),
+
         Log("--- alone against everyone"),
         SetSpeed(20),
         WaitUntil(Exists(SeenEnemy), 60),

@@ -24,6 +24,20 @@ impl AiCommander {
                 .nearest_active(u.centroid, |e| !e.class.is_missile() || e.class == UnitClass::MissileCavalry)
                 .map(|e| (e.pos.distance(u.centroid) - e.radius, e.id));
             let slot_x = if n == 1 { 0.0 } else { -hw * 0.8 + 1.6 * hw * i as f32 / (n - 1) as f32 };
+            // Archers beside each other share the danger: lean toward the side
+            // of the slot where fewer can shoot back.
+            let slot_x = [0.0, -30.0, 30.0]
+                .into_iter()
+                .map(|dx| {
+                    let there = anchor + right * (slot_x + dx) + facing * 30.0;
+                    (
+                        self.influence.missiles(there) / Self::power(b, u).max(1.0) * self.p.missile_wary
+                            + if dx == 0.0 { 0.0 } else { 0.3 },
+                        slot_x + dx,
+                    )
+                })
+                .min_by(|a, c| a.0.total_cmp(&c.0))
+                .map_or(slot_x, |best| best.1);
             // An attacker's missiles follow the line: ahead of it they would draw
             // all the arrows, and panic the others when they run.
             let follow = self.attacks(b);
@@ -41,7 +55,7 @@ impl AiCommander {
                 continue;
             }
             match threat {
-                Some((d, _)) if d < self.cfg.params.missile_fall_back && self.cfg.difficulty != Difficulty::Easy => {
+                Some((d, _)) if d < self.p.missile_fall_back && self.cfg.difficulty != Difficulty::Easy => {
                     // Fall back behind the line.
                     out.push((
                         u.id,
@@ -50,8 +64,10 @@ impl AiCommander {
                 }
                 _ => {
                     // An assault needs its arrows: go close enough to shoot.
-                    if self.engaged && self.attacks(b) {
-                        if let Some(t) = view.nearest_active(u.centroid, |e| e.visible && !e.class.is_cavalry()) {
+                    if self.engaged && self.plan.holds().is_none() {
+                        let range = def.missile.as_ref().map_or(0.0, |m| m.range);
+                        let target = view.nearest_active(u.centroid, |e| e.visible && !e.class.is_cavalry());
+                        if let Some(t) = target.filter(|t| follow || t.pos.distance(u.centroid) > range * 0.95) {
                             out.push((u.id, Command::Attack { unit: u.id, target: t.id, run: false }));
                             continue;
                         }
