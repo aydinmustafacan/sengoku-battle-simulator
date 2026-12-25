@@ -295,3 +295,84 @@ fn an_attacker_finds_a_defender_hidden_by_fog() {
         assert!(b.phase == Phase::Battle, "never found them; searching {:?}, line at {:?}", a.searching, a.line_anchor);
     }
 }
+
+const HAMMER: &[&str] =
+    &["yari_ashigaru", "yari_ashigaru", "yari_ashigaru", "yari_ashigaru", "yari_ashigaru", "yari_cavalry", "yari_cavalry", "yari_cavalry"];
+
+/// Side 0's AI plays until `until`, with every enemy in place without orders.
+fn play_until(b: &mut Battle, a: &mut AiCommander, mut until: impl FnMut(&Battle, &AiCommander) -> bool) {
+    while !until(b, a) {
+        step(b, a);
+        assert!(b.phase == Phase::Battle, "never happened; {:?} {:?}", a.outcomes, a.thoughts);
+    }
+}
+
+#[test]
+fn cavalry_waits_for_the_line_and_then_strikes_together() {
+    let (mut b, mut a) = alone(flat_map(), HAMMER, Some(0));
+    let horse: Vec<usize> = b.units.iter().filter(|u| a.role_of(u.id) == Some(Role::Cavalry)).map(|u| u.id as usize).collect();
+    assert_eq!(horse.len(), 3);
+    play_until(&mut b, &mut a, |_, a| a.manoeuvre.as_ref().is_some_and(|m| m.goal == Goal::HammerAndAnvil));
+    play_until(&mut b, &mut a, |b, a| {
+        let striking = a.manoeuvre.as_ref().is_some_and(|m| m.step() == crate::htn::Step::Strike);
+        assert!(striking || horse.iter().all(|&i| !b.units[i].in_melee), "went in before the line");
+        striking
+    });
+    assert!(b.units.iter().any(|u| u.side == 0 && u.in_melee && a.role_of(u.id) == Some(Role::Line)), "the line has them pinned");
+    // All at the same enemy, at the gallop.
+    play_until(&mut b, &mut a, |b, _| horse.iter().all(|&i| matches!(b.units[i].order, Order::Attack { .. })));
+    let targets: Vec<Order> = horse.iter().map(|&i| b.units[i].order.clone()).collect();
+    assert!(targets.iter().all(|o| *o == targets[0]), "{targets:?}");
+}
+
+#[test]
+fn units_go_back_to_their_role_when_a_manoeuvre_fails() {
+    let (mut b, mut a) = alone(flat_map(), HAMMER, Some(0));
+    play_until(&mut b, &mut a, |_, a| a.manoeuvre.is_some());
+    let had: Vec<UnitId> = b.units.iter().filter(|u| a.claimed(u.id)).map(|u| u.id).collect();
+    let role = a.role_of(had[0]).unwrap();
+    assert!(a.own(&b, role).iter().all(|u| !had.contains(&u.id)), "no unit takes orders from two sides");
+    // Their way takes them for ever.
+    a.p.place_s = -1000.0;
+    play_until(&mut b, &mut a, |_, a| a.manoeuvre.is_none());
+    assert_eq!(a.outcomes.len(), 1);
+    assert!(had.iter().all(|&id| a.own(&b, role).iter().any(|u| u.id == id)));
+}
+
+#[test]
+fn nobody_gets_two_orders_at_once() {
+    let mut b = started(battle(flat_map(), MIXED, MIXED, 5));
+    let mut ais = [ai(0, Difficulty::Hard), ai(1, Difficulty::Hard)];
+    for _ in 0..6000 {
+        for a in ais.iter_mut() {
+            let cmds = a.think(&b);
+            let mut moved: Vec<UnitId> = cmds
+                .iter()
+                .filter(|c| matches!(c, Command::Move { .. } | Command::Attack { .. }))
+                .filter_map(|c| c.unit())
+                .filter(|&u| a.claimed(u))
+                .collect();
+            let n = moved.len();
+            moved.sort();
+            moved.dedup();
+            assert_eq!(moved.len(), n, "{cmds:?}");
+            for c in cmds {
+                let _ = b.issue(a.side, c);
+            }
+        }
+        b.step();
+        if b.phase != Phase::Battle {
+            break;
+        }
+    }
+}
+
+#[test]
+fn easy_doesnt_try_manoeuvres() {
+    let (b, mut a) = alone(flat_map(), HAMMER, Some(0));
+    a.cfg.difficulty = Difficulty::Easy;
+    a.line_anchor = Some(Vec2::new(600.0, 500.0));
+    let view = SideView::new(&b, 0, true);
+    a.consider_manoeuvre(&b, &view);
+    assert!(a.manoeuvre.is_none());
+}

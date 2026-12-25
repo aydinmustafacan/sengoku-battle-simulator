@@ -55,6 +55,20 @@ params! {
     /// The same for archers choosing a place in the line.
     missile_wary = 0.5, 0.0, 1.0;
 
+    // --- manoeuvres (manoeuvre.rs): one is tried if it scores above 0.5
+    hammer = 0.5, -0.5, 1.0;
+    lure = 0.45, -0.5, 1.0;
+    counter = 0.3, -0.5, 1.0;
+    breakthrough = 0.45, -0.5, 1.0;
+    /// How much longer than the walk units may take to get into place, and how
+    /// long they wait there.
+    place_s = 45.0, 10.0, 150.0;
+    await_s = 300.0, 60.0, 500.0;
+    /// How close the bait rides up to them.
+    bait_at = 90.0, 40.0, 140.0;
+    /// How close their horse must come before we strike it.
+    counter_at = 90.0, 50.0, 160.0;
+
     // --- weights of the general's plans (utility.rs)
     /// Extra score of the plan in progress, doubled for the first `commit_s`.
     commitment = 0.15, 0.0, 0.5;

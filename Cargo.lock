@@ -2869,6 +2869,7 @@ dependencies = [
  "rand_chacha",
  "rayon",
  "ron",
+ "serde",
  "sim_core",
 ]
 

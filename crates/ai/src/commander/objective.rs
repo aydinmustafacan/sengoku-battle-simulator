@@ -43,6 +43,9 @@ impl AiCommander {
         let line = self.own(b, Role::Line);
         let fatigue = line.iter().map(|u| u.fatigue).sum::<f32>() / line.len().max(1) as f32;
         let gathered = line.iter().all(|u| !u.marching);
+        if self.hammer_on_its_way() && !self.in_a_hurry(b) {
+            return false; // it won't be long: the manoeuvre has a time limit
+        }
         gathered && fatigue < self.p.rested || b.tick > since + ticks(self.p.rest_at_most_s) || self.in_a_hurry(b)
     }
 

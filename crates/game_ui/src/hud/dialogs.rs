@@ -12,6 +12,9 @@ pub(super) fn ai_debug(ctx: &egui::Context, session: &mut BattleSession, command
             Commanders::Live { enemy, .. } => {
                 ui.label(format!("{} {} general", enemy.cfg.difficulty.label(), enemy.cfg.personality.label()));
                 ui.label(format!("Plan: {}", enemy.plan.label()));
+                if let Some(m) = &enemy.manoeuvre {
+                    ui.label(format!("Manoeuvre: {}", m.label()));
+                }
                 let mut scores = enemy.scores.clone();
                 scores.sort_by(|a, b| b.1.total_cmp(&a.1));
                 for (plan, score) in scores {

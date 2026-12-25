@@ -3,6 +3,7 @@
 //!
 //! - [`general`]: strategic plan (hold ground, advance, missile defence, refuse a flank)
 //! - [`utility`]: how plans are scored against each other
+//! - [`manoeuvre`]: several units acting together in stages, such as hammer and anvil
 //! - [`line`]: the main battle line and its formation
 //! - [`objective`]: what the battle's time limit asks of the attacker and the defender
 //! - [`search`]: where to look when the enemy isn't where we expected
@@ -11,6 +12,7 @@ mod cavalry;
 mod general;
 mod general_unit;
 mod line;
+mod manoeuvre;
 mod missile;
 mod objective;
 mod reserve;
@@ -19,8 +21,11 @@ mod search;
 mod tests;
 mod utility;
 
+pub use manoeuvre::Manoeuvre;
+
 use crate::composition::{adapt, ArmyKind};
 use crate::config::{ablated, AiConfig, Difficulty};
+use crate::htn::Goal;
 use crate::influence::Influence;
 use crate::params::AiParams;
 use crate::plan::{Plan, Role};
@@ -55,6 +60,11 @@ pub struct AiCommander {
     seen_at: BTreeMap<UnitId, u64>,
     /// The plans that were possible at the last decision, with their scores.
     pub scores: Vec<(Plan, f32)>,
+    /// The manoeuvre in progress.
+    pub manoeuvre: Option<Manoeuvre>,
+    next_manoeuvre: u64,
+    /// How earlier manoeuvres ended.
+    pub outcomes: Vec<(Goal, &'static str)>,
     /// Waited for an enemy who didn't come.
     lost_patience: bool,
     /// How wrong this general is about each plan (Easy).
@@ -108,6 +118,9 @@ impl AiCommander {
             engaged: false,
             first_contact: None,
             scores: Vec::new(),
+            manoeuvre: None,
+            next_manoeuvre: 0,
+            outcomes: Vec::new(),
             lost_patience: false,
             misjudges,
             hill: None,
@@ -218,8 +231,13 @@ impl AiCommander {
         }
     }
 
+    /// Our units in a role, but for those in a manoeuvre.
     fn own<'a>(&self, b: &'a Battle, role: Role) -> Vec<&'a Unit> {
-        b.units.iter().filter(|u| u.side == self.side && u.is_active() && self.roles.get(&u.id) == Some(&role)).collect()
+        b.units
+            .iter()
+            .filter(|u| u.side == self.side && u.is_active() && self.roles.get(&u.id) == Some(&role))
+            .filter(|u| !self.claimed(u.id))
+            .collect()
     }
 
     fn power(b: &Battle, u: &Unit) -> f32 {
@@ -242,7 +260,9 @@ impl AiCommander {
             self.next_general = b.tick + self.cfg.difficulty.think_interval() * 3;
             self.look(b, &view);
             self.general_layer(b, &view);
+            self.consider_manoeuvre(b, &view);
         }
+        self.manoeuvre_layer(b, &view, &mut out);
         self.line_layer(b, &view, &mut out);
         self.missile_layer(b, &view, &mut out);
         self.reserve_layer(b, &view, &mut out);

@@ -18,6 +18,7 @@ mod army;
 mod commander;
 pub mod composition;
 pub mod config;
+pub mod htn;
 pub mod influence;
 pub mod params;
 pub mod personality;
@@ -27,7 +28,7 @@ mod test_util;
 pub mod view;
 
 pub use army::{army_cost, compose_army, ArmyStyle};
-pub use commander::AiCommander;
+pub use commander::{AiCommander, Manoeuvre};
 pub use composition::ArmyKind;
 pub use config::{AiConfig, Difficulty};
 pub use params::{AiParams, ParamSpec};

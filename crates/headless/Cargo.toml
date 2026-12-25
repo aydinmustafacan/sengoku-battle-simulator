@@ -11,5 +11,6 @@ ai_baseline.workspace = true
 ai_baseline_v2.workspace = true
 rayon.workspace = true
 ron.workspace = true
+serde.workspace = true
 rand.workspace = true
 rand_chacha.workspace = true

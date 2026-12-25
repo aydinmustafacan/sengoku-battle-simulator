@@ -77,6 +77,8 @@ impl Personality {
                 change("defended", |v| v * 1.2);
                 change("leave_power", |v| v * 1.25);
                 change("cav_wary", |v| v * 0.4);
+                change("breakthrough", |v| v + 0.25);
+                change("lure", |v| v - 0.4);
             }
             Personality::Defensive => {
                 change("high_ground", |v| v + 0.3);
@@ -86,16 +88,21 @@ impl Personality {
                 change("defended", |v| v * 0.85);
                 change("leave_power", |v| v * 0.8);
                 change("missile_wary", |v| v * 1.3);
+                change("breakthrough", |v| v - 0.3);
             }
             Personality::Cunning => {
                 change("refuse", |v| v + 0.3);
                 change("cav_rear", |v| v * 1.3);
+                change("hammer", |v| v + 0.25);
+                change("lure", |v| v + 0.4);
                 change("cav_wary", |v| v * 1.6);
                 change("cav_missile", |v| v * 1.2);
                 change("cav_withdraw_s", |v| v * 1.3);
             }
             Personality::Cautious => {
                 change("rested", |v| v * 0.8);
+                change("counter", |v| v + 0.3);
+                change("breakthrough", |v| v - 0.3);
                 change("rest_at_most_s", |v| v * 1.4);
                 change("reserve_fatigue", |v| v * 0.8);
                 change("leave_power", |v| v * 0.85);
@@ -109,6 +116,7 @@ impl Personality {
                 change("cav_wary", |v| v * 2.0);
                 change("reserve_reach", |v| v * 1.3);
                 change("commitment", |v| v * 0.7);
+                change("breakthrough", |v| v + 0.3);
             }
         }
         p

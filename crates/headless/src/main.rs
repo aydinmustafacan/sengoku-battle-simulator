@@ -4,8 +4,11 @@
 //!   headless bench [--budget B]
 //!   headless replay-check [--seed S]
 //!   headless duel --a hard --b base:hard [--seeds N] [--map STEM] [--budget B] [--seed S]
+//!   headless tune --out DIR [--generations N] [--battles N] [--only a,b]
 //!   headless scenarios [--battles N] [--a ...] [--b ...]
+mod cma;
 mod duel;
+mod tune;
 
 use ai::{compose_army, AiCommander, AiConfig, AiParams, ArmyStyle, Difficulty};
 use rand::SeedableRng;
@@ -197,11 +200,13 @@ fn main() {
             let map = maps.iter().find(|(s, _)| s == "open_plains").map(|m| m.1.clone()).unwrap_or(MapDef::test_field());
             let setup = setup_sized(map, &defs, [budget; 2], 5, [40; 2]);
             let mut b = Battle::new(setup, defs.clone());
-            let mut ais = [AiCommander::new(0, AiConfig::default(), 1), AiCommander::new(1, AiConfig::default(), 2)];
+            let mut ais =
+                [AiCommander::new(0, AiConfig::new(Difficulty::Hard), 1), AiCommander::new(1, AiConfig::new(Difficulty::Hard), 2)];
             b.issue(0, Command::StartBattle).unwrap();
             println!("soldiers: {}  units: {}", b.soldiers.len(), b.units.len());
             let mut worst = 0.0f64;
             let mut total = 0.0f64;
+            let mut thinking = 0.0f64;
             let ticks = 20 * 240;
             let mut done = 0;
             for _ in 0..ticks {
@@ -209,7 +214,10 @@ fn main() {
                     break;
                 }
                 for ai in ais.iter_mut() {
-                    for c in ai.think(&b) {
+                    let t = Instant::now();
+                    let orders = ai.think(&b);
+                    thinking = thinking.max(t.elapsed().as_secs_f64() * 1000.0);
+                    for c in orders {
                         let _ = b.issue(ai.side, c);
                     }
                 }
@@ -226,6 +234,7 @@ fn main() {
                 worst,
                 50.0 / (total / done as f64)
             );
+            println!("one Hard AI thinking: worst {thinking:.2} ms");
         }
         "replay-check" => {
             let seed: u64 = args.num("--seed", 77);
@@ -302,9 +311,12 @@ fn main() {
             a.params = params_file(&args);
             let seeds: u64 = args.num("--seeds", 40);
             let budget: u32 = args.num("--budget", 9000);
-            let seed0: u64 = args.num("--seed", 1);
+            // The maps and seeds that `tune` never uses.
+            let held_out = args.0.iter().any(|a| a == "--held-out");
+            let seed0: u64 = args.num("--seed", 1) + if held_out { tune::HELD_OUT_SEED } else { 0 };
             let map_filter = args.get("--map");
-            let pool: Vec<(String, MapDef)> = maps.iter().filter(|(s, _)| map_filter.is_none_or(|f| f == s)).cloned().collect();
+            let wanted = |s: &str| map_filter.is_none_or(|f| f == s) && (!held_out || tune::HELD_OUT.contains(&s));
+            let pool: Vec<(String, MapDef)> = maps.iter().filter(|(s, _)| wanted(s)).cloned().collect();
             let t0 = Instant::now();
             let s = duel::duel(&pool, &defs, &a, &bspec, seeds, seed0, budget, setup_for);
             println!(
@@ -330,6 +342,10 @@ fn main() {
             for (k, (sum, n)) in &s.by_plan {
                 println!("    {:>5.1}% of {:>3}  {k}", sum / *n as f32 * 100.0, n);
             }
+            for (k, (sum, n)) in &s.by_manoeuvre {
+                let ends: Vec<String> = s.outcomes.iter().filter(|o| &o.0 .0 == k).map(|(o, n)| format!("{} x{n}", o.1)).collect();
+                println!("    {:>5.1}% of {:>3}  {k}: {}", sum / *n as f32 * 100.0, n, ends.join(", "));
+            }
             for (who, spec) in [(0, &a), (1, &bspec)] {
                 println!(
                     "  {:<12} infantry time in forest {:>4.1}% | soldiers lost {:>4.1}% | plans {:?}",
@@ -338,6 +354,19 @@ fn main() {
                     s.loss_rate[who] * 100.0,
                     s.plan_counts[who]
                 );
+            }
+        }
+        "tune" => {
+            let options = tune::Options {
+                out: std::path::Path::new(args.get("--out").unwrap_or("target/tune")),
+                generations: args.num("--generations", 40),
+                battles: args.num("--battles", 24),
+                only: args.get("--only"),
+                budget: args.num("--budget", 9000),
+            };
+            if let Err(e) = tune::tune(&maps, &defs, options, setup_for) {
+                eprintln!("{e}");
+                std::process::exit(1);
             }
         }
         "duel-trace" => {

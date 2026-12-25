@@ -122,6 +122,13 @@ impl Commander {
     pub fn thoughts(&self) -> Vec<String> {
         each!(self, a => a.thoughts.clone())
     }
+    /// The manoeuvres it tried, and how they ended.
+    pub fn manoeuvres(&self) -> Vec<(String, String)> {
+        match self {
+            Commander::New(a) => a.outcomes.iter().map(|(g, why)| (g.label().to_string(), why.to_string())).collect(),
+            _ => Vec::new(),
+        }
+    }
     pub fn plan_label(&self) -> String {
         each!(self, a => a.plan.label().to_string())
     }
@@ -136,6 +143,7 @@ pub struct SideStats {
     /// Share of the side's soldiers lost.
     pub losses: f32,
     pub plans: Vec<String>,
+    pub manoeuvres: Vec<(String, String)>,
 }
 
 pub struct DuelResult {
@@ -221,6 +229,7 @@ pub fn play_traced(setup: BattleSetup, defs: DefLibrary, south: &Spec, north: &S
             forest_time: forest[s] as f32 / samples[s].max(1) as f32,
             losses: lost as f32 / total.max(1) as f32,
             plans: std::mem::take(&mut plans[s]),
+            manoeuvres: ais[s].manoeuvres(),
         };
     }
     DuelResult { reason: r.reason.clone(), winner: r.winner, duration: r.duration_s, timeout: r.reason.contains("Time"), stats }
@@ -241,6 +250,9 @@ pub struct Summary {
     pub by_role: [(f32, u32); 2],
     /// A's score by the set of plans A used in that battle: (score sum, battles).
     pub by_plan: std::collections::BTreeMap<String, (f32, u32)>,
+    /// The same by manoeuvre, and how often each ended in which way.
+    pub by_manoeuvre: std::collections::BTreeMap<String, (f32, u32)>,
+    pub outcomes: std::collections::BTreeMap<(String, String), u32>,
 }
 
 /// The defender's share of an attacking army, with the same mix of units.
@@ -292,6 +304,8 @@ pub fn duel(
         plan_counts: Default::default(),
         by_role: Default::default(),
         by_plan: Default::default(),
+        by_manoeuvre: Default::default(),
+        outcomes: Default::default(),
     };
     let mut scores = Vec::new();
     for ((seed, _), (swapped, r)) in jobs.iter().zip(&results) {
@@ -336,6 +350,15 @@ pub fn duel(
         let e = s.by_plan.entry(key).or_default();
         e.0 += sc;
         e.1 += 1;
+        let tried = &r.stats[a_side as usize].manoeuvres;
+        for goal in tried.iter().map(|t| &t.0).collect::<std::collections::BTreeSet<_>>() {
+            let e = s.by_manoeuvre.entry(goal.clone()).or_default();
+            e.0 += sc;
+            e.1 += 1;
+        }
+        for t in tried {
+            *s.outcomes.entry(t.clone()).or_default() += 1;
+        }
         s.timeouts += r.timeout as u32;
         s.avg_duration += r.duration;
         for who in 0..2 {
