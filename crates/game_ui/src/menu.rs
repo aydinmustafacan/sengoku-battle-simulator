@@ -299,10 +299,11 @@ fn custom_tab(ui: &mut egui::Ui, m: &mut MenuState, content: &Content, start: &m
         let ui = &mut cols[1];
         heading(ui, "Recruit units");
         ui.add(egui::Slider::new(&mut m.budget, 3000..=25000).step_by(500.0).text("budget (koku)"));
+        ui.label(format!("You: {}, enemy: {}. The attacker gets 50% more.", army_budget(m.budget, m.attacker == 0), army_budget(m.budget, m.attacker == 1)));
         egui::ScrollArea::vertical().id_salt("recruit").max_height(480.0).show(ui, |ui| {
             for d in defs.defs.iter().filter(|d| d.class != UnitClass::General) {
                 ui.horizontal(|ui| {
-                    if ui.tbutton_named("+", &format!("+ {}", d.name)).clicked() && m.units.len() < 19 {
+                    if ui.tbutton_named("+", &format!("+ {}", d.name)).clicked() && m.units.len() + 1 < max_units(m.attacker == 0) {
                         m.units.push(d.id.clone());
                     }
                     ui.label(egui::RichText::new(format!("{} ({})", d.name, d.cost)).strong())
@@ -322,8 +323,9 @@ fn custom_tab(ui: &mut egui::Ui, m: &mut MenuState, content: &Content, start: &m
         let mut all = vec!["hatamoto".to_string()];
         all.extend(m.units.iter().cloned());
         let cost = army_cost(defs, &all);
-        let over = cost > m.budget;
-        ui.label(egui::RichText::new(format!("Cost {cost} / {}", m.budget)).color(if over { egui::Color32::RED } else { egui::Color32::LIGHT_GREEN }));
+        let budget = army_budget(m.budget, m.attacker == 0);
+        let over = cost > budget || all.len() > max_units(m.attacker == 0);
+        ui.label(egui::RichText::new(format!("Cost {cost} / {budget} | units {} / {}", all.len(), max_units(m.attacker == 0))).color(if over { egui::Color32::RED } else { egui::Color32::LIGHT_GREEN }));
         ui.label("General's Hatamoto (always present)");
         let mut remove = None;
         egui::ScrollArea::vertical().id_salt("army").max_height(380.0).show(ui, |ui| {
@@ -342,7 +344,7 @@ fn custom_tab(ui: &mut egui::Ui, m: &mut MenuState, content: &Content, start: &m
         ui.horizontal(|ui| {
             if ui.tbutton("Random army").clicked() {
                 let mut rng = ChaCha8Rng::seed_from_u64(m.seed.wrapping_mul(7919) + m.units.len() as u64);
-                let mut v = compose_army(defs, m.budget, ArmyStyle::Balanced, &mut rng, 20);
+                let mut v = compose_army(defs, budget, ArmyStyle::Balanced, &mut rng, max_units(m.attacker == 0));
                 v.retain(|u| u != "hatamoto");
                 m.units = v;
                 m.seed += 1;
@@ -378,7 +380,7 @@ fn custom_tab(ui: &mut egui::Ui, m: &mut MenuState, content: &Content, start: &m
         track(&fight, "FIGHT!");
         if fight.clicked() {
             let mut rng = ChaCha8Rng::seed_from_u64(m.seed ^ 0xBEEF);
-            let enemy = compose_army(defs, m.budget, m.ai_style, &mut rng, 20);
+            let enemy = compose_army(defs, army_budget(m.budget, m.attacker == 1), m.ai_style, &mut rng, max_units(m.attacker == 1));
             let map = content.maps[m.map].1.clone();
             *start = Some(StartArgs {
                 setup: BattleSetup {

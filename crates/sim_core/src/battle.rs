@@ -237,6 +237,7 @@ impl Battle {
             centroid: Vec2::ZERO,
             radius: 10.0,
             cohesion_err: 0.0,
+            detour: Vec::new(),
             repath_timer: 0.0,
             path_goal: Vec2::ZERO,
             hidden: false,
@@ -604,6 +605,7 @@ impl Battle {
             self.update_visibility();
             self.update_morale();
             self.compact_slots();
+            self.update_detours();
         }
         self.update_unit_orders();
         self.update_melee();

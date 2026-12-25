@@ -1,10 +1,11 @@
 // Play-test of the player controls, driven by synthetic mouse and key events.
 //   cargo run --release -p game -- --mute --input-script assets/scripts/smoke.ron
-// The header launches a fixed quick battle (seed 3, open_plains): the player's
+// The header launches a fixed quick battle (seed 3, open_plains) in which the
+// enemy attacks, so that there is one to click on. The player's
 // front line is Own(0..2) spears around y = 125, archers Own(3) behind them. Points in World(x, y) are sim metres.
 (
     name: "controls smoke test",
-    launch: ["--quick", "--map", "open_plains", "--seed", "3", "--budget", "8000"],
+    launch: ["--quick", "--map", "open_plains", "--seed", "3", "--budget", "8000", "--defend"],
     window: Some((1600, 900)),
     steps: [
         Log("--- deployment: selection"),

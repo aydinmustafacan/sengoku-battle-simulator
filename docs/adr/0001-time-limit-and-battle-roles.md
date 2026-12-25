@@ -54,7 +54,6 @@ Who attacks:
 - A battle can still be a draw if both armies break at the same moment.
 - Replays store the attacker. Older ones have none, and are played back by the
   old rules, so they still match.
-- The AI doesn't know its role yet: a defending AI still marches out, and an
-  attacking one doesn't hurry. That is the next change, because it affects how
-  well the AI plays and has to be measured separately.
+- The AI has to play its role, and equal armies are no longer fair: see
+  [record 2](0002-the-attacker-gets-a-bigger-army.md).
 - The rules are in `crates/sim_core/src/victory.rs`.

@@ -5,6 +5,8 @@ use sim_core::*;
 pub enum Plan {
     /// Hold a strong position and let the enemy come.
     HoldHighGround { pos: Vec2 },
+    /// The defender's plan: stand here until the time is up.
+    HoldPosition { pos: Vec2 },
     /// Advance as a line, missiles ahead, cavalry on the wings.
     AdvanceInLine,
     /// Archer-heavy army on open ground: stand, shoot, and make the enemy
@@ -20,6 +22,7 @@ impl Plan {
     pub fn label(&self) -> &'static str {
         match self {
             Plan::HoldHighGround { .. } => "Hold the high ground",
+            Plan::HoldPosition { .. } => "Hold the position",
             Plan::AdvanceInLine => "Advance in line",
             Plan::MissileDefence { .. } => "Missile defence",
             Plan::RefuseFlank { side } if *side < 0.0 => "Refuse the left flank",
@@ -29,7 +32,7 @@ impl Plan {
     /// Plans that wait for the enemy at a fixed position.
     pub(crate) fn holds(&self) -> Option<Vec2> {
         match self {
-            Plan::HoldHighGround { pos } | Plan::MissileDefence { pos } => Some(*pos),
+            Plan::HoldHighGround { pos } | Plan::HoldPosition { pos } | Plan::MissileDefence { pos } => Some(*pos),
             _ => None,
         }
     }
@@ -53,6 +56,7 @@ mod tests {
     fn only_defensive_plans_hold_a_position() {
         let p = Vec2::new(10.0, 20.0);
         assert_eq!(Plan::HoldHighGround { pos: p }.holds(), Some(p));
+        assert_eq!(Plan::HoldPosition { pos: p }.holds(), Some(p));
         assert_eq!(Plan::MissileDefence { pos: p }.holds(), Some(p));
         assert_eq!(Plan::AdvanceInLine.holds(), None);
         assert_eq!(Plan::RefuseFlank { side: 1.0 }.holds(), None);

@@ -1,4 +1,4 @@
-# AI changes and measurements (2026-11-30)
+# AI changes and measurements
 
 ## How the AI is measured
 
@@ -9,10 +9,12 @@ cargo run --release -p headless -- duel-trace --a hard --b easy --seed 3 --swap 
 AI_ABLATE=reserve,receive cargo run --release -p headless -- duel ...               # switch behaviours off
 ```
 
-- **Mirror mode:** each seed gives one map and one army. Both AIs get the same
-  army, and the battle is played twice with the deployment sides swapped.
-- **`--asym` mode:** each seed gives two different armies. Each AI plays each
-  army on each side, 4 battles per seed.
+- **Mirror mode:** each seed gives one map and one mix of units. South attacks;
+  North defends with two thirds as many units, as the budgets allow. The battle
+  is played twice, so that each AI plays both roles.
+- **`--asym` mode:** the same with two different mixes.
+- Before 2026-12-25 both sides had the same army and no role. The numbers below
+  "What the battles showed" are from then and can't be compared with new ones.
 - **Score:** a win counts 1 and a draw 0.5. The ± figure is a 95% confidence
   interval.
 - **Benchmark opponent:** `base:*` is `crates/ai_baseline`, a frozen copy of the
@@ -21,6 +23,40 @@ AI_ABLATE=reserve,receive cargo run --release -p headless -- duel ...           
   points. Differences smaller than that between two separate runs are noise.
   Comparisons on the **same seeds** (with and without a behaviour, via
   `AI_ABLATE`) are paired and more sensitive.
+
+## Attacker and defender (2026-12-25)
+
+Since battles have a time limit, the AI plays a role
+([why the attacker's army is bigger](adr/0002-the-attacker-gets-a-bigger-army.md)).
+98 battles each, budget 5,000 (7,500 for the attacker), all maps:
+
+| Match-up | Score | As attacker | As defender |
+|---|---|---|---|
+| Hard vs Hard | | 48.0% ± 9.9 | 52.0% |
+| Normal vs Normal | | 46.9% ± 9.9 | 53.1% |
+| Easy vs Easy | | 35.7% ± 9.5 | 64.3% |
+| Hard vs Hard, fog | | 53.1% ± 9.9 | 46.9% |
+| Normal vs Normal, fog | | 57.1% ± 9.8 | 42.9% |
+| Hard vs old Hard | **84.7% ± 7.2** | 85.7% | 83.7% |
+| Normal vs old Normal | **78.6% ± 8.2** | 81.6% | 75.5% |
+| Easy vs old Easy | **81.6% ± 7.7** | 75.5% | 87.8% |
+| Hard vs Easy | 57.1% ± 9.8 | 51.0% | 63.3% |
+
+- The old AI doesn't know about roles or the clock, which is much of the reason
+  it loses.
+- **The difficulties are still close together.** Hard beats Easy only a little.
+- **The attacker wins when it arrives together.** What helped: gather 220 m away,
+  rest, walk up in one dressed line, charge only the last 45 m, each unit against
+  the enemy straight ahead, with the general close behind. More or better
+  shooting first did not.
+- **On River Crossing the attacker won 0 of 24** until two faults in the movement
+  rules were fixed: a unit's marching point could stop for good over deep water,
+  and men beside a ford walked up to the deep water and stayed there.
+- **In fog** the attacker could stop in front of horsemen it saw, unaware of the
+  foot soldiers behind them. In 2 of 42 battles nobody ever fought.
+- **The historical battles favour the defender:** the attacker won none of 60
+  (Normal, 20 each), and 5 of 60 with the roles turned off. Their armies are not
+  adjusted for the roles.
 
 ## What the battles showed
 
@@ -38,7 +74,7 @@ the ones first suspected:
 3. **Forests were a minor issue.** Route-finding already costs forest at
    1.43× open ground. Infantry spent about 5% of its marching time in woods.
 
-## Changes
+## Changes (2026-11-30)
 
 | Change | Who | Effect (measured) |
 |---|---|---|

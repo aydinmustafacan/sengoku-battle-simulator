@@ -58,6 +58,7 @@ impl AiCommander {
                     Plan::HoldHighGround { pos }
                 }
             }
+            Plan::HoldPosition { pos } => self.keep_defending(b, view, pos),
             Plan::MissileDefence { pos } => {
                 // Stop waiting once the arrows are spent, the enemy refuses to
                 // come, or we have clearly won the exchange.
@@ -87,6 +88,7 @@ impl AiCommander {
                     let theirs = Self::missile_share_seen(view);
                     let centre = self.line_anchor.unwrap_or_else(|| self.own_centre(b));
                     if self.cfg.difficulty != Difficulty::Easy
+                        && !self.attacks(b)
                         && !ablated("missile_defence")
                         && self.missile_share(b) > 0.35
                         && theirs < self.missile_share(b) - 0.15
@@ -116,7 +118,11 @@ impl AiCommander {
     /// The opening plan, from the army's make-up and the ground.
     fn opening_plan(&self, b: &Battle, view: &SideView) -> Plan {
         let centre = self.line_anchor.unwrap_or_else(|| self.own_centre(b));
-        if self.prefers_defence(b, Some(view)) {
+        if self.defends(b) {
+            return Plan::HoldPosition { pos: self.defensive_position(b) };
+        }
+        // An attacker who waits for the enemy to come only loses time.
+        if !self.attacks(b) && self.prefers_defence(b, Some(view)) {
             if let Some(h) = self.find_high_ground(b, centre, 200.0) {
                 return Plan::HoldHighGround { pos: h };
             }
@@ -130,7 +136,7 @@ impl AiCommander {
     }
 
     /// Share of our power that shoots.
-    fn missile_share(&self, b: &Battle) -> f32 {
+    pub(super) fn missile_share(&self, b: &Battle) -> f32 {
         let mine: Vec<&Unit> = b.units.iter().filter(|u| u.side == self.side && u.is_active()).collect();
         let total: f32 = mine.iter().map(|u| Self::power(b, u)).sum();
         let missile: f32 = mine.iter().filter(|u| b.defs.defs[u.def].class.is_missile()).map(|u| Self::power(b, u)).sum();
@@ -138,14 +144,14 @@ impl AiCommander {
     }
 
     /// Share of the seen enemy's power that shoots.
-    fn missile_share_seen(view: &SideView) -> f32 {
+    pub(super) fn missile_share_seen(view: &SideView) -> f32 {
         let total: f32 = view.active().map(|e| e.power).sum();
         let missile: f32 = view.active().filter(|e| e.class.is_missile()).map(|e| e.power).sum();
         missile / total.max(1.0)
     }
 
     /// Ammunition left across our missile units (1 = full).
-    fn missile_ammo_share(&self, b: &Battle) -> f32 {
+    pub(super) fn missile_ammo_share(&self, b: &Battle) -> f32 {
         let (mut left, mut full) = (0u32, 0u32);
         for u in b.units.iter().filter(|u| u.side == self.side && u.is_active()) {
             if let Some(m) = b.defs.defs[u.def].missile.as_ref() {

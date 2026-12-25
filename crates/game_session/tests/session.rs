@@ -22,7 +22,7 @@ fn app() -> App {
 fn start(app: &mut App, spectate: bool) {
     let world = app.world_mut();
     world.resource_scope(|world, content: Mut<Content>| {
-        let setup = quick_setup(&content, Some("open_plains"), 3, 3000);
+        let setup = quick_setup(&content, Some("open_plains"), 3, 3000, 0);
         let args = StartArgs { setup, title: "Test".into(), difficulty: Difficulty::Normal, tutorial: false, fog: true, spectate };
         start_battle(&mut world.commands(), &content, args);
     });
@@ -76,4 +76,16 @@ fn a_paused_battle_stands_still() {
         app.update();
     }
     assert_eq!(session(&app).battle.tick, 0);
+}
+
+#[test]
+fn the_attacker_gets_the_bigger_army() {
+    let content = Content::load();
+    for attacker in [0, 1] {
+        let setup = quick_setup(&content, None, 3, 6000, attacker);
+        assert_eq!(setup.attacker, Some(attacker));
+        let cost = |side: u8| ai::army_cost(&content.defs, &setup.armies[side as usize].units);
+        assert!(cost(attacker) > 6000 && cost(attacker) <= 9000, "attacker {}", cost(attacker));
+        assert!(cost(1 - attacker) <= 6000, "defender {}", cost(1 - attacker));
+    }
 }

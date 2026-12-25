@@ -4,11 +4,13 @@
 //!   headless bench [--budget B]
 //!   headless replay-check [--seed S]
 //!   headless duel --a hard --b base:hard [--seeds N] [--map STEM] [--budget B] [--seed S]
+//!   headless scenarios [--battles N] [--a ...] [--b ...]
 mod duel;
 
 use ai::{compose_army, AiCommander, AiConfig, ArmyStyle, Difficulty};
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
+use rayon::prelude::*;
 use sim_core::content::*;
 use sim_core::replay::{Replay, ReplayPlayer};
 use sim_core::*;
@@ -42,10 +44,18 @@ pub struct Outcome {
 }
 
 fn setup_for(map: MapDef, defs: &DefLibrary, budget: u32, seed: u64) -> BattleSetup {
-    setup_sized(map, defs, budget, seed, 20)
+    // South attacks.
+    let sides = [true, false];
+    setup_sized(map, defs, sides.map(|a| army_budget(budget, a)), seed, sides.map(max_units))
 }
 
-fn setup_sized(map: MapDef, defs: &DefLibrary, budget: u32, seed: u64, max_units: usize) -> BattleSetup {
+fn setup_sized(map: MapDef, defs: &DefLibrary, budget: [u32; 2], seed: u64, max_units: [usize; 2]) -> BattleSetup {
+    let args: Vec<String> = std::env::args().collect();
+    let weather = match args.iter().position(|a| a == "--weather").and_then(|i| args.get(i + 1)).map(String::as_str) {
+        Some("rain") => Weather::Rain,
+        Some("fog") => Weather::Fog,
+        _ => Weather::Clear,
+    };
     let mut rng = ChaCha8Rng::seed_from_u64(seed);
     let styles = [ArmyStyle::Balanced, ArmyStyle::Missile, ArmyStyle::Shock];
     let sa = styles[(seed % 3) as usize];
@@ -56,18 +66,18 @@ fn setup_sized(map: MapDef, defs: &DefLibrary, budget: u32, seed: u64, max_units
             ArmySetup {
                 name: format!("South ({})", sa.label()),
                 color: [0.8, 0.15, 0.1],
-                units: compose_army(defs, budget, sa, &mut rng, max_units),
+                units: compose_army(defs, budget[0], sa, &mut rng, max_units[0]),
                 no_general: false,
             },
             ArmySetup {
                 name: format!("North ({})", sb.label()),
                 color: [0.1, 0.25, 0.8],
-                units: compose_army(defs, budget, sb, &mut rng, max_units),
+                units: compose_army(defs, budget[1], sb, &mut rng, max_units[1]),
                 no_general: false,
             },
         ],
         seed,
-        weather: Weather::Clear,
+        weather,
         time_of_day: TimeOfDay::Day,
         time_limit_s: TIME_LIMIT_S,
         attacker: Some(0),
@@ -178,7 +188,7 @@ fn main() {
         "bench" => {
             let budget: u32 = args.num("--budget", 22000);
             let map = maps.iter().find(|(s, _)| s == "open_plains").map(|m| m.1.clone()).unwrap_or(MapDef::test_field());
-            let setup = setup_sized(map, &defs, budget, 5, 40);
+            let setup = setup_sized(map, &defs, [budget; 2], 5, [40; 2]);
             let mut b = Battle::new(setup, defs.clone());
             let mut ais = [AiCommander::new(0, AiConfig::default(), 1), AiCommander::new(1, AiConfig::default(), 2)];
             b.issue(0, Command::StartBattle).unwrap();
@@ -303,6 +313,11 @@ fn main() {
                 s.avg_duration,
                 s.timeouts
             );
+            let share = |(sum, n): (f32, u32)| sum / n.max(1) as f32 * 100.0;
+            let attacker = share(s.by_role[0]);
+            // Against itself an AI plays both roles in every battle.
+            let defender = if a == bspec { 100.0 - attacker } else { share(s.by_role[1]) };
+            println!("  {} score as attacker {attacker:.1}%, as defender {defender:.1}%", a.label());
             println!("  {} score by the plans it used:", a.label());
             for (k, (sum, n)) in &s.by_plan {
                 println!("    {:>5.1}% of {:>3}  {k}", sum / *n as f32 * 100.0, n);
@@ -318,19 +333,52 @@ fn main() {
             }
         }
         "duel-trace" => {
-            // One battle of a duel, printed: --a/--b as for duel, --seed S, --swap, --every SECS.
+            // One battle of a duel, printed: --a/--b/--map as for duel, --seed S, --swap, --every SECS.
             let a = duel::Spec::parse(args.get("--a").unwrap_or("hard"));
             let bspec = duel::Spec::parse(args.get("--b").unwrap_or("easy"));
             let seed: u64 = args.num("--seed", 1);
-            let pool: Vec<(String, MapDef)> = maps.clone();
+            let mut pool: Vec<(String, MapDef)> = maps.clone();
+            if let Some(m) = args.get("--map") {
+                pool.retain(|(s, _)| s == m);
+            }
             let (stem, map) = &pool[(seed as usize) % pool.len()];
             let mut setup = setup_for(map.clone(), &defs, args.num("--budget", 9000), seed);
-            setup.armies[1].units = setup.armies[0].units.clone();
+            setup.armies[1].units = duel::defenders(&setup.armies[0].units);
             let swap = args.0.iter().any(|x| x == "--swap");
             let (s, n) = if swap { (bspec, a) } else { (a, bspec) };
             println!("map {stem}, south {} north {}", s.label(), n.label());
             let r = duel::play_traced(setup, defs.clone(), s, n, args.num("--every", 60));
             println!("winner {:?} after {:.0}s: {}", r.winner, r.duration, r.reason);
+        }
+        "scenarios" => {
+            // Who wins the historical battles, over many seeds.
+            let n: u64 = args.num("--battles", 20);
+            let (da, db) = (difficulty(args.get("--a")), difficulty(args.get("--b")));
+            for (stem, sc) in load_scenarios(&assets).into_iter().filter(|(_, sc)| !sc.tutorial) {
+                let map = &maps.iter().find(|(m, _)| *m == sc.map).expect("the scenario's map").1;
+                let outcomes: Vec<Outcome> = (0..n)
+                    .into_par_iter()
+                    .map(|seed| {
+                        let setup = BattleSetup {
+                            map: map.clone(),
+                            armies: sc.armies.clone(),
+                            seed,
+                            weather: sc.weather,
+                            time_of_day: sc.time_of_day,
+                            time_limit_s: sc.time_limit_s,
+                            attacker: Some(sc.attacker),
+                        };
+                        run_ai_battle(setup, defs.clone(), da, db).1
+                    })
+                    .collect();
+                let won = outcomes.iter().filter(|o| o.winner == Some(sc.attacker)).count();
+                let timeouts = outcomes.iter().filter(|o| o.reason.contains("Time")).count();
+                let minutes = outcomes.iter().map(|o| o.duration).sum::<f32>() / n as f32 / 60.0;
+                println!(
+                    "{stem}: the attacker ({}) won {won} of {n}, {timeouts} on time, avg {minutes:.0} min",
+                    sc.armies[sc.attacker as usize].name
+                );
+            }
         }
         other => eprintln!("unknown command {other}"),
     }

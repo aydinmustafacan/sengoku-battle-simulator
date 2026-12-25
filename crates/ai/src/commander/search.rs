@@ -28,10 +28,10 @@ impl AiCommander {
             return None;
         }
         let expected = self.enemy_target_point(b, view);
-        let side = self.side;
+        let (side, attacks) = (self.side, self.attacks(b));
         let place = |tried: usize| match tried {
             0 => expected,
-            n => Self::search_place(b, side, n - 1),
+            n => Self::search_place(b, side, n - 1, attacks),
         };
         let tried = match self.searching {
             None if settled && b.tick > self.last_contact + LOST_AFTER && anchor.distance(expected) < STAND_OFF + ARRIVED => {
@@ -47,12 +47,17 @@ impl AiCommander {
     }
 
     /// Places spread over the whole map, again and again. In fog by night sight
-    /// is too short to overlook everything between them. The centre comes first: an enemy who is searching too will come there.
-    fn search_place(b: &Battle, side: u8, n: usize) -> Vec2 {
+    /// is too short to overlook everything between them. The centre comes first: an
+    /// enemy who is searching too will come there. A defender won't: look for
+    /// them on their own side first, in the corners.
+    fn search_place(b: &Battle, side: u8, n: usize, defended: bool) -> Vec2 {
         // Across the map, and from our edge of it (0) to theirs (1).
         const PLACES: [(f32, f32); 9] =
             [(0.5, 0.5), (0.5, 0.2), (0.2, 0.2), (0.2, 0.5), (0.2, 0.8), (0.5, 0.8), (0.8, 0.8), (0.8, 0.5), (0.8, 0.2)];
-        let (x, y) = PLACES[n % PLACES.len()];
+        const DEFENDED: [(f32, f32); 9] =
+            [(0.85, 0.88), (0.15, 0.88), (0.5, 0.65), (0.2, 0.5), (0.5, 0.5), (0.8, 0.5), (0.8, 0.2), (0.5, 0.2), (0.2, 0.2)];
+        let places = if defended { DEFENDED } else { PLACES };
+        let (x, y) = places[n % places.len()];
         let t = &b.terrain;
         t.nearest_passable(Vec2::new(x * t.width(), if side == 0 { y } else { 1.0 - y } * t.depth()))
     }

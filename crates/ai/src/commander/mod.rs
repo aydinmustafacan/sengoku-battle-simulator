@@ -3,6 +3,7 @@
 //!
 //! - [`general`]: strategic plan (hold ground, advance, missile defence, refuse a flank)
 //! - [`line`]: the main battle line and its formation
+//! - [`objective`]: what the battle's time limit asks of the attacker and the defender
 //! - [`search`]: where to look when the enemy isn't where we expected
 //! - [`missile`], [`reserve`], [`cavalry`] (incl. horse archers), [`general_unit`]
 mod cavalry;
@@ -10,6 +11,7 @@ mod general;
 mod general_unit;
 mod line;
 mod missile;
+mod objective;
 mod reserve;
 mod search;
 #[cfg(test)]
@@ -45,6 +47,14 @@ pub struct AiCommander {
     last_enemy_dist: Option<(u64, f32)>,
     enemy_closing: bool,
     receiving: bool,
+    /// Our line has been in melee.
+    fought: bool,
+    /// Since when an attacker's line has been ready for the assault.
+    assembled_since: Option<u64>,
+    /// When an attacker's line stops waiting for stragglers.
+    dressed_by: u64,
+    /// Since when a defender has been shot at without an answer.
+    shot_at_since: Option<u64>,
     /// Looking for an enemy that wasn't where we expected: how many places
     /// have been tried (see `search.rs`).
     searching: Option<usize>,
@@ -75,6 +85,10 @@ impl AiCommander {
             last_enemy_dist: None,
             enemy_closing: false,
             receiving: false,
+            fought: false,
+            assembled_since: None,
+            dressed_by: 0,
+            shot_at_since: None,
             searching: None,
             last_contact: 0,
             rng: ChaCha8Rng::seed_from_u64(seed ^ 0xA1A1),
@@ -114,9 +128,13 @@ impl AiCommander {
         let (zmin, zmax) = b.map().deploy_zone(self.side);
         let enemy_zone = b.map().deploy_zone(1 - self.side);
         let enemy_c = (enemy_zone.0 + enemy_zone.1) * 0.5;
+        if self.attacks(b) {
+            return;
+        }
         if let Some(hill) = self.find_high_ground(b, (zmin + zmax) * 0.5, 260.0) {
-            if b.in_deploy_zone(self.side, hill) && self.prefers_defence(b, None) {
-                self.plan = Plan::HoldHighGround { pos: hill };
+            let defends = self.defends(b) && self.cfg.difficulty != Difficulty::Easy;
+            if b.in_deploy_zone(self.side, hill) && (defends || self.prefers_defence(b, None)) {
+                self.plan = if self.defends(b) { Plan::HoldPosition { pos: hill } } else { Plan::HoldHighGround { pos: hill } };
                 self.line_anchor = Some(hill);
                 self.line_facing = safe_norm(enemy_c - hill, self.line_facing);
                 for (id, cmd) in self.formation_orders(b, hill, self.line_facing) {

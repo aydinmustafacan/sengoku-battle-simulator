@@ -122,6 +122,8 @@ pub struct Unit {
     pub centroid: Vec2,
     pub radius: f32,
     pub cohesion_err: f32,
+    /// The way round for men cut off from their places by deep water.
+    pub(crate) detour: Vec<Vec2>,
     pub repath_timer: f32,
     pub path_goal: Vec2,
     pub hidden: bool,

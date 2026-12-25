@@ -1,10 +1,10 @@
 //! `headless duel`: measures one AI against another fairly.
 //!
-//!   headless duel --a hard --b base:hard [--seeds 40] [--map STEM] [--budget 9000] [--seed 1]
+//!   headless duel --a hard --b base:hard [--seeds 40] [--map STEM] [--budget 9000] [--seed 1] [--weather rain|fog]
 //!
-//! Each seed gives one map and one army; both sides get the same army
-//! (mirror), and the pair is played twice with the sides swapped, so neither
-//! deployment side nor army composition favours either AI. A's score counts
+//! Each seed gives one map and one army. South attacks with it; North defends
+//! with two thirds of it, the size a defender's budget allows. The pair is
+//! played twice with the AIs swapped, so each plays both roles. A's score counts
 //! a win as 1 and a draw as 0.5. Battles run in parallel.
 //!
 //! An AI is `easy|normal|hard` (the current `ai` crate) or `base:easy|...`
@@ -12,7 +12,7 @@
 use rayon::prelude::*;
 use sim_core::*;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spec {
     pub baseline: bool,
     pub level: u8, // 0 easy, 1 normal, 2 hard
@@ -194,8 +194,16 @@ pub struct Summary {
     pub forest: [f32; 2],
     pub loss_rate: [f32; 2],
     pub plan_counts: [std::collections::BTreeMap<String, u32>; 2],
+    /// A's score as the attacker and as the defender: (score sum, battles).
+    pub by_role: [(f32, u32); 2],
     /// A's score by the set of plans A used in that battle: (score sum, battles).
     pub by_plan: std::collections::BTreeMap<String, (f32, u32)>,
+}
+
+/// The defender's share of an attacking army, with the same mix of units.
+pub fn defenders(attackers: &[String]) -> Vec<String> {
+    let n = attackers.len() * 2 / 3;
+    (0..n).map(|i| attackers[i * attackers.len() / n].clone()).collect()
 }
 
 /// Plays every seed twice (sides swapped). Index 0 of the arrays is A.
@@ -209,40 +217,25 @@ pub fn duel(
     budget: u32,
     make_setup: impl Fn(MapDef, &DefLibrary, u32, u64) -> BattleSetup + Sync,
 ) -> Summary {
-    // Mirror (default): both get the same army, played on both sides.
-    // `--asym`: the seed's two different armies, each AI gets each army on
-    // each side (4 battles per seed), so army make-up matters but evens out.
+    // Mirror (default): both armies have the same mix of units.
+    // `--asym`: the seed's two different armies.
     let asym = std::env::args().any(|a| a == "--asym");
-    let jobs: Vec<(u64, bool, bool)> = (0..seeds)
-        .flat_map(|k| {
-            let seed = seed0 + k;
-            let mut v = vec![(seed, false, false), (seed, true, false)];
-            if asym {
-                v.extend([(seed, false, true), (seed, true, true)]);
-            }
-            v
-        })
-        .collect();
+    // An AI against itself would play the same battle again when swapped.
+    let swaps: &[bool] = if a == b { &[false] } else { &[false, true] };
+    let jobs: Vec<(u64, bool)> = (0..seeds).flat_map(|k| swaps.iter().map(move |&w| (seed0 + k, w))).collect();
     let list = std::env::args().any(|a| a == "--list");
     let results: Vec<(bool, DuelResult)> = jobs
         .par_iter()
-        .map(|&(seed, swapped, army_swap)| {
+        .map(|&(seed, swapped)| {
             let (_, map) = &maps[(seed as usize) % maps.len()];
             let mut setup = make_setup(map.clone(), defs, budget, seed);
             if !asym {
-                setup.armies[1].units = setup.armies[0].units.clone();
-            } else if army_swap {
-                let (x, y) = (setup.armies[0].units.clone(), setup.armies[1].units.clone());
-                setup.armies[0].units = y;
-                setup.armies[1].units = x;
+                setup.armies[1].units = defenders(&setup.armies[0].units);
             }
-            // A takes the south army unless swapped; with `army_swap` the
-            // armies changed places too, so A meets the other army.
             let (south, north) = if swapped { (b, a) } else { (a, b) };
             (swapped, play(setup, defs.clone(), south, north))
         })
         .collect();
-    let jobs: Vec<(u64, bool)> = jobs.into_iter().map(|(s, w, _)| (s, w)).collect();
     let mut s = Summary {
         score: 0.0,
         ci95: 0.0,
@@ -254,6 +247,7 @@ pub fn duel(
         forest: [0.0; 2],
         loss_rate: [0.0; 2],
         plan_counts: Default::default(),
+        by_role: Default::default(),
         by_plan: Default::default(),
     };
     let mut scores = Vec::new();
@@ -290,6 +284,9 @@ pub fn duel(
             }
         };
         scores.push(sc);
+        let role = &mut s.by_role[a_side as usize]; // South attacks
+        role.0 += sc;
+        role.1 += 1;
         let key =
             r.stats[a_side as usize].plans.iter().filter(|p| p.as_str() != "Advance in line").cloned().collect::<Vec<_>>().join(" > ");
         let key = if key.is_empty() { "Advance in line only".to_string() } else { key };
@@ -318,4 +315,18 @@ pub fn duel(
         s.loss_rate[who] /= n;
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defenders_have_the_same_mix_of_two_thirds() {
+        let army: Vec<String> = ["spear", "sword", "bow"].iter().flat_map(|u| vec![u.to_string(); 6]).collect();
+        let small = defenders(&army);
+        for u in ["spear", "sword", "bow"] {
+            assert_eq!(small.iter().filter(|s| *s == u).count(), 4);
+        }
+    }
 }

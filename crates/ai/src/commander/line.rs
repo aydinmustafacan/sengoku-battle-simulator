@@ -1,13 +1,17 @@
 //! The main battle line: formation slots, advancing, engaging and resting.
+use super::objective::{ASSEMBLE, DEFENDED};
 use super::AiCommander;
 use crate::config::{ablated, Difficulty};
 use crate::plan::{Plan, Role};
 use crate::view::SideView;
 use sim_core::math::{right_of, safe_norm};
 use sim_core::*;
+use std::collections::BTreeMap;
 
 /// How far the line advances before it dresses its ranks again.
 const STEP: f32 = 35.0;
+/// The same for an attacker who sees no enemy to be ready for.
+const MARCH: f32 = 70.0;
 /// How far from the enemy the advancing line stops, for the missiles to work.
 pub(super) const STAND_OFF: f32 = 140.0;
 
@@ -98,23 +102,38 @@ impl AiCommander {
         if line.is_empty() {
             return;
         }
-        let line_centre = line.iter().map(|u| u.centroid).sum::<Vec2>() / line.len() as f32;
+        let line_centre = if self.attacks(b) {
+            // Where most of them are, whoever has been left behind.
+            let middle = |mut v: Vec<f32>| {
+                v.sort_by(f32::total_cmp);
+                (v[(v.len() - 1) / 2] + v[v.len() / 2]) * 0.5
+            };
+            Vec2::new(middle(line.iter().map(|u| u.centroid.x).collect()), middle(line.iter().map(|u| u.centroid.y).collect()))
+        } else {
+            line.iter().map(|u| u.centroid).sum::<Vec2>() / line.len() as f32
+        };
         let anchor = *self.line_anchor.get_or_insert(line_centre + self.line_facing * 2.0);
-        let settled = line.iter().all(|u| !u.marching && u.cohesion_err < 3.0);
+        let settled = line.iter().all(|u| !u.marching && u.cohesion_err < 3.0) || self.waited_enough(b);
         let target = self.search_target(b, view, anchor, settled).unwrap_or_else(|| self.enemy_target_point(b, view));
         let facing = safe_norm(target - anchor, self.line_facing);
         let nearest_enemy = view.nearest_active(anchor, |e| !e.class.is_cavalry() || e.in_melee).map(|e| e.pos.distance(anchor));
         let any_melee = line.iter().any(|u| u.in_melee);
+
+        self.fought |= any_melee;
+        let holding = matches!(self.plan, Plan::HoldPosition { .. });
 
         // Engagement decision: close in once the enemy is near, or after the
         // missiles have had time to work.
         let have_missiles = !self.own(b, Role::Missile).is_empty();
         let contact_time = self.first_contact.map(|t| b.tick.saturating_sub(t)).unwrap_or(0);
         let enemy_dist = nearest_enemy.unwrap_or(f32::MAX);
+        let attacking = self.attacks(b);
         let should_engage = any_melee
+            || attacking && !self.engaged && self.assault_now(b, view, line_centre)
             || enemy_dist < 70.0
-            || (self.cfg.difficulty == Difficulty::Easy && view.active().any(|e| e.visible))
-            || (matches!(self.plan, Plan::AdvanceInLine | Plan::RefuseFlank { .. })
+            || (self.cfg.difficulty == Difficulty::Easy && !holding && view.active().any(|e| e.visible))
+            || (!attacking
+                && matches!(self.plan, Plan::AdvanceInLine | Plan::RefuseFlank { .. })
                 && enemy_dist < 220.0
                 && (!have_missiles || contact_time > 20 * 75));
         if should_engage && !self.engaged {
@@ -122,7 +141,35 @@ impl AiCommander {
             self.note(format!("[{:.0}s] Line engages", b.time_s()));
         }
 
+        // The attack is beaten off: a defender goes back to its position.
+        if self.engaged && holding && !any_melee && enemy_dist > DEFENDED {
+            self.engaged = false;
+            self.note(format!("[{:.0}s] Nobody near: back to our position", b.time_s()));
+        }
+
+        if self.engaged && attacking && !any_melee && self.assault_over(b, view, line_centre) {
+            self.engaged = false;
+            self.line_anchor = Some(line_centre);
+            self.note(format!("[{:.0}s] Gather for another assault", b.time_s()));
+            return;
+        }
+
         if self.engaged {
+            if attacking {
+                // The reserve, the missiles and the general go with the line.
+                self.line_anchor = Some(line_centre);
+                self.line_facing = facing;
+                if !any_melee && Self::walking_up(view, line_centre) {
+                    // In one dressed line, and walking: whoever runs all the
+                    // way arrives tired and alone.
+                    let ahead = b.terrain.nearest_passable(line_centre + facing * 30.0);
+                    out.extend(self.formation_orders(b, ahead, facing));
+                    return;
+                }
+            }
+            // How many of our units go for each enemy.
+            let mut taken: BTreeMap<UnitId, u32> = BTreeMap::new();
+            let right = right_of(facing);
             let disciplined = self.cfg.difficulty != Difficulty::Easy && !ablated("no_chase");
             for u in &line {
                 if u.in_melee {
@@ -135,7 +182,8 @@ impl AiCommander {
                 // Exhausted infantry that chases routers into arrow fire loses
                 // battles it had won: rest instead, unless the enemy is upon us.
                 if let Some(rest_at) = self.rest_threshold() {
-                    let threatened = closest.is_some_and(|(d, _)| d < 45.0);
+                    // In an assault, stopping under their arrows is worse.
+                    let threatened = closest.is_some_and(|(d, _)| d < if attacking { 200.0 } else { 45.0 });
                     if u.fatigue > rest_at && !threatened {
                         let shot_at = u.under_fire > 2.0;
                         if shot_at && u.fatigue > 0.85 {
@@ -154,6 +202,7 @@ impl AiCommander {
                 let best = view
                     .active()
                     .filter(|e| e.visible)
+                    .filter(|e| !holding || e.pos.distance(anchor) < DEFENDED)
                     // Foot soldiers can't catch horsemen: don't chase cavalry
                     // (or the general) that isn't already fighting.
                     .filter(|e| {
@@ -174,6 +223,11 @@ impl AiCommander {
                             score -= matchup(b.defs.defs[u.def].class, e.class)
                                 * if self.cfg.difficulty == Difficulty::Hard { 40.0 } else { 15.0 };
                         }
+                        if attacking {
+                            // Everyone their own opponent, the one straight ahead.
+                            score += (e.pos - u.centroid).dot(right).abs();
+                            score += taken.get(&e.id).copied().unwrap_or(0) as f32 * 40.0;
+                        }
                         if self.cfg.difficulty == Difficulty::Easy {
                             score = d; // just the nearest
                         }
@@ -182,10 +236,13 @@ impl AiCommander {
                     .min_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
                 match best {
                     Some((_, e)) if e.pos.distance(u.centroid) < 260.0 => {
+                        *taken.entry(e.id).or_default() += 1;
                         // Charge only the last stretch, and only with breath left.
                         let run = e.pos.distance(u.centroid) < 45.0 && (!disciplined || u.fatigue < 0.5);
                         out.push((u.id, Command::Attack { unit: u.id, target: e.id, run }));
                     }
+                    // A defender's unit with nobody to fight stands by.
+                    _ if holding => {}
                     _ => {
                         // Nothing in reach: press on toward the enemy's foot
                         // soldiers (marching after horsemen only exhausts us).
@@ -220,30 +277,50 @@ impl AiCommander {
                 _ => {}
             }
         }
-        let receive = self.cfg.difficulty == Difficulty::Hard && !ablated("receive") && self.enemy_closing && enemy_dist < 450.0;
+        let receive =
+            !attacking && self.cfg.difficulty == Difficulty::Hard && !ablated("receive") && self.enemy_closing && enemy_dist < 450.0;
         if receive && !self.receiving {
             self.note(format!("[{:.0}s] Enemy advancing: wait for them", b.time_s()));
         }
         self.receiving = receive;
         let new_anchor = match self.plan {
-            Plan::HoldHighGround { pos } | Plan::MissileDefence { pos } => pos,
+            Plan::HoldHighGround { pos } | Plan::HoldPosition { pos } | Plan::MissileDefence { pos } => pos,
             Plan::AdvanceInLine | Plan::RefuseFlank { .. } => {
                 if self.searching.is_some() {
                     // Nobody in sight to keep a distance from: go right up to it.
                     if settled {
-                        anchor + facing * STEP.min((target - anchor).length())
+                        let step = if attacking { MARCH } else { STEP };
+                        anchor + facing * step.min((target - anchor).length())
+                    } else {
+                        anchor
+                    }
+                } else if attacking && enemy_dist < f32::MAX {
+                    if settled {
+                        self.next_step(b, anchor, facing, STEP.min(enemy_dist - ASSEMBLE).max(0.0))
                     } else {
                         anchor
                     }
                 } else if settled && enemy_dist > 150.0 && !receive {
                     let step = STEP.min((target - anchor).length() - STAND_OFF).max(0.0);
-                    anchor + facing * step
+                    if attacking {
+                        // Where there are horsemen there are foot soldiers, even
+                        // if fog hides them: don't stop at a distance from those.
+                        let only_horse = !self.fought && view.active().any(|e| e.visible);
+                        let stand_off = if only_horse { 0.0 } else { STAND_OFF };
+                        let step = MARCH.min((target - anchor).length() - stand_off).max(0.0);
+                        self.next_step(b, anchor, facing, step)
+                    } else {
+                        anchor + facing * step
+                    }
                 } else {
                     anchor
                 }
             }
         };
         let new_anchor = b.terrain.nearest_passable(new_anchor);
+        if new_anchor.distance(anchor) > 1.0 {
+            self.form_up_by(b, new_anchor.distance(anchor));
+        }
         self.line_anchor = Some(new_anchor);
         self.line_facing = facing;
         out.extend(self.formation_orders(b, new_anchor, facing));

@@ -83,6 +83,21 @@ pub struct ArmySetup {
 /// How long a battle lasts at most, unless it says otherwise.
 pub const TIME_LIMIT_S: f32 = 20.0 * 60.0;
 
+/// What an army may cost. With equal armies standing still is the stronger
+/// choice, so the attacker gets half as much again.
+pub fn army_budget(budget: u32, attacks: bool) -> u32 {
+    if attacks {
+        budget * 3 / 2
+    } else {
+        budget
+    }
+}
+
+/// How many units an army may have, the general included.
+pub fn max_units(attacks: bool) -> usize {
+    army_budget(20, attacks) as usize
+}
+
 fn d_limit() -> f32 {
     TIME_LIMIT_S
 }

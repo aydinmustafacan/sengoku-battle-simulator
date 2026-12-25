@@ -69,7 +69,8 @@ Requires Rust 1.85+ (uses Bevy 0.16).
   destroy 80% of the defender by then, or the defender wins. An army that has
   lost 80%, not counting units that may still rally, retreats early once there
   has been no fighting for a minute
-  ([why](docs/adr/0001-time-limit-and-battle-roles.md)).
+  ([why](docs/adr/0001-time-limit-and-battle-roles.md)). In custom battles the
+  attacker may spend 50% more ([why](docs/adr/0002-the-attacker-gets-a-bigger-army.md)).
 
 ## AI
 
@@ -78,7 +79,10 @@ The AI works in three layers, all issuing the same `Command`s a player uses:
    *Advance in line*, *Hold the high ground*, *Missile defence* (stand and
    shoot when it clearly out-shoots the enemy; arrows fire over the line from
    behind it) and *Refuse a flank* (echelon back the wing facing superior
-   enemy cavalry).
+   enemy cavalry). A defender instead *holds its position*, on high ground if
+   there is any nearby, and doesn't let itself be lured away. An attacker
+   gathers out of range, rests, and goes in as one line; in the last 8 minutes
+   it stops waiting.
 2. **Groups**: keeps the line together, places missile units and pulls them
    back, sends cavalry around the flanks and cycles their charges, keeps horse
    archers skirmishing, and holds a reserve. On Hard the reserve swings round
@@ -117,6 +121,7 @@ assets/scenarios  tutorial and historical-inspired battles
 ```sh
 cargo run --release -p headless -- ai-vs-ai --battles 20 [--map river_crossing] [--a hard --b easy] [--mirror]
 cargo run --release -p headless -- duel --a hard --b base:hard [--seeds 40] [--asym] [--list]
+cargo run --release -p headless -- scenarios --battles 20         # who wins the historical battles
 cargo run --release -p headless -- duel-trace --a hard --b easy --seed 3 [--swap] [--every 60]
 cargo run --release -p headless -- bench            # ~6,000 soldiers, ms per tick
 cargo run --release -p headless -- replay-check     # record a battle, replay it, compare state hashes

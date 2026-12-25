@@ -48,10 +48,14 @@ pub(crate) fn insert(commands: &mut Commands, session: BattleSession, commanders
     commands.insert_resource(session);
 }
 
-pub fn quick_setup(content: &Content, map_stem: Option<&str>, seed: u64, budget: u32) -> BattleSetup {
-    let army = |salt: u64| compose_army(&content.defs, budget, ArmyStyle::Balanced, &mut ChaCha8Rng::seed_from_u64(seed ^ salt), 40);
-    let enemy = army(0xBEEF);
-    let mut mine = army(0xF00D);
+/// `attacker` is the attacking side; the player is side 0.
+pub fn quick_setup(content: &Content, map_stem: Option<&str>, seed: u64, budget: u32, attacker: u8) -> BattleSetup {
+    let army = |side: u8, salt: u64| {
+        let budget = army_budget(budget, side == attacker);
+        compose_army(&content.defs, budget, ArmyStyle::Balanced, &mut ChaCha8Rng::seed_from_u64(seed ^ salt), 40)
+    };
+    let enemy = army(1, 0xBEEF);
+    let mut mine = army(0, 0xF00D);
     mine.retain(|u| u != "hatamoto");
     let map = map_stem.and_then(|s| content.map(s)).cloned().unwrap_or_else(|| content.maps[0].1.clone());
     BattleSetup {
@@ -64,6 +68,6 @@ pub fn quick_setup(content: &Content, map_stem: Option<&str>, seed: u64, budget:
         weather: Weather::Clear,
         time_of_day: TimeOfDay::Day,
         time_limit_s: TIME_LIMIT_S,
-        attacker: Some(0),
+        attacker: Some(attacker),
     }
 }
