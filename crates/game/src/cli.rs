@@ -104,7 +104,13 @@ fn quick_start(
             )
         } else {
             (
-                quick_setup(&content, cli.get("--map"), seed, cli.get("--budget").and_then(|b| b.parse().ok()).unwrap_or(8000)),
+                quick_setup(
+                    &content,
+                    cli.get("--map"),
+                    seed,
+                    cli.get("--budget").and_then(|b| b.parse().ok()).unwrap_or(8000),
+                    cli.has("--defend") as u8,
+                ),
                 "Quick battle".to_string(),
                 false,
             )

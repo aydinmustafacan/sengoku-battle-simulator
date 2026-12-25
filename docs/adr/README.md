@@ -5,3 +5,4 @@ each, numbered. A decision that no longer holds is marked as superseded by a
 newer record, not rewritten.
 
 - [1. Battles have a time limit, an attacker and a defender](0001-time-limit-and-battle-roles.md)
+- [2. The attacker gets a bigger army](0002-the-attacker-gets-a-bigger-army.md)

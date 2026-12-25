@@ -196,3 +196,102 @@ fn searches_the_map_for_an_enemy_who_is_not_where_expected() {
     }
     assert!(a.searching.is_some_and(|tried| tried > 1), "found too easily for this test: {:?}", a.searching);
 }
+
+/// Side 0's AI against an enemy without orders, with side `attacker` attacking.
+fn alone(map: MapDef, units: &[&str], attacker: Option<u8>) -> (Battle, AiCommander) {
+    let mut b = battle(map, units, &["yari_ashigaru"; 4], 1);
+    b.setup.attacker = attacker;
+    b.setup.time_limit_s = 1200.0;
+    let mut a = ai(0, Difficulty::Hard);
+    a.deploy(&mut b);
+    (started(b), a)
+}
+
+fn step(b: &mut Battle, a: &mut AiCommander) {
+    for c in a.think(b) {
+        let _ = b.issue(a.side, c);
+    }
+    b.step();
+}
+
+fn line_y(b: &Battle) -> f32 {
+    let ys: Vec<f32> = b.units.iter().filter(|u| u.side == 0).map(|u| u.centroid.y).collect();
+    ys.iter().sum::<f32>() / ys.len() as f32
+}
+
+#[test]
+fn a_defender_stays_and_an_attacker_comes() {
+    let marched = |attacker| {
+        let (mut b, mut a) = alone(flat_map(), &["yari_ashigaru"; 4], attacker);
+        let from = line_y(&b);
+        for _ in 0..20 * 150 {
+            step(&mut b, &mut a);
+        }
+        line_y(&b) - from
+    };
+    assert!(marched(Some(1)).abs() < 20.0, "the defender left its position: {}", marched(Some(1)));
+    assert!(marched(Some(0)) > 80.0, "the attacker stayed: {}", marched(Some(0)));
+}
+
+#[test]
+fn the_role_decides_who_takes_the_hill() {
+    // Swordsmen wouldn't wait on a hill, nor archers leave one, but for their roles.
+    let (_, defender) = alone(hill_map(), &["katana_samurai"; 4], Some(1));
+    assert!(matches!(defender.plan, Plan::HoldPosition { .. }), "{:?}", defender.plan);
+    let archers = &["yumi_ashigaru", "yumi_ashigaru", "yumi_samurai", "yari_ashigaru", "yari_ashigaru"];
+    let (_, attacker) = alone(hill_map(), archers, Some(0));
+    assert_eq!(attacker.plan, Plan::AdvanceInLine);
+}
+
+#[test]
+fn a_defender_is_not_lured_away() {
+    let (mut b, mut a) = alone(flat_map(), &["yari_ashigaru"; 4], Some(1));
+    let from = line_y(&b);
+    let bait = b.units.iter().find(|u| u.side == 1).unwrap().id;
+    let near = Vec2::new(b.terrain.width() * 0.5, from + 210.0);
+    b.issue(1, Command::Move { unit: bait, dest: near, facing: None, files: None, run: false }).unwrap();
+    for _ in 0..20 * 400 {
+        step(&mut b, &mut a);
+    }
+    assert!(b.units[bait as usize].centroid.distance(near) < 30.0, "the bait is in place");
+    assert!((line_y(&b) - from).abs() < 20.0, "lured away");
+}
+
+#[test]
+fn an_attacker_gathers_out_of_range_and_goes_in_together() {
+    let (mut b, mut a) = alone(flat_map(), &["yari_ashigaru"; 4], Some(0));
+    // As it was when the order to go in was given.
+    let mut state = Vec::new();
+    while !a.engaged {
+        let nearest = |u: &Unit| b.units.iter().filter(|e| e.side == 1).map(|e| e.centroid.distance(u.centroid)).fold(f32::MAX, f32::min);
+        state = b.units.iter().filter(|u| u.side == 0).map(|u| (u.marching, nearest(u))).collect();
+        step(&mut b, &mut a);
+        assert!(b.phase == Phase::Battle, "never attacked");
+    }
+    assert!(state.iter().all(|&(marching, distance)| !marching && distance > 170.0), "not gathered: {state:?}");
+    while !b.units.iter().any(|u| u.in_melee) {
+        step(&mut b, &mut a);
+        assert!(b.phase == Phase::Battle, "never got there");
+    }
+    let ys = b.units.iter().filter(|u| a.role_of(u.id) == Some(Role::Line)).map(|u| u.centroid.y);
+    let (first, last) = ys.fold((f32::MIN, f32::MAX), |(hi, lo), y| (hi.max(y), lo.min(y)));
+    assert!(first - last < 60.0, "strung out over {} m", first - last);
+}
+
+#[test]
+fn an_attacker_finds_a_defender_hidden_by_fog() {
+    // In the corner of their zone, out of sight from the zone's centre.
+    let mut b = battle(flat_map(), &["yari_ashigaru"; 3], &["yari_ashigaru"], 1);
+    b.setup.weather = Weather::Fog;
+    b.setup.attacker = Some(0);
+    b.setup.time_limit_s = 1200.0;
+    let enemy = b.units.iter().find(|u| u.side == 1).unwrap().id;
+    let corner = Vec2::new(b.terrain.width() - 60.0, b.terrain.depth() - 60.0);
+    b.issue(1, Command::Deploy { unit: enemy, pos: corner, facing: -Vec2::Y, files: Some(20) }).unwrap();
+    let mut b = started(b);
+    let mut a = AiCommander::new(0, AiConfig { difficulty: Difficulty::Normal, cheat_vision: false }, 7);
+    while !b.units[enemy as usize].in_melee {
+        step(&mut b, &mut a);
+        assert!(b.phase == Phase::Battle, "never found them; searching {:?}, line at {:?}", a.searching, a.line_anchor);
+    }
+}

@@ -4,6 +4,7 @@ use crate::battle::Battle;
 use crate::defs::UnitDef;
 use crate::math::*;
 use crate::pathfind::{find_path, path_length};
+use crate::terrain::TerrainKind;
 use crate::DT;
 use rayon::prelude::*;
 
@@ -75,7 +76,12 @@ impl Battle {
         let to = wp - u.anchor;
         let dist = to.length();
         let dir = safe_norm(to, u.facing);
-        let kind = self.terrain.kind_at(u.anchor);
+        let kind = match self.terrain.kind_at(u.anchor) {
+            // The way was planned for the men, not for this point, which may cut
+            // a corner over deep water. It must not get stuck there.
+            TerrainKind::DeepWater => TerrainKind::ShallowWater,
+            kind => kind,
+        };
         let mut speed =
             base_speed(def, run, u.fatigue) * kind.speed_factor(def.class.is_cavalry()) * self.terrain.slope_factor(u.anchor, dir);
         if u.cohesion_err > 2.5 {
@@ -279,6 +285,29 @@ impl Battle {
         u.braced = false;
     }
 
+    /// Men walk straight at their places in the formation. On a wide front that
+    /// takes those beside a ford up to the deep water, where they would stay.
+    pub(crate) fn update_detours(&mut self) {
+        /// Closer than this, men are only dressing their ranks.
+        const FAR: f32 = 5.0;
+        for ui in 0..self.units.len() {
+            let u = &self.units[ui];
+            let def = &self.defs.defs[u.def];
+            let mut worst: Option<(f32, Vec2, Vec2)> = None;
+            if u.alive > 0 && !u.is_routing() && !u.engage {
+                for s in u.soldiers.iter().map(|&s| &self.soldiers[s as usize]).filter(|s| s.alive()) {
+                    let place = u.anchor + local_to_world(slot_offset(s.slot, u.files, u.alive, def), u.facing);
+                    let d = place.distance(s.pos);
+                    if d > worst.map_or(FAR, |(w, ..)| w) && cut_off(&self.terrain, s.pos, place) {
+                        worst = Some((d, s.pos, place));
+                    }
+                }
+            }
+            let cavalry = def.class.is_cavalry();
+            self.units[ui].detour = worst.map(|(_, from, to)| find_path(&self.terrain, from, to, cavalry)).unwrap_or_default();
+        }
+    }
+
     pub fn unit_ammo(&self, ui: usize) -> u32 {
         self.units[ui].soldiers.iter().map(|&s| &self.soldiers[s as usize]).filter(|s| s.alive()).map(|s| s.ammo).sum()
     }
@@ -334,6 +363,11 @@ impl Battle {
                     let off = slot_offset(s.slot, u.files, u.alive, def);
                     desired = u.anchor + local_to_world(off, u.facing);
                     slot_err = desired.distance(s.pos);
+                    if !u.detour.is_empty() && slot_err > 1.5 && cut_off(terrain, s.pos, desired) {
+                        // As far along the way round as he can walk straight to.
+                        let next = u.detour.iter().rev().find(|&&p| !cut_off(terrain, s.pos, p));
+                        desired = *next.unwrap_or(&u.detour[0]);
+                    }
                     if slot_err > 1.5 {
                         let catch_up = if u.run && can_run(u.fatigue) { def.run_speed } else { (def.walk_speed * 1.8).min(def.run_speed) };
                         max_speed = (unit_speed * 1.6).min(catch_up).max(unit_speed);
@@ -466,6 +500,12 @@ impl Battle {
             u.fatigue = (u.fatigue + rate * DT).clamp(0.0, 1.0);
         }
     }
+}
+
+/// Whether deep water lies on the straight way from `from` to `to`.
+fn cut_off(t: &crate::terrain::Terrain, from: Vec2, to: Vec2) -> bool {
+    let n = (from.distance(to) / t.cell).ceil().max(1.0) as usize;
+    (1..=n).any(|i| !t.passable(from.lerp(to, i as f32 / n as f32)))
 }
 
 fn slide(t: &crate::terrain::Terrain, from: Vec2, to: Vec2) -> Vec2 {

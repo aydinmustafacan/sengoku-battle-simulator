@@ -24,7 +24,10 @@ impl AiCommander {
                 .nearest_active(u.centroid, |e| !e.class.is_missile() || e.class == UnitClass::MissileCavalry)
                 .map(|e| (e.pos.distance(u.centroid) - e.radius, e.id));
             let slot_x = if n == 1 { 0.0 } else { -hw * 0.8 + 1.6 * hw * i as f32 / (n - 1) as f32 };
-            let ahead = anchor + right * slot_x + facing * 30.0;
+            // An attacker's missiles follow the line: ahead of it they would draw
+            // all the arrows, and panic the others when they run.
+            let follow = self.attacks(b);
+            let ahead = anchor + right * slot_x + facing * if follow { -30.0 } else { 30.0 };
             let behind = anchor + right * slot_x - facing * 30.0;
             if u.in_melee {
                 continue;
@@ -46,6 +49,13 @@ impl AiCommander {
                     ));
                 }
                 _ => {
+                    // An assault needs its arrows: go close enough to shoot.
+                    if self.engaged && self.attacks(b) {
+                        if let Some(t) = view.nearest_active(u.centroid, |e| e.visible && !e.class.is_cavalry()) {
+                            out.push((u.id, Command::Attack { unit: u.id, target: t.id, run: false }));
+                            continue;
+                        }
+                    }
                     let in_front = u.centroid.distance(behind) > u.centroid.distance(ahead);
                     let bullets = def.missile.as_ref().is_some_and(|m| m.kind == MissileKind::Bullet);
                     // In a missile defence, arrows shoot over the line from

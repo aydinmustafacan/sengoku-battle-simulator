@@ -36,7 +36,7 @@ pub use math::{Vec2, Vec3};
 pub use missiles::Projectile;
 pub use movement::fatigue_combat;
 pub use orders::{Command, CommandError, LoggedCommand, StatReload};
-pub use setup::{ArmySetup, BattleSetup, ScenarioDef, TimeOfDay, Weather, TIME_LIMIT_S};
+pub use setup::{army_budget, max_units, ArmySetup, BattleSetup, ScenarioDef, TimeOfDay, Weather, TIME_LIMIT_S};
 pub use terrain::{Terrain, TerrainKind};
 
 /// Simulation ticks per second.

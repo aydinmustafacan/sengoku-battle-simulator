@@ -43,7 +43,9 @@ impl AiCommander {
         }
         // Stay behind the centre, where the aura covers the most units.
         let jitter = Vec2::new(self.rng.random_range(-3.0..3.0), 0.0);
-        let dest = b.terrain.nearest_passable(anchor - facing * 55.0 + jitter);
+        // An assault needs him close: it is out there alone.
+        let behind = if self.attacks(b) { 25.0 } else { 55.0 };
+        let dest = b.terrain.nearest_passable(anchor - facing * behind + jitter);
         if g.centroid.distance(dest) > 15.0 {
             out.push((g.id, Command::Move { unit: g.id, dest, facing: Some(facing), files: None, run: false }));
         }
