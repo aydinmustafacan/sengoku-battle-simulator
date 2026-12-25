@@ -4,7 +4,7 @@ use super::*;
 use crate::test_util::*;
 
 fn ai(side: u8, difficulty: Difficulty) -> AiCommander {
-    AiCommander::new(side, AiConfig { difficulty, cheat_vision: true }, 7)
+    AiCommander::new(side, AiConfig { cheat_vision: true, ..AiConfig::new(difficulty) }, 7)
 }
 
 /// Run both AIs for `ticks`, returning every command side 0 issued.
@@ -186,7 +186,7 @@ fn searches_the_map_for_an_enemy_who_is_not_where_expected() {
     let enemy = b.units.iter().find(|u| u.side == 1).unwrap().id;
     b.issue(1, Command::Deploy { unit: enemy, pos: corner, facing: -Vec2::Y, files: Some(20) }).unwrap();
     let mut b = started(b);
-    let mut a = AiCommander::new(0, AiConfig { difficulty: Difficulty::Normal, cheat_vision: false }, 7);
+    let mut a = AiCommander::new(0, AiConfig::new(Difficulty::Normal), 7);
     while !b.visible[0][enemy as usize] {
         for c in a.think(&b) {
             let _ = b.issue(0, c);
@@ -289,7 +289,7 @@ fn an_attacker_finds_a_defender_hidden_by_fog() {
     let corner = Vec2::new(b.terrain.width() - 60.0, b.terrain.depth() - 60.0);
     b.issue(1, Command::Deploy { unit: enemy, pos: corner, facing: -Vec2::Y, files: Some(20) }).unwrap();
     let mut b = started(b);
-    let mut a = AiCommander::new(0, AiConfig { difficulty: Difficulty::Normal, cheat_vision: false }, 7);
+    let mut a = AiCommander::new(0, AiConfig::new(Difficulty::Normal), 7);
     while !b.units[enemy as usize].in_melee {
         step(&mut b, &mut a);
         assert!(b.phase == Phase::Battle, "never found them; searching {:?}, line at {:?}", a.searching, a.line_anchor);

@@ -7,80 +7,111 @@
 //! played twice with the AIs swapped, so each plays both roles. A's score counts
 //! a win as 1 and a draw as 0.5. Battles run in parallel.
 //!
-//! An AI is `easy|normal|hard` (the current `ai` crate) or `base:easy|...`
-//! (the frozen `ai_baseline` crate).
+//! An AI is `easy|normal|hard` (the current `ai` crate), `v2:easy|...` or
+//! `base:easy|...` (the frozen `ai_baseline_v2` and `ai_baseline` crates).
+//! `--params FILE` gives A other numbers (see `ai::AiParams`).
 use rayon::prelude::*;
 use sim_core::*;
 
+/// Which generation of the AI plays.
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Version {
+    Current,
+    /// `ai_baseline`: before there were attackers and defenders.
+    Base,
+    /// `ai_baseline_v2`: the last one with fixed rules for its plans.
+    V2,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Spec {
-    pub baseline: bool,
+    pub version: Version,
     pub level: u8, // 0 easy, 1 normal, 2 hard
+    /// Numbers for the current AI instead of its own.
+    pub params: Option<ai::AiParams>,
 }
 
 impl Spec {
     pub fn parse(s: &str) -> Spec {
-        let (baseline, lvl) = match s.strip_prefix("base:") {
-            Some(r) => (true, r),
-            None => (false, s),
+        let (version, lvl) = match s.split_once(':') {
+            Some(("base", r)) => (Version::Base, r),
+            Some(("v2", r)) => (Version::V2, r),
+            _ => (Version::Current, s),
         };
         let level = match lvl {
             "easy" => 0,
             "hard" => 2,
             _ => 1,
         };
-        Spec { baseline, level }
+        Spec { version, level, params: None }
     }
     pub fn label(&self) -> String {
-        format!("{}{}", if self.baseline { "base:" } else { "" }, ["easy", "normal", "hard"][self.level as usize])
+        let version = match self.version {
+            Version::Current => "",
+            Version::Base => "base:",
+            Version::V2 => "v2:",
+        };
+        let own = if self.params.is_some() { "*" } else { "" };
+        format!("{version}{}{own}", ["easy", "normal", "hard"][self.level as usize])
     }
 }
 
-/// Either AI behind one interface.
+/// Any of the AIs behind one interface.
 pub enum Commander {
     New(ai::AiCommander),
     Base(ai_baseline::AiCommander),
+    V2(ai_baseline_v2::AiCommander),
+}
+
+/// The same expression for whichever AI it is.
+macro_rules! each {
+    ($c:expr, $a:ident => $e:expr) => {
+        match $c {
+            Commander::New($a) => $e,
+            Commander::Base($a) => $e,
+            Commander::V2($a) => $e,
+        }
+    };
 }
 
 impl Commander {
-    pub fn new(spec: Spec, side: u8, seed: u64) -> Self {
-        if spec.baseline {
-            let d = [ai_baseline::Difficulty::Easy, ai_baseline::Difficulty::Normal, ai_baseline::Difficulty::Hard][spec.level as usize];
-            Commander::Base(ai_baseline::AiCommander::new(side, ai_baseline::AiConfig { difficulty: d, cheat_vision: false }, seed))
-        } else {
-            let d = [ai::Difficulty::Easy, ai::Difficulty::Normal, ai::Difficulty::Hard][spec.level as usize];
-            Commander::New(ai::AiCommander::new(side, ai::AiConfig { difficulty: d, cheat_vision: false }, seed))
+    pub fn new(spec: &Spec, side: u8, seed: u64) -> Self {
+        let level = spec.level as usize;
+        match spec.version {
+            Version::Current => {
+                let d = [ai::Difficulty::Easy, ai::Difficulty::Normal, ai::Difficulty::Hard][level];
+                let mut cfg = ai::AiConfig::new(d);
+                if let Some(p) = &spec.params {
+                    cfg.params = p.clone();
+                }
+                Commander::New(ai::AiCommander::new(side, cfg, seed))
+            }
+            Version::Base => {
+                use ai_baseline::*;
+                let difficulty = [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard][level];
+                Commander::Base(AiCommander::new(side, AiConfig { difficulty, cheat_vision: false }, seed))
+            }
+            Version::V2 => {
+                use ai_baseline_v2::*;
+                let difficulty = [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard][level];
+                Commander::V2(AiCommander::new(side, AiConfig { difficulty, cheat_vision: false }, seed))
+            }
         }
     }
     pub fn side(&self) -> u8 {
-        match self {
-            Commander::New(a) => a.side,
-            Commander::Base(a) => a.side,
-        }
+        each!(self, a => a.side)
     }
     pub fn deploy(&mut self, b: &mut Battle) {
-        match self {
-            Commander::New(a) => a.deploy(b),
-            Commander::Base(a) => a.deploy(b),
-        }
+        each!(self, a => a.deploy(b))
     }
     pub fn think(&mut self, b: &Battle) -> Vec<Command> {
-        match self {
-            Commander::New(a) => a.think(b),
-            Commander::Base(a) => a.think(b),
-        }
+        each!(self, a => a.think(b))
     }
     pub fn thoughts(&self) -> Vec<String> {
-        match self {
-            Commander::New(a) => a.thoughts.clone(),
-            Commander::Base(a) => a.thoughts.clone(),
-        }
+        each!(self, a => a.thoughts.clone())
     }
     pub fn plan_label(&self) -> String {
-        match self {
-            Commander::New(a) => a.plan.label().to_string(),
-            Commander::Base(a) => a.plan.label().to_string(),
-        }
+        each!(self, a => a.plan.label().to_string())
     }
 }
 
@@ -103,12 +134,12 @@ pub struct DuelResult {
     pub stats: [SideStats; 2],
 }
 
-pub fn play(setup: BattleSetup, defs: DefLibrary, south: Spec, north: Spec) -> DuelResult {
+pub fn play(setup: BattleSetup, defs: DefLibrary, south: &Spec, north: &Spec) -> DuelResult {
     play_traced(setup, defs, south, north, 0)
 }
 
 /// `trace_every` > 0 prints every unit each that many seconds.
-pub fn play_traced(setup: BattleSetup, defs: DefLibrary, south: Spec, north: Spec, trace_every: u64) -> DuelResult {
+pub fn play_traced(setup: BattleSetup, defs: DefLibrary, south: &Spec, north: &Spec, trace_every: u64) -> DuelResult {
     let seed = setup.seed;
     let mut b = Battle::new(setup, defs);
     let mut ais = [Commander::new(south, 0, seed), Commander::new(north, 1, seed + 1)];
@@ -210,8 +241,8 @@ pub fn defenders(attackers: &[String]) -> Vec<String> {
 pub fn duel(
     maps: &[(String, MapDef)],
     defs: &DefLibrary,
-    a: Spec,
-    b: Spec,
+    a: &Spec,
+    b: &Spec,
     seeds: u64,
     seed0: u64,
     budget: u32,

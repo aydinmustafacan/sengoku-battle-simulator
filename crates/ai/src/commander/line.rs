@@ -1,19 +1,12 @@
 //! The main battle line: formation slots, advancing, engaging and resting.
-use super::objective::{ASSEMBLE, DEFENDED};
 use super::AiCommander;
 use crate::config::{ablated, Difficulty};
+use crate::params::ticks;
 use crate::plan::{Plan, Role};
 use crate::view::SideView;
 use sim_core::math::{right_of, safe_norm};
 use sim_core::*;
 use std::collections::BTreeMap;
-
-/// How far the line advances before it dresses its ranks again.
-const STEP: f32 = 35.0;
-/// The same for an attacker who sees no enemy to be ready for.
-const MARCH: f32 = 70.0;
-/// How far from the enemy the advancing line stops, for the missiles to work.
-pub(super) const STAND_OFF: f32 = 140.0;
 
 /// How favourable it is for `ours` to fight `theirs` in melee (-1..1).
 fn matchup(ours: UnitClass, theirs: UnitClass) -> f32 {
@@ -67,7 +60,7 @@ impl AiCommander {
             let mut p = anchor + right * along;
             // Echelon: the refused wing stands progressively further back.
             if refused != 0.0 && along * refused > 0.0 {
-                p -= facing * (along.abs() / (total * 0.5).max(1.0)) * 45.0;
+                p -= facing * (along.abs() / (total * 0.5).max(1.0)) * self.cfg.params.echelon;
             }
             let dest = self.clear_ground(b, p, facing);
             out.push((u.id, Command::Move { unit: u.id, dest, facing: Some(facing), files: None, run: false }));
@@ -98,6 +91,7 @@ impl AiCommander {
 
     pub(super) fn line_layer(&mut self, b: &Battle, view: &SideView, out: &mut Vec<(UnitId, Command)>) {
         self.update_roles(b);
+        let p = self.cfg.params.clone();
         let line = self.own(b, Role::Line);
         if line.is_empty() {
             return;
@@ -130,19 +124,19 @@ impl AiCommander {
         let attacking = self.attacks(b);
         let should_engage = any_melee
             || attacking && !self.engaged && self.assault_now(b, view, line_centre)
-            || enemy_dist < 70.0
+            || enemy_dist < p.engage_near
             || (self.cfg.difficulty == Difficulty::Easy && !holding && view.active().any(|e| e.visible))
             || (!attacking
                 && matches!(self.plan, Plan::AdvanceInLine | Plan::RefuseFlank { .. })
-                && enemy_dist < 220.0
-                && (!have_missiles || contact_time > 20 * 75));
+                && enemy_dist < p.engage_far
+                && (!have_missiles || contact_time > ticks(p.contact_s)));
         if should_engage && !self.engaged {
             self.engaged = true;
             self.note(format!("[{:.0}s] Line engages", b.time_s()));
         }
 
         // The attack is beaten off: a defender goes back to its position.
-        if self.engaged && holding && !any_melee && enemy_dist > DEFENDED {
+        if self.engaged && holding && !any_melee && enemy_dist > p.defended {
             self.engaged = false;
             self.note(format!("[{:.0}s] Nobody near: back to our position", b.time_s()));
         }
@@ -159,7 +153,7 @@ impl AiCommander {
                 // The reserve, the missiles and the general go with the line.
                 self.line_anchor = Some(line_centre);
                 self.line_facing = facing;
-                if !any_melee && Self::walking_up(view, line_centre) {
+                if !any_melee && self.walking_up(view, line_centre) {
                     // In one dressed line, and walking: whoever runs all the
                     // way arrives tired and alone.
                     let ahead = b.terrain.nearest_passable(line_centre + facing * 30.0);
@@ -202,7 +196,7 @@ impl AiCommander {
                 let best = view
                     .active()
                     .filter(|e| e.visible)
-                    .filter(|e| !holding || e.pos.distance(anchor) < DEFENDED)
+                    .filter(|e| !holding || e.pos.distance(anchor) < p.defended)
                     // Foot soldiers can't catch horsemen: don't chase cavalry
                     // (or the general) that isn't already fighting.
                     .filter(|e| {
@@ -221,12 +215,12 @@ impl AiCommander {
                         }
                         if self.cfg.difficulty != Difficulty::Easy {
                             score -= matchup(b.defs.defs[u.def].class, e.class)
-                                * if self.cfg.difficulty == Difficulty::Hard { 40.0 } else { 15.0 };
+                                * if self.cfg.difficulty == Difficulty::Hard { p.matchup } else { 15.0 };
                         }
                         if attacking {
                             // Everyone their own opponent, the one straight ahead.
                             score += (e.pos - u.centroid).dot(right).abs();
-                            score += taken.get(&e.id).copied().unwrap_or(0) as f32 * 40.0;
+                            score += taken.get(&e.id).copied().unwrap_or(0) as f32 * p.crowding;
                         }
                         if self.cfg.difficulty == Difficulty::Easy {
                             score = d; // just the nearest
@@ -235,10 +229,10 @@ impl AiCommander {
                     })
                     .min_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
                 match best {
-                    Some((_, e)) if e.pos.distance(u.centroid) < 260.0 => {
+                    Some((_, e)) if e.pos.distance(u.centroid) < p.reach => {
                         *taken.entry(e.id).or_default() += 1;
                         // Charge only the last stretch, and only with breath left.
-                        let run = e.pos.distance(u.centroid) < 45.0 && (!disciplined || u.fatigue < 0.5);
+                        let run = e.pos.distance(u.centroid) < p.run_from && (!disciplined || u.fatigue < p.run_fatigue);
                         out.push((u.id, Command::Attack { unit: u.id, target: e.id, run }));
                     }
                     // A defender's unit with nobody to fight stands by.
@@ -278,7 +272,7 @@ impl AiCommander {
             }
         }
         let receive =
-            !attacking && self.cfg.difficulty == Difficulty::Hard && !ablated("receive") && self.enemy_closing && enemy_dist < 450.0;
+            !attacking && self.cfg.difficulty == Difficulty::Hard && !ablated("receive") && self.enemy_closing && enemy_dist < p.receive;
         if receive && !self.receiving {
             self.note(format!("[{:.0}s] Enemy advancing: wait for them", b.time_s()));
         }
@@ -289,25 +283,25 @@ impl AiCommander {
                 if self.searching.is_some() {
                     // Nobody in sight to keep a distance from: go right up to it.
                     if settled {
-                        let step = if attacking { MARCH } else { STEP };
+                        let step = if attacking { p.march } else { p.step };
                         anchor + facing * step.min((target - anchor).length())
                     } else {
                         anchor
                     }
                 } else if attacking && enemy_dist < f32::MAX {
                     if settled {
-                        self.next_step(b, anchor, facing, STEP.min(enemy_dist - ASSEMBLE).max(0.0))
+                        self.next_step(b, anchor, facing, p.step.min(enemy_dist - p.assemble).max(0.0))
                     } else {
                         anchor
                     }
                 } else if settled && enemy_dist > 150.0 && !receive {
-                    let step = STEP.min((target - anchor).length() - STAND_OFF).max(0.0);
+                    let step = p.step.min((target - anchor).length() - p.stand_off).max(0.0);
                     if attacking {
                         // Where there are horsemen there are foot soldiers, even
                         // if fog hides them: don't stop at a distance from those.
                         let only_horse = !self.fought && view.active().any(|e| e.visible);
-                        let stand_off = if only_horse { 0.0 } else { STAND_OFF };
-                        let step = MARCH.min((target - anchor).length() - stand_off).max(0.0);
+                        let stand_off = if only_horse { 0.0 } else { p.stand_off };
+                        let step = p.march.min((target - anchor).length() - stand_off).max(0.0);
                         self.next_step(b, anchor, facing, step)
                     } else {
                         anchor + facing * step

@@ -2,6 +2,7 @@
 //! Horse archers skirmish and turn into light cavalry when out of arrows.
 use super::AiCommander;
 use crate::config::Difficulty;
+use crate::params::ticks;
 use crate::plan::Role;
 use crate::view::SideView;
 use sim_core::math::{right_of, safe_norm};
@@ -19,6 +20,7 @@ pub(super) enum CavState {
 impl AiCommander {
     pub(super) fn cavalry_layer(&mut self, b: &Battle, view: &SideView, out: &mut Vec<(UnitId, Command)>) {
         let cav = self.own(b, Role::Cavalry);
+        let p = self.cfg.params.clone();
         let anchor = self.line_anchor.unwrap_or_else(|| self.own_centre(b));
         let facing = self.line_facing;
         let right = right_of(facing);
@@ -32,12 +34,12 @@ impl AiCommander {
             let next = match state {
                 CavState::Wait => {
                     let ready = line_engaged || self.engaged || simple;
-                    if ready && u.fatigue < 0.6 {
+                    if ready && u.fatigue < p.cav_fatigue {
                         match self.pick_cav_target(view, u) {
                             Some(t) => {
                                 let te = view.enemies.iter().find(|e| e.id == t).unwrap();
                                 // Ride around to the target's rear.
-                                let rear = te.pos - te.facing * (te.radius + 45.0);
+                                let rear = te.pos - te.facing * (te.radius + p.cav_rear);
                                 let wp = b.terrain.nearest_passable(rear + right * flank_side * 30.0);
                                 if simple || u.centroid.distance(rear) < 50.0 {
                                     CavState::Charge { target: t, since: b.tick }
@@ -56,7 +58,7 @@ impl AiCommander {
                     match te {
                         None => CavState::Wait,
                         Some(te) => {
-                            let rear = te.pos - te.facing * (te.radius + 45.0);
+                            let rear = te.pos - te.facing * (te.radius + p.cav_rear);
                             if u.centroid.distance(waypoint) < 25.0 || u.centroid.distance(rear) < 40.0 || u.in_melee {
                                 CavState::Charge { target, since: b.tick }
                             } else {
@@ -67,7 +69,7 @@ impl AiCommander {
                 }
                 CavState::Charge { target, since } => {
                     let te = view.enemies.iter().find(|e| e.id == target);
-                    let fighting_long = b.tick.saturating_sub(since) > 20 * 14 && u.in_melee;
+                    let fighting_long = b.tick.saturating_sub(since) > ticks(p.cav_fight_s) && u.in_melee;
                     match te {
                         None => CavState::Wait,
                         Some(te) if te.routing => {
@@ -91,7 +93,7 @@ impl AiCommander {
                         _ if fighting_long && (u.fatigue > 0.5 || u.morale_state == MoraleState::Wavering) => {
                             CavState::Withdraw { until: b.tick + 20 * 15 }
                         }
-                        _ if fighting_long && !simple => CavState::Withdraw { until: b.tick + 20 * 6 }, // cycle charge
+                        _ if fighting_long && !simple => CavState::Withdraw { until: b.tick + ticks(p.cav_withdraw_s) }, // cycle charge
                         _ => CavState::Charge { target, since },
                     }
                 }
@@ -134,10 +136,10 @@ impl AiCommander {
                 let d = e.pos.distance(u.centroid);
                 let mut score = d;
                 if e.class.is_missile() && !e.class.is_cavalry() {
-                    score -= 120.0;
+                    score -= self.cfg.params.cav_missile;
                 }
                 if e.in_melee {
-                    score -= 80.0;
+                    score -= self.cfg.params.cav_locked;
                 }
                 if e.class == UnitClass::General {
                     score -= 40.0;

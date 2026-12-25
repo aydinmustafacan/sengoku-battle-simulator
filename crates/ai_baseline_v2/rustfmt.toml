@@ -1,0 +1,2 @@
+# Frozen code (see src/lib.rs).
+disable_all_formatting = true

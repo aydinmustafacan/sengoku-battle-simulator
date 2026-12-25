@@ -1,7 +1,6 @@
 //! Looking for the enemy. An army advances on where it last saw the enemy, or
 //! at first on their deployment zone. In hilly country two armies can march past
 //! each other without knowing; both then stood at the other's start for good.
-use super::line::STAND_OFF;
 use super::AiCommander;
 use crate::plan::Plan;
 use crate::view::SideView;
@@ -34,7 +33,10 @@ impl AiCommander {
             n => Self::search_place(b, side, n - 1, attacks),
         };
         let tried = match self.searching {
-            None if settled && b.tick > self.last_contact + LOST_AFTER && anchor.distance(expected) < STAND_OFF + ARRIVED => {
+            None if settled
+                && b.tick > self.last_contact + LOST_AFTER
+                && anchor.distance(expected) < self.cfg.params.stand_off + ARRIVED =>
+            {
                 self.note(format!("[{:.0}s] Nobody here: search for them", b.time_s()));
                 0
             }

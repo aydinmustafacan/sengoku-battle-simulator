@@ -141,6 +141,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ai_baseline_v2"
+version = "0.1.0"
+dependencies = [
+ "rand",
+ "rand_chacha",
+ "sim_core",
+]
+
+[[package]]
 name = "allocator-api2"
 version = "0.2.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2855,6 +2864,7 @@ version = "0.1.0"
 dependencies = [
  "ai",
  "ai_baseline",
+ "ai_baseline_v2",
  "rand",
  "rand_chacha",
  "rayon",

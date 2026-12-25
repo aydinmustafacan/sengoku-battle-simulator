@@ -37,10 +37,7 @@ fn fight(seed: u64, a: Difficulty, b: Difficulty) -> Outcome {
 fn play(setup: BattleSetup, a: Difficulty, b: Difficulty) -> Outcome {
     let seed = setup.seed;
     let mut bt = Battle::new(setup, DefLibrary::builtin());
-    let mut ais = [
-        AiCommander::new(0, AiConfig { difficulty: a, cheat_vision: false }, seed),
-        AiCommander::new(1, AiConfig { difficulty: b, cheat_vision: false }, seed + 1),
-    ];
+    let mut ais = [AiCommander::new(0, AiConfig::new(a), seed), AiCommander::new(1, AiConfig::new(b), seed + 1)];
     for ai in ais.iter_mut() {
         ai.deploy(&mut bt);
     }

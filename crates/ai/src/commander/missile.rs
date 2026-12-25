@@ -41,7 +41,7 @@ impl AiCommander {
                 continue;
             }
             match threat {
-                Some((d, _)) if d < 55.0 && self.cfg.difficulty != Difficulty::Easy => {
+                Some((d, _)) if d < self.cfg.params.missile_fall_back && self.cfg.difficulty != Difficulty::Easy => {
                     // Fall back behind the line.
                     out.push((
                         u.id,

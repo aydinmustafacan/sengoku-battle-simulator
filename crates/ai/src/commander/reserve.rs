@@ -43,12 +43,13 @@ impl AiCommander {
             }
             // Hard: counterattack. Swing round and hit the flank of an enemy
             // unit that is locked in melee with our line.
-            if self.cfg.difficulty == Difficulty::Hard && !ablated("reserve") && self.engaged && u.fatigue < 0.5 {
+            if self.cfg.difficulty == Difficulty::Hard && !ablated("reserve") && self.engaged && u.fatigue < self.cfg.params.reserve_fatigue
+            {
                 let locked = view
                     .active()
                     .filter(|e| e.visible && e.in_melee && !e.class.is_cavalry())
                     .min_by(|a, c| a.pos.distance(u.centroid).partial_cmp(&c.pos.distance(u.centroid)).unwrap());
-                if let Some(e) = locked.filter(|e| e.pos.distance(u.centroid) < 250.0) {
+                if let Some(e) = locked.filter(|e| e.pos.distance(u.centroid) < self.cfg.params.reserve_reach) {
                     let side = if (u.centroid - e.pos).dot(right_of(e.facing)) >= 0.0 { 1.0 } else { -1.0 };
                     let flank = Self::inside(b, e.pos + right_of(e.facing) * side * (e.radius + 25.0), 30.0);
                     if u.centroid.distance(flank) > 30.0 && u.centroid.distance(e.pos) > e.radius + 30.0 {

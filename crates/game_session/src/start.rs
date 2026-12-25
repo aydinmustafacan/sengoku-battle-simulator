@@ -22,7 +22,7 @@ pub fn start_battle(commands: &mut Commands, content: &Content, a: StartArgs) {
     let seed = a.setup.seed;
     let mut battle = Battle::new(a.setup, content.defs.clone());
     let mut commander = |side, seed| {
-        let mut ai = AiCommander::new(side, AiConfig { difficulty: a.difficulty, cheat_vision: false }, seed);
+        let mut ai = AiCommander::new(side, AiConfig::new(a.difficulty), seed);
         ai.deploy(&mut battle);
         ai
     };

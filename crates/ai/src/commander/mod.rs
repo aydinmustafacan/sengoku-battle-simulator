@@ -113,8 +113,8 @@ impl AiCommander {
         }
         match self.cfg.difficulty {
             Difficulty::Easy => None,
-            Difficulty::Normal => Some(0.75),
-            Difficulty::Hard => Some(0.6),
+            Difficulty::Normal => Some(self.cfg.params.rest_normal),
+            Difficulty::Hard => Some(self.cfg.params.rest_hard),
         }
     }
 
