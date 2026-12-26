@@ -25,6 +25,7 @@ use sim_core::math::safe_norm;
 use sim_core::*;
 use std::collections::BTreeMap;
 
+#[derive(Clone)]
 pub struct AiCommander {
     pub side: u8,
     pub cfg: AiConfig,

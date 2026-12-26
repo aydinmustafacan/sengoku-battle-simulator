@@ -64,6 +64,7 @@ pub struct Sighting {
     pub routing: bool,
 }
 
+#[derive(Clone)]
 pub struct Battle {
     pub tick: u64,
     pub phase: Phase,

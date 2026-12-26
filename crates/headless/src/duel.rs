@@ -8,7 +8,7 @@
 //! a win as 1 and a draw as 0.5. Battles run in parallel.
 //!
 //! An AI is `easy|normal|hard` (the current `ai` crate), `v2:easy|...` or
-//! `base:easy|...` (the frozen `ai_baseline_v2` and `ai_baseline` crates).
+//! `v3:` and `base:` (the frozen `ai_baseline*` crates).
 //! `hard/cunning` is Hard with that personality.
 //! `--params FILE` gives A other numbers (see `ai::AiParams`).
 use rayon::prelude::*;
@@ -22,6 +22,8 @@ pub enum Version {
     Base,
     /// `ai_baseline_v2`: the last one with fixed rules for its plans.
     V2,
+    /// `ai_baseline_v3`: the last one without a tactical layer.
+    V3,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -39,6 +41,7 @@ impl Spec {
         let (version, lvl) = match s.split_once(':') {
             Some(("base", r)) => (Version::Base, r),
             Some(("v2", r)) => (Version::V2, r),
+            Some(("v3", r)) => (Version::V3, r),
             _ => (Version::Current, s),
         };
         let (lvl, name) = lvl.split_once('/').unwrap_or((lvl, "balanced"));
@@ -58,6 +61,7 @@ impl Spec {
             Version::Current => "",
             Version::Base => "base:",
             Version::V2 => "v2:",
+            Version::V3 => "v3:",
         };
         let own = if self.params.is_some() { "*" } else { "" };
         let who = match self.personality {
@@ -69,10 +73,12 @@ impl Spec {
 }
 
 /// Any of the AIs behind one interface.
+#[derive(Clone)]
 pub enum Commander {
     New(Box<ai::AiCommander>),
     Base(ai_baseline::AiCommander),
     V2(ai_baseline_v2::AiCommander),
+    V3(Box<ai_baseline_v3::AiCommander>),
 }
 
 /// The same expression for whichever AI it is.
@@ -82,6 +88,7 @@ macro_rules! each {
             Commander::New($a) => $e,
             Commander::Base($a) => $e,
             Commander::V2($a) => $e,
+            Commander::V3($a) => $e,
         }
     };
 }
@@ -107,6 +114,12 @@ impl Commander {
                 use ai_baseline_v2::*;
                 let difficulty = [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard][level];
                 Commander::V2(AiCommander::new(side, AiConfig { difficulty, cheat_vision: false }, seed))
+            }
+            Version::V3 => {
+                use ai_baseline_v3::*;
+                let d = [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard][level];
+                let personality = Personality::parse(&spec.personality.label().to_lowercase()).unwrap_or(Personality::Balanced);
+                Commander::V3(Box::new(AiCommander::new(side, AiConfig { personality, ..AiConfig::new(d) }, seed)))
             }
         }
     }
@@ -151,6 +164,7 @@ pub struct DuelResult {
     pub winner: Option<u8>,
     pub duration: f32,
     pub timeout: bool,
+    pub hash: u64,
     pub stats: [SideStats; 2],
 }
 
@@ -232,12 +246,23 @@ pub fn play_traced(setup: BattleSetup, defs: DefLibrary, south: &Spec, north: &S
             manoeuvres: ais[s].manoeuvres(),
         };
     }
-    DuelResult { reason: r.reason.clone(), winner: r.winner, duration: r.duration_s, timeout: r.reason.contains("Time"), stats }
+    DuelResult {
+        reason: r.reason.clone(),
+        winner: r.winner,
+        duration: r.duration_s,
+        timeout: r.reason.contains("Time"),
+        hash: b.state_hash(),
+        stats,
+    }
 }
 
 pub struct Summary {
     pub score: f32,
     pub ci95: f32,
+    /// B's losses minus A's, as shares of their armies, with its interval. It
+    /// tells two AIs apart with fewer battles than who won does.
+    pub margin: f32,
+    pub margin_ci95: f32,
     pub wins: u32,
     pub draws: u32,
     pub losses: u32,
@@ -253,6 +278,14 @@ pub struct Summary {
     /// The same by manoeuvre, and how often each ended in which way.
     pub by_manoeuvre: std::collections::BTreeMap<String, (f32, u32)>,
     pub outcomes: std::collections::BTreeMap<(String, String), u32>,
+}
+
+/// Mean and 95% confidence interval.
+pub fn mean_ci(v: &[f32]) -> (f32, f32) {
+    let n = v.len().max(1) as f32;
+    let mean = v.iter().sum::<f32>() / n;
+    let var = v.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / (n - 1.0).max(1.0);
+    (mean, 1.96 * (var / n).sqrt())
 }
 
 /// The defender's share of an attacking army, with the same mix of units.
@@ -294,6 +327,8 @@ pub fn duel(
     let mut s = Summary {
         score: 0.0,
         ci95: 0.0,
+        margin: 0.0,
+        margin_ci95: 0.0,
         wins: 0,
         draws: 0,
         losses: 0,
@@ -308,6 +343,7 @@ pub fn duel(
         outcomes: Default::default(),
     };
     let mut scores = Vec::new();
+    let mut margins = Vec::new();
     for ((seed, _), (swapped, r)) in jobs.iter().zip(&results) {
         let a_side = if *swapped { 1u8 } else { 0 };
         if list {
@@ -317,12 +353,13 @@ pub fn duel(
                 None => "draw",
             };
             println!(
-                "seed {seed:<3} {:<15} A={} {res:<6} {:>5.0}s lostA {:>3.0}% lostB {:>3.0}% {}",
+                "seed {seed:<3} {:<15} A={} {res:<6} {:>5.0}s lostA {:>3.0}% lostB {:>3.0}% {:016x} {}",
                 maps[(*seed as usize) % maps.len()].0,
                 if *swapped { "N" } else { "S" },
                 r.duration,
                 r.stats[a_side as usize].losses * 100.0,
                 r.stats[1 - a_side as usize].losses * 100.0,
+                r.hash,
                 r.reason
             );
         }
@@ -341,6 +378,7 @@ pub fn duel(
             }
         };
         scores.push(sc);
+        margins.push(r.stats[1 - a_side as usize].losses - r.stats[a_side as usize].losses);
         let role = &mut s.by_role[a_side as usize]; // South attacks
         role.0 += sc;
         role.1 += 1;
@@ -371,10 +409,8 @@ pub fn duel(
         }
     }
     let n = scores.len() as f32;
-    let mean = scores.iter().sum::<f32>() / n;
-    let var = scores.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / (n - 1.0).max(1.0);
-    s.score = mean;
-    s.ci95 = 1.96 * (var / n).sqrt();
+    (s.score, s.ci95) = mean_ci(&scores);
+    (s.margin, s.margin_ci95) = mean_ci(&margins);
     s.avg_duration /= n;
     for who in 0..2 {
         s.forest[who] /= n;

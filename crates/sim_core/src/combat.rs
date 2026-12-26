@@ -69,14 +69,13 @@ impl Battle {
                 };
                 let mut best: Option<(f32, SoldierId)> = None;
                 let soldiers = &self.soldiers;
-                self.grid.query(me, search, |j| {
-                    let o = &soldiers[j as usize];
-                    if o.side == side || !o.alive() {
-                        return;
-                    }
-                    let d = o.pos.distance_squared(me);
+                self.grid.query(me, search, |j, pos| {
+                    let d = pos.distance_squared(me);
                     if d < search * search && best.is_none_or(|b| d < b.0) {
-                        best = Some((d, j));
+                        let o = &soldiers[j as usize];
+                        if o.side != side && o.alive() {
+                            best = Some((d, j));
+                        }
                     }
                 });
                 if best.is_none() && engage {

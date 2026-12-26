@@ -337,6 +337,7 @@ fn main() {
             let attacker = share(s.by_role[0]);
             // Against itself an AI plays both roles in every battle.
             let defender = if a == bspec { 100.0 - attacker } else { share(s.by_role[1]) };
+            println!("  losses: {} lost {:+.1} ± {:.1} points less of its army", a.label(), s.margin * 100.0, s.margin_ci95 * 100.0);
             println!("  {} score as attacker {attacker:.1}%, as defender {defender:.1}%", a.label());
             println!("  {} score by the plans it used:", a.label());
             for (k, (sum, n)) in &s.by_plan {

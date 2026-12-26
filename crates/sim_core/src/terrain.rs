@@ -85,6 +85,7 @@ impl Terrain {
     pub fn vertex_h(&self, ix: usize, iy: usize) -> f32 {
         self.heights[iy.min(self.rows) * (self.cols + 1) + ix.min(self.cols)]
     }
+    #[inline]
     pub fn height_at(&self, p: Vec2) -> f32 {
         let fx = (p.x / self.cell).clamp(0.0, self.cols as f32 - 0.0001);
         let fy = (p.y / self.cell).clamp(0.0, self.rows as f32 - 0.0001);
