@@ -31,7 +31,7 @@ impl AiCommander {
         for u in units {
             let def = &b.defs.defs[u.def];
             let spirit = if general.is_some_and(|g| g.distance(u.centroid) < 90.0) { 12.0 } else { 0.0 };
-            let us = Troop { fatigue: u.fatigue, spirit, ..Troop::new(def, u.alive) };
+            let us = Troop { fatigue: u.fatigue, spirit, ..Troop::new(def, u.alive, &b.defs.rules) };
             let (mut hits, mut k, mut opening) = (0.0, 1.0f32, 0.0);
             for (e, d, t) in foes.iter().filter(|f| f.0.class.is_missile() && !f.0.in_melee) {
                 // They shoot at one of us each.

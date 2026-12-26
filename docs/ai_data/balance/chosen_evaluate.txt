@@ -1,0 +1,34 @@
+new seeds      hard v v3:hard                 61.5% ±  7.8 of  96, attacking  43.8%, defending  79.2%, 9 on time
+new maps       hard v v3:hard                 78.1% ±  8.3 of  96, attacking  85.4%, defending  70.8%, 4 on time
+new mixes      hard v v3:hard                 65.6% ±  8.3 of  96, attacking  47.9%, defending  83.3%, 8 on time
+new opponents  hard v v4:hard/aggressive      56.2% ±  9.4 of  16, attacking  37.5%, defending  75.0%, 0 on time
+new opponents  hard v v4:hard/defensive       56.2% ±  9.4 of  16, attacking  50.0%, defending  62.5%, 2 on time
+new opponents  hard v v4:hard/cunning         68.8% ± 15.6 of  16, attacking  62.5%, defending  75.0%, 4 on time
+new opponents  hard v v3:hard/opportunistic   50.0% ± 18.8 of  16, attacking  37.5%, defending  62.5%, 0 on time
+new opponents  hard v v2:hard                 56.2% ± 18.8 of  16, attacking  50.0%, defending  62.5%, 2 on time
+new opponents  hard v base:hard               75.0% ± 25.0 of  16, attacking  62.5%, defending  87.5%, 5 on time
+
+exam, new starts:
+                              naive  expert          hard       v3:hard   marks: 0 like the naive general, 100 like the expert
+let them come into range       0.49    0.74       61 ± 38       -9 ± 60   archers who stand and wait shoot first at those who walk up
+archers' duel                  0.19    0.42      212 ± 98      114 ± 70   each archer unit shoots its own opponent: two at one waste half their arrows
+archers without guard          0.71    0.82      104 ± 42       72 ± 39   horsemen don't charge archers who are ready for them: ours shoot first
+spears guard the archers       0.14    0.58        92 ± 4       100 ± 1   shoot the spears down before anybody charges them
+all together or one by one     0.33    0.56       23 ± 51       39 ± 41   three who arrive at once are a match for three; one by one they lose
+shot at from afar              0.33    0.47     294 ± 292       78 ± 96   the archers clear the way first; the swords stay out of range till then
+they come one by one           0.29    0.50      137 ± 88     165 ± 107   everybody on the one who is near, before the next one arrives
+a friend in need               0.16    0.57      115 ± 20      104 ± 17   the unit without an enemy of its own strikes the one that is locked
+tired from the march           0.19    0.50        99 ± 1        99 ± 1   rest out of reach before the fight; the enemy waits
+they gather in front of us     0.31    0.78       41 ± 11       41 ± 11   a defender stays in his position and shoots at those who come: going out to them loses
+mean of marks within -50..150                      97 ± 8       79 ± 13
+mean of the marks as they are                         118            80
+worst mark                                             23            -9
+
+exam, new situations:
+                              naive  expert          hard       v3:hard   marks: 0 like the naive general, 100 like the expert
+round the spears               0.19    0.56       87 ± 29       85 ± 28   horsemen ride past the spears, at the archers behind them
+a long way to go               0.49    0.80        2 ± 45        3 ± 45   whoever runs all the way arrives out of breath
+the reserve is needed          0.26    0.42      130 ± 92      126 ± 66   a reserve that never comes might as well not be there
+mean of marks within -50..150                     73 ± 22       71 ± 22
+mean of the marks as they are                          73            71
+worst mark                                              2             3

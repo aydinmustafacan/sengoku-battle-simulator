@@ -79,3 +79,18 @@ fn version_1_replays_still_load() {
     let (mut again, mut player) = ReplayPlayer::start(&Replay::from_ron(&old).unwrap()).unwrap();
     assert!(player.run_to_end(&mut again));
 }
+
+#[test]
+fn a_replay_is_fought_by_its_own_rules() {
+    let fought = |units_ron: &str| {
+        let mut b = Battle::new(battle().setup, DefLibrary::from_ron(units_ron).unwrap());
+        b.issue(0, Command::StartBattle).unwrap();
+        let dest = b.units[3].centroid - Vec2::Y * 60.0;
+        b.issue(0, Command::Move { unit: 0, dest, facing: None, files: None, run: false }).unwrap();
+        b.run_ticks(20 * 500);
+        Replay::from_battle(&b, units_ron)
+    };
+    let (today, other) = (fought(BUILTIN_UNITS), fought(&edited_stats("missile_lethality", "1.0")));
+    assert_ne!(today.final_hash, other.final_hash, "nobody was hit, so this test proves nothing");
+    assert!(plays_back(&today) && plays_back(&other));
+}

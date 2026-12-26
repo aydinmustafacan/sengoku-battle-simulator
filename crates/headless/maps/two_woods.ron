@@ -1,0 +1,17 @@
+// Only for measuring (`headless evaluate`): never develop or tune an AI on it.
+(
+    name: "Two Woods",
+    description: "An open lane between two large woods, with a hill at its southern end.",
+    width: 1100.0, depth: 1000.0, seed: 302,
+    base_height: 9.0, noise_amp: 7.0, noise_scale: 300.0,
+    hills: [
+        (x: 560.0, y: 330.0, radius: 150.0, height: 13.0),
+        (x: 240.0, y: 800.0, radius: 140.0, height: 15.0),
+    ],
+    forests: [
+        (x: 270.0, y: 500.0, radius: 125.0),
+        (x: 850.0, y: 540.0, radius: 115.0),
+        (x: 620.0, y: 850.0, radius: 40.0),
+    ],
+    rough: [(x: 520.0, y: 640.0, radius: 60.0)],
+)

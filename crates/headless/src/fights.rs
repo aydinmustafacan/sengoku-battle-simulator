@@ -56,7 +56,7 @@ fn shoot(defs: &DefLibrary, seed: u64) -> Row {
     // Archers stand with their backs turned to be told apart from a shoot-out.
     men.push(Man { left, ..Man::new(target, 1, 400.0, 400.0 + d / 2.0, Task::Quiet) });
     let r = fight(field(0.0), &men, defs, seed, HORIZON_S);
-    let t = Troop::new(td, (td.soldiers as f32 * left) as u32);
+    let t = Troop::new(td, (td.soldiers as f32 * left) as u32, &defs.rules);
     let mut hits = 0.0;
     let mut power = 0.0;
     for m in &men[..n] {
@@ -102,7 +102,7 @@ fn clash(defs: &DefLibrary, seed: u64) -> Row {
     let r = fight(field(0.0), &men, defs, seed, HORIZON_S);
     let troop = |m: &Man| {
         let d = defs.get(m.def).expect("a unit");
-        Troop { fatigue: m.fatigue, ..Troop::new(d, (d.soldiers as f32 * m.left) as u32) }
+        Troop { fatigue: m.fatigue, ..Troop::new(d, (d.soldiers as f32 * m.left) as u32, &defs.rules) }
     };
     let us: Vec<(Troop, Side)> = men[..n].iter().map(troop).zip(sides.iter().copied()).collect();
     let forecast = odds::melee(&us, &troop(&men[n]), &us[0].0);

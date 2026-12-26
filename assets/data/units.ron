@@ -1,6 +1,17 @@
 // Unit definitions. Edited live: the game reloads this file while running.
 // Speeds in m/s, ranges in metres, times in seconds.
 (
+    // How deadly weapons are and how fast nerves go, against the first balance (1.0).
+    // Chosen by measuring: docs/adr/0005-slower-fights-and-weaker-missiles.md.
+    rules: (
+        missile_lethality: 0.28,
+        missile_morale: 0.5,
+        melee_lethality: 0.12,
+        melee_morale: 0.4,
+        cavalry_charge: 2.5,
+        flank_morale: 1.0,
+        rally_time: 1.0,
+    ),
     units: [
         (
             id: "yari_ashigaru",

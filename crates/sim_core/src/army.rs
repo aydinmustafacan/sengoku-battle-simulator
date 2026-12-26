@@ -109,6 +109,8 @@ pub struct Unit {
     pub fatigue: f32,
     pub shock: f32,
     pub recent_losses: f32,
+    /// Those of `recent_losses` who fell to missiles.
+    pub recent_shot: f32,
     pub recent_kills: f32,
     pub kills: u32,
     pub in_melee: bool,

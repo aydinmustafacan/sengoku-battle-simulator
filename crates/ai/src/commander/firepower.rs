@@ -24,7 +24,7 @@ impl AiCommander {
         let general = view.active().any(|g| g.class == UnitClass::General && g.id != e.id && g.pos.distance(e.pos) < 75.0);
         let fleeing = view.enemies.iter().filter(|r| r.routing && r.visible && r.pos.distance(e.pos) < 100.0).count();
         let spirit = if general { 12.0 } else { 0.0 } - (fleeing as f32 * 6.0).min(24.0);
-        Troop { spirit, ..Troop::new(&b.defs.defs[b.units[e.id as usize].def], e.alive) }
+        Troop { spirit, ..Troop::new(&b.defs.defs[b.units[e.id as usize].def], e.alive, &b.defs.rules) }
     }
 
     fn range_of(b: &Battle, u: &Unit) -> f32 {

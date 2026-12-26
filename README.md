@@ -59,6 +59,9 @@ Requires Rust 1.85+ (uses Bevy 0.16).
 - **Morale**: recomputed every half second from about a dozen factors. You can
   see the full breakdown in the unit panel. Units go Steady → Wavering →
   Routing → Rallied or Shattered, and routs spread to nearby units.
+- **Pace**: how deadly weapons are and how fast nerves go stands under `rules` in
+  `assets/data/units.ron`; replays keep the rules they were fought by
+  ([why these](docs/adr/0005-slower-fights-and-weaker-missiles.md)).
 - **Fatigue**: running, fighting, climbing, water and rain tire units, which
   slows them and weakens them in combat.
 - **Command**: the general's aura steadies nearby units, a Rally ability can
@@ -70,7 +73,7 @@ Requires Rust 1.85+ (uses Bevy 0.16).
   lost 80%, not counting units that may still rally, retreats early once there
   has been no fighting for a minute
   ([why](docs/adr/0001-time-limit-and-battle-roles.md)). In custom battles the
-  attacker may spend 50% more ([why](docs/adr/0002-the-attacker-gets-a-bigger-army.md)).
+  attacker may spend 10% more ([why](docs/adr/0005-slower-fights-and-weaker-missiles.md)).
 
 ## AI
 
@@ -124,7 +127,8 @@ crates/sim_core   pure-Rust deterministic simulation (no engine dependency)
 crates/ai         enemy commander + army composition
 crates/ai_baseline frozen copy of the AI, kept as a fixed benchmark opponent
 crates/ai_baseline_v2 the same from before plans were scored
-crates/ai_baseline_v3 the same from before Hard's tactical layer; the current benchmark
+crates/ai_baseline_v3 the same from before Hard's tactical layer
+crates/ai_baseline_v4 the same with it; the current benchmark
 crates/headless   AI-vs-AI batches, benchmark, replay verification, traces
 crates/game_core     Bevy resources for the battle, input, camera state, CLI args (no AI dependency)
 crates/game_session  starts battles and replays, steps the sim, lets the AI or a recording give orders
@@ -141,10 +145,12 @@ assets/scenarios  tutorial and historical-inspired battles
 
 ```sh
 cargo run --release -p headless -- ai-vs-ai --battles 20 [--map river_crossing] [--a hard --b easy] [--mirror]
-cargo run --release -p headless -- duel --a hard/cunning --b v3:hard [--seeds 40] [--asym] [--list] [--held-out] [--params FILE]
-cargo run --release -p headless -- exam --a hard --b v3:hard      # ten small situations with a known answer (half a minute)
+cargo run --release -p headless -- duel --a hard/cunning --b v4:hard [--seeds 40] [--asym] [--list] [--held-out] [--params FILE]
+cargo run --release -p headless -- exam --a hard --b v4:hard [--held-out] [--new]   # small situations with a known answer (half a minute)
+cargo run --release -p headless -- evaluate --a hard --b v4:hard  # new seeds, maps, army mixes, opponents and situations, one at a time (10 minutes)
+cargo run --release -p headless -- balance --try "; melee_lethality=0.3; original"   # what battles are like by other combat rules
 cargo run --release -p headless -- lab                            # what the simulation rewards: flanks, volleys, width, fatigue...
-cargo run --release -p headless -- anatomy --a hard --b v3:hard   # what breaks units, and what the archers do
+cargo run --release -p headless -- anatomy --a hard --b v4:hard   # what breaks units, how long fights last, who arrives together
 cargo run --release -p headless -- regret --role defender         # what other orders would have been worth
 cargo run --release -p headless -- fights --seed 1000001          # check the AI's forecasts on fights it wasn't fitted to
 cargo run --release -p headless -- forks --for 60 --horizon 240 --csv forks.csv   # copied battles to learn from (an hour)

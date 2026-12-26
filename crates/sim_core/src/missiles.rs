@@ -214,6 +214,7 @@ impl Battle {
     fn step_projectiles(&mut self) {
         let mut projectiles = std::mem::take(&mut self.projectiles);
         let mut keep = Vec::with_capacity(projectiles.len());
+        let (lethality, lasting) = (self.defs.rules.missile_lethality, self.defs.rules.missile_morale);
         for mut p in projectiles.drain(..) {
             let p0 = p.pos;
             p.vel.z -= GRAVITY * DT;
@@ -264,13 +265,18 @@ impl Battle {
                     let deflect = (tdef.armour / 300.0).min(0.35);
                     if self.rng.random::<f32>() > deflect {
                         let dmg = p.damage * armour_factor(tdef.armour) + p.ap;
-                        self.soldiers[j as usize].hp -= dmg;
+                        // Only asked when it matters: the original balance needs no dice.
+                        let wounds = lethality >= 1.0 || self.rng.random::<f32>() < lethality;
+                        if wounds {
+                            self.soldiers[j as usize].hp -= dmg;
+                        }
                         let u = &mut self.units[tu];
                         u.under_fire += 1.0;
                         if p.kind == MissileKind::Bullet {
-                            u.shock += 0.35;
+                            u.shock += 0.35 * lasting;
                         }
                         if self.soldiers[j as usize].hp <= 0.0 {
+                            self.units[tu].recent_shot += 1.0;
                             self.kill(j, Some(p.unit));
                         }
                     }

@@ -6,8 +6,9 @@
 //!
 //! `headless learn` grows boosted trees from that, and says how much army their
 //! choices gain on battles they haven't seen, next to simpler ways to choose.
-use crate::duel::{defenders, mean_ci, Commander, Game, Spec};
+use crate::duel::{defenders, Commander, Game, Spec};
 use crate::regret::{moments, value};
+use crate::stats::grouped_ci;
 use ai::evaluator::{Features, Judge, Node, Stance, FEATURES};
 use rayon::prelude::*;
 use sim_core::*;
@@ -101,8 +102,9 @@ pub fn forks(
     println!("{} moments in {} battles, written to {}", found.len(), o.battles, o.csv);
     for (k, s) in Stance::ALL.iter().enumerate() {
         for side in [0u8, 1] {
-            let gain: Vec<f32> = (0..found.len()).filter(|&m| found[m].side == side).map(|m| mean(m, k + 1) - mean(m, 0)).collect();
-            let (m, ci) = mean_ci(&gain);
+            let ours = (0..found.len()).filter(|&m| found[m].side == side);
+            let gain: Vec<(u64, f32)> = ours.map(|m| (found[m].battle, mean(m, k + 1) - mean(m, 0))).collect();
+            let (m, ci) = grouped_ci(&gain);
             println!("  {:<13} as the {}: {m:+.3} ± {ci:.3} over the rules", s.label(), ["attacker", "defender"][side as usize]);
         }
     }
@@ -220,15 +222,19 @@ fn gained(judge: &Judge, m: &Moment, sure: f32) -> f32 {
     best.filter(|(v, _)| *v > sure).map_or(0.0, |(_, s)| m.gain[s as usize])
 }
 
+/// A battle, and what a choice in it gained. Moments of the same battle have
+/// much in common, so the intervals go by battles.
+type Gain = (u64, f32);
+
 /// Every battle's moments are judged by a judge that hasn't seen that battle.
-fn unseen(data: &[Moment], g: Growth, separate: bool, sure: &[f32]) -> Vec<Vec<f32>> {
+fn unseen(data: &[Moment], g: Growth, separate: bool, sure: &[f32]) -> Vec<Vec<Gain>> {
     const PARTS: u64 = 5;
-    let parts: Vec<Vec<Vec<f32>>> = (0..PARTS)
+    let parts: Vec<Vec<Vec<Gain>>> = (0..PARTS)
         .into_par_iter()
         .map(|p| {
             let (test, train): (Vec<&Moment>, Vec<&Moment>) = data.iter().partition(|m| m.battle / 2 % PARTS == p);
             let judge = teach(&train, g, separate);
-            sure.iter().map(|&s| test.iter().map(|m| gained(&judge, m, s)).collect()).collect()
+            sure.iter().map(|&s| test.iter().map(|m| (m.battle, gained(&judge, m, s))).collect()).collect()
         })
         .collect();
     (0..sure.len()).map(|s| parts.iter().flat_map(|p| p[s].iter().copied()).collect()).collect()
@@ -237,18 +243,18 @@ fn unseen(data: &[Moment], g: Growth, separate: bool, sure: &[f32]) -> Vec<Vec<f
 pub fn learn(data: &[Moment], fresh: Option<&[Moment]>, out: Option<&str>) {
     const SURE: [f32; 4] = [0.0, 0.03, 0.06, 0.1];
     println!("{} moments. Gain over the rules, in shares of an army, on battles not learned from:", data.len());
-    let show = |name: String, gain: &[f32]| {
-        let (m, ci) = mean_ci(gain);
-        let used = gain.iter().filter(|g| **g != 0.0).count() as f32 / gain.len().max(1) as f32;
+    let show = |name: String, gain: &[Gain]| {
+        let (m, ci) = grouped_ci(gain);
+        let used = gain.iter().filter(|g| g.1 != 0.0).count() as f32 / gain.len().max(1) as f32;
         println!("  {name:<58} {m:+.4} ± {ci:.4}, used in {:.0}%", used * 100.0);
         m
     };
     for s in Stance::ALL {
-        show(format!("always {}", s.label()), &data.iter().map(|m| m.gain[s as usize]).collect::<Vec<_>>());
+        show(format!("always {}", s.label()), &data.iter().map(|m| (m.battle, m.gain[s as usize])).collect::<Vec<_>>());
     }
     for odds in [0.0, 0.5, 1.0, 1.5] {
         let charge = |m: &Moment| if m.x[10] > odds { m.gain[Stance::Charge as usize] } else { 0.0 };
-        show(format!("the forecast alone: charge above {odds}"), &data.iter().map(charge).collect::<Vec<_>>());
+        show(format!("the forecast alone: charge above {odds}"), &data.iter().map(|m| (m.battle, charge(m))).collect::<Vec<_>>());
     }
     let mut best = (f32::MIN, Growth { trees: 0, depth: 0, leaf: 1, rate: 0.0 }, false, 0.0);
     for separate in [false, true] {
@@ -269,10 +275,10 @@ pub fn learn(data: &[Moment], fresh: Option<&[Moment]>, out: Option<&str>) {
     if let Some(fresh) = fresh {
         // The best of many is flattered; these battles had no say in the choice.
         println!("on {} moments that had no part in any choice:", fresh.len());
-        show("the judge".into(), &fresh.iter().map(|m| gained(&judge, m, sure)).collect::<Vec<_>>());
+        show("the judge".into(), &fresh.iter().map(|m| (m.battle, gained(&judge, m, sure))).collect::<Vec<_>>());
         for odds in [0.0, 0.5, 1.0] {
             let charge = |m: &Moment| if m.x[10] > odds { m.gain[Stance::Charge as usize] } else { 0.0 };
-            show(format!("the forecast alone: charge above {odds}"), &fresh.iter().map(charge).collect::<Vec<_>>());
+            show(format!("the forecast alone: charge above {odds}"), &fresh.iter().map(|m| (m.battle, charge(m))).collect::<Vec<_>>());
         }
     }
     if let Some(path) = out {
@@ -306,7 +312,7 @@ mod tests {
             let data = made_up(600);
             let judge = teach(&data.iter().collect::<Vec<_>>(), g, separate);
             assert!(data.iter().all(|m| gained(&judge, m, 0.05) >= 0.0));
-            let right: f32 = unseen(&data, g, separate, &[0.05])[0].iter().sum();
+            let right: f32 = unseen(&data, g, separate, &[0.05])[0].iter().map(|g| g.1).sum();
             let best: f32 = data.iter().map(|m| m.gain[0].max(0.0)).sum();
             assert!(right > best * 0.95, "{right} of {best}");
         }

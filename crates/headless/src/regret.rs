@@ -4,7 +4,8 @@
 //! get other luck, so that a value is the mean of several futures.
 //!
 //!   headless regret [--a v3:hard] [--b v3:hard] [--role attacker|defender] [--battles 14] [--csv FILE]
-use crate::duel::{defenders, mean_ci, Game, Spec};
+use crate::duel::{defenders, Game, Spec};
+use crate::stats::grouped_ci;
 use rayon::prelude::*;
 use sim_core::math::safe_norm;
 use sim_core::*;
@@ -257,7 +258,9 @@ pub fn run(
         .chunks(2 * TRIES as usize)
         .map(|c| (c[TRIES as usize..].iter().sum::<f32>() - c[..TRIES as usize].iter().sum::<f32>()) / TRIES as f32)
         .collect();
-    let (r, ci) = mean_ci(&regret);
+    // Moments of the same battle have much in common.
+    let by_battle = |v: &[f32]| games.iter().map(|g| g.0).zip(v.iter().copied()).collect::<Vec<_>>();
+    let (r, ci) = grouped_ci(&by_battle(&regret));
     println!(
         "{} as the {}: {} moments in {} battles; regret {:+.3} ± {:.3} (value of the best option minus what the general did, on fresh luck)",
         [south, north][side as usize].label(),
@@ -270,7 +273,7 @@ pub fn run(
     let mut rows: Vec<(f32, f32, f32, Other)> = (1..all.len())
         .map(|k| {
             let gain: Vec<f32> = (0..games.len()).map(|g| mean(g, k) - mean(g, 0)).collect();
-            let (m, ci) = mean_ci(&gain);
+            let (m, ci) = grouped_ci(&by_battle(&gain));
             let share = best.iter().filter(|b| **b == k).count() as f32 / games.len().max(1) as f32;
             (m, ci, share, all[k])
         })

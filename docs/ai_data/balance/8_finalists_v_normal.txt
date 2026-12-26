@@ -1,0 +1,16 @@
+## original,missile_lethality=0.28,missile_morale=0.5,melee_lethality=0.2,melee_morale=0.5,cavalry_charge=2
+hard vs normal: score 65.0% ± 7.9 (95% CI) | W 78 D 0 L 42 | 120 battles in 165s | avg 977s, timeouts 23
+  losses: hard lost +3.5 ± 4.6 points less of its army
+  hard score as attacker 66.7%, as defender 63.3%
+## original,missile_lethality=0.2,missile_morale=0.4,melee_lethality=0.12,melee_morale=0.4,cavalry_charge=2.5
+hard vs normal: score 65.8% ± 7.9 (95% CI) | W 79 D 0 L 41 | 120 battles in 174s | avg 998s, timeouts 35
+  losses: hard lost +1.2 ± 5.0 points less of its army
+  hard score as attacker 65.0%, as defender 66.7%
+## original,missile_lethality=0.28,missile_morale=0.5,melee_lethality=0.12,melee_morale=0.4,cavalry_charge=2.5
+hard vs normal: score 69.2% ± 7.9 (95% CI) | W 83 D 0 L 37 | 120 battles in 159s | avg 982s, timeouts 28
+  losses: hard lost +6.4 ± 5.0 points less of its army
+  hard score as attacker 68.3%, as defender 70.0%
+## original +50%
+hard vs normal: score 73.3% ± 7.9 (95% CI) | W 88 D 0 L 32 | 120 battles in 185s | avg 949s, timeouts 19
+  losses: hard lost +8.8 ± 4.9 points less of its army
+  hard score as attacker 85.0%, as defender 61.7%

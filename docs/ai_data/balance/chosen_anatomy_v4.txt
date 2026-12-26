@@ -1,0 +1,17 @@
+v4:hard attacks v4:hard: won 50% of 40
+  attacker lost: 5.7% in melee, 14.3% outside it (missiles), 7.7% while fleeing
+    foot archers with an enemy in range: shooting 85%, marching 4%, idle or blocked 12%, in melee 0% (548 unit-seconds a battle); ammunition left 37%
+  defender lost: 8.5% in melee, 12.7% outside it (missiles), 27.9% while fleeing
+    foot archers with an enemy in range: shooting 83%, marching 6%, idle or blocked 11%, in melee 0% (503 unit-seconds a battle); ammunition left 26%
+  attacker's fights hand to hand: 16.8 a battle, half of them over in 10 s, a tenth last 39 s; a reserve could have come in time 10.5 times a battle; alone against several 28%
+  attacker's assaults: 3.2 a battle by 4.5 units; 34% of the units arrive within 5 s of the first, 56% at all; first to last 10.9 s; everybody at once in 2% of assaults; 55% go in with more men on the spot; 2.3% of the men lost before the last arrives
+  defender's fights hand to hand: 14.8 a battle, half of them over in 14 s, a tenth last 46 s; a reserve could have come in time 11.4 times a battle; alone against several 21%
+  defender's assaults: 0.3 a battle by 5.0 units; 35% of the units arrive within 5 s of the first, 59% at all; first to last 12.2 s; everybody at once in 0% of assaults; 92% go in with more men on the spot; 1.7% of the men lost before the last arrives
+  attacking units break 17.4 times a battle:
+    never in melee 75%, in melee under 10 s 11%, 10-30 s 8%, longer 6%
+    under fire 41%, flanked 2%, struck in the rear 21%, tired (> 0.7) 17%, outnumbered 18%, rallied later 61%
+    mean loss of morale by cause: Casualties 14.7, Allies fleeing 8.5, Heavy recent losses 6.1, Attacked from the rear 4.2, Under missile fire 2.3, Army losing 1.8, Shock 1.5, Exhausted 1.4, Tired 0.4, Attacked in the flank 0.2
+  defending units break 13.3 times a battle:
+    never in melee 61%, in melee under 10 s 11%, 10-30 s 15%, longer 12%
+    under fire 38%, flanked 3%, struck in the rear 36%, tired (> 0.7) 2%, outnumbered 20%, rallied later 35%
+    mean loss of morale by cause: Casualties 14.6, Attacked from the rear 7.2, Heavy recent losses 6.7, Allies fleeing 5.6, Shock 2.8, Army losing 2.8, Under missile fire 2.1, General killed 1.8, Attacked in the flank 0.3, Exhausted 0.1, Tired 0.1

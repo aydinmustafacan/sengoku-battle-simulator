@@ -3,14 +3,17 @@
 //!   headless duel --a hard --b base:hard [--seeds 40] [--map STEM] [--budget 9000] [--seed 1] [--weather rain|fog]
 //!
 //! Each seed gives one map and one army. South attacks with it; North defends
-//! with two thirds of it, the size a defender's budget allows. The pair is
+//! with a smaller one of the same mix, as a defender's budget allows
+//! (`--attacker-more PERCENT` for another difference; it was 50 up to v4). The pair is
 //! played twice with the AIs swapped, so each plays both roles. A's score counts
-//! a win as 1 and a draw as 0.5. Battles run in parallel.
+//! a win as 1 and a draw as 0.5. Battles run in parallel. The intervals come from
+//! drawing the seeds again, both battles of a seed together.
 //!
 //! An AI is `easy|normal|hard` (the current `ai` crate), `v2:easy|...` or
-//! `v3:` and `base:` (the frozen `ai_baseline*` crates).
+//! `v4:`, `v3:` and `base:` (the frozen `ai_baseline*` crates).
 //! `hard/cunning` is Hard with that personality.
 //! `--params FILE` gives A other numbers (see `ai::AiParams`).
+use crate::stats::grouped_ci;
 use rayon::prelude::*;
 use sim_core::*;
 
@@ -24,6 +27,8 @@ pub enum Version {
     V2,
     /// `ai_baseline_v3`: the last one without a tactical layer.
     V3,
+    /// `ai_baseline_v4`: the last one whose charges don't arrive together.
+    V4,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -42,6 +47,7 @@ impl Spec {
             Some(("base", r)) => (Version::Base, r),
             Some(("v2", r)) => (Version::V2, r),
             Some(("v3", r)) => (Version::V3, r),
+            Some(("v4", r)) => (Version::V4, r),
             _ => (Version::Current, s),
         };
         let (lvl, name) = lvl.split_once('/').unwrap_or((lvl, "balanced"));
@@ -62,6 +68,7 @@ impl Spec {
             Version::Base => "base:",
             Version::V2 => "v2:",
             Version::V3 => "v3:",
+            Version::V4 => "v4:",
         };
         let own = if self.params.is_some() { "*" } else { "" };
         let who = match self.personality {
@@ -79,6 +86,7 @@ pub enum Commander {
     Base(ai_baseline::AiCommander),
     V2(ai_baseline_v2::AiCommander),
     V3(Box<ai_baseline_v3::AiCommander>),
+    V4(Box<ai_baseline_v4::AiCommander>),
 }
 
 /// The same expression for whichever AI it is.
@@ -89,6 +97,7 @@ macro_rules! each {
             Commander::Base($a) => $e,
             Commander::V2($a) => $e,
             Commander::V3($a) => $e,
+            Commander::V4($a) => $e,
         }
     };
 }
@@ -120,6 +129,12 @@ impl Commander {
                 let d = [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard][level];
                 let personality = Personality::parse(&spec.personality.label().to_lowercase()).unwrap_or(Personality::Balanced);
                 Commander::V3(Box::new(AiCommander::new(side, AiConfig { personality, ..AiConfig::new(d) }, seed)))
+            }
+            Version::V4 => {
+                use ai_baseline_v4::*;
+                let d = [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard][level];
+                let personality = Personality::parse(&spec.personality.label().to_lowercase()).unwrap_or(Personality::Balanced);
+                Commander::V4(Box::new(AiCommander::new(side, AiConfig { personality, ..AiConfig::new(d) }, seed)))
             }
         }
     }
@@ -356,18 +371,23 @@ pub struct Summary {
     pub outcomes: std::collections::BTreeMap<(String, String), u32>,
 }
 
-/// Mean and 95% confidence interval.
-pub fn mean_ci(v: &[f32]) -> (f32, f32) {
-    let n = v.len().max(1) as f32;
-    let mean = v.iter().sum::<f32>() / n;
-    let var = v.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / (n - 1.0).max(1.0);
-    (mean, 1.96 * (var / n).sqrt())
-}
-
 /// The defender's share of an attacking army, with the same mix of units.
 pub fn defenders(attackers: &[String]) -> Vec<String> {
-    let n = attackers.len() * 2 / 3;
-    (0..n).map(|i| attackers[i * attackers.len() / n].clone()).collect()
+    share_of(attackers, 100.0 / (100 + attacker_more()) as f32)
+}
+
+/// By how many percent the attacker's army is bigger: as in the game, unless
+/// `--attacker-more` says otherwise.
+pub fn attacker_more() -> u32 {
+    let args: Vec<String> = std::env::args().collect();
+    let given = args.iter().position(|a| a == "--attacker-more").and_then(|i| args.get(i + 1)?.parse().ok());
+    given.unwrap_or(ATTACKER_MORE)
+}
+
+/// A smaller army with the same mix of units.
+pub fn share_of(army: &[String], share: f32) -> Vec<String> {
+    let n = ((army.len() as f32 * share + 1e-3) as usize).clamp(1, army.len());
+    (0..n).map(|i| army[i * army.len() / n].clone()).collect()
 }
 
 /// Plays every seed twice (sides swapped). Index 0 of the arrays is A.
@@ -453,8 +473,8 @@ pub fn duel(
                 0.5
             }
         };
-        scores.push(sc);
-        margins.push(r.stats[1 - a_side as usize].losses - r.stats[a_side as usize].losses);
+        scores.push((*seed, sc));
+        margins.push((*seed, r.stats[1 - a_side as usize].losses - r.stats[a_side as usize].losses));
         let role = &mut s.by_role[a_side as usize]; // South attacks
         role.0 += sc;
         role.1 += 1;
@@ -485,8 +505,8 @@ pub fn duel(
         }
     }
     let n = scores.len() as f32;
-    (s.score, s.ci95) = mean_ci(&scores);
-    (s.margin, s.margin_ci95) = mean_ci(&margins);
+    (s.score, s.ci95) = grouped_ci(&scores);
+    (s.margin, s.margin_ci95) = grouped_ci(&margins);
     s.avg_duration /= n;
     for who in 0..2 {
         s.forest[who] /= n;
@@ -500,9 +520,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defenders_have_the_same_mix_of_two_thirds() {
+    fn a_smaller_army_has_the_same_mix() {
         let army: Vec<String> = ["spear", "sword", "bow"].iter().flat_map(|u| vec![u.to_string(); 6]).collect();
-        let small = defenders(&army);
+        let small = share_of(&army, 2.0 / 3.0);
         for u in ["spear", "sword", "bow"] {
             assert_eq!(small.iter().filter(|s| *s == u).count(), 4);
         }
@@ -527,12 +547,10 @@ mod tests {
         }
     }
 
-    /// The new skills are Hard's: the easier levels stay as they were.
-    #[test]
-    fn easy_and_normal_play_as_before() {
-        let (easy, normal) = (Spec::parse("easy"), Spec::parse("normal"));
-        let mut game = Game::new(small_battle(), DefLibrary::builtin(), &easy, &normal);
-        let before = Game::new(small_battle(), DefLibrary::builtin(), &Spec::parse("v3:easy"), &Spec::parse("v3:normal"));
+    /// Whether the generals of `new` give the same orders as those of `old`.
+    fn same_orders(new: [&str; 2], old: [&str; 2]) {
+        let game = |who: [&str; 2]| Game::new(small_battle(), DefLibrary::builtin(), &Spec::parse(who[0]), &Spec::parse(who[1]));
+        let (mut game, before) = (game(new), game(old));
         assert_eq!(game.b.state_hash(), before.b.state_hash());
         // The old generals look on, and would give the same orders.
         let mut old = before.ais;
@@ -547,6 +565,18 @@ mod tests {
             game.b.step();
         }
         assert!(game.b.soldiers.iter().any(|s| !s.alive()), "nothing happened");
+    }
+
+    /// The new skills are Hard's: the easier levels stay as they were.
+    #[test]
+    fn easy_and_normal_play_as_before() {
+        same_orders(["easy", "normal"], ["v3:easy", "v3:normal"]);
+    }
+
+    /// Until Hard learns something new, which ends this test.
+    #[test]
+    fn v4_is_the_hard_of_today() {
+        same_orders(["hard", "hard"], ["v4:hard", "v4:hard"]);
     }
 
     #[test]

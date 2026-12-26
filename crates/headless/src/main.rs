@@ -6,16 +6,26 @@
 //!   headless duel --a hard --b base:hard [--seeds N] [--map STEM] [--budget B] [--seed S]
 //!   headless tune --out DIR [--generations N] [--battles N] [--only a,b]
 //!   headless lab [--fights N] [--only NAME] [--csv FILE]
+//!   headless balance --try "RULES; RULES" [--seeds N] [--csv FILE]
+//!   headless evaluate [--a hard] [--b v4:hard] [--seeds N] [--only NAME]
 //!   headless scenarios [--battles N] [--a ...] [--b ...]
+//!
+//! `--rules missile_lethality=0.7,rally_time=2` plays by other combat rules than
+//! those in units.ron (see `sim_core::CombatRules`); `original` stands for the
+//! first balance.
 mod anatomy;
 mod arena;
+mod balance;
 mod cma;
+mod contact;
 mod duel;
+mod evaluate;
 mod exam;
 mod fights;
 mod lab;
 mod learn;
 mod regret;
+mod stats;
 mod tune;
 
 use ai::{compose_army, AiCommander, AiConfig, AiParams, ArmyStyle, Difficulty};
@@ -66,8 +76,8 @@ pub struct Outcome {
 
 fn setup_for(map: MapDef, defs: &DefLibrary, budget: u32, seed: u64) -> BattleSetup {
     // South attacks.
-    let sides = [true, false];
-    setup_sized(map, defs, sides.map(|a| army_budget(budget, a)), seed, sides.map(max_units))
+    let attackers = |x: u32| x * (100 + duel::attacker_more()) / 100;
+    setup_sized(map, defs, [attackers(budget), budget], seed, [attackers(20), 20].map(|n| n as usize))
 }
 
 fn setup_sized(map: MapDef, defs: &DefLibrary, budget: [u32; 2], seed: u64, max_units: [usize; 2]) -> BattleSetup {
@@ -137,7 +147,15 @@ fn main() {
     let cmd = args.0.first().cloned().unwrap_or_else(|| "ai-vs-ai".into());
     let assets = find_assets_dir();
     let maps = load_maps(&assets);
-    let (defs, units_ron) = load_units(&assets);
+    let (mut defs, units_ron) = load_units(&assets);
+    if let Some(changes) = args.get("--rules") {
+        // A replay takes its rules from units.ron.
+        let changed = if cmd == "replay-check" { Err("replays go by units.ron".into()) } else { defs.rules.with(changes) };
+        defs.rules = changed.unwrap_or_else(|e| {
+            eprintln!("--rules: {e}");
+            std::process::exit(2);
+        });
+    }
     match cmd.as_str() {
         "ai-vs-ai" => {
             let n: u64 = args.num("--battles", 12);
@@ -399,15 +417,49 @@ fn main() {
         }
         "lab" => lab::run(&defs, args.num("--fights", 60), args.get("--only"), args.get("--csv")),
         "anatomy" => {
-            let spec = |k| duel::Spec::parse(args.get(k).unwrap_or("v3:hard"));
+            let spec = |k| duel::Spec::parse(args.get(k).unwrap_or("v4:hard"));
             anatomy::run(&maps, &defs, (&spec("--a"), &spec("--b")), args.num("--seeds", 20), args.get("--csv"), setup_for);
         }
         "exam" => {
             let mut a = duel::Spec::parse(args.get("--a").unwrap_or("hard"));
             a.params = params_file(&args);
             let ais: Vec<duel::Spec> = [Some(a), args.get("--b").map(duel::Spec::parse)].into_iter().flatten().collect();
-            let held_out = args.0.iter().any(|a| a == "--held-out");
-            exam::run(&defs, &ais, args.num("--variations", 20), args.get("--only"), held_out, args.get("--csv"));
+            let flag = |f: &str| args.0.iter().any(|a| a == f);
+            let o = exam::Options {
+                variations: args.num("--variations", 20),
+                only: args.get("--only"),
+                held_out: flag("--held-out"),
+                new: flag("--new"),
+                csv: args.get("--csv"),
+            };
+            exam::run(&defs, &ais, o);
+        }
+        "balance" => {
+            let o = balance::Options {
+                ai: duel::Spec::parse(args.get("--ai").unwrap_or("v4:hard")),
+                tries: args.get("--try").unwrap_or(""),
+                seeds: args.num("--seeds", 40),
+                seed: args.num("--seed", 1),
+                fights: args.num("--fights", 40),
+                budget: args.num("--budget", 9000),
+                csv: args.get("--csv"),
+            };
+            if let Err(e) = balance::run(&maps, &defs, o, setup_for) {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        "evaluate" => {
+            let spec = |k, d| duel::Spec::parse(args.get(k).unwrap_or(d));
+            evaluate::run(
+                &maps,
+                &defs,
+                &spec("--a", "hard"),
+                &spec("--b", "v4:hard"),
+                args.num("--seeds", 50),
+                args.get("--only"),
+                setup_for,
+            );
         }
         "regret" => {
             let spec = |k| duel::Spec::parse(args.get(k).unwrap_or("v3:hard"));
