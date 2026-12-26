@@ -8,7 +8,7 @@
 //! a win as 1 and a draw as 0.5. Battles run in parallel.
 //!
 //! An AI is `easy|normal|hard` (the current `ai` crate), `v2:easy|...` or
-//! `base:easy|...` (the frozen `ai_baseline_v2` and `ai_baseline` crates).
+//! `v3:` and `base:` (the frozen `ai_baseline*` crates).
 //! `hard/cunning` is Hard with that personality.
 //! `--params FILE` gives A other numbers (see `ai::AiParams`).
 use rayon::prelude::*;
@@ -22,6 +22,8 @@ pub enum Version {
     Base,
     /// `ai_baseline_v2`: the last one with fixed rules for its plans.
     V2,
+    /// `ai_baseline_v3`: the last one without a tactical layer.
+    V3,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -39,6 +41,7 @@ impl Spec {
         let (version, lvl) = match s.split_once(':') {
             Some(("base", r)) => (Version::Base, r),
             Some(("v2", r)) => (Version::V2, r),
+            Some(("v3", r)) => (Version::V3, r),
             _ => (Version::Current, s),
         };
         let (lvl, name) = lvl.split_once('/').unwrap_or((lvl, "balanced"));
@@ -58,6 +61,7 @@ impl Spec {
             Version::Current => "",
             Version::Base => "base:",
             Version::V2 => "v2:",
+            Version::V3 => "v3:",
         };
         let own = if self.params.is_some() { "*" } else { "" };
         let who = match self.personality {
@@ -69,10 +73,12 @@ impl Spec {
 }
 
 /// Any of the AIs behind one interface.
+#[derive(Clone)]
 pub enum Commander {
     New(Box<ai::AiCommander>),
     Base(ai_baseline::AiCommander),
     V2(ai_baseline_v2::AiCommander),
+    V3(Box<ai_baseline_v3::AiCommander>),
 }
 
 /// The same expression for whichever AI it is.
@@ -82,6 +88,7 @@ macro_rules! each {
             Commander::New($a) => $e,
             Commander::Base($a) => $e,
             Commander::V2($a) => $e,
+            Commander::V3($a) => $e,
         }
     };
 }
@@ -108,6 +115,12 @@ impl Commander {
                 let difficulty = [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard][level];
                 Commander::V2(AiCommander::new(side, AiConfig { difficulty, cheat_vision: false }, seed))
             }
+            Version::V3 => {
+                use ai_baseline_v3::*;
+                let d = [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard][level];
+                let personality = Personality::parse(&spec.personality.label().to_lowercase()).unwrap_or(Personality::Balanced);
+                Commander::V3(Box::new(AiCommander::new(side, AiConfig { personality, ..AiConfig::new(d) }, seed)))
+            }
         }
     }
     pub fn side(&self) -> u8 {
@@ -121,6 +134,13 @@ impl Commander {
     }
     pub fn thoughts(&self) -> Vec<String> {
         each!(self, a => a.thoughts.clone())
+    }
+    /// Its latest forecast for a charge.
+    pub fn odds(&self) -> Option<f32> {
+        match self {
+            Commander::New(a) => a.odds,
+            _ => None,
+        }
     }
     /// The manoeuvres it tried, and how they ended.
     pub fn manoeuvres(&self) -> Vec<(String, String)> {
@@ -151,11 +171,38 @@ pub struct DuelResult {
     pub winner: Option<u8>,
     pub duration: f32,
     pub timeout: bool,
+    pub hash: u64,
     pub stats: [SideStats; 2],
 }
 
 pub fn play(setup: BattleSetup, defs: DefLibrary, south: &Spec, north: &Spec) -> DuelResult {
     play_traced(setup, defs, south, north, 0)
+}
+
+/// One line about each side: who still fights, who shoots, and how close they are.
+fn brief(b: &Battle) -> String {
+    let side = |s: u8| {
+        let mine = || b.units.iter().filter(move |u| u.side == s && !u.is_general);
+        let active = || mine().filter(|u| u.is_active());
+        let class = |u: &Unit| b.defs.defs[u.def].class;
+        let bows = |u: &&Unit| class(u) == UnitClass::MissileInfantry && b.unit_ammo(u.id as usize) > 0;
+        let power: f32 = active().map(|u| u.alive as f32 * b.defs.defs[u.def].power()).sum();
+        let all: f32 = mine().map(|u| u.initial as f32 * b.defs.defs[u.def].power()).sum();
+        let front = active().map(|u| if s == 0 { u.centroid.y } else { -u.centroid.y }).fold(f32::MIN, f32::max).abs();
+        format!(
+            "{} {:>3.0}% fit | archers {:>2} ({:>2} shoot, {:>2} walk) | foot {:>2} ({} fight) | horse {} | flee {:>2} | front y={front:.0}",
+            ["S", "N"][s as usize],
+            power / all * 100.0,
+            active().filter(bows).count(),
+            active().filter(bows).filter(|u| u.fired_recently > 0.0).count(),
+            active().filter(bows).filter(|u| u.marching).count(),
+            active().filter(|u| !bows(u) && !class(u).is_cavalry()).count(),
+            active().filter(|u| !bows(u) && u.in_melee).count(),
+            active().filter(|u| class(u).is_cavalry()).count(),
+            mine().filter(|u| u.alive > 0 && u.is_routing()).count(),
+        )
+    };
+    format!("{}\n  {}", side(0), side(1))
 }
 
 /// `trace_every` > 0 prints every unit each that many seconds.
@@ -178,11 +225,18 @@ pub fn play_traced(setup: BattleSetup, defs: DefLibrary, south: &Spec, north: &S
         }
         b.step();
         if trace_every > 0 && b.tick.is_multiple_of(20 * trace_every) {
-            println!("===== t={:.0}s  plans: S {} / N {}", b.time_s(), ais[0].plan_label(), ais[1].plan_label());
+            println!(
+                "===== t={:.0}s  plans: S {} / N {}  odds {:?}",
+                b.time_s(),
+                ais[0].plan_label(),
+                ais[1].plan_label(),
+                [0, 1].map(|s: usize| ais[s].odds())
+            );
             for (s, ai) in ais.iter().enumerate() {
                 println!("  thoughts {}: {:?}", ["S", "N"][s], ai.thoughts().iter().rev().take(3).collect::<Vec<_>>());
             }
-            for u in b.units.iter().filter(|u| u.alive > 0) {
+            println!("  {}", brief(&b));
+            for u in b.units.iter().filter(|u| u.alive > 0 && !std::env::args().any(|a| a == "--brief")) {
                 println!(
                     "  s{} {:<22} {:>3}/{:<3} {:<9} mor {:>5.1} fat {:.2} melee {:<5} vis-by-enemy {:<5} ({:>4.0},{:>4.0}) {:?}",
                     u.side,
@@ -232,12 +286,59 @@ pub fn play_traced(setup: BattleSetup, defs: DefLibrary, south: &Spec, north: &S
             manoeuvres: ais[s].manoeuvres(),
         };
     }
-    DuelResult { reason: r.reason.clone(), winner: r.winner, duration: r.duration_s, timeout: r.reason.contains("Time"), stats }
+    DuelResult {
+        reason: r.reason.clone(),
+        winner: r.winner,
+        duration: r.duration_s,
+        timeout: r.reason.contains("Time"),
+        hash: b.state_hash(),
+        stats,
+    }
+}
+
+/// A battle in progress with both its generals: a copy goes on exactly like the
+/// original, unless it is given other luck or other orders.
+#[derive(Clone)]
+pub struct Game {
+    pub b: Battle,
+    pub ais: [Commander; 2],
+}
+
+impl Game {
+    pub fn new(setup: BattleSetup, defs: DefLibrary, south: &Spec, north: &Spec) -> Game {
+        let seed = setup.seed;
+        let mut b = Battle::new(setup, defs);
+        let mut ais = [Commander::new(south, 0, seed), Commander::new(north, 1, seed + 1)];
+        ais.iter_mut().for_each(|a| a.deploy(&mut b));
+        let _ = b.issue(0, Command::StartBattle);
+        Game { b, ais }
+    }
+
+    pub fn step(&mut self) {
+        for ai in self.ais.iter_mut() {
+            for c in ai.think(&self.b) {
+                let _ = self.b.issue(ai.side(), c);
+            }
+        }
+        self.b.step();
+    }
+
+    /// Plays on for so long, or to the end.
+    pub fn run(&mut self, seconds: f32) {
+        let until = self.b.tick + (seconds * TICK_HZ as f32) as u64;
+        while self.b.phase == Phase::Battle && self.b.tick < until {
+            self.step();
+        }
+    }
 }
 
 pub struct Summary {
     pub score: f32,
     pub ci95: f32,
+    /// B's losses minus A's, as shares of their armies, with its interval. It
+    /// tells two AIs apart with fewer battles than who won does.
+    pub margin: f32,
+    pub margin_ci95: f32,
     pub wins: u32,
     pub draws: u32,
     pub losses: u32,
@@ -253,6 +354,14 @@ pub struct Summary {
     /// The same by manoeuvre, and how often each ended in which way.
     pub by_manoeuvre: std::collections::BTreeMap<String, (f32, u32)>,
     pub outcomes: std::collections::BTreeMap<(String, String), u32>,
+}
+
+/// Mean and 95% confidence interval.
+pub fn mean_ci(v: &[f32]) -> (f32, f32) {
+    let n = v.len().max(1) as f32;
+    let mean = v.iter().sum::<f32>() / n;
+    let var = v.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / (n - 1.0).max(1.0);
+    (mean, 1.96 * (var / n).sqrt())
 }
 
 /// The defender's share of an attacking army, with the same mix of units.
@@ -294,6 +403,8 @@ pub fn duel(
     let mut s = Summary {
         score: 0.0,
         ci95: 0.0,
+        margin: 0.0,
+        margin_ci95: 0.0,
         wins: 0,
         draws: 0,
         losses: 0,
@@ -308,6 +419,7 @@ pub fn duel(
         outcomes: Default::default(),
     };
     let mut scores = Vec::new();
+    let mut margins = Vec::new();
     for ((seed, _), (swapped, r)) in jobs.iter().zip(&results) {
         let a_side = if *swapped { 1u8 } else { 0 };
         if list {
@@ -317,12 +429,13 @@ pub fn duel(
                 None => "draw",
             };
             println!(
-                "seed {seed:<3} {:<15} A={} {res:<6} {:>5.0}s lostA {:>3.0}% lostB {:>3.0}% {}",
+                "seed {seed:<3} {:<15} A={} {res:<6} {:>5.0}s lostA {:>3.0}% lostB {:>3.0}% {:016x} {}",
                 maps[(*seed as usize) % maps.len()].0,
                 if *swapped { "N" } else { "S" },
                 r.duration,
                 r.stats[a_side as usize].losses * 100.0,
                 r.stats[1 - a_side as usize].losses * 100.0,
+                r.hash,
                 r.reason
             );
         }
@@ -341,6 +454,7 @@ pub fn duel(
             }
         };
         scores.push(sc);
+        margins.push(r.stats[1 - a_side as usize].losses - r.stats[a_side as usize].losses);
         let role = &mut s.by_role[a_side as usize]; // South attacks
         role.0 += sc;
         role.1 += 1;
@@ -371,10 +485,8 @@ pub fn duel(
         }
     }
     let n = scores.len() as f32;
-    let mean = scores.iter().sum::<f32>() / n;
-    let var = scores.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / (n - 1.0).max(1.0);
-    s.score = mean;
-    s.ci95 = 1.96 * (var / n).sqrt();
+    (s.score, s.ci95) = mean_ci(&scores);
+    (s.margin, s.margin_ci95) = mean_ci(&margins);
     s.avg_duration /= n;
     for who in 0..2 {
         s.forest[who] /= n;
@@ -394,5 +506,60 @@ mod tests {
         for u in ["spear", "sword", "bow"] {
             assert_eq!(small.iter().filter(|s| *s == u).count(), 4);
         }
+    }
+
+    fn small_battle() -> BattleSetup {
+        let army = |units: &[&str]| ArmySetup {
+            name: "Test".into(),
+            color: [1.0; 3],
+            units: units.iter().map(|u| u.to_string()).collect(),
+            no_general: false,
+        };
+        let units = ["yari_ashigaru", "yumi_ashigaru", "katana_samurai", "yari_cavalry"];
+        BattleSetup {
+            map: MapDef::test_field(),
+            armies: [army(&units), army(&units[..3])],
+            seed: 3,
+            weather: Weather::Clear,
+            time_of_day: TimeOfDay::Day,
+            time_limit_s: 600.0,
+            attacker: Some(0),
+        }
+    }
+
+    /// The new skills are Hard's: the easier levels stay as they were.
+    #[test]
+    fn easy_and_normal_play_as_before() {
+        let (easy, normal) = (Spec::parse("easy"), Spec::parse("normal"));
+        let mut game = Game::new(small_battle(), DefLibrary::builtin(), &easy, &normal);
+        let before = Game::new(small_battle(), DefLibrary::builtin(), &Spec::parse("v3:easy"), &Spec::parse("v3:normal"));
+        assert_eq!(game.b.state_hash(), before.b.state_hash());
+        // The old generals look on, and would give the same orders.
+        let mut old = before.ais;
+        for _ in 0..400 * TICK_HZ {
+            for (new, old) in game.ais.iter_mut().zip(&mut old) {
+                let orders = new.think(&game.b);
+                assert_eq!(format!("{orders:?}"), format!("{:?}", old.think(&game.b)), "at {:.0} s", game.b.time_s());
+                for c in orders {
+                    let _ = game.b.issue(new.side(), c);
+                }
+            }
+            game.b.step();
+        }
+        assert!(game.b.soldiers.iter().any(|s| !s.alive()), "nothing happened");
+    }
+
+    #[test]
+    fn a_copied_battle_goes_on_like_the_original() {
+        let mut game = Game::new(small_battle(), DefLibrary::builtin(), &Spec::parse("hard"), &Spec::parse("v3:hard"));
+        game.run(330.0);
+        let (mut same, mut other) = (game.clone(), game.clone());
+        other.b.reseed(99);
+        game.run(60.0);
+        same.run(60.0);
+        other.run(60.0);
+        assert!(game.b.soldiers.iter().any(|s| !s.alive()), "nothing happened");
+        assert_eq!(same.b.state_hash(), game.b.state_hash());
+        assert_ne!(other.b.state_hash(), game.b.state_hash());
     }
 }

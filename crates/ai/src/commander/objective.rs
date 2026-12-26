@@ -43,6 +43,10 @@ impl AiCommander {
         let line = self.own(b, Role::Line);
         let fatigue = line.iter().map(|u| u.fatigue).sum::<f32>() / line.len().max(1) as f32;
         let gathered = line.iter().all(|u| !u.marching);
+        if self.shooting_it_out(b, view) {
+            // The arrows first, unless they can't stop us any more.
+            return self.skilled("assault") && gathered && self.charge_pays(b, view, 260.0, self.p.charge_odds);
+        }
         if self.hammer_on_its_way() && !self.in_a_hurry(b) {
             return false; // it won't be long: the manoeuvre has a time limit
         }
@@ -51,7 +55,8 @@ impl AiCommander {
 
     /// The line is on its way in, but too far away to charge.
     pub(super) fn walking_up(&self, view: &SideView, line_centre: Vec2) -> bool {
-        (self.p.charge..f32::MAX).contains(&Self::foot_distance(view, line_centre))
+        let charge = if self.skilled("assault") && view.active().any(|e| e.class.is_missile()) { self.p.dash } else { self.p.charge };
+        (charge..f32::MAX).contains(&Self::foot_distance(view, line_centre))
     }
 
     /// An assault that has been beaten off, or has run out of enemies nearby:

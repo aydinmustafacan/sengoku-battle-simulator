@@ -9,6 +9,7 @@ sim_core.workspace = true
 ai.workspace = true
 ai_baseline.workspace = true
 ai_baseline_v2.workspace = true
+ai_baseline_v3.workspace = true
 rayon.workspace = true
 ron.workspace = true
 serde.workspace = true

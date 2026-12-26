@@ -70,15 +70,16 @@ in the command log, or log it beside it as `StatReload` does.
 ## AI strength
 
 ```sh
-cargo run --release -p headless -- duel --a hard --b v2:hard --seeds 20
+cargo run --release -p headless -- exam --a hard --b v3:hard    # small situations, half a minute
+cargo run --release -p headless -- duel --a hard --b v3:hard --seeds 20
 ```
 
-Takes under a minute and uses every core, so don't time anything else
+The exam finds mistakes that duels hide; a skill should improve it. The duel
+takes about a minute and uses every core, so don't time anything else
 meanwhile. Run it before and after on the same seeds. 20 seeds (40 battles)
 gives about ±15 points and only shows large changes; `--seeds 100` gives about
 ±7. Don't report a difference smaller than the interval as an improvement.
-`v2:*` and `base:*` are the frozen `ai_baseline_v2` and `ai_baseline` crates: never
-edit them. For a final result use `--held-out`, but don't choose between versions
+`v3:*`, `v2:*` and `base:*` are the frozen `ai_baseline*` crates: never edit them. For a final result use `--held-out`, but don't choose between versions
 with it.
 
 ## Reporting

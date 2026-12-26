@@ -1,0 +1,22 @@
+v3:hard as the attacker: 70 moments in 14 battles; regret +0.095 ± 0.048 (value of the best option minus what the general did, on fresh luck)
+  LineStands        +0.023 ± 0.034 on average, best in  13% of moments
+  HorseWaits        +0.022 ± 0.024 on average, best in  10% of moments
+  LineBack          +0.002 ± 0.029 on average, best in   4% of moments
+  ShootFirst        -0.004 ± 0.035 on average, best in  26% of moments
+  ArchersShoot      -0.041 ± 0.042 on average, best in   4% of moments
+  LineCharges       -0.042 ± 0.037 on average, best in   4% of moments
+  HorseAtArchers    -0.049 ± 0.018 on average, best in   1% of moments
+  ArchersFocus      -0.058 ± 0.042 on average, best in  10% of moments
+  ArchersBack       -0.066 ± 0.060 on average, best in   7% of moments
+  AllOut            -0.080 ± 0.063 on average, best in  16% of moments
+v3:hard as the defender: 70 moments in 14 battles; regret +0.117 ± 0.052 (value of the best option minus what the general did, on fresh luck)
+  HorseAtArchers    +0.046 ± 0.046 on average, best in  20% of moments
+  LineStands        +0.009 ± 0.035 on average, best in   7% of moments
+  LineBack          +0.009 ± 0.022 on average, best in  16% of moments
+  HorseWaits        -0.006 ± 0.021 on average, best in   7% of moments
+  ShootFirst        -0.016 ± 0.041 on average, best in  17% of moments
+  ArchersShoot      -0.043 ± 0.047 on average, best in   3% of moments
+  ArchersFocus      -0.068 ± 0.043 on average, best in  11% of moments
+  ArchersBack       -0.071 ± 0.043 on average, best in   3% of moments
+  LineCharges       -0.104 ± 0.058 on average, best in   4% of moments
+  AllOut            -0.132 ± 0.066 on average, best in  10% of moments

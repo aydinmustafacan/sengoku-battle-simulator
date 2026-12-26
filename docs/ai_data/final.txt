@@ -1,0 +1,61 @@
+$ headless duel --a hard --b v3:hard --seeds 210 --held-out
+hard vs v3:hard: score 66.0% ± 4.5 (95% CI) | W 277 D 0 L 143 | 420 battles in 632s | avg 987s, timeouts 57
+  losses: hard lost +5.7 ± 3.5 points less of its army
+  hard score as attacker 75.7%, as defender 56.2%
+  hard score by the plans it used:
+     77.1% of 188  Advance in line only
+     55.6% of 207  Hold the position
+    100.0% of   3  Hold the position > Hold the position
+     66.7% of  12  Refuse the left flank
+     66.7% of   9  Refuse the right flank
+      0.0% of   1  Refuse the right flank > Refuse the right flank
+     50.0% of   4  Breakthrough: waited in vain x4
+     54.8% of 239  Hammer and anvil: caught on the way x20, done x76, nobody to strike x9, too few left x42, took too long x32, waited in vain x105
+     77.3% of  22  Refuse and counterattack: caught on the way x4, done x1, too few left x4, took too long x4, waited in vain x12
+  hard         infantry time in forest  3.6% | soldiers lost 38.5% | plans {"Advance in line": 248, "Hold the position": 213, "Refuse the left flank": 12, "Refuse the right flank": 11}
+  v3:hard      infantry time in forest  4.3% | soldiers lost 44.2% | plans {"Advance in line": 268, "Hold the position": 210, "Refuse the left flank": 31, "Refuse the right flank": 15}
+
+$ headless duel --a hard --b normal --seeds 75 --held-out
+hard vs normal: score 72.7% ± 7.2 (95% CI) | W 109 D 0 L 41 | 150 battles in 195s | avg 868s, timeouts 14
+  losses: hard lost +8.8 ± 6.4 points less of its army
+  hard score as attacker 94.7%, as defender 50.7%
+  hard score by the plans it used:
+     93.8% of  64  Advance in line only
+     50.7% of  75  Hold the position
+    100.0% of   8  Refuse the left flank
+    100.0% of   3  Refuse the right flank
+    100.0% of   1  Breakthrough: waited in vain x1
+     52.6% of  78  Hammer and anvil: caught on the way x4, done x28, nobody to strike x4, too few left x16, took too long x7, waited in vain x29
+     20.0% of   5  Refuse and counterattack: caught on the way x6, too few left x1
+  hard         infantry time in forest  3.8% | soldiers lost 35.1% | plans {"Advance in line": 86, "Hold the position": 75, "Refuse the left flank": 8, "Refuse the right flank": 3}
+  normal       infantry time in forest  4.9% | soldiers lost 43.8% | plans {"Advance in line": 126, "Hold the position": 86}
+
+$ headless duel --a normal --b easy --seeds 75 --held-out
+normal vs easy: score 63.0% ± 7.7 (95% CI) | W 94 D 1 L 55 | 150 battles in 156s | avg 650s, timeouts 1
+  losses: normal lost +2.6 ± 4.0 points less of its army
+  normal score as attacker 97.3%, as defender 28.7%
+  normal score by the plans it used:
+     97.3% of  75  Advance in line only
+     41.2% of  40  Hold the position
+     15.2% of  33  Hold the position > Hold the position
+      0.0% of   2  Hold the position > Hold the position > Hold the position
+     57.4% of  47  Hammer and anvil: caught on the way x12, done x24, nobody to strike x8, too few left x9, waited in vain x3
+  normal       infantry time in forest  3.8% | soldiers lost 34.5% | plans {"Advance in line": 144, "Hold the position": 112}
+  easy         infantry time in forest  9.5% | soldiers lost 37.1% | plans {"Advance in line": 150, "Hold the position": 75}
+
+$ headless duel --a hard --b v2:hard --seeds 50 --held-out
+hard vs v2:hard: score 62.0% ± 9.6 (95% CI) | W 62 D 0 L 38 | 100 battles in 154s | avg 947s, timeouts 15
+  losses: hard lost +3.4 ± 7.3 points less of its army
+  hard score as attacker 60.0%, as defender 64.0%
+  hard score by the plans it used:
+     66.7% of  39  Advance in line only
+     64.0% of  50  Hold the position
+     25.0% of   8  Refuse the left flank
+    100.0% of   1  Refuse the left flank > Refuse the left flank
+     50.0% of   2  Refuse the right flank
+      0.0% of   1  Breakthrough: waited in vain x1
+     52.0% of  50  Hammer and anvil: caught on the way x5, done x20, nobody to strike x4, too few left x9, took too long x6, waited in vain x14
+     50.0% of   2  Refuse and counterattack: caught on the way x1, too few left x1
+  hard         infantry time in forest  3.8% | soldiers lost 39.6% | plans {"Advance in line": 66, "Hold the position": 50, "Refuse the left flank": 10, "Refuse the right flank": 2}
+  v2:hard      infantry time in forest  4.4% | soldiers lost 43.0% | plans {"Advance in line": 54, "Hold the position": 50}
+

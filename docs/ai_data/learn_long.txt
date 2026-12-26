@@ -1,0 +1,86 @@
+563 moments in 70 battles, written to /private/tmp/claude-501/s/961272763630/scratchpad/long/train.csv
+  Charge        as the attacker: +0.002 ± 0.022 over the rules
+  Charge        as the defender: -0.080 ± 0.040 over the rules
+  Shoot it out  as the attacker: +0.031 ± 0.036 over the rules
+  Shoot it out  as the defender: -0.007 ± 0.032 over the rules
+  Pull back     as the attacker: -0.091 ± 0.038 over the rules
+  Pull back     as the defender: -0.042 ± 0.047 over the rules
+265 moments in 36 battles, written to /private/tmp/claude-501/s/961272763630/scratchpad/long/test.csv
+  Charge        as the attacker: -0.005 ± 0.036 over the rules
+  Charge        as the defender: -0.069 ± 0.047 over the rules
+  Shoot it out  as the attacker: -0.011 ± 0.046 over the rules
+  Shoot it out  as the defender: -0.019 ± 0.046 over the rules
+  Pull back     as the attacker: -0.116 ± 0.056 over the rules
+  Pull back     as the defender: +0.056 ± 0.056 over the rules
+563 moments. Gain over the rules, in shares of an army, on battles not learned from:
+  always Charge                                              -0.0392 ± 0.0231, used in 64%
+  always Shoot it out                                        +0.0118 ± 0.0241, used in 72%
+  always Pull back                                           -0.0664 ± 0.0302, used in 89%
+  the forecast alone: charge above 0                         -0.0068 ± 0.0135, used in 36%
+  the forecast alone: charge above 0.5                       -0.0019 ± 0.0113, used in 30%
+  the forecast alone: charge above 1                         -0.0059 ± 0.0105, used in 27%
+  the forecast alone: charge above 1.5                       -0.0048 ± 0.0097, used in 24%
+  a look ahead, when sure of 0                               -0.0086 ± 0.0210, used in 38%
+  a look ahead, when sure of 0.1                             -0.0018 ± 0.0168, used in 21%
+  a look ahead, when sure of 0.2                             -0.0084 ± 0.0130, used in 13%
+  a look ahead, when sure of 0.4                             -0.0063 ± 0.0074, used in 3%
+  one judge, 30 trees of depth 1, when sure of 0             +0.0160 ± 0.0218, used in 51%
+  one judge, 30 trees of depth 1, when sure of 0.03          +0.0139 ± 0.0152, used in 25%
+  one judge, 30 trees of depth 1, when sure of 0.06          +0.0083 ± 0.0088, used in 8%
+  one judge, 30 trees of depth 1, when sure of 0.1           +0.0004 ± 0.0044, used in 4%
+  one judge, 60 trees of depth 1, when sure of 0             +0.0178 ± 0.0216, used in 49%
+  one judge, 60 trees of depth 1, when sure of 0.03          +0.0112 ± 0.0165, used in 28%
+  one judge, 60 trees of depth 1, when sure of 0.06          +0.0176 ± 0.0132, used in 16%
+  one judge, 60 trees of depth 1, when sure of 0.1           +0.0044 ± 0.0065, used in 5%
+  one judge, 30 trees of depth 2, when sure of 0             +0.0203 ± 0.0211, used in 47%
+  one judge, 30 trees of depth 2, when sure of 0.03          +0.0139 ± 0.0177, used in 29%
+  one judge, 30 trees of depth 2, when sure of 0.06          +0.0201 ± 0.0161, used in 21%
+  one judge, 30 trees of depth 2, when sure of 0.1           +0.0123 ± 0.0098, used in 9%
+  one judge, 60 trees of depth 2, when sure of 0             +0.0294 ± 0.0213, used in 48%
+  one judge, 60 trees of depth 2, when sure of 0.03          +0.0200 ± 0.0186, used in 35%
+  one judge, 60 trees of depth 2, when sure of 0.06          +0.0131 ± 0.0170, used in 24%
+  one judge, 60 trees of depth 2, when sure of 0.1           +0.0191 ± 0.0138, used in 15%
+  one judge, 60 trees of depth 3, when sure of 0             +0.0226 ± 0.0225, used in 49%
+  one judge, 60 trees of depth 3, when sure of 0.03          +0.0245 ± 0.0187, used in 39%
+  one judge, 60 trees of depth 3, when sure of 0.06          +0.0222 ± 0.0172, used in 30%
+  one judge, 60 trees of depth 3, when sure of 0.1           +0.0221 ± 0.0149, used in 18%
+  one judge, 120 trees of depth 2, when sure of 0            +0.0197 ± 0.0226, used in 49%
+  one judge, 120 trees of depth 2, when sure of 0.03         +0.0256 ± 0.0212, used in 39%
+  one judge, 120 trees of depth 2, when sure of 0.06         +0.0201 ± 0.0192, used in 30%
+  one judge, 120 trees of depth 2, when sure of 0.1          +0.0120 ± 0.0175, used in 22%
+  a judge per role, 30 trees of depth 1, when sure of 0      +0.0319 ± 0.0230, used in 50%
+  a judge per role, 30 trees of depth 1, when sure of 0.03   +0.0224 ± 0.0199, used in 30%
+  a judge per role, 30 trees of depth 1, when sure of 0.06   +0.0155 ± 0.0141, used in 18%
+  a judge per role, 30 trees of depth 1, when sure of 0.1    +0.0159 ± 0.0109, used in 9%
+  a judge per role, 60 trees of depth 1, when sure of 0      +0.0185 ± 0.0232, used in 48%
+  a judge per role, 60 trees of depth 1, when sure of 0.03   +0.0215 ± 0.0223, used in 37%
+  a judge per role, 60 trees of depth 1, when sure of 0.06   +0.0114 ± 0.0171, used in 22%
+  a judge per role, 60 trees of depth 1, when sure of 0.1    +0.0181 ± 0.0142, used in 13%
+  a judge per role, 30 trees of depth 2, when sure of 0      +0.0261 ± 0.0242, used in 56%
+  a judge per role, 30 trees of depth 2, when sure of 0.03   +0.0232 ± 0.0221, used in 40%
+  a judge per role, 30 trees of depth 2, when sure of 0.06   +0.0238 ± 0.0186, used in 27%
+  a judge per role, 30 trees of depth 2, when sure of 0.1    +0.0296 ± 0.0155, used in 19%
+  a judge per role, 60 trees of depth 2, when sure of 0      +0.0200 ± 0.0234, used in 55%
+  a judge per role, 60 trees of depth 2, when sure of 0.03   +0.0244 ± 0.0216, used in 45%
+  a judge per role, 60 trees of depth 2, when sure of 0.06   +0.0193 ± 0.0197, used in 35%
+  a judge per role, 60 trees of depth 2, when sure of 0.1    +0.0274 ± 0.0176, used in 23%
+  a judge per role, 60 trees of depth 3, when sure of 0      +0.0213 ± 0.0230, used in 54%
+  a judge per role, 60 trees of depth 3, when sure of 0.03   +0.0263 ± 0.0205, used in 43%
+  a judge per role, 60 trees of depth 3, when sure of 0.06   +0.0320 ± 0.0187, used in 34%
+  a judge per role, 60 trees of depth 3, when sure of 0.1    +0.0221 ± 0.0166, used in 25%
+  a judge per role, 120 trees of depth 2, when sure of 0     +0.0215 ± 0.0231, used in 52%
+  a judge per role, 120 trees of depth 2, when sure of 0.03  +0.0226 ± 0.0210, used in 44%
+  a judge per role, 120 trees of depth 2, when sure of 0.06  +0.0257 ± 0.0199, used in 37%
+  a judge per role, 120 trees of depth 2, when sure of 0.1   +0.0307 ± 0.0178, used in 27%
+best: Growth { trees: 60, depth: 3, leaf: 40, rate: 0.1 }, a judge per role: true, sure of 0.06
+on 265 moments that had no part in any choice:
+  the judge                                                  +0.0123 ± 0.0220, used in 30%
+  a look ahead, when sure of 0                               -0.0263 ± 0.0259, used in 37%
+  a look ahead, when sure of 0.1                             -0.0024 ± 0.0181, used in 21%
+  a look ahead, when sure of 0.2                             -0.0024 ± 0.0167, used in 12%
+  a look ahead, when sure of 0.4                             -0.0052 ± 0.0061, used in 3%
+  the forecast alone: charge above 0                         -0.0082 ± 0.0221, used in 32%
+  the forecast alone: charge above 0.5                       -0.0070 ± 0.0210, used in 28%
+  the forecast alone: charge above 1                         -0.0016 ± 0.0190, used in 25%
+
+[exited with code 0]

@@ -320,6 +320,7 @@ impl Battle {
         let defs = &self.defs.defs;
         let terrain = &self.terrain;
         let grid = &self.grid;
+        let widest = units.iter().map(|u| defs[u.def].radius).fold(0.0, f32::max);
 
         let results: Vec<Option<(Vec2, Vec2, Vec2, f32)>> = (0..soldiers.len())
             .into_par_iter()
@@ -378,8 +379,12 @@ impl Battle {
                 let dist = to.length();
                 let dir = safe_norm(to, s.facing);
                 let kind = terrain.kind_at(s.pos);
-                let terrain_f = kind.speed_factor(cav).max(0.2) * terrain.slope_factor(s.pos, dir);
-                let speed = (max_speed * terrain_f).min(dist * 2.5);
+                let kind_f = kind.speed_factor(cav).max(0.2);
+                let speed = if dist * 2.5 < max_speed * kind_f * 0.5 {
+                    dist * 2.5 // so close that no slope can slow him down
+                } else {
+                    (max_speed * (kind_f * terrain.slope_factor(s.pos, dir))).min(dist * 2.5)
+                };
                 let mut v_des = dir * speed;
                 if s.stun > 0.0 {
                     v_des = Vec2::ZERO;
@@ -390,14 +395,15 @@ impl Battle {
                 // Separation (position-based).
                 let mut corr = Vec2::ZERO;
                 let qr = def.radius + 0.9;
-                grid.query(s.pos, qr, |j| {
-                    if j as usize == i {
+                let widest = def.radius + widest + 0.1;
+                grid.query(s.pos, qr, |j, pos| {
+                    let delta = s.pos - pos;
+                    let d2 = delta.length_squared();
+                    if d2 >= widest * widest || j as usize == i {
                         return;
                     }
                     let o = &soldiers[j as usize];
                     let od = &defs[units[o.unit as usize].def];
-                    let delta = s.pos - o.pos;
-                    let d2 = delta.length_squared();
                     let min_d = def.radius + od.radius + 0.1;
                     if d2 < min_d * min_d {
                         let d = d2.sqrt();

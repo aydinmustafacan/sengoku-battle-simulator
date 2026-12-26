@@ -1,0 +1,12 @@
+                              naive  expert        hard     v3:hard   marks: 0 like the naive general, 100 like the expert
+let them come into range       0.49    0.82         100           0   archers who stand and wait shoot first at those who walk up
+archers' duel                  0.23    0.58         142         100   each archer unit shoots its own opponent: two at one waste half their arrows
+archers without guard          0.36    0.75         117          53   horsemen don't charge archers who are ready for them: ours shoot first
+spears guard the archers       0.56    0.95          95         103   shoot the spears down before anybody charges them
+all together or one by one     0.53    0.78         -34         -90   three who arrive at once are a match for three; one by one they lose
+shot at from afar              0.59    0.69         207        -169   the archers clear the way first; the swords stay out of range till then
+they come one by one           0.41    0.50         149          40   everybody on the one who is near, before the next one arrives
+a friend in need               0.14    0.65         113          84   the unit without an enemy of its own strikes the one that is locked
+tired from the march           0.14    0.62          76          76   rest out of reach before the fight; the enemy waits
+they gather in front of us     0.45    0.88          83          13   a defender strikes first at an enemy who stops within reach to dress his ranks
+mean mark                                            99          37

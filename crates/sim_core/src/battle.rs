@@ -64,6 +64,7 @@ pub struct Sighting {
     pub routing: bool,
 }
 
+#[derive(Clone)]
 pub struct Battle {
     pub tick: u64,
     pub phase: Phase,
@@ -141,6 +142,12 @@ impl Battle {
         b.rebuild_grid();
         b.update_visibility();
         b
+    }
+
+    /// From here on, other luck. A copy of a battle would otherwise take the
+    /// same course again; for experiments only, as replays don't know of it.
+    pub fn reseed(&mut self, seed: u64) {
+        self.rng = ChaCha8Rng::seed_from_u64(seed);
     }
 
     pub fn map(&self) -> &MapDef {

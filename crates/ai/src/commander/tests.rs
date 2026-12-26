@@ -376,3 +376,115 @@ fn easy_doesnt_try_manoeuvres() {
     a.consider_manoeuvre(&b, &view);
     assert!(a.manoeuvre.is_none());
 }
+
+#[test]
+fn hard_archers_stop_and_shoot_as_soon_as_they_can() {
+    let mut b = battle(flat_map(), &["yumi_ashigaru"; 3], &["yari_ashigaru"; 2], 1);
+    b.setup.attacker = Some(0);
+    let mut b = started(b);
+    let mut a = ai(0, Difficulty::Hard);
+    let shooter = loop {
+        if let Some(u) = b.units.iter().find(|u| u.side == 0 && u.missile_target.is_some()) {
+            break u.id as usize;
+        }
+        step(&mut b, &mut a);
+        assert!(b.phase == Phase::Battle, "never shot");
+    };
+    let range = b.defs.defs[b.units[shooter].def].missile.as_ref().unwrap().range;
+    let gap = b.units.iter().filter(|u| u.side == 1).map(|u| u.centroid.distance(b.units[shooter].centroid)).fold(f32::MAX, f32::min);
+    assert!(gap > range * 0.8, "went as close as {gap} m");
+    for _ in 0..20 * 5 {
+        step(&mut b, &mut a);
+    }
+    assert!(!b.units[shooter].marching, "still walking");
+}
+
+#[test]
+fn units_that_fled_gather_before_they_go_back() {
+    let (mut b, mut a) = alone(flat_map(), &["yari_ashigaru"; 6], Some(0));
+    step(&mut b, &mut a);
+    let gone = b.units.iter().find(|u| u.side == 0).unwrap().id;
+    b.units[gone as usize].morale_state = MoraleState::Routing;
+    for _ in 0..20 {
+        for c in a.think(&b) {
+            assert_ne!(c.unit(), Some(gone), "{c:?}");
+        }
+        b.tick += 1;
+    }
+    assert!(a.regrouping(gone));
+    // One of six is enough to go back, once it is itself again.
+    let u = &mut b.units[gone as usize];
+    (u.morale_state, u.fatigue) = (MoraleState::Steady, 0.0);
+    for _ in 0..20 {
+        a.think(&b);
+        b.tick += 1;
+    }
+    assert!(!a.regrouping(gone));
+    // Normal knows nothing of this.
+    let mut n = ai(0, Difficulty::Normal);
+    b.units[gone as usize].morale_state = MoraleState::Routing;
+    n.think(&b);
+    assert!(!n.regrouping(gone));
+}
+
+#[test]
+fn everyone_gets_an_enemy_he_is_allowed_and_helps_where_it_counts() {
+    let mut b = battle(flat_map(), &["yari_ashigaru"; 3], &["yari_ashigaru"; 2], 1);
+    for (id, (x, y, facing)) in
+        [(280.0, 200.0, Vec2::Y), (300.0, 200.0, Vec2::Y), (320.0, 200.0, Vec2::Y), (280.0, 260.0, -Vec2::Y), (320.0, 260.0, -Vec2::Y)]
+            .into_iter()
+            .enumerate()
+    {
+        (b.units[id].centroid, b.units[id].facing) = (Vec2::new(x, y), facing);
+    }
+    let a = ai(0, Difficulty::Hard);
+    let view = SideView::new(&b, 0, true);
+    let units: Vec<&Unit> = b.units.iter().filter(|u| u.side == 0).collect();
+    let orders = a.share_out(&b, &view, &units, |_, _| true);
+    assert_eq!(orders.len(), 3);
+    assert_eq!(orders.values().collect::<BTreeSet<_>>().len(), 2, "one of them is left alone: {orders:?}");
+    let orders = a.share_out(&b, &view, &units, |_, e| e.id == 3);
+    assert!(orders.values().all(|e| *e == 3), "{orders:?}");
+    assert!(a.share_out(&b, &view, &units, |_, _| false).is_empty());
+}
+
+#[test]
+fn a_defender_pulls_back_but_stays_at_its_position() {
+    let units = &["yari_ashigaru"; 4];
+    let mut b = battle(flat_map(), units, &["yumi_ashigaru"; 3], 1);
+    b.setup.attacker = Some(1);
+    b.setup.time_limit_s = 1200.0;
+    let mut a = ai(0, Difficulty::Hard);
+    a.deploy(&mut b);
+    let mut b = started(b);
+    step(&mut b, &mut a);
+    let position = a.plan.holds().expect("a defender holds its position");
+    // Archers walk up close and shoot; our side is told to keep out of it.
+    for e in 0..3 {
+        let e = b.units.iter().filter(|u| u.side == 1).nth(e).unwrap().id;
+        let dest = b.units[e as usize].centroid.with_y(position.y + 110.0);
+        b.issue(1, Command::Move { unit: e, dest, facing: Some(-Vec2::Y), files: None, run: false }).unwrap();
+    }
+    let mut shot_at = false;
+    for _ in 0..20 * 900 {
+        a.force(Some(Stance::Back), u64::MAX);
+        step(&mut b, &mut a);
+        shot_at |= b.units.iter().any(|u| u.side == 0 && u.under_fire > 0.0);
+        for u in b.units.iter().filter(|u| u.side == 0 && u.is_active() && !a.regrouping(u.id)) {
+            let far = u.centroid.distance(position);
+            assert!(far < a.line_half_width(&b).max(80.0) + 40.0, "{far} m from the position");
+        }
+    }
+    assert!(shot_at, "nobody was shot at");
+}
+
+#[test]
+fn only_defenders_listen_to_the_judge() {
+    for attacker in [0, 1] {
+        let (mut b, mut a) = alone(flat_map(), &["yari_ashigaru"; 4], Some(attacker));
+        step(&mut b, &mut a);
+        a.force(None, 0);
+        a.consider_stance(&b, &SideView::new(&b, 0, true));
+        assert_eq!(a.stance_until > 0, attacker == 1);
+    }
+}

@@ -95,10 +95,17 @@ The AI works in three layers, all issuing the same `Command`s a player uses:
    soldiers, keeps formations out of woods, keeps retreats on the map, and
    rallies with the general.
 
+On Hard, a tactical layer uses forecasts of who will break and when: archers stop
+as soon as they are in range and share out their targets, the line stays out of
+range until they have done their work, units that have fled gather and go back
+together, horsemen ride down the fleeing, and a charge is shared out so that it
+breaks as much of the enemy as possible. A defender also asks a small learned judge
+whether to charge, shoot it out or pull back a little.
+
 The AI respects fog of war. Difficulty changes reaction time and decision
 quality (matchups, focus fire, fatigue discipline, plans), not unit stats. As
 defenders, Easy always and Normal about half the time lose patience and march out
-to you. Hard and Normal are otherwise close in strength.
+to you. Hard is clearly stronger than Normal.
 
 Every general has a **personality**: Aggressive, Defensive, Cunning, Cautious or
 Opportunistic. Choose it in the menu or with `--general NAME`; by default it is
@@ -116,7 +123,8 @@ is in `docs/RL_PLAN.md`. Design decisions are recorded in `docs/adr`.
 crates/sim_core   pure-Rust deterministic simulation (no engine dependency)
 crates/ai         enemy commander + army composition
 crates/ai_baseline frozen copy of the AI, kept as a fixed benchmark opponent
-crates/ai_baseline_v2 the same from before plans were scored; the current benchmark
+crates/ai_baseline_v2 the same from before plans were scored
+crates/ai_baseline_v3 the same from before Hard's tactical layer; the current benchmark
 crates/headless   AI-vs-AI batches, benchmark, replay verification, traces
 crates/game_core     Bevy resources for the battle, input, camera state, CLI args (no AI dependency)
 crates/game_session  starts battles and replays, steps the sim, lets the AI or a recording give orders
@@ -133,7 +141,14 @@ assets/scenarios  tutorial and historical-inspired battles
 
 ```sh
 cargo run --release -p headless -- ai-vs-ai --battles 20 [--map river_crossing] [--a hard --b easy] [--mirror]
-cargo run --release -p headless -- duel --a hard/cunning --b v2:hard [--seeds 40] [--asym] [--list] [--held-out] [--params FILE]
+cargo run --release -p headless -- duel --a hard/cunning --b v3:hard [--seeds 40] [--asym] [--list] [--held-out] [--params FILE]
+cargo run --release -p headless -- exam --a hard --b v3:hard      # ten small situations with a known answer (half a minute)
+cargo run --release -p headless -- lab                            # what the simulation rewards: flanks, volleys, width, fatigue...
+cargo run --release -p headless -- anatomy --a hard --b v3:hard   # what breaks units, and what the archers do
+cargo run --release -p headless -- regret --role defender         # what other orders would have been worth
+cargo run --release -p headless -- fights --seed 1000001          # check the AI's forecasts on fights it wasn't fitted to
+cargo run --release -p headless -- forks --for 60 --horizon 240 --csv forks.csv   # copied battles to learn from (an hour)
+cargo run --release -p headless -- learn --data forks.csv         # teach the judge, and check what it gains
 cargo run --release -p headless -- tune --out target/tune         # tune the AI's numbers with CMA-ES (hours; can be resumed)
 cargo run --release -p headless -- scenarios --battles 20         # who wins the historical battles
 cargo run --release -p headless -- duel-trace --a hard --b easy --seed 3 [--swap] [--every 60]

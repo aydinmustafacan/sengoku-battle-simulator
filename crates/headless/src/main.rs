@@ -5,9 +5,17 @@
 //!   headless replay-check [--seed S]
 //!   headless duel --a hard --b base:hard [--seeds N] [--map STEM] [--budget B] [--seed S]
 //!   headless tune --out DIR [--generations N] [--battles N] [--only a,b]
+//!   headless lab [--fights N] [--only NAME] [--csv FILE]
 //!   headless scenarios [--battles N] [--a ...] [--b ...]
+mod anatomy;
+mod arena;
 mod cma;
 mod duel;
+mod exam;
+mod fights;
+mod lab;
+mod learn;
+mod regret;
 mod tune;
 
 use ai::{compose_army, AiCommander, AiConfig, AiParams, ArmyStyle, Difficulty};
@@ -337,6 +345,7 @@ fn main() {
             let attacker = share(s.by_role[0]);
             // Against itself an AI plays both roles in every battle.
             let defender = if a == bspec { 100.0 - attacker } else { share(s.by_role[1]) };
+            println!("  losses: {} lost {:+.1} ± {:.1} points less of its army", a.label(), s.margin * 100.0, s.margin_ci95 * 100.0);
             println!("  {} score as attacker {attacker:.1}%, as defender {defender:.1}%", a.label());
             println!("  {} score by the plans it used:", a.label());
             for (k, (sum, n)) in &s.by_plan {
@@ -388,6 +397,47 @@ fn main() {
             let r = duel::play_traced(setup, defs.clone(), &s, &n, args.num("--every", 60));
             println!("winner {:?} after {:.0}s: {}", r.winner, r.duration, r.reason);
         }
+        "lab" => lab::run(&defs, args.num("--fights", 60), args.get("--only"), args.get("--csv")),
+        "anatomy" => {
+            let spec = |k| duel::Spec::parse(args.get(k).unwrap_or("v3:hard"));
+            anatomy::run(&maps, &defs, (&spec("--a"), &spec("--b")), args.num("--seeds", 20), args.get("--csv"), setup_for);
+        }
+        "exam" => {
+            let mut a = duel::Spec::parse(args.get("--a").unwrap_or("hard"));
+            a.params = params_file(&args);
+            let ais: Vec<duel::Spec> = [Some(a), args.get("--b").map(duel::Spec::parse)].into_iter().flatten().collect();
+            let held_out = args.0.iter().any(|a| a == "--held-out");
+            exam::run(&defs, &ais, args.num("--variations", 20), args.get("--only"), held_out, args.get("--csv"));
+        }
+        "regret" => {
+            let spec = |k| duel::Spec::parse(args.get(k).unwrap_or("v3:hard"));
+            let side = (args.get("--role") == Some("defender")) as u8;
+            let o = regret::Options {
+                battles: args.num("--battles", 14),
+                csv: args.get("--csv"),
+                for_s: args.num("--for", 60.0),
+                horizon_s: args.num("--horizon", 150.0),
+            };
+            regret::run(&maps, &defs, (&spec("--a"), &spec("--b")), side, o, setup_for);
+        }
+        "forks" => {
+            let ours: Vec<(String, MapDef)> = maps.iter().filter(|(m, _)| !tune::HELD_OUT.contains(&m.as_str())).cloned().collect();
+            let foes: Vec<duel::Spec> = args.get("--foes").unwrap_or("v3:hard,v3:hard,hard").split(',').map(duel::Spec::parse).collect();
+            let o = learn::ForkOptions {
+                battles: args.num("--battles", 20),
+                seed: args.num("--seed", 20_000),
+                tries: args.num("--tries", 2),
+                for_s: args.num("--for", 20.0),
+                horizon_s: args.num("--horizon", 120.0),
+                csv: args.get("--csv").unwrap_or("forks.csv"),
+            };
+            learn::forks(&ours, &defs, &duel::Spec::parse(args.get("--a").unwrap_or("hard")), &foes, o, setup_for);
+        }
+        "learn" => {
+            let fresh = args.get("--fresh").map(learn::read);
+            learn::learn(&learn::read(args.get("--data").unwrap_or("forks.csv")), fresh.as_deref(), args.get("--out"));
+        }
+        "fights" => fights::run(&defs, args.num("--n", 2000), args.num("--seed", 1), args.get("--csv")),
         "scenarios" => {
             // Who wins the historical battles, over many seeds.
             let n: u64 = args.num("--battles", 20);

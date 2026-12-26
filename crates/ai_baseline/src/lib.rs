@@ -172,6 +172,7 @@ fn matchup(ours: UnitClass, theirs: UnitClass) -> f32 {
     }
 }
 
+#[derive(Clone)]
 pub struct AiCommander {
     pub side: u8,
     pub cfg: AiConfig,

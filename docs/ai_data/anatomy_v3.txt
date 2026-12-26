@@ -1,0 +1,13 @@
+v3:hard attacks v3:hard: won 68% of 28
+  attacker lost: 2.3% in melee, 18.1% outside it (missiles), 9.4% while fleeing
+    foot archers with an enemy in range: shooting 44%, marching 52%, idle or blocked 4%, in melee 0% (665 unit-seconds a battle); ammunition left 57%
+  defender lost: 2.4% in melee, 19.6% outside it (missiles), 28.5% while fleeing
+    foot archers with an enemy in range: shooting 62%, marching 29%, idle or blocked 9%, in melee 0% (344 unit-seconds a battle); ammunition left 43%
+  attacking units break 37.1 times a battle:
+    never in melee 90%, in melee under 10 s 10%, 10-30 s 0%, longer 0%
+    under fire 53%, flanked 2%, struck in the rear 2%, tired (> 0.7) 9%, outnumbered 3%, rallied later 66%
+    mean loss of morale by cause: Heavy recent losses 16.1, Casualties 13.2, Allies fleeing 11.9, Under missile fire 5.8, Army losing 1.6, Shock 0.6, Exhausted 0.5, Attacked from the rear 0.4, Tired 0.3, Attacked in the flank 0.2
+  defending units break 24.5 times a battle:
+    never in melee 86%, in melee under 10 s 14%, 10-30 s 0%, longer 0%
+    under fire 60%, flanked 3%, struck in the rear 6%, tired (> 0.7) 2%, outnumbered 8%, rallied later 61%
+    mean loss of morale by cause: Heavy recent losses 17.6, Casualties 13.7, Allies fleeing 9.9, Under missile fire 6.3, Army losing 3.2, Attacked from the rear 1.1, Shock 1.0, Attacked in the flank 0.3, Tired 0.1, Exhausted 0.0

@@ -101,7 +101,7 @@ impl Battle {
         let mut count = 0;
         for k in 2..n.saturating_sub(1) {
             let p = from.lerp(to, k as f32 / n as f32);
-            self.grid.query(p, 2.0, |j| {
+            self.grid.query(p, 2.0, |j, _| {
                 let s = &self.soldiers[j as usize];
                 if s.side == u.side && s.unit != u.id && s.alive() && s.pos.distance(p) < 2.0 {
                     count += 1;
@@ -245,7 +245,7 @@ impl Battle {
                 let soldiers = &self.soldiers;
                 let units = &self.units;
                 let defs = &self.defs.defs;
-                self.grid.query(q2, 1.0, |j| {
+                self.grid.query(q2, 1.0, |j, _| {
                     if hit.is_some() {
                         return;
                     }
