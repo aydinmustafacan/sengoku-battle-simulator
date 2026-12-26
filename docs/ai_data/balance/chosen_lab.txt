@@ -1,0 +1,169 @@
+                       win%  lost their  1st s theirs morale flank% rear% disord  what
+A front                  56    63    64     17     42     20      0     0   0.0  yari_ashigaru + yari_cavalry from the front
+B flank                   3    46    60     17      0     22      0     0   0.0  yari_ashigaru + yari_cavalry from the flank
+C rear                    0    50    45     17      0     21      0     0   0.0  yari_ashigaru + yari_cavalry from the rear
+D rear, late              8    49    12     17      0      2      0    29   0.3  yari_ashigaru + yari_cavalry from the rear after 45 s
+E front, arrows          57    53    54     17     45     20      0     0   0.0  yari_ashigaru + yari_cavalry from the front, archers on both sides
+E rear, arrows            8    48    16     17      0      8      0     0   0.3  yari_ashigaru + yari_cavalry from the rear, archers on both sides
+A front                  53    47    51     28     57      3     14    10   0.1  yari_ashigaru + katana_samurai from the front
+B flank                  33    51    47     29      0      3      4     4   0.5  yari_ashigaru + katana_samurai from the flank
+C rear                   59    48    52     29      0      2      4    20   0.8  yari_ashigaru + katana_samurai from the rear
+D rear, late             15    48    39     29      0      3      3    12   0.3  yari_ashigaru + katana_samurai from the rear after 45 s
+E front, arrows          52    49    46     26     45      6     17     2   0.1  yari_ashigaru + katana_samurai from the front, archers on both sides
+E rear, arrows            8    58    35     27      0     14      5     2   2.2  yari_ashigaru + katana_samurai from the rear, archers on both sides
+A front                  51    10    10     30     53      4     16    22   0.1  yari_ashigaru + yari_ashigaru from the front
+B flank                  35    18    16     31      5      1     11    22   0.5  yari_ashigaru + yari_ashigaru from the flank
+C rear                   61    16    20     31      5      2      9    33   0.7  yari_ashigaru + yari_ashigaru from the rear
+D rear, late             25    22    19     31      5      2      8    36   0.6  yari_ashigaru + yari_ashigaru from the rear after 45 s
+E front, arrows          53    31    33     27     32      7     13     2   0.5  yari_ashigaru + yari_ashigaru from the front, archers on both sides
+E rear, arrows           43    59    54     24      2      7      7     2   2.1  yari_ashigaru + yari_ashigaru from the rear, archers on both sides
+A front                  41    39    38     32     40      9      7    68   0.0  katana_samurai + yari_cavalry from the front
+B flank                  59    40    34     34     60     20      2    49   0.0  katana_samurai + yari_cavalry from the flank
+C rear                   22    54    33     35     27     22      3    24   0.1  katana_samurai + yari_cavalry from the rear
+D rear, late              6    59    29     35     12     21      1    36   0.2  katana_samurai + yari_cavalry from the rear after 45 s
+E front, arrows          47    40    38     23     32     11      6    55   0.3  katana_samurai + yari_cavalry from the front, archers on both sides
+E rear, arrows           18    46    28     26     13     23      4    23   1.0  katana_samurai + yari_cavalry from the rear, archers on both sides
+A front                  46    51    53     40     45      3     10    54   0.1  katana_samurai + katana_samurai from the front
+B flank                  18    58    36     39      0      9      8    37   0.9  katana_samurai + katana_samurai from the flank
+C rear                   26    64    56     39      0      3      6    59   0.5  katana_samurai + katana_samurai from the rear
+D rear, late             42    63    49     39      0      7      8    41   0.3  katana_samurai + katana_samurai from the rear after 45 s
+E front, arrows          40    50    42     31     30      4     11    26   4.3  katana_samurai + katana_samurai from the front, archers on both sides
+E rear, arrows            2    55    26     33      0     17      8    15   1.1  katana_samurai + katana_samurai from the rear, archers on both sides
+A front                  43    31    29     50     42      4      6    73   0.0  katana_samurai + yari_ashigaru from the front
+B flank                  16    34    32     43      0     16      9    32   0.9  katana_samurai + yari_ashigaru from the flank
+C rear                   15    40    24     43      0     13      6    56   0.7  katana_samurai + yari_ashigaru from the rear
+D rear, late             31    41    27     43      0     13      8    43   0.4  katana_samurai + yari_ashigaru from the rear after 45 s
+E front, arrows          32    37    27     34     32      5      8    29   0.0  katana_samurai + yari_ashigaru from the front, archers on both sides
+E rear, arrows           40    60    53     25      0      7     14    21   0.8  katana_samurai + yari_ashigaru from the rear, archers on both sides
+1v1 even                 53    12    12     27     52      3     13    34   0.0  yari_ashigaru
+1v1 walks in             58    12    12     29     57      2     20    56   0.0  yari_ashigaru
+1v1 stands               17    13     9     35     17      5      6    59   0.0  yari_ashigaru
+1v1 wide x1.5            60    12    12     25     58      2     20    56   0.0  yari_ashigaru
+1v1 wide x2              57    11    12     25     55      1      8    77   0.0  yari_ashigaru
+1v1 narrow x0.6          43    12    11     27     43      5     12    23   0.0  yari_ashigaru
+1v1 tired 0.5            27    13    10     26     25      7     15    26   0.0  yari_ashigaru
+1v1 tired 0.8             0     7     6     21      0     11     21    23   0.0  yari_ashigaru
+1v1 at 75% men            0     7     4     18      0     22      8     5   0.0  yari_ashigaru
+1v1 downhill             82    10    14     27     80      4     13    23   0.0  yari_ashigaru
+2v1 front                97     5    11     24     97      2     14    49   0.0  yari_ashigaru
+2v1 with a flank         90    13    16     26     38      2     15    28   0.1  yari_ashigaru
+3v3 head-on              47    12    12     28     45      3     17    20   0.3  yari_ashigaru
+3v3 two on the wing      80    10    12     24    100      1     19    55   0.0  yari_ashigaru
+1v1 even                 50    52    53     45     50      5     16    52   0.0  katana_samurai
+1v1 walks in             48    50    51     46     48      6     13    70   0.0  katana_samurai
+1v1 stands               25    53    46     53     25      9      4    79   0.0  katana_samurai
+1v1 wide x1.5            71    45    53     42     70      4     10    75   0.0  katana_samurai
+1v1 wide x2              75    46    53     43     75      4      6    89   0.0  katana_samurai
+1v1 narrow x0.6          18    54    43     43     18     12      7    65   0.0  katana_samurai
+1v1 tired 0.5             8    50    42     40      8     13     15    44   0.0  katana_samurai
+1v1 tired 0.8             0    36    24     31      0     25     10    44   0.0  katana_samurai
+1v1 at 75% men            0    40    20     27      0     34      8    18   0.0  katana_samurai
+1v1 downhill             92    40    55     41     92      2     10    58   0.0  katana_samurai
+2v1 front               100    12    47     29    100      3      4    69   0.0  katana_samurai
+2v1 with a flank        100    24    53     41    100      2     13    54   0.0  katana_samurai
+3v3 head-on              42    51    49     44     45      8     14    45   0.3  katana_samurai
+3v3 two on the wing      88    45    64     36    100      2     10    79   0.0  katana_samurai
+match-up                 97    33    49     49     97      2     14    52   0.0  katana_samurai v yari_samurai
+match-up                 90    35    52     45     90      3     12    56   0.0  naginata_samurai v katana_samurai
+match-up                  0    36    21     20      0     29      1     8   0.0  yari_cavalry v katana_samurai
+match-up                 52    39    11     16     48      2      0     0   1.2  yari_cavalry v yumi_ashigaru
+match-up                100     5    19     27    100     10      9     0   0.0  katana_samurai v yari_ashigaru
+charge into spears        0    33     3     31      0     27      0     0   0.7  yari_cavalry v braced yari_ashigaru
+strike: nobody           50    48    49     60     50      4     17    66   0.0  yari_samurai v yari_samurai
+strike                  100    12    46     28    100      3      4    83   0.0  yari_samurai v yari_samurai, yari_cavalry from the front, 0 s late
+strike                  100    10    39     24    100      6     12    58   0.0  yari_samurai v yari_samurai, yari_cavalry from the front, 6 s late
+strike                  100    16    47     31     98      3      0    95   0.0  yari_samurai v yari_samurai, yari_cavalry from the flank, 0 s late
+strike                  100     6    31     17    100     15     13    45   0.0  yari_samurai v yari_samurai, yari_cavalry from the flank, 6 s late
+strike                  100    20    48     28     68      2      0    97   0.0  yari_samurai v yari_samurai, yari_cavalry from the rear, 0 s late
+strike                  100     7    30     18    100     12      9    51   0.0  yari_samurai v yari_samurai, yari_cavalry from the rear, 6 s late
+strike                  100     7    43     25    100      2     13    69   0.0  yari_samurai v yari_samurai, katana_samurai from the front, 0 s late
+strike                  100     9    43     27    100      3     14    60   0.0  yari_samurai v yari_samurai, katana_samurai from the front, 6 s late
+strike                  100     7    43     24    100      2      3    89   0.0  yari_samurai v yari_samurai, katana_samurai from the flank, 0 s late
+strike                  100     9    43     27    100      2      8    70   0.0  yari_samurai v yari_samurai, katana_samurai from the flank, 6 s late
+strike                  100     6    42     22    100      3      0    96   0.0  yari_samurai v yari_samurai, katana_samurai from the rear, 0 s late
+strike                  100     8    42     26    100      2      5    71   0.0  yari_samurai v yari_samurai, katana_samurai from the rear, 6 s late
+strike                  100     8    45     29    100      2     10    77   0.0  yari_samurai v yari_samurai, yari_ashigaru from the front, 0 s late
+strike                  100     9    45     32    100      2     11    67   0.0  yari_samurai v yari_samurai, yari_ashigaru from the front, 6 s late
+strike                  100     8    45     29    100      2      2    92   0.0  yari_samurai v yari_samurai, yari_ashigaru from the flank, 0 s late
+strike                  100    10    46     32    100      2      7    76   0.0  yari_samurai v yari_samurai, yari_ashigaru from the flank, 6 s late
+strike                   98    20    44     27     77      3      2    82   0.0  yari_samurai v yari_samurai, yari_ashigaru from the rear, 0 s late
+strike                  100    10    46     32    100      2      4    77   0.0  yari_samurai v yari_samurai, yari_ashigaru from the rear, 6 s late
+strike: nobody            0    19     6     17      0     42     25    59   0.0  yari_ashigaru v katana_samurai
+strike                   60    41    49     18      3      8      6    46   0.0  yari_ashigaru v katana_samurai, yari_cavalry from the front, 0 s late
+strike                   71    38    42     16     20     13     15    37   0.0  yari_ashigaru v katana_samurai, yari_cavalry from the front, 6 s late
+strike                   29    40    37     18      7     17      4    55   0.0  yari_ashigaru v katana_samurai, yari_cavalry from the flank, 0 s late
+strike                   78    33    39     15     35     11     18    40   0.0  yari_ashigaru v katana_samurai, yari_cavalry from the flank, 6 s late
+strike                   32    26    38     22     15     17      1    65   0.0  yari_ashigaru v katana_samurai, yari_cavalry from the rear, 0 s late
+strike                   50    52    42     15     13     10     14    34   0.0  yari_ashigaru v katana_samurai, yari_cavalry from the rear, 6 s late
+strike                   85    55    42     16      2      5     18    47   0.0  yari_ashigaru v katana_samurai, katana_samurai from the front, 0 s late
+strike                   73    64    37     15      0      4     19    49   0.0  yari_ashigaru v katana_samurai, katana_samurai from the front, 6 s late
+strike                   98    47    48     18     13      4     12    57   0.0  yari_ashigaru v katana_samurai, katana_samurai from the flank, 0 s late
+strike                   72    62    38     16      0      5     18    47   0.1  yari_ashigaru v katana_samurai, katana_samurai from the flank, 6 s late
+strike                   96    31    50     21     50      3      7    70   0.0  yari_ashigaru v katana_samurai, katana_samurai from the rear, 0 s late
+strike                   82    54    44     18     12      5     17    41   0.0  yari_ashigaru v katana_samurai, katana_samurai from the rear, 6 s late
+strike                    1    41    20     15      0     26     14    42   0.0  yari_ashigaru v katana_samurai, yari_ashigaru from the front, 0 s late
+strike                    0    47    16     15      0     33     17    34   0.0  yari_ashigaru v katana_samurai, yari_ashigaru from the front, 6 s late
+strike                    3    41    28     17      2     26      7    56   0.0  yari_ashigaru v katana_samurai, yari_ashigaru from the flank, 0 s late
+strike                    0    49    15     16      0     34     14    32   0.0  yari_ashigaru v katana_samurai, yari_ashigaru from the flank, 6 s late
+strike                   43    28    43     22     13     12      4    75   0.3  yari_ashigaru v katana_samurai, yari_ashigaru from the rear, 0 s late
+strike                    8    41    28     17      2     25     15    50   0.1  yari_ashigaru v katana_samurai, yari_ashigaru from the rear, 6 s late
+volley                  100     0    27     21    100      0      0     0   0.0  3 yumi_ashigaru, each its own, v 3 yari_ashigaru charging
+volley                  100     0    28     10    100      1      0     0   0.1  3 yumi_ashigaru, all at one, v 3 yari_ashigaru charging
+volley                    0     8    24     31      0     23      5    30   0.1  3 yumi_ashigaru, each its own, v 3 katana_samurai charging
+volley                   50    16    53     27     67     24      2    13   2.0  3 yumi_ashigaru, all at one, v 3 katana_samurai charging
+volley                    0    20    18     13      0     31     14     0   0.6  3 yumi_ashigaru, each its own, v 3 yari_cavalry charging
+volley                    2    30    28      9    100     35      5     9   6.0  3 yumi_ashigaru, all at one, v 3 yari_cavalry charging
+volley                  100     0    29     24    100      0      0     0   0.0  3 yumi_samurai, each its own, v 3 yari_ashigaru charging
+volley                  100     0    31      9    100      1      0     0   0.0  3 yumi_samurai, all at one, v 3 yari_ashigaru charging
+volley                   18    36    49     49     17      8      3    73   0.2  3 yumi_samurai, each its own, v 3 katana_samurai charging
+volley                   28    40    56     22    100     20      5    39   1.5  3 yumi_samurai, all at one, v 3 katana_samurai charging
+volley                  100     7    32     14    100      7     20    19   0.0  3 yumi_samurai, each its own, v 3 yari_cavalry charging
+volley                  100    10    49      8    100      5      5    79   0.0  3 yumi_samurai, all at one, v 3 yari_cavalry charging
+volley                  100     0    25      5    100      0      0     0   0.0  3 teppo_ashigaru, each its own, v 3 yari_ashigaru charging
+volley                  100     0    25      6    100      0      0     0   0.0  3 teppo_ashigaru, all at one, v 3 yari_ashigaru charging
+volley                    0     7    28     31      0     22      8    27   0.1  3 teppo_ashigaru, each its own, v 3 katana_samurai charging
+volley                    7    20    28     10    100     39      1    42   3.5  3 teppo_ashigaru, all at one, v 3 katana_samurai charging
+volley                   33    14    24      9     50     22      7     1   0.4  3 teppo_ashigaru, each its own, v 3 yari_cavalry charging
+volley                   25    17    33      6    100     32      4     2   2.2  3 teppo_ashigaru, all at one, v 3 yari_cavalry charging
+shoot                   100     0    67     61    100      0      0     0   0.0  yumi_ashigaru at yari_samurai, 60 m
+shoot                   100     0    67     72    100      0      0     0   0.0  yumi_ashigaru at yari_samurai, 90 m
+shoot                   100     0    69     99    100      0      0     0   0.0  yumi_ashigaru at yari_samurai, 120 m
+shoot                   100     0    70    122    100      0      0     0   0.0  yumi_ashigaru at yari_samurai, 145 m
+shoot                   100     0    68     85    100      0      0     0   0.0  yumi_ashigaru at yari_samurai, 100 m, target 0.5x as wide
+shoot                   100     0    67     81    100      0      0     0   0.0  yumi_ashigaru 0.5x as wide, at yari_samurai, 100 m
+shoot                   100     0    68     84    100      0      0     0   0.0  yumi_ashigaru at yari_samurai, 100 m, target 2x as wide
+shoot                   100     0    68     80    100      0      0     0   0.0  yumi_ashigaru 2x as wide, at yari_samurai, 100 m
+shoot                   100     0    65     53    100      0      0     0   0.0  yumi_samurai at yari_samurai, 60 m
+shoot                   100     0    65     56    100      0      0     0   0.0  yumi_samurai at yari_samurai, 90 m
+shoot                   100     0    66     64    100      0      0     0   0.0  yumi_samurai at yari_samurai, 120 m
+shoot                   100     0    67     76    100      0      0     0   0.0  yumi_samurai at yari_samurai, 145 m
+shoot                   100     0    66     64    100      0      0     0   0.0  yumi_samurai at yari_samurai, 100 m, target 0.5x as wide
+shoot                   100     0    66     60    100      0      0     0   0.0  yumi_samurai 0.5x as wide, at yari_samurai, 100 m
+shoot                   100     0    65     60    100      0      0     0   0.0  yumi_samurai at yari_samurai, 100 m, target 2x as wide
+shoot                   100     0    66     58    100      0      0     0   0.0  yumi_samurai 2x as wide, at yari_samurai, 100 m
+shoot                   100     0    60     60    100      0      0     0   0.0  teppo_ashigaru at yari_samurai, 60 m
+shoot                   100     0    61     62    100      0      0     0   0.0  teppo_ashigaru at yari_samurai, 90 m
+shoot                   100     0    60     77    100      0      0     0   0.0  teppo_ashigaru at yari_samurai, 120 m
+shoot                   100     0    60     95    100      0      0     0   0.0  teppo_ashigaru at yari_samurai, 145 m
+shoot                   100     0    62     67    100      0      0     0   0.0  teppo_ashigaru at yari_samurai, 100 m, target 0.5x as wide
+shoot                   100     0    60     64    100      0      0     0   0.0  teppo_ashigaru 0.5x as wide, at yari_samurai, 100 m
+shoot                   100     0    61     67    100      0      0     0   0.0  teppo_ashigaru at yari_samurai, 100 m, target 2x as wide
+shoot                   100     0    61     63    100      0      0     0   0.0  teppo_ashigaru 2x as wide, at yari_samurai, 100 m
+shoot-out                48    23    24     29     47      0      0     0   0.0  2 yumi_ashigaru v 2, each its own
+shoot-out                22    23    21     14    100      0      0     0   0.0  2 yumi_ashigaru v 2, both at one
+shoot-out                59    28    29     52     58      0      0     0   0.0  1 yumi_ashigaru v 1, 6 s earlier
+shoot-out                49    11    11      2     32      0      0     0   0.0  2 teppo_ashigaru v 2, each its own
+shoot-out                 2    12     6      2      7      0      0     0   0.0  2 teppo_ashigaru v 2, both at one
+shoot-out                50    23    23     27      0      0      0     0   0.0  1 teppo_ashigaru v 1, 6 s earlier
+leaves                    0    11     2     16      0     48     40    31   0.0  yari_ashigaru v katana_samurai, breaks off after 3 s
+leaves                    0    48    23     41      0     29      9    46   0.0  yari_samurai v katana_samurai, breaks off after 3 s
+leaves                    0    36    21     16      0     30      0     2   0.0  yari_cavalry v katana_samurai, breaks off after 3 s
+leaves                    0    11     2     17      0     47     40    31   0.0  yari_ashigaru v katana_samurai, breaks off after 6 s
+leaves                    0    48    25     41      0     28      8    50   0.0  yari_samurai v katana_samurai, breaks off after 6 s
+leaves                    0    36    22     16      0     29      0     5   0.0  yari_cavalry v katana_samurai, breaks off after 6 s
+leaves                    0    14     3     18      0     45     38    37   0.0  yari_ashigaru v katana_samurai, breaks off after 9 s
+leaves                    0    48    28     42      0     25      9    54   0.0  yari_samurai v katana_samurai, breaks off after 9 s
+leaves                    0    36    22     16      0     28      1     8   0.0  yari_cavalry v katana_samurai, breaks off after 9 s
+leaves                    0    18     5     20      0     43     32    47   0.0  yari_ashigaru v katana_samurai, breaks off after 99 s
+leaves                    0    50    34     43      0     19     11    60   0.0  yari_samurai v katana_samurai, breaks off after 99 s
+leaves                    0    36    22     16      0     28      0     9   0.0  yari_cavalry v katana_samurai, breaks off after 99 s

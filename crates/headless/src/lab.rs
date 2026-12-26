@@ -2,7 +2,8 @@
 //! forces, where side 0 does something clever and side 1 fights head-on.
 //!
 //!   headless lab [--fights 60] [--only NAME] [--csv FILE]
-use crate::arena::{field, fight, fights, Man, Report, Task};
+use crate::arena::{dice, field, fight, fights, Man, Report, Task};
+use rand::RngExt;
 use sim_core::*;
 use std::fmt::Write;
 
@@ -220,9 +221,9 @@ pub fn run(defs: &DefLibrary, n: u64, only: Option<&str>, csv: Option<&str>) {
         let results = fights(&seeds, |&seed| {
             let mut men = e.men.clone();
             // Not always exactly the same start.
-            for (i, m) in men.iter_mut().enumerate() {
-                let r = |k: u64| ((seed * 7919 + i as u64 * 104729 + k * 1299709) % 1000) as f32 / 1000.0 - 0.5;
-                m.pos += Vec2::new(r(1) * 10.0, r(2) * 6.0);
+            let mut rng = dice(2, seed);
+            for m in men.iter_mut() {
+                m.pos += Vec2::new(rng.random_range(-5.0..5.0), rng.random_range(-3.0..3.0));
             }
             fight(field(e.slope), &men, defs, seed, 400.0)
         });

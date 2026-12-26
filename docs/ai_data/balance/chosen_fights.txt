@@ -1,0 +1,5 @@
+shooting: 3000 targets; seconds until they break: rank correlation 0.82 (power alone 0.33)
+  breaks within 10 s: 44% do, 32% are forecast to; right in 86%
+  breaks within 20 s: 59% do, 41% are forecast to; right in 80%
+  breaks within 40 s: 78% do, 54% are forecast to; right in 74%
+melee: 2989 fights with a clear end; who breaks first: forecast right in 90%, power alone in 62%; rank correlation 0.76 (power 0.30)

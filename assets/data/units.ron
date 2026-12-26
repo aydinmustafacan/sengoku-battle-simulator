@@ -1,6 +1,19 @@
 // Unit definitions. Edited live: the game reloads this file while running.
 // Speeds in m/s, ranges in metres, times in seconds.
 (
+    // How deadly weapons are and how fast nerves go, against the first balance (1.0).
+    // Chosen by measuring: docs/adr/0005-slower-fights-and-weaker-missiles.md.
+    rules: (
+        missile_lethality: 0.28,
+        arrow_lethality: 0.6,
+        missile_morale: 0.5,
+        melee_lethality: 0.12,
+        melee_morale: 0.4,
+        cavalry_charge: 2.5,
+        flank_morale: 1.0,
+        rally_time: 1.0,
+        steady_fire: 1.0,
+    ),
     units: [
         (
             id: "yari_ashigaru",
@@ -54,7 +67,7 @@
                 kind: Arrow,
                 range: 150.0,
                 accuracy: 0.45,
-                reload: 6.0,
+                reload: 10.0,
                 ammo: 25,
                 damage: 22.0,
                 ap_damage: 4.0,
@@ -86,7 +99,7 @@
                 kind: Bullet,
                 range: 110.0,
                 accuracy: 0.55,
-                reload: 15.0,
+                reload: 28.0,
                 ammo: 15,
                 damage: 40.0,
                 ap_damage: 25.0,
@@ -190,7 +203,7 @@
                 kind: Arrow,
                 range: 165.0,
                 accuracy: 0.65,
-                reload: 5.0,
+                reload: 8.0,
                 ammo: 30,
                 damage: 26.0,
                 ap_damage: 6.0,
@@ -252,7 +265,7 @@
                 kind: Arrow,
                 range: 120.0,
                 accuracy: 0.5,
-                reload: 4.0,
+                reload: 6.0,
                 ammo: 20,
                 damage: 20.0,
                 ap_damage: 3.0,

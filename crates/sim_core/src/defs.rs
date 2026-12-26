@@ -1,3 +1,4 @@
+use crate::rules::CombatRules;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -135,12 +136,15 @@ impl UnitDef {
 
 #[derive(Deserialize, Serialize)]
 struct UnitFile {
+    #[serde(default)]
+    rules: CombatRules,
     units: Vec<UnitDef>,
 }
 
 /// All unit definitions available for a battle.
 #[derive(Clone, Debug)]
 pub struct DefLibrary {
+    pub rules: CombatRules,
     pub defs: Vec<UnitDef>,
     by_id: HashMap<String, usize>,
 }
@@ -151,7 +155,7 @@ impl DefLibrary {
     pub fn from_ron(text: &str) -> Result<Self, String> {
         let file: UnitFile = ron::from_str(text).map_err(|e| e.to_string())?;
         let by_id = file.units.iter().enumerate().map(|(i, d)| (d.id.clone(), i)).collect();
-        Ok(DefLibrary { defs: file.units, by_id })
+        Ok(DefLibrary { rules: file.rules, defs: file.units, by_id })
     }
     pub fn builtin() -> Self {
         Self::from_ron(BUILTIN_UNITS).expect("built-in unit file must parse")
@@ -162,10 +166,11 @@ impl DefLibrary {
     pub fn get(&self, id: &str) -> Option<&UnitDef> {
         self.index_of(id).map(|i| &self.defs[i])
     }
-    /// Replace stats of existing definitions from a freshly loaded library
+    /// Replace the rules, and the stats of existing definitions, from a freshly loaded library
     /// (hot reload). Unknown ids are ignored; the soldier count is kept since
     /// it cannot change mid-battle.
     pub(crate) fn hot_reload_from(&mut self, other: &DefLibrary) -> usize {
+        self.rules = other.rules.clone();
         let mut n = 0;
         for d in self.defs.iter_mut() {
             if let Some(o) = other.get(&d.id) {
@@ -188,5 +193,15 @@ mod tests {
         assert!(lib.defs.len() >= 10);
         assert!(lib.get("yari_ashigaru").unwrap().can_brace);
         assert!(lib.get("teppo_ashigaru").unwrap().missile.is_some());
+    }
+
+    /// Replays carry their unit file: one from before there were rules must be
+    /// played back as it was fought.
+    #[test]
+    fn a_file_without_rules_means_the_original_ones() {
+        let (start, end) = (BUILTIN_UNITS.find("rules: (").unwrap(), BUILTIN_UNITS.find("units: [").unwrap());
+        let old = format!("{}{}", &BUILTIN_UNITS[..start], &BUILTIN_UNITS[end..]);
+        assert_eq!(DefLibrary::from_ron(&old).unwrap().rules, CombatRules::default());
+        assert_ne!(DefLibrary::builtin().rules, CombatRules::default());
     }
 }

@@ -46,6 +46,11 @@ impl Soldier {
     pub fn alive(&self) -> bool {
         self.state == SoldierState::Alive
     }
+
+    /// Standing where he is, but for a step to dress the ranks.
+    pub(crate) fn is_steady(&self) -> bool {
+        self.vel.length_squared() < 0.6 * 0.6
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +114,8 @@ pub struct Unit {
     pub fatigue: f32,
     pub shock: f32,
     pub recent_losses: f32,
+    /// Those of `recent_losses` who fell to missiles.
+    pub recent_shot: f32,
     pub recent_kills: f32,
     pub kills: u32,
     pub in_melee: bool,

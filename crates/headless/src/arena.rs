@@ -3,6 +3,8 @@
 //! was changed. In the exam an AI commands one of the sides. Used by `lab`,
 //! `exam` and `fights`.
 use crate::duel::{Commander, Spec};
+use rand::SeedableRng;
+use rand_chacha::ChaCha8Rng;
 use rayon::prelude::*;
 use sim_core::*;
 
@@ -68,6 +70,14 @@ pub struct UnitReport {
     pub disorder: f32,
     /// Men killed by this unit per second in melee.
     pub kills: u32,
+}
+
+/// Luck for varying a start, apart from the battle's own: `purpose` keeps two
+/// experiments with the same seeds from sharing it.
+pub fn dice(purpose: u64, seed: u64) -> ChaCha8Rng {
+    let mut rng = ChaCha8Rng::seed_from_u64(seed);
+    rng.set_stream(purpose);
+    rng
 }
 
 /// An open field without hills, or sloping up along +y by `slope`.

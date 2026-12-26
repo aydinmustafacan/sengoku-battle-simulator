@@ -1,14 +1,19 @@
 //! `headless exam`: small situations with a known right answer. An AI commands
 //! one side; the enemy follows a script.
 //!
-//!   headless exam --a hard [--b v3:hard] [--variations 20] [--only NAME] [--held-out] [--csv FILE]
+//!   headless exam --a hard [--b v4:hard] [--variations 20] [--only NAME] [--held-out] [--new] [--csv FILE]
+//!
+//! `--held-out` plays variations that nothing was developed on, `--new` other
+//! situations that no skill was developed for. Use both only to check a result.
 //!
 //! What the right answer is worth was measured, not assumed: both the expert's
 //! script and the naive one are played as well (their results are printed),
 //! and an AI's mark is where it lies between them. 0 is as good as the naive
 //! script, 100 as good as the expert's; it may be worse or better than either.
-use crate::arena::{field, fight_with, Man, Report, Task};
-use crate::duel::{mean_ci, Spec};
+use crate::arena::{dice, field, fight_with, Man, Report, Task};
+use crate::duel::Spec;
+use crate::stats::resampled;
+use rand::RngExt;
 use rayon::prelude::*;
 use sim_core::*;
 
@@ -129,7 +134,7 @@ pub fn scenarios() -> Vec<Scenario> {
             limit_s: 300.0,
             ..base(
                 "they gather in front of us",
-                "a defender strikes first at an enemy who stops within reach to dress his ranks",
+                "a defender stays in his position and shoots at those who come: going out to them loses",
                 vec![
                     us("yumi_ashigaru", -35.0, 0.0),
                     us("yumi_ashigaru", 35.0, 0.0),
@@ -141,10 +146,49 @@ pub fn scenarios() -> Vec<Scenario> {
                     them("katana_samurai", 50.0, 260.0, later(1, 60.0)),
                     them("yumi_ashigaru", 0.0, 250.0, later(1, 60.0)),
                 ],
+                vec![Hold; 4],
                 vec![walk(6), walk(6), go(4), go(5)],
-                vec![go(4), go(5), Hold, Hold],
             )
         },
+    ]
+}
+
+/// Other situations, which no skill was developed for.
+pub fn new_scenarios() -> Vec<Scenario> {
+    use Task::Hold;
+    let us = |def, x: f32, y: f32| Man::new(def, 0, X + x, Y + y, Hold);
+    let them = |def, x: f32, y: f32, task| Man::new(def, 1, X + x, Y + y, task);
+    let new =
+        |name, lesson, ours, theirs, expert, naive| Scenario { name, lesson, ours, theirs, expert, naive, attacker: None, limit_s: 240.0 };
+    vec![
+        new(
+            "round the spears",
+            "horsemen ride past the spears, at the archers behind them",
+            vec![us("yari_samurai", 0.0, -60.0), us("yari_cavalry", -110.0, -60.0), us("yari_cavalry", 110.0, -60.0)],
+            vec![them("yari_ashigaru", -35.0, 40.0, Hold), them("yari_ashigaru", 35.0, 40.0, Hold), them("yumi_ashigaru", 0.0, 75.0, Hold)],
+            vec![go(3), dash(5, 0.0), dash(5, 0.0)],
+            vec![go(3), dash(3, 0.0), dash(4, 0.0)],
+        ),
+        new(
+            "a long way to go",
+            "whoever runs all the way arrives out of breath",
+            [-30.0, 30.0].map(|x| us("katana_samurai", x, -220.0)).to_vec(),
+            vec![them("yari_samurai", -30.0, 90.0, Hold), them("yari_samurai", 30.0, 90.0, Hold)],
+            vec![go(2), go(3)],
+            vec![dash(2, 0.0), dash(3, 0.0)],
+        ),
+        new(
+            "the reserve is needed",
+            "a reserve that never comes might as well not be there",
+            vec![us("yari_samurai", -25.0, -30.0), us("yari_samurai", 25.0, -30.0), us("katana_samurai", 0.0, -110.0)],
+            vec![
+                them("katana_samurai", -25.0, 40.0, go(0)),
+                them("katana_samurai", 25.0, 40.0, go(1)),
+                them("yari_ashigaru", 70.0, 60.0, go(1)),
+            ],
+            vec![go(3), go(4), go(4)],
+            vec![go(3), go(4), Hold],
+        ),
     ]
 }
 
@@ -163,6 +207,16 @@ pub enum Who<'a> {
     Ai(&'a Spec),
 }
 
+/// Other places, tiredness and strengths.
+fn vary(men: &mut [Man], variation: u64) {
+    let mut rng = dice(1, variation);
+    for m in men {
+        m.pos += Vec2::new(rng.random_range(-12.0..12.0), rng.random_range(-8.0..8.0));
+        m.fatigue = (m.fatigue + rng.random_range(0.0..0.12)).min(1.0);
+        m.left = 1.0 - rng.random_range(0.0..0.15);
+    }
+}
+
 /// One variation: other places, tiredness and strengths, and `turned` round so
 /// that we fight from the other end of the field.
 pub fn play(s: &Scenario, defs: &DefLibrary, variation: u64, turned: bool, who: Who) -> f32 {
@@ -173,12 +227,9 @@ pub fn play(s: &Scenario, defs: &DefLibrary, variation: u64, turned: bool, who: 
             m.task = *t;
         }
     }
+    vary(&mut men, variation);
     let mirror = variation % 2 == 1;
-    for (i, m) in men.iter_mut().enumerate() {
-        let r = |k: u64| ((variation * 7919 + i as u64 * 104729 + k * 1299709) % 1000) as f32 / 1000.0;
-        m.pos += Vec2::new(r(1) * 24.0 - 12.0, r(2) * 16.0 - 8.0);
-        m.fatigue = (m.fatigue + r(3) * 0.12).min(1.0);
-        m.left = 1.0 - r(4) * 0.15;
+    for m in men.iter_mut() {
         if mirror {
             m.pos.x = 2.0 * X - m.pos.x;
             m.facing.x = -m.facing.x;
@@ -198,48 +249,109 @@ pub fn play(s: &Scenario, defs: &DefLibrary, variation: u64, turned: bool, who: 
 /// Variations that nothing was developed on.
 const HELD_OUT: u64 = 10_000;
 
-pub fn run(defs: &DefLibrary, ais: &[Spec], variations: u64, only: Option<&str>, held_out: bool, csv: Option<&str>) {
-    let all = scenarios();
-    let first = if held_out { HELD_OUT } else { 0 };
-    let mut table = String::from("scenario,general,variation,turned,result,naive,expert\n");
-    let mut total = vec![Vec::new(); ais.len()];
+/// The results in one scenario: of the naive general, the expert and each AI,
+/// for every variation and end of the field.
+struct Results {
+    name: &'static str,
+    lesson: &'static str,
+    of: Vec<Vec<f32>>,
+}
+
+/// Too small a lesson would blow up the marks.
+const LEAST_SPAN: f32 = 0.05;
+
+impl Results {
+    /// Mean of one general over these variations; each was played from both ends.
+    fn mean(&self, who: usize, variations: &[usize]) -> f32 {
+        variations.iter().map(|&v| self.of[who][2 * v] + self.of[who][2 * v + 1]).sum::<f32>() / (2 * variations.len()) as f32
+    }
+
+    fn mark(&self, ai: usize, variations: &[usize]) -> f32 {
+        let (naive, expert) = (self.mean(0, variations), self.mean(1, variations));
+        (self.mean(ai + 2, variations) - naive) / (expert - naive).max(LEAST_SPAN) * 100.0
+    }
+}
+
+/// One very bad or very good scenario shouldn't hide all others.
+fn clamped(mark: f32) -> f32 {
+    mark.clamp(-50.0, 150.0)
+}
+
+/// What an AI got: its marks as they are, and their mean, clamped, with its interval.
+pub struct Marks {
+    pub raw: Vec<(&'static str, f32)>,
+    pub mean: f32,
+    pub ci95: f32,
+}
+
+pub struct Options<'a> {
+    pub variations: u64,
+    pub only: Option<&'a str>,
+    pub held_out: bool,
+    /// The scenarios that no skill was developed for.
+    pub new: bool,
+    pub csv: Option<&'a str>,
+}
+
+pub fn run(defs: &DefLibrary, ais: &[Spec], o: Options) -> Vec<Marks> {
+    let all = if o.new { new_scenarios() } else { scenarios() };
+    let first = if o.held_out { HELD_OUT } else { 0 };
+    let jobs: Vec<(u64, bool)> = (first..first + o.variations).flat_map(|v| [(v, false), (v, true)]).collect();
+    let who: Vec<Who> = [Who::Naive, Who::Expert].into_iter().chain(ais.iter().map(Who::Ai)).collect();
+    let results: Vec<Results> = all
+        .iter()
+        .filter(|s| o.only.is_none_or(|o| s.name.contains(o)))
+        .map(|s| Results {
+            name: s.name,
+            lesson: s.lesson,
+            of: who.iter().map(|w| jobs.par_iter().map(|&(v, t)| play(s, defs, v, t, *w)).collect()).collect(),
+        })
+        .collect();
+    let every: Vec<usize> = (0..o.variations as usize).collect();
+
     print!("{:<28}{:>7}{:>8}", "", "naive", "expert");
-    ais.iter().for_each(|a| print!("{:>12}", a.label()));
+    ais.iter().for_each(|a| print!("{:>14}", a.label()));
     println!("   marks: 0 like the naive general, 100 like the expert");
-    for s in all.iter().filter(|s| only.is_none_or(|o| s.name.contains(o))) {
-        let who: Vec<Who> = [Who::Naive, Who::Expert].into_iter().chain(ais.iter().map(Who::Ai)).collect();
-        let jobs: Vec<(u64, bool)> = (first..first + variations).flat_map(|v| [(v, false), (v, true)]).collect();
-        let results: Vec<Vec<f32>> = who.iter().map(|w| jobs.par_iter().map(|&(v, t)| play(s, defs, v, t, *w)).collect()).collect();
-        let mean: Vec<f32> = results.iter().map(|r| mean_ci(r).0).collect();
-        let span = (mean[1] - mean[0]).max(0.05);
-        print!("{:<28}{:>7.2}{:>8.2}", s.name, mean[0], mean[1]);
-        for (k, r) in results.iter().skip(2).enumerate() {
-            let mark = (mean[k + 2] - mean[0]) / span * 100.0;
-            print!("{mark:>12.0}");
-            // One very bad or very good scenario shouldn't hide all others.
-            total[k].push(mark.clamp(-50.0, 150.0));
-            for (j, x) in r.iter().enumerate() {
-                use std::fmt::Write;
-                let _ = writeln!(
-                    table,
-                    "{},{},{},{},{x:.3},{:.3},{:.3}",
-                    s.name,
-                    ais[k].label(),
-                    jobs[j].0,
-                    jobs[j].1,
-                    results[0][j],
-                    results[1][j]
-                );
+    for r in &results {
+        let (naive, expert) = (r.mean(0, &every), r.mean(1, &every));
+        print!("{:<28}{naive:>7.2}{expert:>8.2}", r.name);
+        for k in 0..ais.len() {
+            print!("{:>14}", format!("{:.0} ± {:.0}", r.mark(k, &every), resampled(every.len(), |v| r.mark(k, v))));
+        }
+        println!("   {}", if expert - naive < LEAST_SPAN { "(the lesson doesn't pay!)" } else { r.lesson });
+    }
+    let marks: Vec<Marks> = (0..ais.len())
+        .map(|k| {
+            let mean = |v: &[usize]| results.iter().map(|r| clamped(r.mark(k, v))).sum::<f32>() / results.len().max(1) as f32;
+            Marks {
+                raw: results.iter().map(|r| (r.name, r.mark(k, &every))).collect(),
+                mean: mean(&every),
+                ci95: resampled(every.len(), mean),
+            }
+        })
+        .collect();
+    print!("{:<43}", "mean of marks within -50..150");
+    marks.iter().for_each(|m| print!("{:>14}", format!("{:.0} ± {:.0}", m.mean, m.ci95)));
+    print!("\n{:<43}", "mean of the marks as they are");
+    marks.iter().for_each(|m| print!("{:>14.0}", m.raw.iter().map(|r| r.1).sum::<f32>() / m.raw.len().max(1) as f32));
+    print!("\n{:<43}", "worst mark");
+    marks.iter().for_each(|m| print!("{:>14.0}", m.raw.iter().map(|r| r.1).fold(f32::MAX, f32::min)));
+    println!();
+
+    if let Some(path) = o.csv {
+        use std::fmt::Write;
+        let mut table = String::from("scenario,general,variation,turned,result,naive,expert\n");
+        for r in &results {
+            for (k, ai) in ais.iter().enumerate() {
+                for (j, (v, turned)) in jobs.iter().enumerate() {
+                    let of = |who: usize| r.of[who][j];
+                    let _ = writeln!(table, "{},{},{v},{turned},{:.3},{:.3},{:.3}", r.name, ai.label(), of(k + 2), of(0), of(1));
+                }
             }
         }
-        println!("   {}", if mean[1] - mean[0] < 0.05 { "(the lesson doesn't pay!)" } else { s.lesson });
-    }
-    print!("{:<43}", "mean mark");
-    total.iter().for_each(|t| print!("{:>12.0}", mean_ci(t).0));
-    println!();
-    if let Some(path) = csv {
         std::fs::write(path, table).unwrap_or_else(|e| eprintln!("{path}: {e}"));
     }
+    marks
 }
 
 #[cfg(test)]
@@ -249,12 +361,26 @@ mod tests {
     #[test]
     fn every_unit_has_a_task_and_the_expert_does_better() {
         let defs = DefLibrary::builtin();
-        for s in scenarios() {
+        for s in scenarios().into_iter().chain(new_scenarios()) {
             assert_eq!(s.expert.len(), s.ours.len(), "{}", s.name);
             assert_eq!(s.naive.len(), s.ours.len(), "{}", s.name);
-            let mean = |who: Who| (0..3).map(|v| play(&s, &defs, v, v == 1, who)).sum::<f32>() / 3.0;
+            // Enough for the noisiest of them: with 8, chance could decide.
+            const N: u64 = 40;
+            let mean = |who: Who| (0..N).into_par_iter().map(|v| play(&s, &defs, v, v % 4 == 1, who)).sum::<f32>() / N as f32;
             let (naive, expert) = (mean(Who::Naive), mean(Who::Expert));
             assert!(expert > naive, "{}: expert {expert}, naive {naive}", s.name);
         }
+    }
+
+    #[test]
+    fn held_out_starts_are_not_the_ones_developed_on() {
+        let men = scenarios().remove(0).ours;
+        let start = |v: u64| {
+            let mut men = men.clone();
+            vary(&mut men, v);
+            men.iter().map(|m| [m.pos.x, m.pos.y, m.fatigue, m.left].map(f32::to_bits)).collect::<Vec<_>>()
+        };
+        let all: std::collections::HashSet<_> = (0..200).chain(HELD_OUT..HELD_OUT + 200).map(start).collect();
+        assert_eq!(all.len(), 400, "some starts are the same");
     }
 }

@@ -1,0 +1,17 @@
+army       enemy | wins with orders | battles over before the charge | wins doing nothing, of 60
+YYYBC      Y Y B | 16 |  0 | 60
+YYYBC+S    Y Y B | 28 |  0 | 60
+YYYBC+SS   Y Y B | 39 |  0 | 60
+YYYBC+SSS  Y Y B | 55 |  0 | 60
+YYYBC+SK   Y Y B | 48 |  0 | 60
+YYYBC+C    Y Y B | 19 |  0 | 60
+YYYBC+SC   Y Y B | 47 |  0 | 60
+YYYBC+SB   Y Y B | 57 | 39 | 60
+YYYBC      Y B   | 31 |  0 | 60
+YYYBC+S    Y B   | 44 |  0 | 60
+YYYBC+SS   Y B   | 55 |  0 | 60
+YYYBC+SSS  Y B   | 60 |  0 | 60
+YYYBC+SK   Y B   | 56 |  0 | 60
+YYYBC+C    Y B   | 47 |  0 | 60
+YYYBC+SC   Y B   | 58 |  0 | 60
+YYYBC+SB   Y B   | 60 | 36 | 60

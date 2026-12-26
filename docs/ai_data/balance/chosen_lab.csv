@@ -1,0 +1,169 @@
+name,what,fights,win_pct,win_ci,lost_us_pct,lost_them_pct,first_rout_s,first_rout_theirs_pct,victim_routs_s,min_morale,flank_pct,rear_pct,disorder_m
+"A front","yari_ashigaru + yari_cavalry from the front",60,55.8,12.6,63.1,63.7,16.7,42,17.0,20.3,0.0,0.0,0.00
+"B flank","yari_ashigaru + yari_cavalry from the flank",60,3.3,4.5,46.3,59.8,17.1,0,25.9,22.5,0.0,0.0,0.00
+"C rear","yari_ashigaru + yari_cavalry from the rear",60,0.0,0.0,49.6,44.7,17.1,0,28.7,20.7,0.0,0.0,0.00
+"D rear, late","yari_ashigaru + yari_cavalry from the rear after 45 s",60,8.3,7.0,49.5,11.9,17.1,0,56.3,1.9,0.0,28.6,0.31
+"E front, arrows","yari_ashigaru + yari_cavalry from the front, archers on both sides",60,56.7,12.5,53.2,54.3,16.8,45,17.1,19.9,0.0,0.0,0.00
+"E rear, arrows","yari_ashigaru + yari_cavalry from the rear, archers on both sides",60,8.3,7.0,47.8,16.3,17.1,0,64.4,8.0,0.0,0.0,0.28
+"A front","yari_ashigaru + katana_samurai from the front",60,53.3,12.6,47.2,50.9,27.9,57,64.4,3.0,13.8,10.0,0.13
+"B flank","yari_ashigaru + katana_samurai from the flank",60,33.3,11.9,50.9,47.0,28.8,0,47.9,3.3,3.8,3.8,0.52
+"C rear","yari_ashigaru + katana_samurai from the rear",60,59.2,12.4,47.6,51.7,28.8,0,65.6,2.1,3.9,20.1,0.78
+"D rear, late","yari_ashigaru + katana_samurai from the rear after 45 s",60,15.0,9.0,47.6,38.8,28.8,0,121.5,3.1,3.1,12.0,0.33
+"E front, arrows","yari_ashigaru + katana_samurai from the front, archers on both sides",60,52.5,12.6,48.5,45.9,26.2,45,45.2,6.3,17.3,2.0,0.05
+"E rear, arrows","yari_ashigaru + katana_samurai from the rear, archers on both sides",60,8.3,7.0,57.7,35.3,26.9,0,73.6,14.3,5.1,1.6,2.20
+"A front","yari_ashigaru + yari_ashigaru from the front",60,50.8,12.6,10.2,9.6,30.1,53,63.4,4.0,16.2,22.4,0.07
+"B flank","yari_ashigaru + yari_ashigaru from the flank",60,35.0,12.1,17.5,15.9,31.2,5,52.6,1.3,11.0,22.0,0.53
+"C rear","yari_ashigaru + yari_ashigaru from the rear",60,60.8,12.4,16.3,20.0,31.2,5,65.5,1.8,8.7,33.4,0.67
+"D rear, late","yari_ashigaru + yari_ashigaru from the rear after 45 s",60,25.0,11.0,22.5,19.5,31.2,5,116.8,2.3,7.7,36.0,0.56
+"E front, arrows","yari_ashigaru + yari_ashigaru from the front, archers on both sides",60,53.3,12.6,31.2,33.2,27.0,32,58.7,7.2,13.5,2.1,0.50
+"E rear, arrows","yari_ashigaru + yari_ashigaru from the rear, archers on both sides",60,43.3,12.5,59.1,53.9,24.3,2,65.9,7.4,7.2,2.2,2.06
+"A front","katana_samurai + yari_cavalry from the front",60,40.8,12.4,39.4,38.2,32.0,40,40.8,9.5,6.6,68.4,0.04
+"B flank","katana_samurai + yari_cavalry from the flank",60,59.2,12.4,40.3,34.3,34.4,60,49.8,19.7,1.6,49.0,0.04
+"C rear","katana_samurai + yari_cavalry from the rear",60,22.5,10.6,53.7,33.4,35.4,27,74.9,21.5,3.4,24.1,0.06
+"D rear, late","katana_samurai + yari_cavalry from the rear after 45 s",60,5.8,5.9,59.3,28.6,35.5,12,89.2,21.0,1.1,35.6,0.25
+"E front, arrows","katana_samurai + yari_cavalry from the front, archers on both sides",60,46.7,12.6,40.2,38.0,23.2,32,49.3,10.7,6.5,54.9,0.29
+"E rear, arrows","katana_samurai + yari_cavalry from the rear, archers on both sides",60,17.5,9.6,46.1,28.3,25.6,13,86.1,22.5,4.0,23.2,1.04
+"A front","katana_samurai + katana_samurai from the front",60,45.8,12.6,51.4,52.5,40.2,45,83.9,2.5,9.5,54.5,0.11
+"B flank","katana_samurai + katana_samurai from the flank",60,18.3,9.8,58.5,36.1,39.4,0,137.4,9.0,7.6,36.6,0.95
+"C rear","katana_samurai + katana_samurai from the rear",60,25.8,11.1,64.1,55.7,39.4,0,88.9,2.6,5.6,59.1,0.46
+"D rear, late","katana_samurai + katana_samurai from the rear after 45 s",60,42.5,12.5,62.9,48.7,39.4,0,171.3,7.2,8.1,41.3,0.27
+"E front, arrows","katana_samurai + katana_samurai from the front, archers on both sides",60,40.0,12.4,50.1,42.5,31.0,30,102.0,3.8,10.8,25.6,4.25
+"E rear, arrows","katana_samurai + katana_samurai from the rear, archers on both sides",60,1.7,3.2,55.5,26.2,33.2,0,104.7,16.6,8.1,14.9,1.08
+"A front","katana_samurai + yari_ashigaru from the front",60,43.3,12.5,30.7,29.1,49.6,42,53.8,3.7,6.4,73.2,0.00
+"B flank","katana_samurai + yari_ashigaru from the flank",60,15.8,9.2,33.8,32.1,43.3,0,150.1,15.6,8.6,32.1,0.87
+"C rear","katana_samurai + yari_ashigaru from the rear",60,15.0,9.0,40.4,24.2,43.2,0,105.9,12.6,6.2,55.9,0.66
+"D rear, late","katana_samurai + yari_ashigaru from the rear after 45 s",60,30.8,11.7,40.6,26.9,43.2,0,163.8,12.7,7.8,43.5,0.45
+"E front, arrows","katana_samurai + yari_ashigaru from the front, archers on both sides",60,32.5,11.9,36.7,27.1,34.2,32,84.3,4.7,8.5,29.2,0.05
+"E rear, arrows","katana_samurai + yari_ashigaru from the rear, archers on both sides",60,40.0,12.4,59.8,53.2,25.0,0,93.7,7.3,14.4,21.3,0.80
+"1v1 even","yari_ashigaru",60,53.3,12.6,11.6,12.4,26.9,52,26.9,3.1,12.7,33.7,0.00
+"1v1 walks in","yari_ashigaru",60,58.3,12.5,11.9,12.2,29.2,57,29.2,1.9,20.5,55.6,0.00
+"1v1 stands","yari_ashigaru",60,16.7,9.4,13.2,9.1,35.5,17,35.5,4.6,5.7,59.5,0.00
+"1v1 wide x1.5","yari_ashigaru",60,60.0,12.4,11.5,12.2,25.2,58,25.2,1.8,20.3,56.3,0.00
+"1v1 wide x2","yari_ashigaru",60,56.7,12.5,11.3,12.1,25.0,55,25.0,1.3,8.4,76.6,0.00
+"1v1 narrow x0.6","yari_ashigaru",60,43.3,12.5,11.7,11.0,26.7,43,26.7,5.1,11.9,23.4,0.00
+"1v1 tired 0.5","yari_ashigaru",60,26.7,11.2,12.6,10.4,26.1,25,26.1,6.7,15.2,26.5,0.00
+"1v1 tired 0.8","yari_ashigaru",60,0.0,0.0,6.7,5.7,20.8,0,20.8,11.3,21.4,23.3,0.00
+"1v1 at 75% men","yari_ashigaru",60,0.0,0.0,7.0,3.7,18.2,0,18.2,22.3,7.8,4.8,0.00
+"1v1 downhill","yari_ashigaru",60,82.5,9.6,10.2,13.7,26.7,80,26.7,4.5,12.8,22.9,0.00
+"2v1 front","yari_ashigaru",60,96.7,4.5,4.7,11.4,23.7,97,27.9,1.7,13.6,49.0,0.00
+"2v1 with a flank","yari_ashigaru",60,90.0,7.6,13.3,16.1,26.3,38,54.3,1.9,14.8,27.8,0.12
+"3v3 head-on","yari_ashigaru",60,46.7,12.6,12.1,11.6,27.6,45,38.9,3.4,16.9,20.2,0.35
+"3v3 two on the wing","yari_ashigaru",60,80.0,10.1,10.5,11.5,24.5,100,24.5,1.3,18.6,54.6,0.05
+"1v1 even","katana_samurai",60,50.0,12.7,51.9,52.9,45.3,50,45.3,5.3,16.4,51.6,0.00
+"1v1 walks in","katana_samurai",60,48.3,12.6,50.1,50.7,46.2,48,46.2,5.6,12.6,69.9,0.00
+"1v1 stands","katana_samurai",60,25.0,11.0,53.5,46.2,53.3,25,53.3,9.1,4.3,79.1,0.00
+"1v1 wide x1.5","katana_samurai",60,70.8,11.5,45.0,52.7,42.1,70,42.1,3.7,10.4,75.0,0.00
+"1v1 wide x2","katana_samurai",60,75.0,11.0,45.5,53.4,43.4,75,43.4,3.5,5.6,88.7,0.00
+"1v1 narrow x0.6","katana_samurai",60,18.3,9.8,53.8,43.1,43.0,18,43.0,11.7,7.3,64.6,0.00
+"1v1 tired 0.5","katana_samurai",60,8.3,7.0,49.5,41.9,40.3,8,40.3,13.1,15.0,44.1,0.00
+"1v1 tired 0.8","katana_samurai",60,0.0,0.0,36.1,24.3,31.4,0,31.4,24.7,10.3,44.5,0.00
+"1v1 at 75% men","katana_samurai",60,0.0,0.0,40.0,20.3,27.0,0,27.0,33.7,8.1,17.8,0.00
+"1v1 downhill","katana_samurai",60,91.7,7.0,39.9,54.6,41.1,92,41.1,2.1,10.2,58.2,0.00
+"2v1 front","katana_samurai",60,100.0,0.0,12.1,46.7,29.3,100,29.3,2.8,4.3,69.0,0.00
+"2v1 with a flank","katana_samurai",60,100.0,0.0,23.6,53.5,41.1,100,41.1,2.5,13.1,54.2,0.00
+"3v3 head-on","katana_samurai",60,41.7,12.5,50.5,48.6,43.7,45,50.2,7.8,14.3,45.1,0.28
+"3v3 two on the wing","katana_samurai",60,88.3,8.1,44.9,64.4,36.1,100,36.1,1.6,9.6,79.3,0.01
+"match-up","katana_samurai v yari_samurai",60,96.7,4.5,32.8,48.9,49.4,97,49.4,2.1,13.7,51.8,0.00
+"match-up","naginata_samurai v katana_samurai",60,90.0,7.6,34.7,52.4,44.9,90,44.9,2.8,11.9,55.7,0.00
+"match-up","yari_cavalry v katana_samurai",60,0.0,0.0,35.9,20.7,20.1,0,20.1,29.0,0.7,7.9,0.00
+"match-up","yari_cavalry v yumi_ashigaru",60,51.7,12.6,38.5,10.6,15.9,48,15.9,1.9,0.0,0.0,1.19
+"match-up","katana_samurai v yari_ashigaru",60,100.0,0.0,4.7,19.1,27.3,100,27.3,9.9,8.8,0.1,0.00
+"charge into spears","yari_cavalry v braced yari_ashigaru",60,0.0,0.0,32.8,3.0,31.0,0,31.0,27.3,0.0,0.0,0.70
+"strike: nobody","yari_samurai v yari_samurai",60,50.0,12.7,48.5,49.4,59.7,50,59.7,4.3,17.4,65.7,0.00
+"strike","yari_samurai v yari_samurai, yari_cavalry from the front, 0 s late",60,100.0,0.0,12.1,46.1,27.6,100,27.6,2.6,4.3,83.1,0.00
+"strike","yari_samurai v yari_samurai, yari_cavalry from the front, 6 s late",60,100.0,0.0,10.1,38.9,24.0,100,24.0,6.3,11.6,58.3,0.00
+"strike","yari_samurai v yari_samurai, yari_cavalry from the flank, 0 s late",60,100.0,0.0,15.9,46.6,31.2,98,31.3,3.4,0.4,95.4,0.00
+"strike","yari_samurai v yari_samurai, yari_cavalry from the flank, 6 s late",60,100.0,0.0,6.5,31.2,17.3,100,17.3,15.3,12.7,45.1,0.00
+"strike","yari_samurai v yari_samurai, yari_cavalry from the rear, 0 s late",60,100.0,0.0,20.3,47.9,27.7,68,33.0,2.0,0.3,97.0,0.00
+"strike","yari_samurai v yari_samurai, yari_cavalry from the rear, 6 s late",60,100.0,0.0,6.6,30.0,17.9,100,17.9,12.1,9.0,50.7,0.00
+"strike","yari_samurai v yari_samurai, katana_samurai from the front, 0 s late",60,100.0,0.0,7.3,43.2,24.6,100,24.6,2.3,12.5,69.4,0.00
+"strike","yari_samurai v yari_samurai, katana_samurai from the front, 6 s late",60,100.0,0.0,9.3,43.3,27.4,100,27.4,2.5,14.1,59.6,0.00
+"strike","yari_samurai v yari_samurai, katana_samurai from the flank, 0 s late",60,100.0,0.0,6.9,43.4,23.6,100,23.6,2.4,3.3,89.2,0.00
+"strike","yari_samurai v yari_samurai, katana_samurai from the flank, 6 s late",60,100.0,0.0,9.0,43.4,26.9,100,26.9,2.2,7.9,70.1,0.00
+"strike","yari_samurai v yari_samurai, katana_samurai from the rear, 0 s late",60,100.0,0.0,6.2,41.9,22.4,100,22.4,3.3,0.3,95.9,0.00
+"strike","yari_samurai v yari_samurai, katana_samurai from the rear, 6 s late",60,100.0,0.0,8.2,42.4,25.6,100,25.6,2.5,4.7,70.8,0.00
+"strike","yari_samurai v yari_samurai, yari_ashigaru from the front, 0 s late",60,100.0,0.0,8.0,45.0,29.1,100,29.1,2.1,9.5,76.7,0.00
+"strike","yari_samurai v yari_samurai, yari_ashigaru from the front, 6 s late",60,100.0,0.0,9.4,45.4,32.3,100,32.3,2.1,11.4,67.0,0.00
+"strike","yari_samurai v yari_samurai, yari_ashigaru from the flank, 0 s late",60,100.0,0.0,8.1,45.2,28.9,100,28.9,1.7,1.7,92.5,0.00
+"strike","yari_samurai v yari_samurai, yari_ashigaru from the flank, 6 s late",60,100.0,0.0,9.8,45.5,32.2,100,32.2,2.3,6.6,75.7,0.00
+"strike","yari_samurai v yari_samurai, yari_ashigaru from the rear, 0 s late",60,98.3,3.2,20.1,44.2,27.0,77,60.4,3.1,2.5,81.5,0.00
+"strike","yari_samurai v yari_samurai, yari_ashigaru from the rear, 6 s late",60,100.0,0.0,9.7,45.8,32.4,100,32.4,2.0,4.1,77.0,0.00
+"strike: nobody","yari_ashigaru v katana_samurai",60,0.0,0.0,18.7,6.2,16.6,0,16.6,42.0,24.9,59.0,0.00
+"strike","yari_ashigaru v katana_samurai, yari_cavalry from the front, 0 s late",60,60.0,12.4,40.8,49.4,18.2,3,122.6,7.9,6.3,45.9,0.00
+"strike","yari_ashigaru v katana_samurai, yari_cavalry from the front, 6 s late",60,70.8,11.5,37.7,41.8,16.2,20,95.9,12.8,15.4,37.5,0.00
+"strike","yari_ashigaru v katana_samurai, yari_cavalry from the flank, 0 s late",60,29.2,11.5,39.6,37.1,17.9,7,101.3,17.3,4.0,54.5,0.00
+"strike","yari_ashigaru v katana_samurai, yari_cavalry from the flank, 6 s late",60,78.3,10.4,32.9,39.5,14.8,35,78.8,11.3,18.0,39.8,0.00
+"strike","yari_ashigaru v katana_samurai, yari_cavalry from the rear, 0 s late",60,31.7,11.8,26.2,37.7,21.6,15,69.8,17.2,1.1,64.8,0.00
+"strike","yari_ashigaru v katana_samurai, yari_cavalry from the rear, 6 s late",60,50.0,12.7,52.0,42.0,14.6,13,100.9,9.9,13.8,33.8,0.00
+"strike","yari_ashigaru v katana_samurai, katana_samurai from the front, 0 s late",60,85.0,9.0,55.0,42.1,15.8,2,133.9,4.6,17.9,46.7,0.00
+"strike","yari_ashigaru v katana_samurai, katana_samurai from the front, 6 s late",60,73.3,11.2,63.6,37.3,15.3,0,146.4,4.0,19.0,49.5,0.00
+"strike","yari_ashigaru v katana_samurai, katana_samurai from the flank, 0 s late",60,98.3,3.2,46.9,47.8,18.0,13,121.0,4.0,12.2,57.0,0.03
+"strike","yari_ashigaru v katana_samurai, katana_samurai from the flank, 6 s late",60,72.5,11.3,61.7,38.3,15.9,0,145.4,4.8,18.2,47.4,0.07
+"strike","yari_ashigaru v katana_samurai, katana_samurai from the rear, 0 s late",60,95.8,5.1,31.4,50.5,20.9,50,71.9,3.1,7.2,69.8,0.01
+"strike","yari_ashigaru v katana_samurai, katana_samurai from the rear, 6 s late",60,81.7,9.8,54.1,43.9,17.7,12,126.3,5.1,16.7,40.9,0.00
+"strike","yari_ashigaru v katana_samurai, yari_ashigaru from the front, 0 s late",60,0.8,2.3,41.0,20.3,15.1,0,133.6,26.3,13.5,42.2,0.00
+"strike","yari_ashigaru v katana_samurai, yari_ashigaru from the front, 6 s late",60,0.0,0.0,47.4,15.7,15.4,0,136.6,32.7,17.2,33.8,0.00
+"strike","yari_ashigaru v katana_samurai, yari_ashigaru from the flank, 0 s late",60,3.3,4.5,41.3,28.0,16.6,2,125.4,25.5,7.3,56.3,0.00
+"strike","yari_ashigaru v katana_samurai, yari_ashigaru from the flank, 6 s late",60,0.0,0.0,49.5,15.5,16.2,0,138.9,34.2,14.0,32.5,0.00
+"strike","yari_ashigaru v katana_samurai, yari_ashigaru from the rear, 0 s late",60,43.3,12.5,28.3,42.6,22.1,13,85.1,11.6,4.1,75.0,0.27
+"strike","yari_ashigaru v katana_samurai, yari_ashigaru from the rear, 6 s late",60,7.5,6.7,40.8,28.3,17.3,2,117.6,25.3,15.0,50.4,0.09
+"volley","3 yumi_ashigaru, each its own, v 3 yari_ashigaru charging",60,100.0,0.0,0.0,27.3,20.9,100,21.3,0.0,0.0,0.0,0.00
+"volley","3 yumi_ashigaru, all at one, v 3 yari_ashigaru charging",60,100.0,0.0,0.3,27.6,9.7,100,22.0,1.5,0.0,0.0,0.14
+"volley","3 yumi_ashigaru, each its own, v 3 katana_samurai charging",60,0.0,0.0,7.5,24.0,31.3,0,33.1,23.2,5.2,30.2,0.10
+"volley","3 yumi_ashigaru, all at one, v 3 katana_samurai charging",60,50.0,12.7,16.2,53.3,26.6,67,86.1,24.4,2.1,13.5,2.01
+"volley","3 yumi_ashigaru, each its own, v 3 yari_cavalry charging",60,0.0,0.0,19.8,17.8,13.3,0,13.9,31.0,13.8,0.0,0.62
+"volley","3 yumi_ashigaru, all at one, v 3 yari_cavalry charging",60,1.7,3.2,30.3,27.7,9.2,100,36.0,34.6,5.1,8.9,5.97
+"volley","3 yumi_samurai, each its own, v 3 yari_ashigaru charging",60,100.0,0.0,0.0,28.6,23.8,100,24.1,0.0,0.0,0.0,0.00
+"volley","3 yumi_samurai, all at one, v 3 yari_ashigaru charging",60,100.0,0.0,0.2,31.5,8.6,100,25.7,0.5,0.0,0.0,0.00
+"volley","3 yumi_samurai, each its own, v 3 katana_samurai charging",60,18.3,9.8,35.6,49.3,48.8,17,50.8,7.8,2.9,73.3,0.15
+"volley","3 yumi_samurai, all at one, v 3 katana_samurai charging",60,28.3,11.4,40.1,55.7,22.0,100,85.9,19.8,4.7,38.5,1.48
+"volley","3 yumi_samurai, each its own, v 3 yari_cavalry charging",60,100.0,0.0,7.5,31.6,14.2,100,14.8,6.9,20.0,18.8,0.00
+"volley","3 yumi_samurai, all at one, v 3 yari_cavalry charging",60,100.0,0.0,10.5,49.2,8.2,100,23.5,5.4,5.2,78.6,0.00
+"volley","3 teppo_ashigaru, each its own, v 3 yari_ashigaru charging",60,100.0,0.0,0.0,24.5,5.3,100,5.6,0.0,0.0,0.0,0.00
+"volley","3 teppo_ashigaru, all at one, v 3 yari_ashigaru charging",60,100.0,0.0,0.0,24.6,5.8,100,6.8,0.0,0.0,0.0,0.00
+"volley","3 teppo_ashigaru, each its own, v 3 katana_samurai charging",60,0.0,0.0,7.3,28.2,31.4,0,32.9,22.2,7.9,27.0,0.08
+"volley","3 teppo_ashigaru, all at one, v 3 katana_samurai charging",60,6.7,6.3,20.4,27.9,9.9,100,71.3,39.0,1.4,41.7,3.53
+"volley","3 teppo_ashigaru, each its own, v 3 yari_cavalry charging",60,33.3,11.9,14.5,24.3,9.3,50,12.5,21.7,6.8,1.4,0.39
+"volley","3 teppo_ashigaru, all at one, v 3 yari_cavalry charging",60,25.0,11.0,17.1,33.2,5.8,100,16.5,31.9,3.7,2.0,2.21
+"shoot","yumi_ashigaru at yari_samurai, 60 m",60,100.0,0.0,0.0,66.9,60.5,100,60.5,0.0,0.0,0.0,0.00
+"shoot","yumi_ashigaru at yari_samurai, 90 m",60,100.0,0.0,0.0,67.0,71.8,100,71.8,0.0,0.0,0.0,0.00
+"shoot","yumi_ashigaru at yari_samurai, 120 m",60,100.0,0.0,0.0,68.9,98.9,100,98.9,0.0,0.0,0.0,0.00
+"shoot","yumi_ashigaru at yari_samurai, 145 m",60,100.0,0.0,0.0,69.8,122.1,100,122.1,0.0,0.0,0.0,0.00
+"shoot","yumi_ashigaru at yari_samurai, 100 m, target 0.5x as wide",60,100.0,0.0,0.0,67.8,85.5,100,85.5,0.0,0.0,0.0,0.00
+"shoot","yumi_ashigaru 0.5x as wide, at yari_samurai, 100 m",60,100.0,0.0,0.0,67.3,80.6,100,80.6,0.0,0.0,0.0,0.00
+"shoot","yumi_ashigaru at yari_samurai, 100 m, target 2x as wide",60,100.0,0.0,0.0,67.5,83.9,100,83.9,0.0,0.0,0.0,0.00
+"shoot","yumi_ashigaru 2x as wide, at yari_samurai, 100 m",60,100.0,0.0,0.0,67.6,79.6,100,79.6,0.0,0.0,0.0,0.00
+"shoot","yumi_samurai at yari_samurai, 60 m",60,100.0,0.0,0.0,65.2,52.9,100,52.9,0.0,0.0,0.0,0.00
+"shoot","yumi_samurai at yari_samurai, 90 m",60,100.0,0.0,0.0,65.5,56.3,100,56.3,0.0,0.0,0.0,0.00
+"shoot","yumi_samurai at yari_samurai, 120 m",60,100.0,0.0,0.0,66.2,63.7,100,63.7,0.0,0.0,0.0,0.00
+"shoot","yumi_samurai at yari_samurai, 145 m",60,100.0,0.0,0.0,66.9,76.4,100,76.4,0.0,0.0,0.0,0.00
+"shoot","yumi_samurai at yari_samurai, 100 m, target 0.5x as wide",60,100.0,0.0,0.0,66.1,64.1,100,64.1,0.0,0.0,0.0,0.00
+"shoot","yumi_samurai 0.5x as wide, at yari_samurai, 100 m",60,100.0,0.0,0.0,65.8,59.8,100,59.8,0.0,0.0,0.0,0.00
+"shoot","yumi_samurai at yari_samurai, 100 m, target 2x as wide",60,100.0,0.0,0.0,65.1,59.7,100,59.7,0.0,0.0,0.0,0.00
+"shoot","yumi_samurai 2x as wide, at yari_samurai, 100 m",60,100.0,0.0,0.0,65.6,57.7,100,57.7,0.0,0.0,0.0,0.00
+"shoot","teppo_ashigaru at yari_samurai, 60 m",60,100.0,0.0,0.0,60.3,60.2,100,60.2,0.0,0.0,0.0,0.00
+"shoot","teppo_ashigaru at yari_samurai, 90 m",60,100.0,0.0,0.0,60.7,61.6,100,61.6,0.0,0.0,0.0,0.00
+"shoot","teppo_ashigaru at yari_samurai, 120 m",60,100.0,0.0,0.0,59.8,77.1,100,77.1,0.0,0.0,0.0,0.00
+"shoot","teppo_ashigaru at yari_samurai, 145 m",60,100.0,0.0,0.0,60.1,95.3,100,95.3,0.0,0.0,0.0,0.00
+"shoot","teppo_ashigaru at yari_samurai, 100 m, target 0.5x as wide",60,100.0,0.0,0.0,61.5,67.5,100,67.5,0.0,0.0,0.0,0.00
+"shoot","teppo_ashigaru 0.5x as wide, at yari_samurai, 100 m",60,100.0,0.0,0.0,60.2,63.8,100,63.8,0.0,0.0,0.0,0.00
+"shoot","teppo_ashigaru at yari_samurai, 100 m, target 2x as wide",60,100.0,0.0,0.0,60.7,67.4,100,67.4,0.0,0.0,0.0,0.00
+"shoot","teppo_ashigaru 2x as wide, at yari_samurai, 100 m",60,100.0,0.0,0.0,60.7,62.8,100,62.8,0.0,0.0,0.0,0.00
+"shoot-out","2 yumi_ashigaru v 2, each its own",60,47.5,12.6,23.2,24.1,29.2,47,29.9,0.0,0.0,0.0,0.00
+"shoot-out","2 yumi_ashigaru v 2, both at one",60,22.5,10.6,23.4,20.8,13.5,100,13.5,0.0,0.0,0.0,0.00
+"shoot-out","1 yumi_ashigaru v 1, 6 s earlier",60,59.2,12.4,27.7,28.8,52.1,58,52.1,0.0,0.0,0.0,0.00
+"shoot-out","2 teppo_ashigaru v 2, each its own",60,49.2,12.6,11.5,11.1,2.2,32,2.5,0.0,0.0,0.0,0.00
+"shoot-out","2 teppo_ashigaru v 2, both at one",60,2.5,4.0,12.5,5.9,2.3,7,2.6,0.0,0.0,0.0,0.00
+"shoot-out","1 teppo_ashigaru v 1, 6 s earlier",60,50.0,12.7,22.7,23.3,27.1,0,27.1,0.0,0.0,0.0,0.00
+"leaves","yari_ashigaru v katana_samurai, breaks off after 3 s",60,0.0,0.0,11.1,1.6,16.3,0,16.3,47.8,39.8,30.8,0.00
+"leaves","yari_samurai v katana_samurai, breaks off after 3 s",60,0.0,0.0,48.4,23.1,40.9,0,40.9,29.0,9.0,46.0,0.00
+"leaves","yari_cavalry v katana_samurai, breaks off after 3 s",60,0.0,0.0,35.7,20.7,15.7,0,15.7,29.5,0.2,1.9,0.00
+"leaves","yari_ashigaru v katana_samurai, breaks off after 6 s",60,0.0,0.0,11.4,2.5,16.5,0,16.5,47.1,40.0,31.1,0.00
+"leaves","yari_samurai v katana_samurai, breaks off after 6 s",60,0.0,0.0,48.3,24.6,40.6,0,40.6,27.8,8.1,49.6,0.00
+"leaves","yari_cavalry v katana_samurai, breaks off after 6 s",60,0.0,0.0,35.6,21.6,15.8,0,15.8,28.7,0.0,5.2,0.00
+"leaves","yari_ashigaru v katana_samurai, breaks off after 9 s",60,0.0,0.0,14.1,3.1,17.8,0,17.8,45.5,37.8,36.9,0.00
+"leaves","yari_samurai v katana_samurai, breaks off after 9 s",60,0.0,0.0,48.3,27.8,41.5,0,41.5,25.2,9.2,54.3,0.00
+"leaves","yari_cavalry v katana_samurai, breaks off after 9 s",60,0.0,0.0,35.8,21.8,15.9,0,15.9,27.8,0.6,7.9,0.00
+"leaves","yari_ashigaru v katana_samurai, breaks off after 99 s",60,0.0,0.0,18.5,5.1,20.3,0,20.3,43.4,32.5,47.5,0.00
+"leaves","yari_samurai v katana_samurai, breaks off after 99 s",60,0.0,0.0,49.5,34.3,43.3,0,43.3,18.8,11.3,60.0,0.00
+"leaves","yari_cavalry v katana_samurai, breaks off after 99 s",60,0.0,0.0,35.7,21.9,15.8,0,15.8,28.0,0.3,8.6,0.00

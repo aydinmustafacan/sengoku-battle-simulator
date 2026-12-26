@@ -1,20 +1,22 @@
 //! `headless anatomy`: what breaks units in whole battles between two AIs, and
 //! how the men on either side die.
 //!
-//!   headless anatomy [--a v3:hard] [--b v3:hard] [--seeds 20] [--csv FILE]
+//!   headless anatomy [--a v4:hard] [--b v4:hard] [--seeds 20] [--csv FILE]
+use crate::contact::{Assault, Spell, Watch};
 use crate::duel::{defenders, Commander, Spec};
+use crate::stats::quantile;
 use rayon::prelude::*;
 use sim_core::*;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
 /// One unit breaking.
-struct Rout {
-    attacker: bool,
+pub struct Rout {
+    pub attacker: bool,
     class: UnitClass,
     /// The biggest things that brought its morale down.
     causes: Vec<(&'static str, f32)>,
-    melee_s: f32,
+    pub melee_s: f32,
     under_fire: bool,
     flanked: u8,
     fatigue: f32,
@@ -24,19 +26,25 @@ struct Rout {
 }
 
 #[derive(Default)]
-struct Anatomy {
-    routs: Vec<Rout>,
+pub struct Anatomy {
+    pub routs: Vec<Rout>,
     /// Men lost by role of the side: in melee, to missiles, while fleeing.
-    deaths: [[u32; 3]; 2],
-    initial: [u32; 2],
+    pub deaths: [[u32; 3]; 2],
+    pub initial: [u32; 2],
     /// Volleys: share of the missile units' time in the battle's hot phase
     /// (an enemy within range) that they were shooting, walking, in melee.
     archers: [[u32; 4]; 2],
     ammo_left: [f32; 2],
-    attacker_won: bool,
+    pub attacker_won: bool,
+    pub timeout: bool,
+    pub seconds: f32,
+    pub hash: u64,
+    /// By class: men killed, and what the units cost.
+    pub worth: BTreeMap<String, (u32, u32)>,
+    pub watch: Watch,
 }
 
-fn examine(setup: BattleSetup, defs: &DefLibrary, south: &Spec, north: &Spec) -> Anatomy {
+pub fn examine(setup: BattleSetup, defs: &DefLibrary, south: &Spec, north: &Spec) -> Anatomy {
     let seed = setup.seed;
     let mut b = Battle::new(setup, defs.clone());
     let mut ais = [Commander::new(south, 0, seed), Commander::new(north, 1, seed + 1)];
@@ -59,6 +67,7 @@ fn examine(setup: BattleSetup, defs: &DefLibrary, south: &Spec, north: &Spec) ->
         }
         let was: Vec<bool> = b.units.iter().map(|u| u.is_routing()).collect();
         b.step();
+        a.watch.look(&b);
         for i in 0..n {
             let u = &b.units[i];
             let died = alive[i].saturating_sub(u.alive);
@@ -132,8 +141,45 @@ fn examine(setup: BattleSetup, defs: &DefLibrary, south: &Spec, north: &Spec) ->
         }
         *left_over = left as f32 / full.max(1) as f32;
     }
+    for u in b.units.iter().filter(|u| !u.is_general) {
+        let def = &b.defs.defs[u.def];
+        let e = a.worth.entry(def.class.label().to_string()).or_default();
+        *e = (e.0 + u.kills, e.1 + def.cost);
+    }
+    a.timeout = b.result.as_ref().is_some_and(|r| r.reason.contains("Time"));
+    (a.seconds, a.hash) = (b.time_s(), b.state_hash());
     a.attacker_won = b.result.as_ref().is_some_and(|r| r.winner == Some(0));
     a
+}
+
+fn describe_spells(spells: &[&Spell], battles: f32) -> String {
+    let k = spells.len().max(1) as f32;
+    let share = |f: &dyn Fn(&Spell) -> bool| spells.iter().filter(|s| f(s)).count() as f32 / k * 100.0;
+    let length: Vec<f32> = spells.iter().map(|s| s.seconds).collect();
+    format!(
+        "{:.1} a battle, half of them over in {:.0} s, a tenth last {:.0} s; a reserve could have come in time {:.1} times a battle; alone against several {:.0}%",
+        k / battles,
+        quantile(&length, 0.5),
+        quantile(&length, 0.9),
+        share(&Spell::helpable) / 100.0 * k / battles,
+        share(&|s| s.alone)
+    )
+}
+
+fn describe_assaults(assaults: &[&Assault], battles: f32) -> String {
+    let k = assaults.len().max(1) as f32;
+    let mean = |f: &dyn Fn(&Assault) -> f32| assaults.iter().map(|a| f(a)).sum::<f32>() / k;
+    format!(
+        "{:.1} a battle by {:.1} units; {:.0}% of the units arrive within 5 s of the first, {:.0}% at all; first to last {:.1} s; everybody at once in {:.0}% of assaults; {:.0}% go in with more men on the spot; {:.1}% of the men lost before the last arrives",
+        k / battles,
+        mean(&|a| a.units as f32),
+        mean(&|a| a.together as f32 / a.units as f32) * 100.0,
+        mean(&|a| a.arrived as f32 / a.units as f32) * 100.0,
+        mean(&|a| a.gap_s),
+        mean(&|a| (a.together == a.units) as u32 as f32) * 100.0,
+        mean(&|a| (a.odds > 1.0) as u32 as f32) * 100.0,
+        mean(&|a| a.lost_waiting) * 100.0
+    )
 }
 
 pub fn run(
@@ -172,6 +218,13 @@ pub fn run(
         let tot = t.iter().sum::<f32>().max(1.0);
         println!("    foot archers with an enemy in range: shooting {:.0}%, marching {:.0}%, idle or blocked {:.0}%, in melee {:.0}% ({:.0} unit-seconds a battle); ammunition left {:.0}%",
             t[0] / tot * 100.0, t[1] / tot * 100.0, t[2] / tot * 100.0, t[3] / tot * 100.0, tot / n, all.iter().map(|a| a.ammo_left[side]).sum::<f32>() / n * 100.0);
+    }
+    for (side, who) in ["attacker", "defender"].iter().enumerate() {
+        let of_side = |s: u8| s as usize == side;
+        let spells: Vec<&Spell> = all.iter().flat_map(|a| &a.watch.spells).filter(|s| of_side(s.side)).collect();
+        let assaults: Vec<&Assault> = all.iter().flat_map(|a| &a.watch.assaults).filter(|s| of_side(s.side)).collect();
+        println!("  {who}'s fights hand to hand: {}", describe_spells(&spells, n));
+        println!("  {who}'s assaults: {}", describe_assaults(&assaults, n));
     }
     let routs: Vec<&Rout> = all.iter().flat_map(|a| &a.routs).collect();
     let mut table = String::from("role,class,melee_s,under_fire,flanked,fatigue,foes,friends,rallied,causes\n");

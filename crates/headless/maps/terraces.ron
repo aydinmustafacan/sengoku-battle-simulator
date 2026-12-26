@@ -1,0 +1,14 @@
+// Only for measuring (`headless evaluate`): never develop or tune an AI on it.
+(
+    name: "Terraces",
+    description: "Paddies in the middle, a long low ridge across the northern half.",
+    width: 1000.0, depth: 1000.0, seed: 301,
+    base_height: 10.0, noise_amp: 4.0, noise_scale: 220.0,
+    ridges: [(points: [(150.0, 690.0), (520.0, 640.0), (880.0, 700.0)], width: 150.0, height: 14.0)],
+    hills: [(x: 330.0, y: 270.0, radius: 130.0, height: 10.0)],
+    forests: [(x: 90.0, y: 380.0, radius: 60.0), (x: 780.0, y: 330.0, radius: 55.0)],
+    paddies: [
+        (x: 320.0, y: 450.0, w: 150.0, h: 70.0),
+        (x: 560.0, y: 470.0, w: 170.0, h: 60.0),
+    ],
+)

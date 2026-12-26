@@ -311,7 +311,7 @@ fn custom_tab(ui: &mut egui::Ui, m: &mut MenuState, content: &Content, start: &m
         let ui = &mut cols[1];
         heading(ui, "Recruit units");
         ui.add(egui::Slider::new(&mut m.budget, 3000..=25000).step_by(500.0).text("budget (koku)"));
-        ui.label(format!("You: {}, enemy: {}. The attacker gets 50% more.", army_budget(m.budget, m.attacker == 0), army_budget(m.budget, m.attacker == 1)));
+        ui.label(format!("You: {}, enemy: {}. The attacker gets {ATTACKER_MORE}% more.", army_budget(m.budget, m.attacker == 0), army_budget(m.budget, m.attacker == 1)));
         egui::ScrollArea::vertical().id_salt("recruit").max_height(480.0).show(ui, |ui| {
             for d in defs.defs.iter().filter(|d| d.class != UnitClass::General) {
                 ui.horizontal(|ui| {

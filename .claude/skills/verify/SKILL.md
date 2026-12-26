@@ -18,6 +18,7 @@ about input, the HUD, the menus or rendering. Run those by hand.
 | `game*` crates, shaders, `assets/` | + play-tests |
 | `sim_core` | + play-tests + `replay-check` |
 | `ai` | + play-tests + `duel` |
+| `rules` in `units.ron` | + play-tests + `balance` + `exam` |
 | Anything visible | + look at the screenshots |
 
 ## CI checks
@@ -70,8 +71,8 @@ in the command log, or log it beside it as `StatReload` does.
 ## AI strength
 
 ```sh
-cargo run --release -p headless -- exam --a hard --b v3:hard    # small situations, half a minute
-cargo run --release -p headless -- duel --a hard --b v3:hard --seeds 20
+cargo run --release -p headless -- exam --a hard --b v4:hard    # small situations, half a minute
+cargo run --release -p headless -- duel --a hard --b v4:hard --seeds 20
 ```
 
 The exam finds mistakes that duels hide; a skill should improve it. The duel
@@ -79,8 +80,10 @@ takes about a minute and uses every core, so don't time anything else
 meanwhile. Run it before and after on the same seeds. 20 seeds (40 battles)
 gives about ±15 points and only shows large changes; `--seeds 100` gives about
 ±7. Don't report a difference smaller than the interval as an improvement.
-`v3:*`, `v2:*` and `base:*` are the frozen `ai_baseline*` crates: never edit them. For a final result use `--held-out`, but don't choose between versions
-with it.
+`v4:*`, `v3:*`, `v2:*` and `base:*` are the frozen `ai_baseline*` crates: never
+edit them. For a final result use `--held-out` or `headless evaluate` (new maps,
+army mixes, opponents and situations), but don't choose between versions with
+them. `--rules original --attacker-more 50` plays by the balance up to v4.
 
 ## Reporting
 

@@ -15,6 +15,7 @@ mod morale;
 mod movement;
 mod orders;
 mod pathfind;
+mod rules;
 mod setup;
 mod spatial;
 mod terrain;
@@ -37,7 +38,8 @@ pub use math::{Vec2, Vec3};
 pub use missiles::Projectile;
 pub use movement::fatigue_combat;
 pub use orders::{Command, CommandError, LoggedCommand, StatReload};
-pub use setup::{army_budget, max_units, ArmySetup, BattleSetup, ScenarioDef, TimeOfDay, Weather, TIME_LIMIT_S};
+pub use rules::CombatRules;
+pub use setup::{army_budget, max_units, ArmySetup, BattleSetup, ScenarioDef, TimeOfDay, Weather, ATTACKER_MORE, TIME_LIMIT_S};
 pub use terrain::{Terrain, TerrainKind};
 
 /// Simulation ticks per second.
