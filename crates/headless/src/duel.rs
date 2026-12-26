@@ -256,6 +256,42 @@ pub fn play_traced(setup: BattleSetup, defs: DefLibrary, south: &Spec, north: &S
     }
 }
 
+/// A battle in progress with both its generals: a copy goes on exactly like the
+/// original, unless it is given other luck or other orders.
+#[derive(Clone)]
+pub struct Game {
+    pub b: Battle,
+    pub ais: [Commander; 2],
+}
+
+impl Game {
+    pub fn new(setup: BattleSetup, defs: DefLibrary, south: &Spec, north: &Spec) -> Game {
+        let seed = setup.seed;
+        let mut b = Battle::new(setup, defs);
+        let mut ais = [Commander::new(south, 0, seed), Commander::new(north, 1, seed + 1)];
+        ais.iter_mut().for_each(|a| a.deploy(&mut b));
+        let _ = b.issue(0, Command::StartBattle);
+        Game { b, ais }
+    }
+
+    pub fn step(&mut self) {
+        for ai in self.ais.iter_mut() {
+            for c in ai.think(&self.b) {
+                let _ = self.b.issue(ai.side(), c);
+            }
+        }
+        self.b.step();
+    }
+
+    /// Plays on for so long, or to the end.
+    pub fn run(&mut self, seconds: f32) {
+        let until = self.b.tick + (seconds * TICK_HZ as f32) as u64;
+        while self.b.phase == Phase::Battle && self.b.tick < until {
+            self.step();
+        }
+    }
+}
+
 pub struct Summary {
     pub score: f32,
     pub ci95: f32,
@@ -430,5 +466,35 @@ mod tests {
         for u in ["spear", "sword", "bow"] {
             assert_eq!(small.iter().filter(|s| *s == u).count(), 4);
         }
+    }
+
+    #[test]
+    fn a_copied_battle_goes_on_like_the_original() {
+        let army = |units: &[&str]| ArmySetup {
+            name: "Test".into(),
+            color: [1.0; 3],
+            units: units.iter().map(|u| u.to_string()).collect(),
+            no_general: false,
+        };
+        let units = ["yari_ashigaru", "yumi_ashigaru", "katana_samurai", "yari_cavalry"];
+        let setup = BattleSetup {
+            map: MapDef::test_field(),
+            armies: [army(&units), army(&units[..3])],
+            seed: 3,
+            weather: Weather::Clear,
+            time_of_day: TimeOfDay::Day,
+            time_limit_s: 600.0,
+            attacker: Some(0),
+        };
+        let mut game = Game::new(setup, DefLibrary::builtin(), &Spec::parse("hard"), &Spec::parse("v3:hard"));
+        game.run(330.0);
+        let (mut same, mut other) = (game.clone(), game.clone());
+        other.b.reseed(99);
+        game.run(60.0);
+        same.run(60.0);
+        other.run(60.0);
+        assert!(game.b.soldiers.iter().any(|s| !s.alive()), "nothing happened");
+        assert_eq!(same.b.state_hash(), game.b.state_hash());
+        assert_ne!(other.b.state_hash(), game.b.state_hash());
     }
 }

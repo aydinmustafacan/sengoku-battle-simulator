@@ -5,9 +5,14 @@
 //!   headless replay-check [--seed S]
 //!   headless duel --a hard --b base:hard [--seeds N] [--map STEM] [--budget B] [--seed S]
 //!   headless tune --out DIR [--generations N] [--battles N] [--only a,b]
+//!   headless lab [--fights N] [--only NAME] [--csv FILE]
 //!   headless scenarios [--battles N] [--a ...] [--b ...]
+mod anatomy;
+mod arena;
 mod cma;
 mod duel;
+mod exam;
+mod lab;
 mod tune;
 
 use ai::{compose_army, AiCommander, AiConfig, AiParams, ArmyStyle, Difficulty};
@@ -388,6 +393,18 @@ fn main() {
             println!("map {stem}, south {} north {}", s.label(), n.label());
             let r = duel::play_traced(setup, defs.clone(), &s, &n, args.num("--every", 60));
             println!("winner {:?} after {:.0}s: {}", r.winner, r.duration, r.reason);
+        }
+        "lab" => lab::run(&defs, args.num("--fights", 60), args.get("--only"), args.get("--csv")),
+        "anatomy" => {
+            let spec = |k| duel::Spec::parse(args.get(k).unwrap_or("v3:hard"));
+            anatomy::run(&maps, &defs, (&spec("--a"), &spec("--b")), args.num("--seeds", 20), args.get("--csv"), setup_for);
+        }
+        "exam" => {
+            let mut a = duel::Spec::parse(args.get("--a").unwrap_or("hard"));
+            a.params = params_file(&args);
+            let ais: Vec<duel::Spec> = [Some(a), args.get("--b").map(duel::Spec::parse)].into_iter().flatten().collect();
+            let held_out = args.0.iter().any(|a| a == "--held-out");
+            exam::run(&defs, &ais, args.num("--variations", 20), args.get("--only"), held_out, args.get("--csv"));
         }
         "scenarios" => {
             // Who wins the historical battles, over many seeds.
