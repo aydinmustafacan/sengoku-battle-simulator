@@ -1,6 +1,7 @@
 # Raw data behind AI_RESULTS.md
 
-All from 2026-12-26. Commands are described in the main README.
+All from 2026-12-26. Everything outside `balance/` is by the original rules (`--rules original --attacker-more 50`).
+Commands are described in the main README.
 
 | Files | What |
 |---|---|
@@ -12,3 +13,8 @@ All from 2026-12-26. Commands are described in the main README.
 | forks_long.csv, learn_long.txt | the same with stances of 60 s, judged after 240 s; the shipped judge comes from here. Battles from 70000 on were the check |
 | experiments.csv | every duel that decided about a skill, failures included |
 | final.txt | the final duels on held-out maps and seeds |
+| balance/1 to 4 | `headless balance`: settings one at a time, wider ranges (small fights only), combinations |
+| balance/5 to 9 | candidates by army size, why attackers win, finalists, and the choice on seeds that had no say in it. In 5 to 7, `defenders` is the defender's army as a share of the attacker's |
+| balance/rejected_flank_by_unit.txt | front, flank and rear by a rule that was tried and removed |
+| balance/tutorial_armies.txt | the tutorial's orders on 60 seeds, by both armies; Y yari ashigaru, B archers, C cavalry, S yari samurai, K katana samurai |
+| balance/chosen_* | exam, duels, evaluation, anatomy, laboratory and forecasts by the chosen rules |

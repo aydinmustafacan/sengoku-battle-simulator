@@ -1,0 +1,20 @@
+$  headless duel --a hard --b v3:hard --seeds 100 --held-out
+hard vs v3:hard: score 54.0% ± 6.8 (95% CI) | W 108 D 0 L 92 | 200 battles in 270s | avg 1037s, timeouts 48
+  losses: hard lost +1.1 ± 3.9 points less of its army
+  hard score as attacker 49.0%, as defender 59.0%
+
+$  headless duel --a hard --b normal --seeds 60 --held-out
+hard vs normal: score 61.7% ± 7.5 (95% CI) | W 74 D 0 L 46 | 120 battles in 145s | avg 933s, timeouts 16
+  losses: hard lost +3.1 ± 5.3 points less of its army
+  hard score as attacker 66.7%, as defender 56.7%
+
+$  headless duel --a normal --b easy --seeds 60 --held-out
+normal vs easy: score 76.7% ± 7.5 (95% CI) | W 92 D 0 L 28 | 120 battles in 121s | avg 722s, timeouts 2
+  losses: normal lost +4.3 ± 3.3 points less of its army
+  normal score as attacker 86.7%, as defender 66.7%
+
+$ AI_ABLATE=judge headless duel --a hard --b v4:hard --seeds 100 --seed 13001
+hard vs v4:hard: score 50.5% ± 5.5 (95% CI) | W 101 D 0 L 99 | 200 battles in 264s | avg 1025s, timeouts 33
+  losses: hard lost +6.4 ± 3.2 points less of its army
+  hard score as attacker 53.0%, as defender 48.0%
+

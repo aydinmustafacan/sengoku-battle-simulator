@@ -3,16 +3,18 @@
 ## How the AI is measured
 
 ```sh
-cargo run --release -p headless -- duel --a hard --b v3:hard --seeds 100            # mirror
-cargo run --release -p headless -- duel --a hard --b v3:hard --seeds 100 --held-out # maps and seeds never tuned on
+cargo run --release -p headless -- duel --a hard --b v4:hard --seeds 100            # mirror
+cargo run --release -p headless -- duel --a hard --b v4:hard --seeds 100 --held-out # maps and seeds never tuned on
 cargo run --release -p headless -- duel --a hard --b base:hard --seeds 60 --asym    # different armies
 cargo run --release -p headless -- duel-trace --a hard --b easy --seed 3 --swap     # inspect one battle
+cargo run --release -p headless -- evaluate --a hard --b v4:hard                   # everything it wasn't tuned on, 10 minutes
+cargo run --release -p headless -- balance --try "; original"                       # what battles are like by other rules
 AI_ABLATE=reserve,receive cargo run --release -p headless -- duel ...               # switch behaviours off
-cargo run --release -p headless -- exam --a hard --b v3:hard                       # small situations, half a minute
+cargo run --release -p headless -- exam --a hard --b v4:hard                       # small situations, half a minute
 ```
 
 - **Mirror mode:** each seed gives one map and one mix of units. South attacks;
-  North defends with two thirds as many units, as the budgets allow. The battle
+  North defends with a little less, as the budgets allow (two thirds before the new combat balance). The battle
   is played twice, so that each AI plays both roles.
 - **`--asym` mode:** the same with two different mixes.
 - Before 2026-12-25 both sides had the same army and no role. The numbers below
@@ -21,11 +23,91 @@ cargo run --release -p headless -- exam --a hard --b v3:hard                    
   interval.
 - **Benchmark opponents:** `base:*` is `crates/ai_baseline`, a frozen copy of the
   AI from commit 583b82a, `v2:*` is `crates/ai_baseline_v2`, from e311492, and
-  `v3:*` is `crates/ai_baseline_v3`, from 100ebc1. Use `v3:hard`.
+  `v3:*` is `crates/ai_baseline_v3`, from 100ebc1, and `v4:*` is
+  `crates/ai_baseline_v4`, from ea80b67. Use `v4:hard`.
 - **How to read the numbers:** with 200 battles the interval is about ±7
   points. Differences smaller than that between two separate runs are noise.
   Comparisons on the **same seeds** (with and without a behaviour, via
   `AI_ABLATE`) are paired and more sensitive.
+
+## A new combat balance (2026-12-26)
+
+What was decided and why: [ADR 5](adr/0005-slower-fights-and-weaker-missiles.md).
+Raw data: [`ai_data/balance/`](ai_data/balance). **Scores in the sections below this
+one are by the original rules and can't be compared with these.** To play by those:
+`--rules original --attacker-more 50`.
+
+### Tests that can be trusted
+
+- **Held-out starts were not held out.** The exam and the laboratory seeded their
+  dice so that some held-out starts were the same as those tuned on. They now use
+  ChaCha8 with a purpose and a seed, and a test checks that the starts differ.
+- **Intervals were too narrow** where several numbers came from one battle. Whole
+  battles, or pairs on one seed, are now resampled.
+- The exam prints the marks as they are beside the clamped mean, and the worst mark.
+- `headless evaluate` tests on new seeds, three maps that aren't in the game, new
+  mixes, other opponents, new starts and three new situations, one at a time.
+- **v4 is frozen**: today's Hard, move for move (a test compares the orders).
+
+### Choosing the balance
+
+Screening on 40 battles per setting, then 80 to 200. The finalists played the same
+200 battles (two copies of v4). ± about 7 for the attacker's wins.
+
+| | Original | A | C | **D, chosen** | Wanted |
+|---|---|---|---|---|---|
+| Attacker wins | 61.5% | 49.5% | 50.5% | **45.5%** | 45 to 55%: met |
+| Battles that end on time | 30% | 33.5% | 33% | **30%** | 15% at most: **missed** |
+| Units that break before melee | 87% | 65% | 59% | **65.5%** | 30 to 60%: **missed** |
+| Median fight in a battle | 2.0 s | 7.5 s | 11.2 s | **11.5 s** | 20 to 60 s: **missed** |
+| Archers' duel | 3 s | 28 s | 49 s | **28 s** | 15 to 30 s: met |
+| Sword fight, equal | 2 s | 18 s | 36 s | **36 s** | 20 to 60 s: met |
+| Chances for a reserve, per battle | 4 | 21 | 25 | **22** | several: met |
+| Swords beat archers | 0% | 53% | 100% | **65%** | a contest: met |
+| Hard v Normal (120 battles, ± 7.9) | 73.3% | 65.0% | 65.8% | **69.2%** | not less: within the noise |
+
+D was chosen because archers' duels and sword fights both last as long as wanted, swords
+against archers is a contest, and Hard kept the largest lead over Normal of the three.
+
+D was then played on 200 battles from seeds that had no say in the choice:
+
+| | Original | D |
+|---|---|---|
+| Attacker wins | 63.5% ± 6.3 | 48.5% ± 7.0 |
+| End on time | 26% | 33% |
+| Units that break before melee | 87% | 69% |
+| Median fight | 2.0 s | 11.2 s |
+| Chances for a reserve | 4.2 | 20.7 |
+| Kills by shock cavalry per 1000 points | 9.6 | 24.0 |
+
+### Hard under the new rules
+
+| Match-up (held-out) | Battles | Score |
+|---|---|---|
+| Hard v v3 Hard | 200 | 54.0% ± 6.8: no longer clearly better |
+| Hard v Normal | 120 | 61.7% ± 7.5 (72.7% ± 7.2 by the original rules: it may have shrunk) |
+| Normal v Easy | 120 | 76.7% ± 7.5 |
+| Hard without the judge v v4 | 200 | 50.5% ± 5.5: the judge has no measurable worth |
+
+Against v3 in `evaluate`: new seeds 61.5% ± 7.8, new maps 78.1% ± 8.3, new mixes
+65.6% ± 8.3. Exam: 88 ± 5 (v3: 74 ± 9), held-out 85 ± 6, new situations 61 ± 19.
+
+### What didn't work
+
+- **The ranges first proposed.** No single change within them came near the targets.
+- **Raising the penalty for flank attacks** shortens frontal fights.
+- **Judging the flank by where the attacking unit came from**, not by who stands
+  behind each man: fights got longer, but going round the rear won even less often
+  in most pairings (`rejected_flank_by_unit.txt`). Removed.
+- **Refitting the forecasts**: they became more accurate, but Hard scored 46.7% ± 6.0
+  against v4 with them. Dropped.
+- **Still bad:** attacks in the rear often don't pay, as the unit that walks round
+  comes late. Hard fails "all together or one by one" (6 ± 42) and "a long way to
+  go" (-19 ± 38), and goes out to meet enemies who gather. Gunners break each other in
+  2 s. Horse archers kill half as much as before.
+- **The tutorial became a defeat** for a player who does what it says: 16 wins in 60. With
+  three units of yari samurai more it is 55. Another unit of archers would do as well, but then
+  the battle is often won before the lesson about charging (`tutorial_armies.txt`).
 
 ## Hard's tactical layer (2026-12-26)
 

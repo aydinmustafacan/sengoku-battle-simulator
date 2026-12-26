@@ -1,0 +1,41 @@
+$ headless exam --a hard --b v3:hard --variations 60 
+                              naive  expert          hard       v3:hard   marks: 0 like the naive general, 100 like the expert
+let them come into range       0.50    0.78       59 ± 18       -0 ± 18   archers who stand and wait shoot first at those who walk up
+archers' duel                  0.25    0.46      237 ± 75      122 ± 37   each archer unit shoots its own opponent: two at one waste half their arrows
+archers without guard          0.71    0.82       87 ± 19       76 ± 18   horsemen don't charge archers who are ready for them: ours shoot first
+spears guard the archers       0.14    0.58       100 ± 0       100 ± 0   shoot the spears down before anybody charges them
+all together or one by one     0.36    0.50        6 ± 42       57 ± 40   three who arrive at once are a match for three; one by one they lose
+shot at from afar              0.34    0.50     263 ± 163       66 ± 37   the archers clear the way first; the swords stay out of range till then
+they come one by one           0.40    0.64       83 ± 27       90 ± 29   everybody on the one who is near, before the next one arrives
+a friend in need               0.20    0.60       98 ± 14      100 ± 12   the unit without an enemy of its own strikes the one that is locked
+tired from the march           0.22    0.50        99 ± 0        99 ± 0   rest out of reach before the fight; the enemy waits
+they gather in front of us     0.33    0.84        43 ± 6        33 ± 7   a defender stays in his position and shoots at those who come: going out to them loses
+mean of marks within -50..150                      88 ± 5        74 ± 9
+mean of the marks as they are                         107            74
+worst mark                                              6            -0
+
+$ headless exam --a hard --b v3:hard --variations 60 --held-out
+                              naive  expert          hard       v3:hard   marks: 0 like the naive general, 100 like the expert
+let them come into range       0.50    0.75       32 ± 26      -20 ± 29   archers who stand and wait shoot first at those who walk up
+archers' duel                  0.22    0.42      229 ± 60      120 ± 37   each archer unit shoots its own opponent: two at one waste half their arrows
+archers without guard          0.74    0.82       74 ± 31       72 ± 20   horsemen don't charge archers who are ready for them: ours shoot first
+spears guard the archers       0.14    0.58       100 ± 0       100 ± 0   shoot the spears down before anybody charges them
+all together or one by one     0.34    0.52        3 ± 34       38 ± 28   three who arrive at once are a match for three; one by one they lose
+shot at from afar              0.31    0.46     288 ± 191       85 ± 53   the archers clear the way first; the swords stay out of range till then
+they come one by one           0.34    0.61       86 ± 23      108 ± 25   everybody on the one who is near, before the next one arrives
+a friend in need               0.16    0.57      115 ± 12      107 ± 11   the unit without an enemy of its own strikes the one that is locked
+tired from the march           0.20    0.50        99 ± 0        99 ± 0   rest out of reach before the fight; the enemy waits
+they gather in front of us     0.33    0.82        45 ± 7        34 ± 7   a defender stays in his position and shoots at those who come: going out to them loses
+mean of marks within -50..150                      85 ± 6        74 ± 9
+mean of the marks as they are                         107            74
+worst mark                                              3           -20
+
+$ headless exam --a hard --b v3:hard --variations 60 --held-out --new
+                              naive  expert          hard       v3:hard   marks: 0 like the naive general, 100 like the expert
+round the spears               0.20    0.52       98 ± 22       96 ± 21   horsemen ride past the spears, at the archers behind them
+a long way to go               0.54    0.77      -19 ± 38      -19 ± 38   whoever runs all the way arrives out of breath
+the reserve is needed          0.25    0.41      104 ± 45      136 ± 45   a reserve that never comes might as well not be there
+mean of marks within -50..150                     61 ± 19       71 ± 16
+mean of the marks as they are                          61            71
+worst mark                                            -19           -19
+

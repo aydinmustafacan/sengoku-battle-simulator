@@ -1,6 +1,6 @@
 # 2. The attacker gets a bigger army
 
-Date: 2026-12-25. Status: accepted.
+Date: 2026-12-25. Status: accepted; the share is 10% since [record 5](0005-slower-fights-and-weaker-missiles.md).
 
 ## Context
 
