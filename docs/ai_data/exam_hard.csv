@@ -1,0 +1,801 @@
+scenario,general,variation,turned,result,naive,expert
+let them come into range,hard,0,false,0.823,0.491,0.824
+let them come into range,hard,0,true,0.805,0.496,0.824
+let them come into range,hard,1,false,0.818,0.498,0.819
+let them come into range,hard,1,true,0.825,0.502,0.820
+let them come into range,hard,2,false,0.815,0.500,0.822
+let them come into range,hard,2,true,0.823,0.501,0.822
+let them come into range,hard,3,false,0.823,0.503,0.823
+let them come into range,hard,3,true,0.822,0.199,0.823
+let them come into range,hard,4,false,0.825,0.510,0.816
+let them come into range,hard,4,true,0.818,0.506,0.815
+let them come into range,hard,5,false,0.827,0.515,0.826
+let them come into range,hard,5,true,0.825,0.505,0.828
+let them come into range,hard,6,false,0.825,0.513,0.814
+let them come into range,hard,6,true,0.825,0.506,0.814
+let them come into range,hard,7,false,0.823,0.499,0.820
+let them come into range,hard,7,true,0.815,0.498,0.820
+let them come into range,hard,8,false,0.822,0.502,0.823
+let them come into range,hard,8,true,0.826,0.201,0.823
+let them come into range,hard,9,false,0.826,0.499,0.821
+let them come into range,hard,9,true,0.825,0.501,0.821
+let them come into range,hard,10,false,0.822,0.493,0.820
+let them come into range,hard,10,true,0.820,0.501,0.819
+let them come into range,hard,11,false,0.821,0.486,0.813
+let them come into range,hard,11,true,0.814,0.498,0.813
+let them come into range,hard,12,false,0.818,0.496,0.814
+let them come into range,hard,12,true,0.819,0.491,0.814
+let them come into range,hard,13,false,0.820,0.493,0.820
+let them come into range,hard,13,true,0.820,0.499,0.818
+let them come into range,hard,14,false,0.819,0.507,0.829
+let them come into range,hard,14,true,0.819,0.496,0.830
+let them come into range,hard,15,false,0.821,0.507,0.823
+let them come into range,hard,15,true,0.817,0.497,0.823
+let them come into range,hard,16,false,0.825,0.492,0.819
+let them come into range,hard,16,true,0.821,0.511,0.819
+let them come into range,hard,17,false,0.820,0.501,0.816
+let them come into range,hard,17,true,0.819,0.503,0.816
+let them come into range,hard,18,false,0.821,0.500,0.822
+let them come into range,hard,18,true,0.823,0.505,0.822
+let them come into range,hard,19,false,0.822,0.499,0.818
+let them come into range,hard,19,true,0.822,0.508,0.818
+let them come into range,v3:hard,0,false,0.491,0.491,0.824
+let them come into range,v3:hard,0,true,0.496,0.496,0.824
+let them come into range,v3:hard,1,false,0.498,0.498,0.819
+let them come into range,v3:hard,1,true,0.502,0.502,0.820
+let them come into range,v3:hard,2,false,0.500,0.500,0.822
+let them come into range,v3:hard,2,true,0.501,0.501,0.822
+let them come into range,v3:hard,3,false,0.505,0.503,0.823
+let them come into range,v3:hard,3,true,0.199,0.199,0.823
+let them come into range,v3:hard,4,false,0.510,0.510,0.816
+let them come into range,v3:hard,4,true,0.506,0.506,0.815
+let them come into range,v3:hard,5,false,0.515,0.515,0.826
+let them come into range,v3:hard,5,true,0.505,0.505,0.828
+let them come into range,v3:hard,6,false,0.513,0.513,0.814
+let them come into range,v3:hard,6,true,0.506,0.506,0.814
+let them come into range,v3:hard,7,false,0.499,0.499,0.820
+let them come into range,v3:hard,7,true,0.500,0.498,0.820
+let them come into range,v3:hard,8,false,0.502,0.502,0.823
+let them come into range,v3:hard,8,true,0.201,0.201,0.823
+let them come into range,v3:hard,9,false,0.499,0.499,0.821
+let them come into range,v3:hard,9,true,0.503,0.501,0.821
+let them come into range,v3:hard,10,false,0.493,0.493,0.820
+let them come into range,v3:hard,10,true,0.500,0.501,0.819
+let them come into range,v3:hard,11,false,0.486,0.486,0.813
+let them come into range,v3:hard,11,true,0.498,0.498,0.813
+let them come into range,v3:hard,12,false,0.494,0.496,0.814
+let them come into range,v3:hard,12,true,0.491,0.491,0.814
+let them come into range,v3:hard,13,false,0.493,0.493,0.820
+let them come into range,v3:hard,13,true,0.499,0.499,0.818
+let them come into range,v3:hard,14,false,0.508,0.507,0.829
+let them come into range,v3:hard,14,true,0.496,0.496,0.830
+let them come into range,v3:hard,15,false,0.507,0.507,0.823
+let them come into range,v3:hard,15,true,0.497,0.497,0.823
+let them come into range,v3:hard,16,false,0.492,0.492,0.819
+let them come into range,v3:hard,16,true,0.511,0.511,0.819
+let them come into range,v3:hard,17,false,0.501,0.501,0.816
+let them come into range,v3:hard,17,true,0.505,0.503,0.816
+let them come into range,v3:hard,18,false,0.500,0.500,0.822
+let them come into range,v3:hard,18,true,0.506,0.505,0.822
+let them come into range,v3:hard,19,false,0.498,0.499,0.818
+let them come into range,v3:hard,19,true,0.506,0.508,0.818
+archers' duel,hard,0,false,0.795,0.188,0.795
+archers' duel,hard,0,true,0.790,0.188,0.796
+archers' duel,hard,1,false,0.827,0.197,0.803
+archers' duel,hard,1,true,0.839,0.210,0.803
+archers' duel,hard,2,false,0.823,0.813,0.806
+archers' duel,hard,2,true,0.823,0.809,0.797
+archers' duel,hard,3,false,0.804,0.794,0.803
+archers' duel,hard,3,true,0.798,0.174,0.791
+archers' duel,hard,4,false,0.799,0.177,0.797
+archers' duel,hard,4,true,0.795,0.177,0.795
+archers' duel,hard,5,false,0.840,0.153,0.801
+archers' duel,hard,5,true,0.826,0.194,0.800
+archers' duel,hard,6,false,0.810,0.183,0.188
+archers' duel,hard,6,true,0.502,0.173,0.188
+archers' duel,hard,7,false,0.497,0.183,0.196
+archers' duel,hard,7,true,0.501,0.187,0.188
+archers' duel,hard,8,false,0.504,0.186,0.191
+archers' duel,hard,8,true,0.803,0.186,0.189
+archers' duel,hard,9,false,0.505,0.192,0.190
+archers' duel,hard,9,true,0.504,0.185,0.190
+archers' duel,hard,10,false,0.804,0.184,0.191
+archers' duel,hard,10,true,0.502,0.185,0.196
+archers' duel,hard,11,false,0.803,0.185,0.791
+archers' duel,hard,11,true,0.796,0.187,0.791
+archers' duel,hard,12,false,0.797,0.190,0.793
+archers' duel,hard,12,true,0.792,0.187,0.791
+archers' duel,hard,13,false,0.799,0.205,0.797
+archers' duel,hard,13,true,0.800,0.189,0.796
+archers' duel,hard,14,false,0.838,0.202,0.796
+archers' duel,hard,14,true,0.817,0.204,0.798
+archers' duel,hard,15,false,0.798,0.175,0.800
+archers' duel,hard,15,true,0.797,0.185,0.803
+archers' duel,hard,16,false,0.804,0.160,0.799
+archers' duel,hard,16,true,0.802,0.191,0.800
+archers' duel,hard,17,false,0.825,0.189,0.788
+archers' duel,hard,17,true,0.849,0.153,0.793
+archers' duel,hard,18,false,0.507,0.188,0.192
+archers' duel,hard,18,true,0.502,0.176,0.190
+archers' duel,hard,19,false,0.503,0.171,0.192
+archers' duel,hard,19,true,0.803,0.183,0.196
+archers' duel,v3:hard,0,false,0.793,0.188,0.795
+archers' duel,v3:hard,0,true,0.792,0.188,0.796
+archers' duel,v3:hard,1,false,0.500,0.197,0.803
+archers' duel,v3:hard,1,true,0.499,0.210,0.803
+archers' duel,v3:hard,2,false,0.803,0.813,0.806
+archers' duel,v3:hard,2,true,0.806,0.809,0.797
+archers' duel,v3:hard,3,false,0.802,0.794,0.803
+archers' duel,v3:hard,3,true,0.799,0.174,0.791
+archers' duel,v3:hard,4,false,0.791,0.177,0.797
+archers' duel,v3:hard,4,true,0.783,0.177,0.795
+archers' duel,v3:hard,5,false,0.500,0.153,0.801
+archers' duel,v3:hard,5,true,0.494,0.194,0.800
+archers' duel,v3:hard,6,false,0.495,0.183,0.188
+archers' duel,v3:hard,6,true,0.187,0.173,0.188
+archers' duel,v3:hard,7,false,0.496,0.183,0.196
+archers' duel,v3:hard,7,true,0.493,0.187,0.188
+archers' duel,v3:hard,8,false,0.189,0.186,0.191
+archers' duel,v3:hard,8,true,0.492,0.186,0.189
+archers' duel,v3:hard,9,false,0.188,0.192,0.190
+archers' duel,v3:hard,9,true,0.495,0.185,0.190
+archers' duel,v3:hard,10,false,0.191,0.184,0.191
+archers' duel,v3:hard,10,true,0.191,0.185,0.196
+archers' duel,v3:hard,11,false,0.797,0.185,0.791
+archers' duel,v3:hard,11,true,0.789,0.187,0.791
+archers' duel,v3:hard,12,false,0.790,0.190,0.793
+archers' duel,v3:hard,12,true,0.781,0.187,0.791
+archers' duel,v3:hard,13,false,0.793,0.205,0.797
+archers' duel,v3:hard,13,true,0.787,0.189,0.796
+archers' duel,v3:hard,14,false,0.505,0.202,0.796
+archers' duel,v3:hard,14,true,0.505,0.204,0.798
+archers' duel,v3:hard,15,false,0.784,0.175,0.800
+archers' duel,v3:hard,15,true,0.792,0.185,0.803
+archers' duel,v3:hard,16,false,0.798,0.160,0.799
+archers' duel,v3:hard,16,true,0.784,0.191,0.800
+archers' duel,v3:hard,17,false,0.499,0.189,0.788
+archers' duel,v3:hard,17,true,0.499,0.153,0.793
+archers' duel,v3:hard,18,false,0.504,0.188,0.192
+archers' duel,v3:hard,18,true,0.193,0.176,0.190
+archers' duel,v3:hard,19,false,0.497,0.171,0.192
+archers' duel,v3:hard,19,true,0.496,0.183,0.196
+archers without guard,hard,0,false,0.825,0.727,0.810
+archers without guard,hard,0,true,0.818,0.718,0.805
+archers without guard,hard,1,false,0.834,0.731,0.807
+archers without guard,hard,1,true,0.864,0.733,0.821
+archers without guard,hard,2,false,0.827,0.726,0.815
+archers without guard,hard,2,true,0.829,0.111,0.803
+archers without guard,hard,3,false,0.850,0.109,0.791
+archers without guard,hard,3,true,0.840,0.105,0.788
+archers without guard,hard,4,false,0.822,0.098,0.786
+archers without guard,hard,4,true,0.836,0.096,0.782
+archers without guard,hard,5,false,0.838,0.117,0.783
+archers without guard,hard,5,true,0.833,0.105,0.794
+archers without guard,hard,6,false,0.837,0.087,0.190
+archers without guard,hard,6,true,0.843,0.107,0.173
+archers without guard,hard,7,false,0.824,0.098,0.803
+archers without guard,hard,7,true,0.855,0.113,0.792
+archers without guard,hard,8,false,0.538,0.421,0.811
+archers without guard,hard,8,true,0.492,0.720,0.808
+archers without guard,hard,9,false,0.840,0.711,0.805
+archers without guard,hard,9,true,0.818,0.101,0.807
+archers without guard,hard,10,false,0.832,0.709,0.805
+archers without guard,hard,10,true,0.831,0.713,0.813
+archers without guard,hard,11,false,0.810,0.118,0.812
+archers without guard,hard,11,true,0.843,0.724,0.813
+archers without guard,hard,12,false,0.833,0.133,0.805
+archers without guard,hard,12,true,0.827,0.725,0.806
+archers without guard,hard,13,false,0.856,0.723,0.811
+archers without guard,hard,13,true,0.855,0.725,0.812
+archers without guard,hard,14,false,0.838,0.729,0.811
+archers without guard,hard,14,true,0.799,0.721,0.812
+archers without guard,hard,15,false,0.853,0.727,0.791
+archers without guard,hard,15,true,0.857,0.118,0.789
+archers without guard,hard,16,false,0.823,0.116,0.786
+archers without guard,hard,16,true,0.830,0.111,0.095
+archers without guard,hard,17,false,0.831,0.101,0.779
+archers without guard,hard,17,true,0.822,0.081,0.784
+archers without guard,hard,18,false,0.849,0.085,0.784
+archers without guard,hard,18,true,0.824,0.108,0.778
+archers without guard,hard,19,false,0.814,0.110,0.799
+archers without guard,hard,19,true,0.807,0.110,0.779
+archers without guard,v3:hard,0,false,0.769,0.727,0.810
+archers without guard,v3:hard,0,true,0.783,0.718,0.805
+archers without guard,v3:hard,1,false,0.764,0.731,0.807
+archers without guard,v3:hard,1,true,0.782,0.733,0.821
+archers without guard,v3:hard,2,false,0.764,0.726,0.815
+archers without guard,v3:hard,2,true,0.765,0.111,0.803
+archers without guard,v3:hard,3,false,0.755,0.109,0.791
+archers without guard,v3:hard,3,true,0.777,0.105,0.788
+archers without guard,v3:hard,4,false,0.751,0.098,0.786
+archers without guard,v3:hard,4,true,0.140,0.096,0.782
+archers without guard,v3:hard,5,false,0.142,0.117,0.783
+archers without guard,v3:hard,5,true,0.767,0.105,0.794
+archers without guard,v3:hard,6,false,0.136,0.087,0.190
+archers without guard,v3:hard,6,true,0.116,0.107,0.173
+archers without guard,v3:hard,7,false,0.106,0.098,0.803
+archers without guard,v3:hard,7,true,0.142,0.113,0.792
+archers without guard,v3:hard,8,false,0.121,0.421,0.811
+archers without guard,v3:hard,8,true,0.106,0.720,0.808
+archers without guard,v3:hard,9,false,0.117,0.711,0.805
+archers without guard,v3:hard,9,true,0.420,0.101,0.807
+archers without guard,v3:hard,10,false,0.785,0.709,0.805
+archers without guard,v3:hard,10,true,0.764,0.713,0.813
+archers without guard,v3:hard,11,false,0.757,0.118,0.812
+archers without guard,v3:hard,11,true,0.794,0.724,0.813
+archers without guard,v3:hard,12,false,0.763,0.133,0.805
+archers without guard,v3:hard,12,true,0.769,0.725,0.806
+archers without guard,v3:hard,13,false,0.746,0.723,0.811
+archers without guard,v3:hard,13,true,0.768,0.725,0.812
+archers without guard,v3:hard,14,false,0.771,0.729,0.811
+archers without guard,v3:hard,14,true,0.769,0.721,0.812
+archers without guard,v3:hard,15,false,0.775,0.727,0.791
+archers without guard,v3:hard,15,true,0.782,0.118,0.789
+archers without guard,v3:hard,16,false,0.761,0.116,0.786
+archers without guard,v3:hard,16,true,0.770,0.111,0.095
+archers without guard,v3:hard,17,false,0.762,0.101,0.779
+archers without guard,v3:hard,17,true,0.752,0.081,0.784
+archers without guard,v3:hard,18,false,0.128,0.085,0.784
+archers without guard,v3:hard,18,true,0.097,0.108,0.778
+archers without guard,v3:hard,19,false,0.770,0.110,0.799
+archers without guard,v3:hard,19,true,0.138,0.110,0.779
+spears guard the archers,hard,0,false,0.949,0.834,0.922
+spears guard the archers,hard,0,true,0.929,0.850,0.930
+spears guard the archers,hard,1,false,0.931,0.828,0.963
+spears guard the archers,hard,1,true,0.911,0.838,0.954
+spears guard the archers,hard,2,false,0.922,0.213,0.945
+spears guard the archers,hard,2,true,0.914,0.194,0.945
+spears guard the archers,hard,3,false,0.937,0.848,0.965
+spears guard the archers,hard,3,true,0.915,0.847,0.963
+spears guard the archers,hard,4,false,0.969,0.814,0.959
+spears guard the archers,hard,4,true,0.935,0.196,0.960
+spears guard the archers,hard,5,false,0.926,0.842,0.952
+spears guard the archers,hard,5,true,0.944,0.841,0.955
+spears guard the archers,hard,6,false,0.926,0.826,0.948
+spears guard the archers,hard,6,true,0.885,0.199,0.907
+spears guard the archers,hard,7,false,0.924,0.152,0.949
+spears guard the archers,hard,7,true,0.919,0.169,0.939
+spears guard the archers,hard,8,false,0.925,0.847,0.951
+spears guard the archers,hard,8,true,0.914,0.197,0.962
+spears guard the archers,hard,9,false,0.932,0.853,0.960
+spears guard the archers,hard,9,true,0.932,0.848,0.962
+spears guard the archers,hard,10,false,0.921,0.204,0.937
+spears guard the archers,hard,10,true,0.937,0.861,0.946
+spears guard the archers,hard,11,false,0.933,0.859,0.888
+spears guard the archers,hard,11,true,0.921,0.181,0.905
+spears guard the archers,hard,12,false,0.924,0.852,0.922
+spears guard the archers,hard,12,true,0.933,0.170,0.956
+spears guard the archers,hard,13,false,0.917,0.864,0.910
+spears guard the archers,hard,13,true,0.916,0.848,0.897
+spears guard the archers,hard,14,false,0.946,0.208,0.947
+spears guard the archers,hard,14,true,0.941,0.199,0.951
+spears guard the archers,hard,15,false,0.921,0.838,0.963
+spears guard the archers,hard,15,true,0.915,0.210,0.953
+spears guard the archers,hard,16,false,0.942,0.842,0.947
+spears guard the archers,hard,16,true,0.944,0.840,0.966
+spears guard the archers,hard,17,false,0.917,0.859,0.955
+spears guard the archers,hard,17,true,0.932,0.195,0.950
+spears guard the archers,hard,18,false,0.933,0.153,0.957
+spears guard the archers,hard,18,true,0.926,0.181,0.960
+spears guard the archers,hard,19,false,0.914,0.156,0.956
+spears guard the archers,hard,19,true,0.922,0.836,0.952
+spears guard the archers,v3:hard,0,false,0.948,0.834,0.922
+spears guard the archers,v3:hard,0,true,0.943,0.850,0.930
+spears guard the archers,v3:hard,1,false,0.965,0.828,0.963
+spears guard the archers,v3:hard,1,true,0.969,0.838,0.954
+spears guard the archers,v3:hard,2,false,0.965,0.213,0.945
+spears guard the archers,v3:hard,2,true,0.954,0.194,0.945
+spears guard the archers,v3:hard,3,false,0.957,0.848,0.965
+spears guard the archers,v3:hard,3,true,0.952,0.847,0.963
+spears guard the archers,v3:hard,4,false,0.971,0.814,0.959
+spears guard the archers,v3:hard,4,true,0.952,0.196,0.960
+spears guard the archers,v3:hard,5,false,0.961,0.842,0.952
+spears guard the archers,v3:hard,5,true,0.965,0.841,0.955
+spears guard the archers,v3:hard,6,false,0.957,0.826,0.948
+spears guard the archers,v3:hard,6,true,0.950,0.199,0.907
+spears guard the archers,v3:hard,7,false,0.964,0.152,0.949
+spears guard the archers,v3:hard,7,true,0.959,0.169,0.939
+spears guard the archers,v3:hard,8,false,0.963,0.847,0.951
+spears guard the archers,v3:hard,8,true,0.961,0.197,0.962
+spears guard the archers,v3:hard,9,false,0.929,0.853,0.960
+spears guard the archers,v3:hard,9,true,0.962,0.848,0.962
+spears guard the archers,v3:hard,10,false,0.959,0.204,0.937
+spears guard the archers,v3:hard,10,true,0.952,0.861,0.946
+spears guard the archers,v3:hard,11,false,0.965,0.859,0.888
+spears guard the archers,v3:hard,11,true,0.959,0.181,0.905
+spears guard the archers,v3:hard,12,false,0.936,0.852,0.922
+spears guard the archers,v3:hard,12,true,0.959,0.170,0.956
+spears guard the archers,v3:hard,13,false,0.950,0.864,0.910
+spears guard the archers,v3:hard,13,true,0.951,0.848,0.897
+spears guard the archers,v3:hard,14,false,0.959,0.208,0.947
+spears guard the archers,v3:hard,14,true,0.960,0.199,0.951
+spears guard the archers,v3:hard,15,false,0.957,0.838,0.963
+spears guard the archers,v3:hard,15,true,0.951,0.210,0.953
+spears guard the archers,v3:hard,16,false,0.957,0.842,0.947
+spears guard the archers,v3:hard,16,true,0.961,0.840,0.966
+spears guard the archers,v3:hard,17,false,0.924,0.859,0.955
+spears guard the archers,v3:hard,17,true,0.966,0.195,0.950
+spears guard the archers,v3:hard,18,false,0.961,0.153,0.957
+spears guard the archers,v3:hard,18,true,0.957,0.181,0.960
+spears guard the archers,v3:hard,19,false,0.964,0.156,0.956
+spears guard the archers,v3:hard,19,true,0.936,0.836,0.952
+all together or one by one,hard,0,false,0.100,0.793,0.823
+all together or one by one,hard,0,true,0.150,0.174,0.821
+all together or one by one,hard,1,false,0.191,0.853,0.821
+all together or one by one,hard,1,true,0.177,0.492,0.826
+all together or one by one,hard,2,false,0.807,0.486,0.831
+all together or one by one,hard,2,true,0.809,0.195,0.832
+all together or one by one,hard,3,false,0.795,0.816,0.831
+all together or one by one,hard,3,true,0.847,0.537,0.820
+all together or one by one,hard,4,false,0.158,0.185,0.825
+all together or one by one,hard,4,true,0.804,0.883,0.826
+all together or one by one,hard,5,false,0.802,0.202,0.823
+all together or one by one,hard,5,true,0.798,0.459,0.830
+all together or one by one,hard,6,false,0.182,0.515,0.865
+all together or one by one,hard,6,true,0.179,0.836,0.806
+all together or one by one,hard,7,false,0.165,0.495,0.811
+all together or one by one,hard,7,true,0.176,0.518,0.868
+all together or one by one,hard,8,false,0.529,0.814,0.189
+all together or one by one,hard,8,true,0.812,0.498,0.848
+all together or one by one,hard,9,false,0.135,0.821,0.801
+all together or one by one,hard,9,true,0.189,0.170,0.821
+all together or one by one,hard,10,false,0.858,0.545,0.823
+all together or one by one,hard,10,true,0.863,0.793,0.806
+all together or one by one,hard,11,false,0.182,0.803,0.812
+all together or one by one,hard,11,true,0.181,0.466,0.822
+all together or one by one,hard,12,false,0.174,0.800,0.820
+all together or one by one,hard,12,true,0.483,0.161,0.819
+all together or one by one,hard,13,false,0.204,0.825,0.825
+all together or one by one,hard,13,true,0.504,0.560,0.829
+all together or one by one,hard,14,false,0.845,0.823,0.189
+all together or one by one,hard,14,true,0.831,0.501,0.841
+all together or one by one,hard,15,false,0.176,0.789,0.822
+all together or one by one,hard,15,true,0.210,0.197,0.830
+all together or one by one,hard,16,false,0.188,0.213,0.832
+all together or one by one,hard,16,true,0.508,0.569,0.798
+all together or one by one,hard,17,false,0.186,0.149,0.824
+all together or one by one,hard,17,true,0.806,0.155,0.829
+all together or one by one,hard,18,false,0.806,0.828,0.191
+all together or one by one,hard,18,true,0.538,0.190,0.838
+all together or one by one,hard,19,false,0.194,0.828,0.819
+all together or one by one,hard,19,true,0.186,0.192,0.865
+all together or one by one,v3:hard,0,false,0.127,0.793,0.823
+all together or one by one,v3:hard,0,true,0.126,0.174,0.821
+all together or one by one,v3:hard,1,false,0.188,0.853,0.821
+all together or one by one,v3:hard,1,true,0.185,0.492,0.826
+all together or one by one,v3:hard,2,false,0.182,0.486,0.831
+all together or one by one,v3:hard,2,true,0.172,0.195,0.832
+all together or one by one,v3:hard,3,false,0.132,0.816,0.831
+all together or one by one,v3:hard,3,true,0.126,0.537,0.820
+all together or one by one,v3:hard,4,false,0.168,0.185,0.825
+all together or one by one,v3:hard,4,true,0.176,0.883,0.826
+all together or one by one,v3:hard,5,false,0.809,0.202,0.823
+all together or one by one,v3:hard,5,true,0.553,0.459,0.830
+all together or one by one,v3:hard,6,false,0.146,0.515,0.865
+all together or one by one,v3:hard,6,true,0.168,0.836,0.806
+all together or one by one,v3:hard,7,false,0.174,0.495,0.811
+all together or one by one,v3:hard,7,true,0.182,0.518,0.868
+all together or one by one,v3:hard,8,false,0.159,0.814,0.189
+all together or one by one,v3:hard,8,true,0.172,0.498,0.848
+all together or one by one,v3:hard,9,false,0.812,0.821,0.801
+all together or one by one,v3:hard,9,true,0.190,0.170,0.821
+all together or one by one,v3:hard,10,false,0.186,0.545,0.823
+all together or one by one,v3:hard,10,true,0.858,0.793,0.806
+all together or one by one,v3:hard,11,false,0.474,0.803,0.812
+all together or one by one,v3:hard,11,true,0.164,0.466,0.822
+all together or one by one,v3:hard,12,false,0.082,0.800,0.820
+all together or one by one,v3:hard,12,true,0.164,0.161,0.819
+all together or one by one,v3:hard,13,false,0.185,0.825,0.825
+all together or one by one,v3:hard,13,true,0.120,0.560,0.829
+all together or one by one,v3:hard,14,false,0.820,0.823,0.189
+all together or one by one,v3:hard,14,true,0.841,0.501,0.841
+all together or one by one,v3:hard,15,false,0.165,0.789,0.822
+all together or one by one,v3:hard,15,true,0.139,0.197,0.830
+all together or one by one,v3:hard,16,false,0.173,0.213,0.832
+all together or one by one,v3:hard,16,true,0.173,0.569,0.798
+all together or one by one,v3:hard,17,false,0.494,0.149,0.824
+all together or one by one,v3:hard,17,true,0.107,0.155,0.829
+all together or one by one,v3:hard,18,false,0.835,0.828,0.191
+all together or one by one,v3:hard,18,true,0.189,0.190,0.838
+all together or one by one,v3:hard,19,false,0.836,0.828,0.819
+all together or one by one,v3:hard,19,true,0.130,0.192,0.865
+shot at from afar,hard,0,false,0.819,0.723,0.809
+shot at from afar,hard,0,true,0.819,0.738,0.815
+shot at from afar,hard,1,false,0.818,0.750,0.812
+shot at from afar,hard,1,true,0.816,0.743,0.811
+shot at from afar,hard,2,false,0.824,0.755,0.817
+shot at from afar,hard,2,true,0.824,0.742,0.818
+shot at from afar,hard,3,false,0.831,0.074,0.800
+shot at from afar,hard,3,true,0.831,0.077,0.106
+shot at from afar,hard,4,false,0.862,0.075,0.098
+shot at from afar,hard,4,true,0.869,0.078,0.073
+shot at from afar,hard,5,false,0.854,0.091,0.809
+shot at from afar,hard,5,true,0.852,0.715,0.812
+shot at from afar,hard,6,false,0.546,0.748,0.811
+shot at from afar,hard,6,true,0.852,0.096,0.811
+shot at from afar,hard,7,false,0.566,0.725,0.819
+shot at from afar,hard,7,true,0.566,0.740,0.815
+shot at from afar,hard,8,false,0.851,0.731,0.813
+shot at from afar,hard,8,true,0.564,0.728,0.815
+shot at from afar,hard,9,false,0.880,0.738,0.810
+shot at from afar,hard,9,true,0.570,0.733,0.812
+shot at from afar,hard,10,false,0.853,0.745,0.805
+shot at from afar,hard,10,true,0.854,0.741,0.808
+shot at from afar,hard,11,false,0.858,0.735,0.811
+shot at from afar,hard,11,true,0.854,0.730,0.808
+shot at from afar,hard,12,false,0.816,0.736,0.812
+shot at from afar,hard,12,true,0.818,0.751,0.813
+shot at from afar,hard,13,false,0.819,0.739,0.822
+shot at from afar,hard,13,true,0.818,0.730,0.824
+shot at from afar,hard,14,false,0.824,0.749,0.818
+shot at from afar,hard,14,true,0.825,0.746,0.812
+shot at from afar,hard,15,false,0.825,0.092,0.081
+shot at from afar,hard,15,true,0.823,0.732,0.105
+shot at from afar,hard,16,false,0.850,0.068,0.100
+shot at from afar,hard,16,true,0.848,0.080,0.108
+shot at from afar,hard,17,false,0.865,0.751,0.810
+shot at from afar,hard,17,true,0.873,0.724,0.811
+shot at from afar,hard,18,false,0.546,0.730,0.818
+shot at from afar,hard,18,true,0.545,0.749,0.815
+shot at from afar,hard,19,false,0.850,0.749,0.813
+shot at from afar,hard,19,true,0.854,0.747,0.810
+shot at from afar,v3:hard,0,false,0.444,0.723,0.809
+shot at from afar,v3:hard,0,true,0.452,0.738,0.815
+shot at from afar,v3:hard,1,false,0.413,0.750,0.812
+shot at from afar,v3:hard,1,true,0.470,0.743,0.811
+shot at from afar,v3:hard,2,false,0.446,0.755,0.817
+shot at from afar,v3:hard,2,true,0.441,0.742,0.818
+shot at from afar,v3:hard,3,false,0.441,0.074,0.800
+shot at from afar,v3:hard,3,true,0.440,0.077,0.106
+shot at from afar,v3:hard,4,false,0.417,0.075,0.098
+shot at from afar,v3:hard,4,true,0.129,0.078,0.073
+shot at from afar,v3:hard,5,false,0.740,0.091,0.809
+shot at from afar,v3:hard,5,true,0.435,0.715,0.812
+shot at from afar,v3:hard,6,false,0.126,0.748,0.811
+shot at from afar,v3:hard,6,true,0.435,0.096,0.811
+shot at from afar,v3:hard,7,false,0.443,0.725,0.819
+shot at from afar,v3:hard,7,true,0.445,0.740,0.815
+shot at from afar,v3:hard,8,false,0.435,0.731,0.813
+shot at from afar,v3:hard,8,true,0.443,0.728,0.815
+shot at from afar,v3:hard,9,false,0.152,0.738,0.810
+shot at from afar,v3:hard,9,true,0.447,0.733,0.812
+shot at from afar,v3:hard,10,false,0.451,0.745,0.805
+shot at from afar,v3:hard,10,true,0.424,0.741,0.808
+shot at from afar,v3:hard,11,false,0.460,0.735,0.811
+shot at from afar,v3:hard,11,true,0.455,0.730,0.808
+shot at from afar,v3:hard,12,false,0.473,0.736,0.812
+shot at from afar,v3:hard,12,true,0.464,0.751,0.813
+shot at from afar,v3:hard,13,false,0.467,0.739,0.822
+shot at from afar,v3:hard,13,true,0.473,0.730,0.824
+shot at from afar,v3:hard,14,false,0.456,0.749,0.818
+shot at from afar,v3:hard,14,true,0.411,0.746,0.812
+shot at from afar,v3:hard,15,false,0.439,0.092,0.081
+shot at from afar,v3:hard,15,true,0.459,0.732,0.105
+shot at from afar,v3:hard,16,false,0.444,0.068,0.100
+shot at from afar,v3:hard,16,true,0.449,0.080,0.108
+shot at from afar,v3:hard,17,false,0.405,0.751,0.810
+shot at from afar,v3:hard,17,true,0.433,0.724,0.811
+shot at from afar,v3:hard,18,false,0.431,0.730,0.818
+shot at from afar,v3:hard,18,true,0.440,0.749,0.815
+shot at from afar,v3:hard,19,false,0.439,0.749,0.813
+shot at from afar,v3:hard,19,true,0.417,0.747,0.810
+they come one by one,hard,0,false,0.456,0.458,0.196
+they come one by one,hard,0,true,0.441,0.453,0.832
+they come one by one,hard,1,false,0.869,0.446,0.855
+they come one by one,hard,1,true,0.844,0.457,0.848
+they come one by one,hard,2,false,0.181,0.438,0.497
+they come one by one,hard,2,true,0.837,0.444,0.510
+they come one by one,hard,3,false,0.507,0.464,0.488
+they come one by one,hard,3,true,0.525,0.436,0.483
+they come one by one,hard,4,false,0.828,0.434,0.493
+they come one by one,hard,4,true,0.519,0.441,0.493
+they come one by one,hard,5,false,0.202,0.452,0.178
+they come one by one,hard,5,true,0.499,0.474,0.174
+they come one by one,hard,6,false,0.826,0.449,0.492
+they come one by one,hard,6,true,0.827,0.458,0.488
+they come one by one,hard,7,false,0.159,0.455,0.499
+they come one by one,hard,7,true,0.169,0.129,0.496
+they come one by one,hard,8,false,0.826,0.459,0.492
+they come one by one,hard,8,true,0.518,0.149,0.494
+they come one by one,hard,9,false,0.443,0.417,0.848
+they come one by one,hard,9,true,0.442,0.415,0.492
+they come one by one,hard,10,false,0.443,0.426,0.857
+they come one by one,hard,10,true,0.454,0.440,0.175
+they come one by one,hard,11,false,0.490,0.457,0.857
+they come one by one,hard,11,true,0.489,0.140,0.847
+they come one by one,hard,12,false,0.471,0.456,0.168
+they come one by one,hard,12,true,0.143,0.451,0.175
+they come one by one,hard,13,false,0.858,0.433,0.192
+they come one by one,hard,13,true,0.852,0.438,0.176
+they come one by one,hard,14,false,0.454,0.438,0.836
+they come one by one,hard,14,true,0.454,0.149,0.800
+they come one by one,hard,15,false,0.189,0.464,0.495
+they come one by one,hard,15,true,0.854,0.167,0.495
+they come one by one,hard,16,false,0.532,0.447,0.486
+they come one by one,hard,16,true,0.822,0.445,0.477
+they come one by one,hard,17,false,0.852,0.464,0.190
+they come one by one,hard,17,true,0.205,0.464,0.493
+they come one by one,hard,18,false,0.828,0.461,0.489
+they come one by one,hard,18,true,0.191,0.435,0.489
+they come one by one,hard,19,false,0.812,0.466,0.486
+they come one by one,hard,19,true,0.475,0.473,0.493
+they come one by one,v3:hard,0,false,0.484,0.458,0.196
+they come one by one,v3:hard,0,true,0.486,0.453,0.832
+they come one by one,v3:hard,1,false,0.540,0.446,0.855
+they come one by one,v3:hard,1,true,0.843,0.457,0.848
+they come one by one,v3:hard,2,false,0.201,0.438,0.497
+they come one by one,v3:hard,2,true,0.853,0.444,0.510
+they come one by one,v3:hard,3,false,0.501,0.464,0.488
+they come one by one,v3:hard,3,true,0.808,0.436,0.483
+they come one by one,v3:hard,4,false,0.193,0.434,0.493
+they come one by one,v3:hard,4,true,0.208,0.441,0.493
+they come one by one,v3:hard,5,false,0.201,0.452,0.178
+they come one by one,v3:hard,5,true,0.826,0.474,0.174
+they come one by one,v3:hard,6,false,0.134,0.449,0.492
+they come one by one,v3:hard,6,true,0.827,0.458,0.488
+they come one by one,v3:hard,7,false,0.486,0.455,0.499
+they come one by one,v3:hard,7,true,0.161,0.129,0.496
+they come one by one,v3:hard,8,false,0.826,0.459,0.492
+they come one by one,v3:hard,8,true,0.214,0.149,0.494
+they come one by one,v3:hard,9,false,0.075,0.417,0.848
+they come one by one,v3:hard,9,true,0.072,0.415,0.492
+they come one by one,v3:hard,10,false,0.070,0.426,0.857
+they come one by one,v3:hard,10,true,0.073,0.440,0.175
+they come one by one,v3:hard,11,false,0.491,0.457,0.857
+they come one by one,v3:hard,11,true,0.487,0.140,0.847
+they come one by one,v3:hard,12,false,0.492,0.456,0.168
+they come one by one,v3:hard,12,true,0.493,0.451,0.175
+they come one by one,v3:hard,13,false,0.819,0.433,0.192
+they come one by one,v3:hard,13,true,0.851,0.438,0.176
+they come one by one,v3:hard,14,false,0.462,0.438,0.836
+they come one by one,v3:hard,14,true,0.075,0.149,0.800
+they come one by one,v3:hard,15,false,0.813,0.464,0.495
+they come one by one,v3:hard,15,true,0.238,0.167,0.495
+they come one by one,v3:hard,16,false,0.462,0.447,0.486
+they come one by one,v3:hard,16,true,0.537,0.445,0.477
+they come one by one,v3:hard,17,false,0.187,0.464,0.190
+they come one by one,v3:hard,17,true,0.813,0.464,0.493
+they come one by one,v3:hard,18,false,0.133,0.461,0.489
+they come one by one,v3:hard,18,true,0.179,0.435,0.489
+they come one by one,v3:hard,19,false,0.797,0.466,0.486
+they come one by one,v3:hard,19,true,0.458,0.473,0.493
+a friend in need,hard,0,false,0.834,0.136,0.183
+a friend in need,hard,0,true,0.436,0.129,0.188
+a friend in need,hard,1,false,0.831,0.151,0.198
+a friend in need,hard,1,true,0.542,0.136,0.841
+a friend in need,hard,2,false,0.828,0.148,0.844
+a friend in need,hard,2,true,0.843,0.136,0.187
+a friend in need,hard,3,false,0.836,0.139,0.832
+a friend in need,hard,3,true,0.825,0.134,0.829
+a friend in need,hard,4,false,0.839,0.136,0.815
+a friend in need,hard,4,true,0.834,0.149,0.811
+a friend in need,hard,5,false,0.834,0.158,0.833
+a friend in need,hard,5,true,0.842,0.149,0.838
+a friend in need,hard,6,false,0.855,0.146,0.834
+a friend in need,hard,6,true,0.524,0.147,0.817
+a friend in need,hard,7,false,0.479,0.136,0.821
+a friend in need,hard,7,true,0.160,0.160,0.823
+a friend in need,hard,8,false,0.847,0.141,0.172
+a friend in need,hard,8,true,0.479,0.130,0.821
+a friend in need,hard,9,false,0.561,0.131,0.842
+a friend in need,hard,9,true,0.841,0.146,0.838
+a friend in need,hard,10,false,0.868,0.141,0.827
+a friend in need,hard,10,true,0.806,0.148,0.826
+a friend in need,hard,11,false,0.823,0.136,0.812
+a friend in need,hard,11,true,0.531,0.126,0.843
+a friend in need,hard,12,false,0.171,0.135,0.181
+a friend in need,hard,12,true,0.819,0.133,0.154
+a friend in need,hard,13,false,0.830,0.140,0.835
+a friend in need,hard,13,true,0.498,0.136,0.193
+a friend in need,hard,14,false,0.832,0.127,0.846
+a friend in need,hard,14,true,0.839,0.140,0.187
+a friend in need,hard,15,false,0.845,0.151,0.833
+a friend in need,hard,15,true,0.503,0.148,0.185
+a friend in need,hard,16,false,0.844,0.142,0.835
+a friend in need,hard,16,true,0.843,0.131,0.182
+a friend in need,hard,17,false,0.841,0.151,0.836
+a friend in need,hard,17,true,0.836,0.144,0.833
+a friend in need,hard,18,false,0.824,0.159,0.834
+a friend in need,hard,18,true,0.832,0.161,0.826
+a friend in need,hard,19,false,0.507,0.179,0.835
+a friend in need,hard,19,true,0.829,0.150,0.829
+a friend in need,v3:hard,0,false,0.186,0.136,0.183
+a friend in need,v3:hard,0,true,0.141,0.129,0.188
+a friend in need,v3:hard,1,false,0.191,0.151,0.198
+a friend in need,v3:hard,1,true,0.821,0.136,0.841
+a friend in need,v3:hard,2,false,0.197,0.148,0.844
+a friend in need,v3:hard,2,true,0.821,0.136,0.187
+a friend in need,v3:hard,3,false,0.199,0.139,0.832
+a friend in need,v3:hard,3,true,0.863,0.134,0.829
+a friend in need,v3:hard,4,false,0.810,0.136,0.815
+a friend in need,v3:hard,4,true,0.803,0.149,0.811
+a friend in need,v3:hard,5,false,0.815,0.158,0.833
+a friend in need,v3:hard,5,true,0.814,0.149,0.838
+a friend in need,v3:hard,6,false,0.527,0.146,0.834
+a friend in need,v3:hard,6,true,0.524,0.147,0.817
+a friend in need,v3:hard,7,false,0.479,0.136,0.821
+a friend in need,v3:hard,7,true,0.160,0.160,0.823
+a friend in need,v3:hard,8,false,0.539,0.141,0.172
+a friend in need,v3:hard,8,true,0.827,0.130,0.821
+a friend in need,v3:hard,9,false,0.577,0.131,0.842
+a friend in need,v3:hard,9,true,0.572,0.146,0.838
+a friend in need,v3:hard,10,false,0.844,0.141,0.827
+a friend in need,v3:hard,10,true,0.560,0.148,0.826
+a friend in need,v3:hard,11,false,0.199,0.136,0.812
+a friend in need,v3:hard,11,true,0.531,0.126,0.843
+a friend in need,v3:hard,12,false,0.184,0.135,0.181
+a friend in need,v3:hard,12,true,0.854,0.133,0.154
+a friend in need,v3:hard,13,false,0.565,0.140,0.835
+a friend in need,v3:hard,13,true,0.505,0.136,0.193
+a friend in need,v3:hard,14,false,0.858,0.127,0.846
+a friend in need,v3:hard,14,true,0.816,0.140,0.187
+a friend in need,v3:hard,15,false,0.482,0.151,0.833
+a friend in need,v3:hard,15,true,0.217,0.148,0.185
+a friend in need,v3:hard,16,false,0.842,0.142,0.835
+a friend in need,v3:hard,16,true,0.808,0.131,0.182
+a friend in need,v3:hard,17,false,0.813,0.151,0.836
+a friend in need,v3:hard,17,true,0.820,0.144,0.833
+a friend in need,v3:hard,18,false,0.512,0.159,0.834
+a friend in need,v3:hard,18,true,0.516,0.161,0.826
+a friend in need,v3:hard,19,false,0.507,0.179,0.835
+a friend in need,v3:hard,19,true,0.535,0.150,0.829
+tired from the march,hard,0,false,0.500,0.150,0.494
+tired from the march,hard,0,true,0.500,0.143,0.507
+tired from the march,hard,1,false,0.500,0.139,0.515
+tired from the march,hard,1,true,0.500,0.145,0.522
+tired from the march,hard,2,false,0.500,0.110,0.511
+tired from the march,hard,2,true,0.500,0.122,0.819
+tired from the march,hard,3,false,0.500,0.107,0.524
+tired from the march,hard,3,true,0.500,0.107,0.508
+tired from the march,hard,4,false,0.500,0.110,0.834
+tired from the march,hard,4,true,0.500,0.113,0.844
+tired from the march,hard,5,false,0.500,0.110,0.532
+tired from the march,hard,5,true,0.500,0.104,0.834
+tired from the march,hard,6,false,0.500,0.168,0.825
+tired from the march,hard,6,true,0.500,0.171,0.815
+tired from the march,hard,7,false,0.500,0.165,0.820
+tired from the march,hard,7,true,0.500,0.168,0.515
+tired from the march,hard,8,false,0.499,0.126,0.520
+tired from the march,hard,8,true,0.499,0.122,0.205
+tired from the march,hard,9,false,0.499,0.119,0.526
+tired from the march,hard,9,true,0.499,0.119,0.836
+tired from the march,hard,10,false,0.499,0.133,0.501
+tired from the march,hard,10,true,0.499,0.116,0.525
+tired from the march,hard,11,false,0.499,0.142,0.499
+tired from the march,hard,11,true,0.499,0.145,0.492
+tired from the march,hard,12,false,0.499,0.141,0.512
+tired from the march,hard,12,true,0.499,0.140,0.504
+tired from the march,hard,13,false,0.499,0.144,0.533
+tired from the march,hard,13,true,0.499,0.150,0.508
+tired from the march,hard,14,false,0.499,0.164,0.519
+tired from the march,hard,14,true,0.499,0.177,0.507
+tired from the march,hard,15,false,0.499,0.104,0.529
+tired from the march,hard,15,true,0.499,0.115,0.525
+tired from the march,hard,16,false,0.499,0.116,0.536
+tired from the march,hard,16,true,0.499,0.110,0.812
+tired from the march,hard,17,false,0.500,0.111,0.831
+tired from the march,hard,17,true,0.500,0.113,0.524
+tired from the march,hard,18,false,0.500,0.166,0.820
+tired from the march,hard,18,true,0.500,0.158,0.821
+tired from the march,hard,19,false,0.500,0.177,0.816
+tired from the march,hard,19,true,0.500,0.161,0.824
+tired from the march,v3:hard,0,false,0.500,0.150,0.494
+tired from the march,v3:hard,0,true,0.500,0.143,0.507
+tired from the march,v3:hard,1,false,0.500,0.139,0.515
+tired from the march,v3:hard,1,true,0.500,0.145,0.522
+tired from the march,v3:hard,2,false,0.500,0.110,0.511
+tired from the march,v3:hard,2,true,0.500,0.122,0.819
+tired from the march,v3:hard,3,false,0.500,0.107,0.524
+tired from the march,v3:hard,3,true,0.500,0.107,0.508
+tired from the march,v3:hard,4,false,0.500,0.110,0.834
+tired from the march,v3:hard,4,true,0.500,0.113,0.844
+tired from the march,v3:hard,5,false,0.500,0.110,0.532
+tired from the march,v3:hard,5,true,0.500,0.104,0.834
+tired from the march,v3:hard,6,false,0.500,0.168,0.825
+tired from the march,v3:hard,6,true,0.500,0.171,0.815
+tired from the march,v3:hard,7,false,0.500,0.165,0.820
+tired from the march,v3:hard,7,true,0.500,0.168,0.515
+tired from the march,v3:hard,8,false,0.499,0.126,0.520
+tired from the march,v3:hard,8,true,0.499,0.122,0.205
+tired from the march,v3:hard,9,false,0.499,0.119,0.526
+tired from the march,v3:hard,9,true,0.499,0.119,0.836
+tired from the march,v3:hard,10,false,0.499,0.133,0.501
+tired from the march,v3:hard,10,true,0.499,0.116,0.525
+tired from the march,v3:hard,11,false,0.499,0.142,0.499
+tired from the march,v3:hard,11,true,0.499,0.145,0.492
+tired from the march,v3:hard,12,false,0.499,0.141,0.512
+tired from the march,v3:hard,12,true,0.499,0.140,0.504
+tired from the march,v3:hard,13,false,0.499,0.144,0.533
+tired from the march,v3:hard,13,true,0.499,0.150,0.508
+tired from the march,v3:hard,14,false,0.499,0.164,0.519
+tired from the march,v3:hard,14,true,0.499,0.177,0.507
+tired from the march,v3:hard,15,false,0.499,0.104,0.529
+tired from the march,v3:hard,15,true,0.499,0.115,0.525
+tired from the march,v3:hard,16,false,0.499,0.116,0.536
+tired from the march,v3:hard,16,true,0.499,0.110,0.812
+tired from the march,v3:hard,17,false,0.500,0.111,0.831
+tired from the march,v3:hard,17,true,0.500,0.113,0.524
+tired from the march,v3:hard,18,false,0.500,0.166,0.820
+tired from the march,v3:hard,18,true,0.500,0.158,0.821
+tired from the march,v3:hard,19,false,0.500,0.177,0.816
+tired from the march,v3:hard,19,true,0.500,0.161,0.824
+they gather in front of us,hard,0,false,0.547,0.833,0.855
+they gather in front of us,hard,0,true,0.849,0.829,0.856
+they gather in front of us,hard,1,false,0.891,0.165,0.930
+they gather in front of us,hard,1,true,0.889,0.149,0.851
+they gather in front of us,hard,2,false,0.883,0.189,0.872
+they gather in front of us,hard,2,true,0.555,0.194,0.866
+they gather in front of us,hard,3,false,0.851,0.851,0.881
+they gather in front of us,hard,3,true,0.857,0.584,0.877
+they gather in front of us,hard,4,false,0.844,0.170,0.867
+they gather in front of us,hard,4,true,0.852,0.176,0.874
+they gather in front of us,hard,5,false,0.848,0.151,0.853
+they gather in front of us,hard,5,true,0.853,0.155,0.856
+they gather in front of us,hard,6,false,0.857,0.164,0.941
+they gather in front of us,hard,6,true,0.845,0.186,0.951
+they gather in front of us,hard,7,false,0.849,0.163,0.875
+they gather in front of us,hard,7,true,0.855,0.171,0.874
+they gather in front of us,hard,8,false,0.866,0.851,0.866
+they gather in front of us,hard,8,true,0.858,0.170,0.866
+they gather in front of us,hard,9,false,0.853,0.165,0.865
+they gather in front of us,hard,9,true,0.853,0.161,0.858
+they gather in front of us,hard,10,false,0.557,0.836,0.871
+they gather in front of us,hard,10,true,0.553,0.834,0.866
+they gather in front of us,hard,11,false,0.546,0.828,0.853
+they gather in front of us,hard,11,true,0.870,0.820,0.860
+they gather in front of us,hard,12,false,0.843,0.858,0.862
+they gather in front of us,hard,12,true,0.848,0.836,0.859
+they gather in front of us,hard,13,false,0.846,0.832,0.866
+they gather in front of us,hard,13,true,0.564,0.830,0.860
+they gather in front of us,hard,14,false,0.883,0.202,0.890
+they gather in front of us,hard,14,true,0.558,0.832,0.888
+they gather in front of us,hard,15,false,0.842,0.845,0.863
+they gather in front of us,hard,15,true,0.853,0.181,0.860
+they gather in front of us,hard,16,false,0.865,0.906,0.874
+they gather in front of us,hard,16,true,0.854,0.853,0.861
+they gather in front of us,hard,17,false,0.847,0.169,0.853
+they gather in front of us,hard,17,true,0.849,0.156,0.857
+they gather in front of us,hard,18,false,0.864,0.177,0.885
+they gather in front of us,hard,18,true,0.865,0.184,0.930
+they gather in front of us,hard,19,false,0.856,0.186,0.931
+they gather in front of us,hard,19,true,0.852,0.182,0.877
+they gather in front of us,v3:hard,0,false,0.502,0.833,0.855
+they gather in front of us,v3:hard,0,true,0.501,0.829,0.856
+they gather in front of us,v3:hard,1,false,0.501,0.165,0.930
+they gather in front of us,v3:hard,1,true,0.501,0.149,0.851
+they gather in front of us,v3:hard,2,false,0.510,0.189,0.872
+they gather in front of us,v3:hard,2,true,0.501,0.194,0.866
+they gather in front of us,v3:hard,3,false,0.506,0.851,0.881
+they gather in front of us,v3:hard,3,true,0.507,0.584,0.877
+they gather in front of us,v3:hard,4,false,0.514,0.170,0.867
+they gather in front of us,v3:hard,4,true,0.509,0.176,0.874
+they gather in front of us,v3:hard,5,false,0.508,0.151,0.853
+they gather in front of us,v3:hard,5,true,0.507,0.155,0.856
+they gather in front of us,v3:hard,6,false,0.509,0.164,0.941
+they gather in front of us,v3:hard,6,true,0.509,0.186,0.951
+they gather in front of us,v3:hard,7,false,0.509,0.163,0.875
+they gather in front of us,v3:hard,7,true,0.509,0.171,0.874
+they gather in front of us,v3:hard,8,false,0.508,0.851,0.866
+they gather in front of us,v3:hard,8,true,0.507,0.170,0.866
+they gather in front of us,v3:hard,9,false,0.508,0.165,0.865
+they gather in front of us,v3:hard,9,true,0.509,0.161,0.858
+they gather in front of us,v3:hard,10,false,0.501,0.836,0.871
+they gather in front of us,v3:hard,10,true,0.501,0.834,0.866
+they gather in front of us,v3:hard,11,false,0.499,0.828,0.853
+they gather in front of us,v3:hard,11,true,0.499,0.820,0.860
+they gather in front of us,v3:hard,12,false,0.502,0.858,0.862
+they gather in front of us,v3:hard,12,true,0.501,0.836,0.859
+they gather in front of us,v3:hard,13,false,0.499,0.832,0.866
+they gather in front of us,v3:hard,13,true,0.499,0.830,0.860
+they gather in front of us,v3:hard,14,false,0.512,0.202,0.890
+they gather in front of us,v3:hard,14,true,0.509,0.832,0.888
+they gather in front of us,v3:hard,15,false,0.508,0.845,0.863
+they gather in front of us,v3:hard,15,true,0.499,0.181,0.860
+they gather in front of us,v3:hard,16,false,0.511,0.906,0.874
+they gather in front of us,v3:hard,16,true,0.510,0.853,0.861
+they gather in front of us,v3:hard,17,false,0.508,0.169,0.853
+they gather in front of us,v3:hard,17,true,0.508,0.156,0.857
+they gather in front of us,v3:hard,18,false,0.508,0.177,0.885
+they gather in front of us,v3:hard,18,true,0.509,0.184,0.930
+they gather in front of us,v3:hard,19,false,0.506,0.186,0.931
+they gather in front of us,v3:hard,19,true,0.510,0.182,0.877

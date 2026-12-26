@@ -99,12 +99,13 @@ On Hard, a tactical layer uses forecasts of who will break and when: archers sto
 as soon as they are in range and share out their targets, the line stays out of
 range until they have done their work, units that have fled gather and go back
 together, horsemen ride down the fleeing, and a charge is shared out so that it
-breaks as much of the enemy as possible.
+breaks as much of the enemy as possible. A defender also asks a small learned judge
+whether to charge, shoot it out or pull back a little.
 
 The AI respects fog of war. Difficulty changes reaction time and decision
 quality (matchups, focus fire, fatigue discipline, plans), not unit stats. As
 defenders, Easy always and Normal about half the time lose patience and march out
-to you. Hard and Normal are otherwise close in strength.
+to you. Hard is clearly stronger than Normal.
 
 Every general has a **personality**: Aggressive, Defensive, Cunning, Cautious or
 Opportunistic. Choose it in the menu or with `--general NAME`; by default it is
@@ -146,6 +147,8 @@ cargo run --release -p headless -- lab                            # what the sim
 cargo run --release -p headless -- anatomy --a hard --b v3:hard   # what breaks units, and what the archers do
 cargo run --release -p headless -- regret --role defender         # what other orders would have been worth
 cargo run --release -p headless -- fights --seed 1000001          # check the AI's forecasts on fights it wasn't fitted to
+cargo run --release -p headless -- forks --for 60 --horizon 240 --csv forks.csv   # copied battles to learn from (an hour)
+cargo run --release -p headless -- learn --data forks.csv         # teach the judge, and check what it gains
 cargo run --release -p headless -- tune --out target/tune         # tune the AI's numbers with CMA-ES (hours; can be resumed)
 cargo run --release -p headless -- scenarios --battles 20         # who wins the historical battles
 cargo run --release -p headless -- duel-trace --a hard --b easy --seed 3 [--swap] [--every 60]

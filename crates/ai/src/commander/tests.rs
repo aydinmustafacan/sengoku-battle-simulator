@@ -447,3 +447,44 @@ fn everyone_gets_an_enemy_he_is_allowed_and_helps_where_it_counts() {
     assert!(orders.values().all(|e| *e == 3), "{orders:?}");
     assert!(a.share_out(&b, &view, &units, |_, _| false).is_empty());
 }
+
+#[test]
+fn a_defender_pulls_back_but_stays_at_its_position() {
+    let units = &["yari_ashigaru"; 4];
+    let mut b = battle(flat_map(), units, &["yumi_ashigaru"; 3], 1);
+    b.setup.attacker = Some(1);
+    b.setup.time_limit_s = 1200.0;
+    let mut a = ai(0, Difficulty::Hard);
+    a.deploy(&mut b);
+    let mut b = started(b);
+    step(&mut b, &mut a);
+    let position = a.plan.holds().expect("a defender holds its position");
+    // Archers walk up close and shoot; our side is told to keep out of it.
+    for e in 0..3 {
+        let e = b.units.iter().filter(|u| u.side == 1).nth(e).unwrap().id;
+        let dest = b.units[e as usize].centroid.with_y(position.y + 110.0);
+        b.issue(1, Command::Move { unit: e, dest, facing: Some(-Vec2::Y), files: None, run: false }).unwrap();
+    }
+    let mut shot_at = false;
+    for _ in 0..20 * 900 {
+        a.force(Some(Stance::Back), u64::MAX);
+        step(&mut b, &mut a);
+        shot_at |= b.units.iter().any(|u| u.side == 0 && u.under_fire > 0.0);
+        for u in b.units.iter().filter(|u| u.side == 0 && u.is_active() && !a.regrouping(u.id)) {
+            let far = u.centroid.distance(position);
+            assert!(far < a.line_half_width(&b).max(80.0) + 40.0, "{far} m from the position");
+        }
+    }
+    assert!(shot_at, "nobody was shot at");
+}
+
+#[test]
+fn only_defenders_listen_to_the_judge() {
+    for attacker in [0, 1] {
+        let (mut b, mut a) = alone(flat_map(), &["yari_ashigaru"; 4], Some(attacker));
+        step(&mut b, &mut a);
+        a.force(None, 0);
+        a.consider_stance(&b, &SideView::new(&b, 0, true));
+        assert_eq!(a.stance_until > 0, attacker == 1);
+    }
+}

@@ -20,8 +20,6 @@ const STANCES: usize = Stance::ALL.len();
 pub struct Moment {
     pub battle: u64,
     pub x: Features,
-    /// What a short look ahead expected of each stance.
-    pub ahead: [f32; STANCES],
     pub gain: [f32; STANCES],
 }
 
@@ -39,7 +37,6 @@ struct Fork {
     battle: u64,
     side: u8,
     x: Features,
-    ahead: [f32; STANCES],
     game: Game,
 }
 
@@ -75,11 +72,11 @@ pub fn forks(
             // Not always at the same point of a fight.
             let every = 37.0 + (seed * 7 % 23) as f32;
             moments(Game::new(setup, defs.clone(), south, north), every, 9).into_iter().filter_map(move |g| {
-                let (x, ahead) = match &g.ais[side as usize] {
-                    Commander::New(a) => (a.judged_on(&g.b)?, a.foresees(&g.b)),
+                let x = match &g.ais[side as usize] {
+                    Commander::New(a) => a.judged_on(&g.b)?,
                     _ => return None,
                 };
-                (x[8] < 1.7).then_some(Fork { battle: seed, side, x, ahead, game: g })
+                (x[8] < 1.7).then_some(Fork { battle: seed, side, x, game: g })
             })
         })
         .collect();
@@ -94,9 +91,9 @@ pub fn forks(
         let i = (m * options.len() + k) * o.tries as usize;
         values[i..i + o.tries as usize].iter().sum::<f32>() / o.tries as f32
     };
-    let mut table = format!("battle,{},ahead_charge,ahead_shoot,ahead_back,rules,charge,shoot,back\n", FEATURES.join(","));
-    for (m, Fork { battle, x, ahead, .. }) in found.iter().enumerate() {
-        let x: Vec<String> = x.iter().chain(ahead).map(|v| format!("{v:.3}")).collect();
+    let mut table = format!("battle,{},rules,charge,shoot,back\n", FEATURES.join(","));
+    for (m, Fork { battle, x, .. }) in found.iter().enumerate() {
+        let x: Vec<String> = x.iter().map(|v| format!("{v:.3}")).collect();
         let v: Vec<String> = (0..options.len()).map(|k| format!("{:.3}", mean(m, k))).collect();
         let _ = writeln!(table, "{battle},{},{}", x.join(","), v.join(","));
     }
@@ -113,15 +110,17 @@ pub fn forks(
 
 pub fn read(path: &str) -> Vec<Moment> {
     let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    // By name: older files have more columns.
+    let head: Vec<&str> = text.lines().next().unwrap_or("").split(',').collect();
+    let column = |name: &str| head.iter().position(|h| *h == name).unwrap_or_else(|| panic!("{path} has no {name}"));
+    let (xs, gains) = (FEATURES.map(column), ["charge", "shoot", "back"].map(column));
+    let (battle, rules) = (column("battle"), column("rules"));
     let row = |l: &str| {
-        let w: Vec<f32> = l.split(',').skip(1).filter_map(|v| v.parse().ok()).collect();
-        let n = FEATURES.len();
-        let x: Features = w.get(..n)?.try_into().ok()?;
-        let ahead = w.get(n..n + STANCES)?.try_into().ok()?;
-        let v = w.get(n + STANCES..n + 1 + 2 * STANCES)?;
-        Some(Moment { battle: l.split(',').next()?.parse().ok()?, x, ahead, gain: std::array::from_fn(|k| v[k + 1] - v[0]) })
+        let w: Vec<f32> = l.split(',').map(|v| v.parse().unwrap_or(0.0)).collect();
+        let at = |i: usize| w.get(i).copied().unwrap_or(0.0);
+        Moment { battle: at(battle) as u64, x: xs.map(at), gain: gains.map(|g| at(g) - at(rules)) }
     };
-    text.lines().skip(1).filter_map(row).collect()
+    text.lines().skip(1).map(row).collect()
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -221,14 +220,6 @@ fn gained(judge: &Judge, m: &Moment, sure: f32) -> f32 {
     best.filter(|(v, _)| *v > sure).map_or(0.0, |(_, s)| m.gain[s as usize])
 }
 
-/// What going by the look ahead gains over the rules: another stance than to
-/// shoot it out only if it promises so much more.
-fn foreseen(m: &Moment, sure: f32) -> f32 {
-    let shoot = m.ahead[Stance::Shoot as usize];
-    let better = [Stance::Charge, Stance::Back].into_iter().filter(|s| m.ahead[*s as usize] > shoot + sure);
-    better.max_by(|a, b| m.ahead[*a as usize].total_cmp(&m.ahead[*b as usize])).map_or(0.0, |s| m.gain[s as usize])
-}
-
 /// Every battle's moments are judged by a judge that hasn't seen that battle.
 fn unseen(data: &[Moment], g: Growth, separate: bool, sure: &[f32]) -> Vec<Vec<f32>> {
     const PARTS: u64 = 5;
@@ -245,7 +236,6 @@ fn unseen(data: &[Moment], g: Growth, separate: bool, sure: &[f32]) -> Vec<Vec<f
 
 pub fn learn(data: &[Moment], fresh: Option<&[Moment]>, out: Option<&str>) {
     const SURE: [f32; 4] = [0.0, 0.03, 0.06, 0.1];
-    const AHEAD: [f32; 4] = [0.0, 0.1, 0.2, 0.4];
     println!("{} moments. Gain over the rules, in shares of an army, on battles not learned from:", data.len());
     let show = |name: String, gain: &[f32]| {
         let (m, ci) = mean_ci(gain);
@@ -259,9 +249,6 @@ pub fn learn(data: &[Moment], fresh: Option<&[Moment]>, out: Option<&str>) {
     for odds in [0.0, 0.5, 1.0, 1.5] {
         let charge = |m: &Moment| if m.x[10] > odds { m.gain[Stance::Charge as usize] } else { 0.0 };
         show(format!("the forecast alone: charge above {odds}"), &data.iter().map(charge).collect::<Vec<_>>());
-    }
-    for sure in AHEAD {
-        show(format!("a look ahead, when sure of {sure}"), &data.iter().map(|m| foreseen(m, sure)).collect::<Vec<_>>());
     }
     let mut best = (f32::MIN, Growth { trees: 0, depth: 0, leaf: 1, rate: 0.0 }, false, 0.0);
     for separate in [false, true] {
@@ -283,9 +270,6 @@ pub fn learn(data: &[Moment], fresh: Option<&[Moment]>, out: Option<&str>) {
         // The best of many is flattered; these battles had no say in the choice.
         println!("on {} moments that had no part in any choice:", fresh.len());
         show("the judge".into(), &fresh.iter().map(|m| gained(&judge, m, sure)).collect::<Vec<_>>());
-        for sure in AHEAD {
-            show(format!("a look ahead, when sure of {sure}"), &fresh.iter().map(|m| foreseen(m, sure)).collect::<Vec<_>>());
-        }
         for odds in [0.0, 0.5, 1.0] {
             let charge = |m: &Moment| if m.x[10] > odds { m.gain[Stance::Charge as usize] } else { 0.0 };
             show(format!("the forecast alone: charge above {odds}"), &fresh.iter().map(charge).collect::<Vec<_>>());
@@ -310,7 +294,7 @@ mod tests {
                 x[3] = (i * 8 % 23) as f32 / 11.5 - 1.0;
                 x[5] = (i * 13 % 11) as f32 / 11.0;
                 let pays = if x[0] > 0.5 && x[3] > 0.0 { 0.5 } else { -0.3 };
-                Moment { battle: i, x, ahead: [0.0; STANCES], gain: [pays, -0.1, -0.1] }
+                Moment { battle: i, x, gain: [pays, -0.1, -0.1] }
             })
             .collect()
     }

@@ -174,8 +174,6 @@ params! {
     /// How good the forecast must be for an attacker who is still shooting it
     /// out: ln of our strength on arrival against theirs.
     charge_odds = 0.8, -1.0, 3.0;
-    /// How far from its position a defender goes when it charges.
-    sortie_reach = 230.0, 120.0, 400.0;
     /// How much more an enemy is worth for each other one that its rout would shake.
     spread = 0.15, 0.0, 1.0;
     /// What a metre of the way costs, in armies' worth of a thousand.
@@ -201,7 +199,7 @@ params! {
 
     // --- the learned judge (stance.rs)
     /// How much of an army a stance must promise to gain before it is taken.
-    judge_sure = 0.05, 0.0, 0.5;
+    judge_sure = 0.06, 0.0, 0.5;
 
     // --- Hard's archers (firepower.rs)
     /// They stop shooting it out with this share of their arrows left...

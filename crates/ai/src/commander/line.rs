@@ -124,11 +124,10 @@ impl AiCommander {
         let enemy_dist = nearest_enemy.unwrap_or(f32::MAX);
         let attacking = self.attacks(b);
         let charge = self.stance_is(Stance::Charge);
-        let defended = if charge { p.sortie_reach } else { p.defended };
         let should_engage = any_melee
             || attacking && !self.engaged && self.assault_now(b, view, line_centre)
             || enemy_dist < p.engage_near
-            || charge
+            || charge && enemy_dist < p.defended
             || (self.cfg.difficulty == Difficulty::Easy && !holding && view.active().any(|e| e.visible))
             || (!attacking
                 && matches!(self.plan, Plan::AdvanceInLine | Plan::RefuseFlank { .. })
@@ -143,7 +142,7 @@ impl AiCommander {
         }
 
         // The attack is beaten off: a defender goes back to its position.
-        if self.engaged && holding && !any_melee && enemy_dist > defended {
+        if self.engaged && holding && !any_melee && enemy_dist > p.defended {
             self.engaged = false;
             self.note(format!("[{:.0}s] Nobody near: back to our position", b.time_s()));
         }
@@ -184,7 +183,7 @@ impl AiCommander {
                     && !e.in_melee
                     && e.pos.distance(u.centroid) > e.radius + 25.0)
             };
-            let in_bounds = |e: &Known| !holding || e.pos.distance(anchor) < defended;
+            let in_bounds = |e: &Known| !holding || e.pos.distance(anchor) < p.defended;
             let shared = self.skilled("targets").then(|| self.share_out(b, view, &line, |u, e| in_bounds(e) && sensible(u, e)));
             for u in &line {
                 if u.in_melee {

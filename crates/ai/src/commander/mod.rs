@@ -14,7 +14,6 @@
 //! - [`targets`]: whom each of Hard's units charges
 //! - [`stance`]: what a learned judge makes of the situation
 //! - [`missile`], [`reserve`], [`cavalry`] (incl. horse archers), [`general_unit`]
-mod ahead;
 mod assault;
 mod cavalry;
 mod firepower;

@@ -46,3 +46,17 @@ fire+assault,none of the new behaviour (= v3),42,1,50.0,10.8,59.5,40.5
 final skills,all of them; archers go out 15 s after the enemy has stopped,80,4000,72.5,6.9,77.5,67.5
 final skills,no targets,80,4000,70.6,7.1,76.2,65.0
 final skills,no assault (charge forecast),80,4000,67.5,7.3,73.8,61.2
+final skills,+judge (60 s stances) in both roles,80,4000,64.4,7.4,60.0,68.8
+final skills,+judge for defenders; no leash,80,6000,68.8,7.2,68.8,68.8
+final skills,no judge,80,6000,59.4,7.6,68.8,50.0
+final skills,+judge for defenders; no leash,80,7000,74.4,6.8,81.2,67.5
+final skills,no judge,80,7000,68.1,7.2,81.2,55.0
+final skills,+judge for defenders; leash 60,80,7000,68.8,7.2,81.2,56.2
+final skills,+judge for defenders; leash 0,80,7000,73.1,6.9,81.2,65.0
+final skills,+judge for defenders; leash 0,80,8000,68.8,7.2,73.8,63.8
+final skills,+judge for defenders; leash 60,80,8000,67.5,7.3,73.8,61.2
+final skills,no judge,80,8000,68.1,7.2,73.8,62.5
+final skills,+judge for defenders; leash 0,80,6000,65.0,7.4,68.8,61.2
+as shipped,+judge for defenders; leash 0 and no charge beyond the defended ground,80,6000,64.4,7.4,68.8,60.0
+as shipped,the same,80,7000,73.1,6.9,81.2,65.0
+as shipped,the same,80,8000,69.4,7.2,73.8,65.0

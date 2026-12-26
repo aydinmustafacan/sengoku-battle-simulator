@@ -23,11 +23,6 @@ impl AiCommander {
         self.features(b, &SideView::new(b, self.side, self.cfg.cheat_vision))
     }
 
-    /// What a short look ahead makes of each stance (experiments).
-    pub fn foresees(&self, b: &Battle) -> [f32; Stance::ALL.len()] {
-        self.look_ahead(b, &SideView::new(b, self.side, self.cfg.cheat_vision))
-    }
-
     /// The situation in numbers, about -2 to 2 each; None before there is an
     /// enemy to speak of.
     fn features(&self, b: &Battle, view: &SideView) -> Option<Features> {
@@ -82,10 +77,12 @@ impl AiCommander {
             return;
         }
         let before = self.stance.take();
-        if !self.skilled("judge") {
+        // It learned what is left of the armies after a few minutes, not what the
+        // clock asks: attackers under it never came to the point.
+        if !self.skilled("judge") || self.attacks(b) {
             return;
         }
-        self.stance_until = b.tick + ticks(5.0);
+        self.stance_until = b.tick + ticks(20.0);
         let Some(x) = self.features(b, view).filter(|x| x[8] < 1.7) else { return };
         let judge = Judge::learned();
         let best = Stance::ALL
@@ -97,21 +94,24 @@ impl AiCommander {
                 self.note(format!("[{:.0}s] {} ({value:+.2})", b.time_s(), stance.label()));
             }
             self.stance = Some(stance);
-            self.stance_until = b.tick + ticks(20.0);
+            self.stance_until = b.tick + ticks(60.0);
         }
     }
 
-    /// Pulling back: whoever isn't fighting leaves their range.
+    /// Pulling back: whoever isn't fighting leaves their range, but never the
+    /// position.
     pub(super) fn pull_back(&self, b: &Battle, view: &SideView, out: &mut Vec<(UnitId, Command)>) {
         if !self.stance_is(Stance::Back) {
             return;
         }
+        let position = self.plan.holds();
+        let near = |p: Vec2| position.is_none_or(|at| p.distance(at) < self.line_half_width(b));
         for u in b.units.iter().filter(|u| u.side == self.side && u.is_active() && !u.in_melee) {
             if self.regrouping(u.id) || self.role_of(u.id) == Some(Role::General) {
                 continue;
             }
             out.retain(|o| o.0 != u.id);
-            if let Some(dest) = Self::out_of_range(b, view, u.centroid, 30.0) {
+            if let Some(dest) = Self::out_of_range(b, view, u.centroid, 30.0).filter(|d| near(*d)) {
                 out.push((u.id, Command::Move { unit: u.id, dest, facing: Some(self.line_facing), files: None, run: u.fatigue < 0.5 }));
             } else if !matches!(u.order, Order::Idle) {
                 out.push((u.id, Command::Halt { unit: u.id }));

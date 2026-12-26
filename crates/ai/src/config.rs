@@ -48,7 +48,7 @@ impl AiConfig {
 /// `AI_ABLATE=missile_defence,reserve` (see `headless duel`). Names:
 /// rest, no_chase, missile_defence, refuse_flank, reserve, forest, receive, roles,
 /// influence, composition, manoeuvres, restless; and Hard's skills: fire, stand,
-/// regroup, dodge, pursuit, assault, targets.
+/// regroup, dodge, pursuit, assault, targets, judge.
 pub(crate) fn ablated(name: &str) -> bool {
     use std::sync::OnceLock;
     static OFF: OnceLock<Vec<String>> = OnceLock::new();
