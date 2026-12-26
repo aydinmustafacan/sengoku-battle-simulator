@@ -1,0 +1,161 @@
+/**
+ * The simulation's rules, as `crates/sim_core` has them. `mechanics.test.ts` compares the
+ * numbers with the Rust source, so a change there that isn't made here fails the tests.
+ */
+import { isCavalry, RULES, type Missile, type Unit } from './units';
+
+const clamp = (x: number, min: number, max: number) => Math.min(max, Math.max(min, x));
+
+// --- terrain.rs
+
+export interface TerrainKind {
+  id: string;
+  name: string;
+  foot: number;
+  horse: number;
+  fatigue: number;
+  defence: number;
+  note: string;
+}
+
+export const TERRAIN: TerrainKind[] = [
+  { id: 'Road', name: 'Road', foot: 1.15, horse: 1.15, fatigue: 1, defence: 1, note: 'The only ground faster than grass.' },
+  { id: 'Grass', name: 'Grassland', foot: 1, horse: 1, fatigue: 1, defence: 1, note: 'What everything else is measured against.' },
+  { id: 'Rough', name: 'Rough ground', foot: 0.8, horse: 0.65, fatigue: 1.3, defence: 1, note: 'A nuisance on foot, worse on horseback.' },
+  { id: 'Forest', name: 'Forest', foot: 0.7, horse: 0.45, fatigue: 1.3, defence: 1, note: 'Hides units that neither shoot nor fight.' },
+  { id: 'Paddy', name: 'Rice paddy', foot: 0.6, horse: 0.45, fatigue: 1.8, defence: 0.85, note: 'Slow and tiring, and men in it are easier to hit.' },
+  { id: 'ShallowWater', name: 'Ford or shallows', foot: 0.45, horse: 0.5, fatigue: 1.8, defence: 0.75, note: 'The worst place to be caught in a fight.' },
+  { id: 'DeepWater', name: 'Deep water', foot: 0, horse: 0, fatigue: 1, defence: 1, note: 'Nobody can cross it.' },
+];
+
+/** Share of its speed that a unit keeps when it climbs `rise` metres per metre. */
+export const slopeSpeed = (rise: number): number => 1 - clamp(rise * 1.5, -0.1, 0.45);
+/** What the slope adds to melee attack; `rise` is positive when striking uphill. */
+export const slopeAttack = (rise: number): number => 0 - clamp(rise * 55, -15, 15);
+
+// --- setup.rs, visibility.rs
+
+export const WEATHER = [
+  { name: 'Clear', sight: 1, misfire: 0.02, accuracy: 1, fatigue: 1 },
+  { name: 'Rain', sight: 0.75, misfire: 0.7, accuracy: 0.85, fatigue: 1.2 },
+  { name: 'Fog', sight: 0.35, misfire: 0.1, accuracy: 1, fatigue: 1 },
+] as const;
+
+export const TIMES_OF_DAY = [
+  { name: 'Day', sight: 1 },
+  { name: 'Dusk', sight: 0.75 },
+  { name: 'Night', sight: 0.45 },
+] as const;
+
+export const FOREST_SPOT_RANGE = 60;
+
+// --- movement.rs: fatigue goes from 0 (fresh) to 1 (spent)
+
+export const fatigueSpeed = (f: number): number => 1 - 0.35 * (Math.max(f - 0.5, 0) / 0.5);
+export const fatigueCombat = (f: number): number => 1 - 0.3 * (Math.max(f - 0.4, 0) / 0.6);
+export const RUN_LIMIT = 0.92;
+export const BRACE_LIMIT = 0.9;
+
+export type Activity = 'rest' | 'march' | 'run' | 'fight';
+
+export interface FatigueSituation {
+  activity: Activity;
+  cavalry: boolean;
+  stamina: number;
+  terrainFactor: number;
+  weatherFactor: number;
+  /** Metres climbed per metre; only counts while moving. */
+  rise: number;
+}
+
+/** Change of fatigue per second. */
+export function fatigueRate(s: FatigueSituation): number {
+  let rate = { fight: 0.005, run: s.cavalry ? 0.006 : 0.008, march: 0.0012, rest: -0.006 }[s.activity];
+  if ((s.activity === 'march' || s.activity === 'run') && s.rise > 0.02) rate += s.rise * 0.012;
+  return rate > 0 ? (rate * s.terrainFactor * s.weatherFactor) / s.stamina : rate;
+}
+
+// --- combat.rs
+
+/** Share of base weapon damage that gets through armour. */
+export const armourFactor = (armour: number): number => 100 / (100 + armour * 1.5);
+
+/** Chance that one blow lands: both men fresh, face to face, on level grass. */
+export function hitChance(attacker: Unit, target: Unit): number {
+  const attack = attacker.melee_attack + (isCavalry(target) ? attacker.bonus_vs_cavalry : 0);
+  return clamp(0.35 + (attack - target.melee_defence) / 100, 0.08, 0.92) * RULES.melee_lethality;
+}
+
+export function blowDamage(attacker: Unit, target: Unit): number {
+  const against = isCavalry(target) ? attacker.bonus_vs_cavalry * 0.35 : 0;
+  return attacker.weapon_damage * armourFactor(target.armour) + attacker.ap_damage + against;
+}
+
+/** Seconds that one man needs on average to cut down one enemy, under the same conditions. */
+export function secondsToFell(attacker: Unit, target: Unit): number {
+  const blows = Math.ceil(target.hp / blowDamage(attacker, target));
+  return (blows * attacker.attack_interval) / hitChance(attacker, target);
+}
+
+// --- missiles.rs
+
+/** How many arrows or bullets have to strike a man of this unit, on average, before he falls. */
+export function strikesToFell(missile: Missile, target: Unit): number {
+  const deflected = Math.min(target.armour / 300, 0.35);
+  const wounds = RULES.missile_lethality * (missile.kind === 'Arrow' ? RULES.arrow_lethality : 1);
+  const damage = missile.damage * armourFactor(target.armour) + missile.ap_damage;
+  return Math.ceil(target.hp / damage) / ((1 - deflected) * wounds);
+}
+
+// --- morale.rs
+
+export const STEADY_THRESHOLD = 15;
+export const GENERAL_AURA = 70;
+
+export interface MoraleSituation {
+  base: number;
+  /** Shares from 0 to 1. The recent ones are men who fell in about the last 7 seconds. */
+  lost: number;
+  recentMelee: number;
+  recentShot: number;
+  armyLost: number;
+  fatigue: number;
+  struck: 'front' | 'flank' | 'rear';
+  general: 'near' | 'away' | 'dead';
+  alliesFleeing: number;
+  underFire: boolean;
+  winning: boolean;
+  rallyCry: boolean;
+}
+
+export interface MoraleModifier {
+  label: string;
+  value: number;
+}
+
+/** The same list that the unit panel shows in the game. */
+export function moraleModifiers(s: MoraleSituation): MoraleModifier[] {
+  const recent = Math.min((s.recentMelee * RULES.melee_morale + s.recentShot * RULES.missile_morale) * 180, 40);
+  const all: MoraleModifier[] = [
+    { label: 'Base', value: s.base },
+    { label: 'Casualties', value: s.lost > 0.01 ? -s.lost * 45 : 0 },
+    { label: 'Heavy recent losses', value: recent > 0.5 ? -recent : 0 },
+    { label: 'Attacked from the rear', value: s.struck === 'rear' ? -20 * RULES.flank_morale : 0 },
+    { label: 'Attacked in the flank', value: s.struck === 'flank' ? -10 * RULES.flank_morale : 0 },
+    { label: 'General nearby', value: s.general === 'near' ? 12 : 0 },
+    { label: 'General killed', value: s.general === 'dead' ? -15 : 0 },
+    { label: 'Allies fleeing', value: -Math.min(s.alliesFleeing * 6, 24) },
+    { label: 'Under missile fire', value: s.underFire ? -12 * RULES.missile_morale : 0 },
+    { label: 'Exhausted', value: s.fatigue > 0.9 ? -14 : 0 },
+    { label: 'Tired', value: s.fatigue > 0.7 && s.fatigue <= 0.9 ? -6 : 0 },
+    { label: 'Winning the fight', value: s.winning ? 8 : 0 },
+    { label: 'Army losing', value: s.armyLost > 0.3 ? -(s.armyLost - 0.3) * 30 : 0 },
+    { label: 'Rallied by the general', value: s.rallyCry ? 25 : 0 },
+  ];
+  return all.filter((m) => m.value !== 0);
+}
+
+export type MoraleState = 'Steady' | 'Wavering' | 'Routing';
+
+export const moraleState = (morale: number): MoraleState =>
+  morale < 0 ? 'Routing' : morale < STEADY_THRESHOLD ? 'Wavering' : 'Steady';

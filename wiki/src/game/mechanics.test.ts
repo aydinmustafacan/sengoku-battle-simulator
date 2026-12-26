@@ -1,0 +1,164 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import * as m from './mechanics';
+import { formation, RULES, UNIT_DEFAULTS, UNITS, unitById } from './units';
+
+/** Rust source without line breaks and repeated spaces, so that rustfmt can't break a test. */
+const rust = (file: string) =>
+  readFileSync(new URL(`../../../crates/sim_core/src/${file}.rs`, import.meta.url), 'utf8').replace(/\s+/g, ' ');
+
+function expectIn(file: string, snippets: string[]) {
+  const source = rust(file);
+  for (const s of snippets) expect(source, `${file}.rs no longer contains: ${s}`).toContain(s);
+}
+
+/** The body of a Rust function. */
+const body = (file: string, fn: string) => rust(file).split(`fn ${fn}(`)[1]!.split(' fn ')[0]!;
+
+describe('the wiki agrees with the Rust source', () => {
+  it('about terrain', () => {
+    const speed = body('terrain', 'speed_factor');
+    /** The value of a match arm that names this kind, or the `_` arm. */
+    const arm = (source: string, kind: string) =>
+      Number((source.match(new RegExp(`TerrainKind::${kind}\\b[^=]*=> ([\\d.]+)`)) ?? source.match(/ _ => ([\d.]+)/))![1]);
+    for (const t of m.TERRAIN) {
+      for (const [cavalry, value] of [[false, t.foot], [true, t.horse]] as const) {
+        const own = speed.match(new RegExp(`\\(TerrainKind::${t.id}, (?:${cavalry}|_)\\) => ([\\d.]+)`));
+        expect(Number(own?.[1]), `${t.id} ${cavalry}`).toBe(value);
+      }
+      expect(arm(body('terrain', 'fatigue_factor'), t.id), t.id).toBe(t.fatigue);
+      expect(arm(body('terrain', 'defence_factor'), t.id), t.id).toBe(t.defence);
+    }
+    expectIn('terrain', ['1.0 - (rise * 1.5).clamp(-0.1, 0.45)', 'if forest_run > 28.0']);
+    expect(m.TERRAIN).toHaveLength(rust('terrain').match(/pub enum TerrainKind \{([^}]*)\}/)![1]!.split(',').length - 1);
+  });
+
+  it('about weather and sight', () => {
+    const factor = (fn: string, kind: string, part = 0) => {
+      const source = rust('setup').split(`fn ${fn}(`)[part + 1]!.split('} }')[0]!;
+      return Number((source.match(new RegExp(`::${kind} => ([\\d.]+)`)) ?? source.match(/ _ => ([\d.]+)/))![1]);
+    };
+    for (const w of m.WEATHER) {
+      expect([
+        factor('sight_factor', w.name),
+        factor('misfire_chance', w.name),
+        factor('accuracy_factor', w.name),
+        factor('fatigue_factor', w.name),
+      ], w.name).toEqual([w.sight, w.misfire, w.accuracy, w.fatigue]);
+    }
+    for (const t of m.TIMES_OF_DAY) expect(factor('sight_factor', t.name, 1), t.name).toBe(t.sight);
+    expectIn('visibility', ['FOREST_SPOT_RANGE: f32 = 60.0', 'max.max(250.0 * sight_f.max(0.6))', 'if d < 20.0']);
+  });
+
+  it('about fatigue', () => {
+    expectIn('movement', [
+      '1.0 - 0.35 * ((f - 0.5).max(0.0) / 0.5)',
+      '1.0 - 0.3 * ((f - 0.4).max(0.0) / 0.6)',
+      'f < 0.92',
+      'def.walk_speed * 1.6',
+      'u.fatigue < 0.9;',
+      'if u.in_melee { 0.005 } else if running { if def.class.is_cavalry() { 0.006 } else { 0.008 } } else if moving { 0.0012 } else { -0.006 }',
+      'if rise > 0.02 { rate += rise * 0.012; }',
+      'fatigue_factor() * weather / def.stamina',
+    ]);
+  });
+
+  it('about combat', () => {
+    expectIn('combat', [
+      '100.0 / (100.0 + armour * 1.5)',
+      '(0.35 + (atk - def) / 100.0).clamp(0.08, 0.92) * self.defs.rules.melee_lethality',
+      'adef.weapon_damage * armour_factor(tdef.armour) + adef.ap_damage',
+      'dmg += adef.bonus_vs_cavalry * 0.35',
+      'atk -= (rise * 55.0).clamp(-15.0, 15.0)',
+      'atk *= 0.85',
+      'def *= 0.7',
+      'if cosang < -0.4 { def *= 0.0; } else if cosang < 0.25 { def *= 0.5; }',
+      'if t.stun > 0.0 { def *= 0.5; }',
+      'charge_window = 4.0',
+      'dmg *= 1.25',
+      'def.bonus_vs_cavalry * 0.9 + tdef.weapon_damage * 0.5',
+      'stun = 1.2',
+    ]);
+    expectIn('missiles', [
+      '(tdef.armour / 300.0).min(0.35)',
+      'p.damage * armour_factor(tdef.armour) + p.ap',
+      '((eye.z - teye.z) / 60.0).clamp(-0.1, 0.25)',
+    ]);
+    expectIn('rules', ['self.missile_lethality * self.arrow_lethality']);
+  });
+
+  it('about morale', () => {
+    expectIn('morale', [
+      'STEADY_THRESHOLD: f32 = 15.0',
+      'GENERAL_AURA: f32 = 70.0',
+      '-lost * 45.0',
+      'if rr > 0.1 { 2 } else if fl > 0.15 { 1 }',
+      '-20.0 * self.defs.rules.flank_morale',
+      '-10.0 * self.defs.rules.flank_morale',
+      '"Commanded by the general", 10.0',
+      '"General nearby", 12.0',
+      '"General killed", -15.0',
+      'p.distance(u.centroid) < 100.0',
+      '(rcount as f32 * 6.0).min(24.0)',
+      '(u.under_fire / u.alive as f32 * 40.0).min(12.0) * self.defs.rules.missile_morale',
+      'if u.fatigue > 0.9 { mods.push(("Exhausted", -14.0)); } else if u.fatigue > 0.7 { mods.push(("Tired", -6.0)); }',
+      '"Winning the fight", 8.0',
+      '-(army_lost - 0.3) * 30.0',
+      'u.shock.min(35.0)',
+      'u.recent_losses *= 0.93',
+      'if total < 0.0',
+      'u.rout_count >= 3 || (alive as f32) < initial as f32 * 0.2',
+      'v.radius > 60.0',
+      'u.rout_time > 8.0 * slow && total + 12.0 > STEADY_THRESHOLD',
+      'u.rally_progress >= 4.0 * slow',
+    ]);
+    expectIn('rules', ['(felt / initial * 180.0).min(40.0)']);
+    expectIn('battle', ['distance(c) < 90.0', 'v.rally_boost = 25.0', 'v.shock *= 0.3', 'rally_cooldown = 90.0', 'u.shock += 10.0']);
+  });
+
+  it('about what a unit file may leave out', () => {
+    for (const [fn, value] of [
+      ['d_stamina', UNIT_DEFAULTS.stamina],
+      ['d_spacing', UNIT_DEFAULTS.spacing_x],
+      ['d_radius', UNIT_DEFAULTS.radius],
+      ['d_reach', UNIT_DEFAULTS.reach],
+      ['d_interval', UNIT_DEFAULTS.attack_interval],
+      ['d_sight', UNIT_DEFAULTS.sight],
+    ] as const)
+      expect(Number(rust('defs').match(new RegExp(`fn ${fn}\\(\\) -> f32 \\{ ([\\d.]+)`))![1]), fn).toBe(value);
+  });
+});
+
+describe('formulas', () => {
+  it('read every unit and rule', () => {
+    expect(UNITS.length).toBeGreaterThanOrEqual(10);
+    expect(Object.values(RULES).every(Number.isFinite)).toBe(true);
+    for (const u of UNITS) expect(formation(u), u.id).toHaveLength(u.soldiers);
+  });
+
+  it('make a levy fall sooner than a samurai', () => {
+    const katana = unitById('katana_samurai');
+    const [levy, samurai] = [unitById('yari_ashigaru'), unitById('yari_samurai')];
+    // 32 / 1.3 + 6 = 30.6 damage a blow against 40 HP: two blows.
+    expect(m.blowDamage(katana, levy)).toBeCloseTo(30.62, 2);
+    expect(m.hitChance(katana, levy)).toBeCloseTo((0.35 + 0.18) * RULES.melee_lethality);
+    expect(m.secondsToFell(katana, levy)).toBeLessThan(m.secondsToFell(katana, samurai));
+  });
+
+  it('turn a situation into a morale state', () => {
+    const calm: m.MoraleSituation = {
+      base: 30, lost: 0, recentMelee: 0, recentShot: 0, armyLost: 0, fatigue: 0, struck: 'front',
+      general: 'away', alliesFleeing: 0, underFire: false, winning: false, rallyCry: false,
+    };
+    const total = (s: m.MoraleSituation) => m.moraleModifiers(s).reduce((sum, x) => sum + x.value, 0);
+    expect(m.moraleState(total(calm))).toBe('Steady');
+    expect(m.moraleState(total({ ...calm, struck: 'rear' }))).toBe('Wavering');
+    expect(m.moraleState(total({ ...calm, struck: 'rear', alliesFleeing: 2 }))).toBe('Routing');
+  });
+
+  it('rest whatever the ground and the weather', () => {
+    const s = { cavalry: false, stamina: 1, terrainFactor: 1.8, weatherFactor: 1.2, rise: 0.2 };
+    expect(m.fatigueRate({ ...s, activity: 'rest' })).toBe(-0.006);
+    expect(m.fatigueRate({ ...s, activity: 'march' })).toBeCloseTo((0.0012 + 0.0024) * 1.8 * 1.2);
+  });
+});
