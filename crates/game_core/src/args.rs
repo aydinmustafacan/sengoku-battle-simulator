@@ -23,6 +23,7 @@ const FLAGS: &[(&str, bool)] = &[
     ("--pitch", true),
     ("--quick", false),
     ("--record-script", true),
+    ("--render-bench", true),
     ("--scenario", true),
     ("--screenshot", true),
     ("--script-out", true),

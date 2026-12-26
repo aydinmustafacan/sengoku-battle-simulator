@@ -190,6 +190,10 @@ cargo run --release -p game -- --quick --3d --spectate --mute --focus 400,150 --
 # Worst case for the renderer: two large armies fighting from the first seconds:
 cargo run --release -p game -- --quick --melee --budget 30000 --3d --spectate --mute --follow --dist 60 \
   --offscreen 3200x1800 --after 14 --fps --screenshot melee.png
+# What each part of the 3D view costs (`profile`), and how denser soldier models would do (`lods`); a minute each.
+# Run one at a time with nothing else going on:
+cargo run --release -p game -- --quick --melee --budget 30000 --3d --spectate --mute --seed 7 --focus 640,500 \
+  --dist 110 --pitch 0.4 --offscreen 1920x1080 --render-bench lods
 ```
 
 ### Scripted input (automated play-testing)

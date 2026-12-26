@@ -126,6 +126,57 @@ impl MeshB {
         self.add_box((a + b) * 0.5, Vec3::new(half, half, d.length() * 0.5), Quat::from_rotation_arc(Vec3::Z, d.normalize()), color);
     }
 
+    /// Cuts the quads into grids until there are about `triangles` triangles.
+    /// The shape stays the same; lone triangles stay whole.
+    fn cut(self, triangles: u32) -> MeshB {
+        // `quad` writes this index pattern; anything else is a lone triangle.
+        let is_quad = |i: usize| self.idx.get(i..i + 6).is_some_and(|w| [1, 2, 0, 2, 3].iter().zip(&w[1..]).all(|(o, v)| *v == w[0] + o));
+        let mut out = MeshB::default();
+        let (mut quads, mut i) = (Vec::new(), 0);
+        while i < self.idx.len() {
+            if is_quad(i) {
+                quads.push(self.idx[i] as usize);
+                i += 6;
+            } else {
+                for k in i..i + 3 {
+                    let v = self.idx[k] as usize;
+                    out.idx.push(out.pos.len() as u32);
+                    out.pos.push(self.pos[v]);
+                    out.nor.push(self.nor[v]);
+                    out.col.push(self.col[v]);
+                    out.parts.extend(self.parts.get(v));
+                }
+                i += 3;
+            }
+        }
+        let cells = triangles.saturating_sub(out.idx.len() as u32 / 3) as f32 / (2 * quads.len()) as f32;
+        for (k, &q) in quads.iter().enumerate() {
+            // Spread the remainder evenly over the quads.
+            let share = (((k + 1) as f32 * cells) as u32 - (k as f32 * cells) as u32).max(1);
+            let nu = (share as f32).sqrt() as u32;
+            let nv = (share as f32 / nu as f32).round() as u32;
+            let [a, b, c, d] = [0, 1, 2, 3].map(|o| Vec3::from(self.pos[q + o]));
+            let base = out.pos.len() as u32;
+            for v in 0..=nv {
+                for u in 0..=nu {
+                    let (s, t) = (u as f32 / nu as f32, v as f32 / nv as f32);
+                    out.pos.push(a.lerp(d, s).lerp(b.lerp(c, s), t).to_array());
+                    out.nor.push(self.nor[q]);
+                    out.col.push(self.col[q]);
+                    out.parts.extend(self.parts.get(q));
+                }
+            }
+            for v in 0..nv {
+                for u in 0..nu {
+                    let a = base + v * (nu + 1) + u;
+                    let (b, c, d) = (a + nu + 1, a + nu + 2, a + 1);
+                    out.idx.extend_from_slice(&[a, b, c, a, c, d]);
+                }
+            }
+        }
+        out
+    }
+
     pub fn build(self) -> Mesh {
         let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.pos)
@@ -358,6 +409,27 @@ fn soldier_lod(kind: Kind, team: [f32; 3], variant: usize) -> MeshB {
     m
 }
 
+/// Stand-in for a detailed model: today's soldier with its faces cut into about
+/// `triangles` pieces. It looks the same but costs what a real one would.
+pub fn dense_soldier_mesh(kind: Kind, team: [f32; 3], variant: usize, triangles: u32) -> Mesh {
+    let near = soldier(kind, team, variant);
+    // Few triangles are better spent on the simpler shape.
+    let m = if near.idx.len() as u32 / 3 > triangles { soldier_lod(kind, team, variant) } else { near };
+    m.cut(triangles).build()
+}
+
+/// Stand-in for a picture of a soldier: an upright card, seen from both sides.
+pub fn soldier_card_mesh(kind: Kind, team: [f32; 3], variant: usize) -> Mesh {
+    let mut m = MeshB::default();
+    let (w, h) = if kind.mounted() { (0.35, 1.5) } else { (0.28, 1.1) };
+    let col = lin(darker(team, ARMOUR_SHADE[variant % VARIANTS]));
+    let p = |x: f32, y: f32| Vec3::new(x * w, h + y * h, 0.0);
+    m.quad(p(1., -1.), p(1., 1.), p(-1., 1.), p(-1., -1.), Vec3::Z, col);
+    m.quad(p(-1., -1.), p(-1., 1.), p(1., 1.), p(1., -1.), -Vec3::Z, col);
+    m.part(Part::Body, 0.0);
+    m.build()
+}
+
 /// Nobori: a tall unit banner.
 pub fn banner_mesh(team: [f32; 3], accent: [f32; 3]) -> Mesh {
     let mut m = MeshB::default();
@@ -439,6 +511,15 @@ mod tests {
             assert_outward(&format!("{kind:?} far"), &soldier_lod(kind, [0.7, 0.1, 0.1], 0));
             for m in [soldier(kind, [0.7, 0.1, 0.1], 0), soldier_lod(kind, [0.7, 0.1, 0.1], 0)] {
                 assert_eq!(m.parts.len(), m.pos.len(), "{kind:?}: vertices without a body part");
+            }
+        }
+        for kind in [Kind::Spear, Kind::General] {
+            for triangles in [800, 4000] {
+                let m = soldier(kind, [0.7, 0.1, 0.1], 0).cut(triangles);
+                assert_outward(&format!("{kind:?} cut"), &m);
+                assert_eq!(m.parts.len(), m.pos.len());
+                let got = m.idx.len() as f32 / 3.0;
+                assert!((got / triangles as f32 - 1.0).abs() < 0.15, "{kind:?}: {got} triangles, not {triangles}");
             }
         }
         for kind in [Tree::Cedar, Tree::Pine, Tree::Broadleaf, Tree::Bush] {

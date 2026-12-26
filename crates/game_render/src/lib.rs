@@ -7,6 +7,7 @@ pub mod sky_light;
 pub mod smoke;
 pub mod soldier_anim;
 pub mod terrain_tex;
+pub mod tuning;
 
 pub use render2d::Render2dPlugin;
 pub use render3d::Render3dPlugin;

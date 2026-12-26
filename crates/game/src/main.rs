@@ -5,6 +5,7 @@
 //! `game_devtools`.
 mod audio;
 mod cli;
+mod render_bench;
 
 use bevy::camera::{CameraOutputMode, MsaaWriteback};
 use bevy::prelude::*;
@@ -12,6 +13,7 @@ use bevy::render::render_resource::BlendState;
 use bevy::render::settings::{WgpuFeatures, WgpuSettings};
 use bevy::render::RenderPlugin;
 use bevy::window::PresentMode;
+use bevy::winit::WinitSettings;
 use bevy_egui::{EguiGlobalSettings, EguiPlugin, PrimaryEguiContext};
 use game_core::args::CliArgs;
 use game_core::state::{AppState, Content, ViewMode};
@@ -23,8 +25,8 @@ fn main() {
         eprintln!("this build has no dev tools; rebuild with `--features devtools` to use --input-script / --record-script");
         std::process::exit(2);
     }
-    // `--fps` measures frame cost, so don't wait for the display.
-    let present_mode = if args.has("--fps") { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync };
+    // These measure frame cost, so don't wait for the display.
+    let present_mode = if args.has("--fps") || args.has("--render-bench") { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync };
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -68,8 +70,13 @@ fn main() {
         audio::AudioFxPlugin,
         game_ui::TutorialPlugin,
         cli::CliPlugin,
+        render_bench::RenderBenchPlugin,
     ))
     .add_systems(PreStartup, spawn_ui_camera);
+    if present_mode == PresentMode::AutoNoVsync {
+        // By default Bevy holds a window without focus to 60 updates a second.
+        app.insert_resource(WinitSettings::continuous());
+    }
     // Order matters: the script plugin appends its `launch:` flags to
     // `CliArgs`, and the recorder reads them.
     #[cfg(feature = "devtools")]
