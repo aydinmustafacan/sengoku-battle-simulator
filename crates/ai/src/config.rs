@@ -47,7 +47,7 @@ impl AiConfig {
 /// `AI_ABLATE` environment variable lists behaviours to turn off, e.g.
 /// `AI_ABLATE=missile_defence,reserve` (see `headless duel`). Names:
 /// rest, no_chase, missile_defence, refuse_flank, reserve, forest, receive, roles,
-/// influence, composition, manoeuvres.
+/// influence, composition, manoeuvres, restless.
 pub(crate) fn ablated(name: &str) -> bool {
     use std::sync::OnceLock;
     static OFF: OnceLock<Vec<String>> = OnceLock::new();

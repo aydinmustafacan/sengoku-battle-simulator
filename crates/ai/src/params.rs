@@ -100,6 +100,9 @@ params! {
     leave_power = 2.0, 0.0, 3.0;
     leave_clock = 0.0, 0.0, 1.0;
     leave_suffering = 1.4, 0.0, 2.0;
+    /// How often a defender on Normal can't sit still until they come (Easy
+    /// never can, Hard always).
+    restless = 0.5, 0.0, 1.0;
 
     // --- the time limit (objective.rs)
     /// With less time than this left, an attacker stops waiting for anything.

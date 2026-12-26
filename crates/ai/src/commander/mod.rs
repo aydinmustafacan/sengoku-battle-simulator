@@ -67,6 +67,8 @@ pub struct AiCommander {
     pub outcomes: Vec<(Goal, &'static str)>,
     /// Waited for an enemy who didn't come.
     lost_patience: bool,
+    /// As a defender, goes out to an enemy who takes long to come.
+    restless: bool,
     /// How wrong this general is about each plan (Easy).
     misjudges: [f32; Plan::KINDS],
     /// Where high ground was last looked for, and what was found.
@@ -99,6 +101,11 @@ impl AiCommander {
         let mut rng = ChaCha8Rng::seed_from_u64(seed ^ 0xA1A1);
         let wrong = if cfg.difficulty == Difficulty::Easy { cfg.params.easy_noise } else { 0.0 };
         let misjudges = std::array::from_fn(|_| if wrong > 0.0 { rng.random_range(-wrong..wrong) } else { 0.0 });
+        let restless = match cfg.difficulty {
+            Difficulty::Easy => true,
+            Difficulty::Normal => rng.random::<f32>() < cfg.params.restless,
+            Difficulty::Hard => false,
+        };
         AiCommander {
             side,
             p: cfg.params.clone(),
@@ -123,6 +130,7 @@ impl AiCommander {
             outcomes: Vec::new(),
             lost_patience: false,
             misjudges,
+            restless,
             hill: None,
             last_enemy_dist: None,
             enemy_closing: false,
