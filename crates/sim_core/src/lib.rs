@@ -30,6 +30,7 @@ pub mod replay;
 // The public surface, listed explicitly so that additions are deliberate.
 pub use army::{formation_depth, MoraleState, Order, Soldier, SoldierId, SoldierState, Unit, UnitId};
 pub use battle::{Battle, BattleEvent, BattleResult, Phase, Sighting, UnitResult};
+pub use combat::armour_factor;
 pub use defs::{DefLibrary, MissileDef, MissileKind, UnitClass, UnitDef, BUILTIN_UNITS};
 pub use mapgen::MapDef;
 pub use math::{Vec2, Vec3};

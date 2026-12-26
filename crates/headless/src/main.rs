@@ -12,7 +12,9 @@ mod arena;
 mod cma;
 mod duel;
 mod exam;
+mod fights;
 mod lab;
+mod regret;
 mod tune;
 
 use ai::{compose_army, AiCommander, AiConfig, AiParams, ArmyStyle, Difficulty};
@@ -406,6 +408,18 @@ fn main() {
             let held_out = args.0.iter().any(|a| a == "--held-out");
             exam::run(&defs, &ais, args.num("--variations", 20), args.get("--only"), held_out, args.get("--csv"));
         }
+        "regret" => {
+            let spec = |k| duel::Spec::parse(args.get(k).unwrap_or("v3:hard"));
+            let side = (args.get("--role") == Some("defender")) as u8;
+            let o = regret::Options {
+                battles: args.num("--battles", 14),
+                csv: args.get("--csv"),
+                for_s: args.num("--for", 60.0),
+                horizon_s: args.num("--horizon", 150.0),
+            };
+            regret::run(&maps, &defs, (&spec("--a"), &spec("--b")), side, o, setup_for);
+        }
+        "fights" => fights::run(&defs, args.num("--n", 2000), args.num("--seed", 1), args.get("--csv")),
         "scenarios" => {
             // Who wins the historical battles, over many seeds.
             let n: u64 = args.num("--battles", 20);

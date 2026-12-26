@@ -7,14 +7,20 @@
 //! - [`line`]: the main battle line and its formation
 //! - [`objective`]: what the battle's time limit asks of the attacker and the defender
 //! - [`search`]: where to look when the enemy isn't where we expected
+//! - [`assault`]: when Hard charges
+//! - [`firepower`]: Hard's archers
+//! - [`regroup`]: Hard's units that have fled go back together
 //! - [`missile`], [`reserve`], [`cavalry`] (incl. horse archers), [`general_unit`]
+mod assault;
 mod cavalry;
+mod firepower;
 mod general;
 mod general_unit;
 mod line;
 mod manoeuvre;
 mod missile;
 mod objective;
+mod regroup;
 mod reserve;
 mod search;
 #[cfg(test)]
@@ -35,7 +41,7 @@ use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use sim_core::math::safe_norm;
 use sim_core::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone)]
 pub struct AiCommander {
@@ -89,6 +95,12 @@ pub struct AiCommander {
     /// Looking for an enemy that wasn't where we expected: how many places
     /// have been tried (see `search.rs`).
     searching: Option<usize>,
+    /// Units that have fled, until they go back in (see `regroup.rs`).
+    regroup: BTreeSet<UnitId>,
+    /// Until when a defender is out for a counterattack.
+    sortie_until: u64,
+    /// The latest forecast for a charge (see `assault.rs`).
+    pub odds: Option<f32>,
     /// The last tick with an enemy in sight.
     last_contact: u64,
     rng: ChaCha8Rng,
@@ -141,6 +153,9 @@ impl AiCommander {
             dressed_by: 0,
             shot_at_since: None,
             searching: None,
+            sortie_until: 0,
+            regroup: BTreeSet::new(),
+            odds: None,
             last_contact: 0,
             rng,
             thoughts: Vec::new(),
@@ -245,7 +260,7 @@ impl AiCommander {
         b.units
             .iter()
             .filter(|u| u.side == self.side && u.is_active() && self.roles.get(&u.id) == Some(&role))
-            .filter(|u| !self.claimed(u.id))
+            .filter(|u| !self.claimed(u.id) && !self.regrouping(u.id))
             .collect()
     }
 
@@ -271,12 +286,18 @@ impl AiCommander {
             self.general_layer(b, &view);
             self.consider_manoeuvre(b, &view);
         }
+        self.regroup_layer(b, &view, &mut out);
         self.manoeuvre_layer(b, &view, &mut out);
         self.line_layer(b, &view, &mut out);
-        self.missile_layer(b, &view, &mut out);
+        if self.skilled("fire") {
+            self.fire_layer(b, &view, &mut out);
+        } else {
+            self.missile_layer(b, &view, &mut out);
+        }
         self.reserve_layer(b, &view, &mut out);
         self.cavalry_layer(b, &view, &mut out);
         self.horse_archer_layer(b, &view, &mut out);
+        self.dodge(b, &view, &mut out);
         self.general_unit_layer(b, &view, &mut out);
 
         // Drop orders identical (or nearly) to what each unit is already doing.
@@ -349,6 +370,9 @@ impl AiCommander {
         }
         if self.own(b, Role::Line).is_empty() {
             for role in [Role::Reserve, Role::Missile] {
+                if role == Role::Missile && self.skilled("fire") {
+                    break; // they are worth more as what they are
+                }
                 for u in self.own(b, role) {
                     self.roles.insert(u.id, Role::Line);
                 }

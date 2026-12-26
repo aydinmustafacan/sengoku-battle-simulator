@@ -15,8 +15,8 @@ pub enum Task {
     Attack { target: usize, after_s: f32, run: bool },
     /// Go for a unit at a run from the start.
     Charge { target: usize, after_s: f32 },
-    /// Shoot, but run from anybody who comes within so many metres.
-    GiveGround { at: f32 },
+    /// Stand and don't shoot either.
+    Quiet,
     /// Attack, and leave the fight for good after so many seconds.
     HitAndRun { target: usize, leave_s: f32 },
 }
@@ -159,12 +159,9 @@ pub fn fight_with(
                 }
                 let (target, after, run) = match m.task {
                     Task::Hold => continue,
-                    Task::GiveGround { at } => {
-                        let foes = b.units.iter().filter(|e| e.side != m.side && e.is_active());
-                        let near = foes.map(|e| e.centroid.distance(u.centroid) - e.radius).fold(f32::MAX, f32::min);
-                        if near < at && !matches!(u.order, Order::Move { .. }) {
-                            let dest = u.centroid - m.facing * 60.0;
-                            let _ = b.issue(m.side, Command::Move { unit: u.id, dest, facing: Some(m.facing), files: None, run: true });
+                    Task::Quiet => {
+                        if u.fire_at_will {
+                            let _ = b.issue(m.side, Command::FireAtWill { unit: u.id, on: false });
                         }
                         continue;
                     }

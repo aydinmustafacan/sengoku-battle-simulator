@@ -135,6 +135,13 @@ impl Commander {
     pub fn thoughts(&self) -> Vec<String> {
         each!(self, a => a.thoughts.clone())
     }
+    /// Its latest forecast for a charge.
+    pub fn odds(&self) -> Option<f32> {
+        match self {
+            Commander::New(a) => a.odds,
+            _ => None,
+        }
+    }
     /// The manoeuvres it tried, and how they ended.
     pub fn manoeuvres(&self) -> Vec<(String, String)> {
         match self {
@@ -172,6 +179,32 @@ pub fn play(setup: BattleSetup, defs: DefLibrary, south: &Spec, north: &Spec) ->
     play_traced(setup, defs, south, north, 0)
 }
 
+/// One line about each side: who still fights, who shoots, and how close they are.
+fn brief(b: &Battle) -> String {
+    let side = |s: u8| {
+        let mine = || b.units.iter().filter(move |u| u.side == s && !u.is_general);
+        let active = || mine().filter(|u| u.is_active());
+        let class = |u: &Unit| b.defs.defs[u.def].class;
+        let bows = |u: &&Unit| class(u) == UnitClass::MissileInfantry && b.unit_ammo(u.id as usize) > 0;
+        let power: f32 = active().map(|u| u.alive as f32 * b.defs.defs[u.def].power()).sum();
+        let all: f32 = mine().map(|u| u.initial as f32 * b.defs.defs[u.def].power()).sum();
+        let front = active().map(|u| if s == 0 { u.centroid.y } else { -u.centroid.y }).fold(f32::MIN, f32::max).abs();
+        format!(
+            "{} {:>3.0}% fit | archers {:>2} ({:>2} shoot, {:>2} walk) | foot {:>2} ({} fight) | horse {} | flee {:>2} | front y={front:.0}",
+            ["S", "N"][s as usize],
+            power / all * 100.0,
+            active().filter(bows).count(),
+            active().filter(bows).filter(|u| u.fired_recently > 0.0).count(),
+            active().filter(bows).filter(|u| u.marching).count(),
+            active().filter(|u| !bows(u) && !class(u).is_cavalry()).count(),
+            active().filter(|u| !bows(u) && u.in_melee).count(),
+            active().filter(|u| class(u).is_cavalry()).count(),
+            mine().filter(|u| u.alive > 0 && u.is_routing()).count(),
+        )
+    };
+    format!("{}\n  {}", side(0), side(1))
+}
+
 /// `trace_every` > 0 prints every unit each that many seconds.
 pub fn play_traced(setup: BattleSetup, defs: DefLibrary, south: &Spec, north: &Spec, trace_every: u64) -> DuelResult {
     let seed = setup.seed;
@@ -192,11 +225,18 @@ pub fn play_traced(setup: BattleSetup, defs: DefLibrary, south: &Spec, north: &S
         }
         b.step();
         if trace_every > 0 && b.tick.is_multiple_of(20 * trace_every) {
-            println!("===== t={:.0}s  plans: S {} / N {}", b.time_s(), ais[0].plan_label(), ais[1].plan_label());
+            println!(
+                "===== t={:.0}s  plans: S {} / N {}  odds {:?}",
+                b.time_s(),
+                ais[0].plan_label(),
+                ais[1].plan_label(),
+                [0, 1].map(|s: usize| ais[s].odds())
+            );
             for (s, ai) in ais.iter().enumerate() {
                 println!("  thoughts {}: {:?}", ["S", "N"][s], ai.thoughts().iter().rev().take(3).collect::<Vec<_>>());
             }
-            for u in b.units.iter().filter(|u| u.alive > 0) {
+            println!("  {}", brief(&b));
+            for u in b.units.iter().filter(|u| u.alive > 0 && !std::env::args().any(|a| a == "--brief")) {
                 println!(
                     "  s{} {:<22} {:>3}/{:<3} {:<9} mor {:>5.1} fat {:.2} melee {:<5} vis-by-enemy {:<5} ({:>4.0},{:>4.0}) {:?}",
                     u.side,

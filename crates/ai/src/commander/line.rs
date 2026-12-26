@@ -122,9 +122,13 @@ impl AiCommander {
         let contact_time = self.first_contact.map(|t| b.tick.saturating_sub(t)).unwrap_or(0);
         let enemy_dist = nearest_enemy.unwrap_or(f32::MAX);
         let attacking = self.attacks(b);
+        self.sortie(b, view, anchor);
+        let sortie = b.tick < self.sortie_until;
+        let defended = if sortie { p.sortie_reach } else { p.defended };
         let should_engage = any_melee
             || attacking && !self.engaged && self.assault_now(b, view, line_centre)
             || enemy_dist < p.engage_near
+            || sortie
             || (self.cfg.difficulty == Difficulty::Easy && !holding && view.active().any(|e| e.visible))
             || (!attacking
                 && matches!(self.plan, Plan::AdvanceInLine | Plan::RefuseFlank { .. })
@@ -136,7 +140,7 @@ impl AiCommander {
         }
 
         // The attack is beaten off: a defender goes back to its position.
-        if self.engaged && holding && !any_melee && enemy_dist > p.defended {
+        if self.engaged && holding && !any_melee && enemy_dist > defended {
             self.engaged = false;
             self.note(format!("[{:.0}s] Nobody near: back to our position", b.time_s()));
         }
@@ -164,6 +168,9 @@ impl AiCommander {
             // How many of our units go for each enemy.
             let mut taken: BTreeMap<UnitId, u32> = BTreeMap::new();
             let right = right_of(facing);
+            // Through their arrows at a run.
+            let shot_at = self.skilled("assault") && view.active().any(|e| e.visible && e.class.is_missile());
+            let run_from = if shot_at { p.dash } else { p.run_from };
             let disciplined = self.cfg.difficulty != Difficulty::Easy && !ablated("no_chase");
             for u in &line {
                 if u.in_melee {
@@ -196,7 +203,7 @@ impl AiCommander {
                 let best = view
                     .active()
                     .filter(|e| e.visible)
-                    .filter(|e| !holding || e.pos.distance(anchor) < p.defended)
+                    .filter(|e| !holding || e.pos.distance(anchor) < defended)
                     // Foot soldiers can't catch horsemen: don't chase cavalry
                     // (or the general) that isn't already fighting.
                     .filter(|e| {
@@ -232,7 +239,7 @@ impl AiCommander {
                     Some((_, e)) if e.pos.distance(u.centroid) < p.reach => {
                         *taken.entry(e.id).or_default() += 1;
                         // Charge only the last stretch, and only with breath left.
-                        let run = e.pos.distance(u.centroid) < p.run_from && (!disciplined || u.fatigue < p.run_fatigue);
+                        let run = e.pos.distance(u.centroid) < run_from && (!disciplined || u.fatigue < p.run_fatigue);
                         out.push((u.id, Command::Attack { unit: u.id, target: e.id, run }));
                     }
                     // A defender's unit with nobody to fight stands by.

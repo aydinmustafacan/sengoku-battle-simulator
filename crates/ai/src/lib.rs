@@ -20,6 +20,7 @@ pub mod composition;
 pub mod config;
 pub mod htn;
 pub mod influence;
+pub mod odds;
 pub mod params;
 pub mod personality;
 pub mod plan;
