@@ -3,7 +3,8 @@
 ## How the AI is measured
 
 ```sh
-cargo run --release -p headless -- duel --a hard --b base:hard --seeds 100          # mirror
+cargo run --release -p headless -- duel --a hard --b v2:hard --seeds 100            # mirror
+cargo run --release -p headless -- duel --a hard --b v2:hard --seeds 100 --held-out # maps and seeds never tuned on
 cargo run --release -p headless -- duel --a hard --b base:hard --seeds 60 --asym    # different armies
 cargo run --release -p headless -- duel-trace --a hard --b easy --seed 3 --swap     # inspect one battle
 AI_ABLATE=reserve,receive cargo run --release -p headless -- duel ...               # switch behaviours off
@@ -17,12 +18,87 @@ AI_ABLATE=reserve,receive cargo run --release -p headless -- duel ...           
   "What the battles showed" are from then and can't be compared with new ones.
 - **Score:** a win counts 1 and a draw 0.5. The ± figure is a 95% confidence
   interval.
-- **Benchmark opponent:** `base:*` is `crates/ai_baseline`, a frozen copy of the
-  AI from commit 583b82a.
+- **Benchmark opponents:** `base:*` is `crates/ai_baseline`, a frozen copy of the
+  AI from commit 583b82a, and `v2:*` is `crates/ai_baseline_v2`, from e311492.
+  Hard beats `base:hard` too easily to show progress; use `v2:hard`.
 - **How to read the numbers:** with 200 battles the interval is about ±7
   points. Differences smaller than that between two separate runs are noise.
   Comparisons on the **same seeds** (with and without a behaviour, via
   `AI_ABLATE`) are paired and more sensitive.
+
+## Utility AI, manoeuvres, personalities, tuning (2026-12-25)
+
+Why it is built this way: [ADR 3](adr/0003-utility-plans-and-htn-manoeuvres.md).
+
+### Where it ended up
+
+On the two maps and the seeds that nothing was tuned on, 150 battles each:
+
+| Match-up | Score | As attacker | As defender | Target |
+|---|---|---|---|---|
+| Hard vs v2 Hard | 56.0% ± 8.0 | 65.3% | 46.7% | a clear win |
+| Hard vs Normal | 50.0% ± 8.0 | 64.0% | 36.0% | 60%: **missed** |
+| Normal vs Easy | 67.0% ± 7.5 | 97.3% | 36.7% | 60%: met |
+
+On all maps, with fresh seeds, 200 battles each:
+
+| Match-up | Score | As attacker | As defender |
+|---|---|---|---|
+| Hard vs Normal | 60.3% ± 6.8 | 80.5% | 40.0% |
+| Normal vs Easy | 65.0% ± 6.6 | 98.0% | 32.0% |
+
+- **Hard vs Normal is about 60% overall, but not on the two held-out maps.** Normal's
+  defenders did march out there as often as intended (42 of 75), so it is the maps,
+  chance, or both.
+- **Historical battles** (Normal, 10 each, so only a rough idea): the attacker won 0
+  at Nagashino, 7 at Okehazama and 5 at Sekigahara. Before, attackers won none of 60.
+
+- **Hard is only a little stronger than v2 Hard:** 53.9% ± 3.9 over all 620
+  battles of the final Hard, on both kinds of maps.
+- **Personalities are equally strong**, as intended (Hard against the Balanced
+  Hard, 100 battles each, ± 9.8): Aggressive 54%, Cunning 53%, Opportunistic 47%,
+  Defensive 46%, Cautious 46%.
+
+### What each part is worth
+
+Points gained by it on the same battles (Hard vs v2 Hard, unless noted):
+
+| Part | Effect | Kept? |
+|---|---|---|
+| Influence maps | +3.0 ± 8.6 | yes: costs little, and manoeuvres need it |
+| Tactics for the kinds of armies | +4.0 ± 4.8 | yes |
+| Manoeuvres | +2.7 ± 6.4 | yes, for variety |
+| Numbers tuned with CMA-ES | +0.2 ± 6.2 on held-out battles | no |
+| Looking ahead | **−15.3 ± 6.4** | no |
+| No hammer and anvil for defenders | 0.0 ± 4.0 (vs Normal) | no |
+| One reserve unit for defenders, not two | +1.7 ± 4.0 (vs Normal), −1.7 ± 4.0 | no |
+| Impatient defenders on Easy and Normal | Hard vs Normal **+17.0 ± 8.4**, if every Normal is impatient | yes, in half of Normal's battles |
+
+- **Hammer and anvil is nearly the only manoeuvre that happens.** Breakthrough and
+  refuse-and-counterattack are rare. The feigned retreat has never lured the AI,
+  which doesn't chase; people may be easier to fool.
+- **Tuning found nothing.** 40 generations (about 13,000 battles, 6 hours) improved
+  the score by about 4 points on the battles it was tuned on, and by nothing on
+  others. Large changes to several numbers at once cost Normal only 5 ± 9 points.
+- **Looking ahead made Hard worse.** It played its choices through for two minutes
+  in a unit-level model (0.05 to 0.3 ms each). The forecast agreed fairly well with
+  what happened (correlation 0.38 before contact, 0.70 in a fight), yet it talked
+  defenders into leaving good positions: their score fell from 53% to 24%.
+  Attackers gained nothing.
+- **Leaving a good position is the one mistake that matters.** So that is what the
+  weaker levels do. A defender on Easy always goes out to an enemy who takes long to
+  come, on Normal in about half of its battles, on Hard never. When they do, they
+  lose nearly always. They attack as well as before.
+- **A trap in measuring:** Hard scored 36% as a defender against Normal, which
+  looked like a flaw of Hard's. Normal does just as badly against Hard. Compare
+  roles with the other AI's score in the same role.
+
+### If the levels should differ more
+
+Better decisions change little between armies of these sizes. What would certainly
+work is a bigger army for the harder levels, or making every defender on Normal
+impatient (which would bring Normal close to Easy again). Both are questions of
+game design.
 
 ## Attacker and defender (2026-12-25)
 
@@ -113,6 +189,8 @@ the ones first suspected:
   timing) add little on top.
 
 ## Ideas for next time
+
+(From 2026-11-30. All three have been tried since: see the top section.)
 
 - **Tune the numbers instead of adding rules.** Rest threshold, engage
   distance, the contact timer before engaging, reserve size and cavalry cycle

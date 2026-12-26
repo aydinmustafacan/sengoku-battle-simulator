@@ -1,6 +1,6 @@
 # Plan: training the battle AI with reinforcement learning
 
-Status: plan only, nothing implemented yet (written 2026-11-30).
+Status: phase 0 is done (2026-12-25), the rest is only a plan (written 2026-11-30).
 
 ## 1. Goal
 
@@ -168,7 +168,12 @@ win rate is the measure that matters, not the reward curve.
 Each phase ends with a measurable check. Don't start the next phase until it
 passes.
 
-**Phase 0: cheap wins without neural networks.**
+**Phase 0: cheap wins without neural networks.** *Done 2026-12-25; the check
+failed.* `AiParams` and `headless tune` (CMA-ES) exist. A night of tuning gained
++0.2 ± 6.2 points on battles it hadn't seen, so the numbers stayed as they were
+([AI_RESULTS.md](AI_RESULTS.md)). What it teaches for the next phases: the scripted
+AI's numbers hardly matter, so a policy has to win by different *behaviour*; and
+check it on `duel --held-out`, because scores on training battles flatter.
 The scripted AI has many hand-set numbers: rest threshold, engage distance,
 missile-contact time, reserve size, cavalry charge cycle. Expose them as
 `AiParams`, then tune them with a black-box optimiser such as CMA-ES or

@@ -31,11 +31,14 @@ making better decisions; a language model, which is slow, not reproducible and
 poor at timing; reinforcement learning for now (see [RL_PLAN.md](../RL_PLAN.md)),
 because a change of rules makes a trained policy worthless.
 
+Tried and dropped: letting Hard play its choices through in a small model of the
+battle. It made Hard 15 points weaker ([AI_RESULTS.md](../AI_RESULTS.md)).
+
 ## Consequences
 
 - A new plan needs a score, and a new manoeuvre needs methods and steps. Neither
   needs changes to the others.
 - The AI still reads the battle only through `SideView`, influence maps included.
-- Numbers tuned for today's rules and units should be tuned again when those
-  change. That takes a night.
+- The first night of tuning gained nothing, so the hand-set numbers stayed. It may
+  be worth another night when rules or units change.
 - The frozen `ai_baseline_v2` crate is the AI from before this change.

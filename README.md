@@ -75,14 +75,17 @@ Requires Rust 1.85+ (uses Bevy 0.16).
 ## AI
 
 The AI works in three layers, all issuing the same `Command`s a player uses:
-1. **General**: chooses a plan and changes it as the battle develops:
+1. **General**: scores every possible plan and follows the best one, changing it
+   as the battle develops:
    *Advance in line*, *Hold the high ground*, *Missile defence* (stand and
    shoot when it clearly out-shoots the enemy; arrows fire over the line from
    behind it) and *Refuse a flank* (echelon back the wing facing superior
    enemy cavalry). A defender instead *holds its position*, on high ground if
    there is any nearby, and doesn't let itself be lured away. An attacker
    gathers out of range, rests, and goes in as one line; in the last 8 minutes
-   it stops waiting.
+   it stops waiting. Several units can also act together in stages: *hammer and
+   anvil* (Normal and Hard), and on Hard *feigned retreat*, *refuse and
+   counterattack* and *breakthrough*.
 2. **Groups**: keeps the line together, places missile units and pulls them
    back, sends cavalry around the flanks and cycles their charges, keeps horse
    archers skirmishing, and holds a reserve. On Hard the reserve swings round
@@ -93,7 +96,16 @@ The AI works in three layers, all issuing the same `Command`s a player uses:
    rallies with the general.
 
 The AI respects fog of war. Difficulty changes reaction time and decision
-quality (matchups, focus fire, fatigue discipline, plans), not unit stats.
+quality (matchups, focus fire, fatigue discipline, plans), not unit stats. As
+defenders, Easy always and Normal about half the time lose patience and march out
+to you. Hard and Normal are otherwise close in strength.
+
+Every general has a **personality**: Aggressive, Defensive, Cunning, Cautious or
+Opportunistic. Choose it in the menu or with `--general NAME`; by default it is
+random. The historical battles have their own. It changes habits, not strength.
+The AI debug window (backquote) shows the plan scores, the manoeuvre and the
+influence map.
+
 How each difficulty compares, and how to measure changes, is in
 `docs/AI_RESULTS.md`. A plan for training the AI with reinforcement learning
 is in `docs/RL_PLAN.md`. Design decisions are recorded in `docs/adr`.
@@ -104,6 +116,7 @@ is in `docs/RL_PLAN.md`. Design decisions are recorded in `docs/adr`.
 crates/sim_core   pure-Rust deterministic simulation (no engine dependency)
 crates/ai         enemy commander + army composition
 crates/ai_baseline frozen copy of the AI, kept as a fixed benchmark opponent
+crates/ai_baseline_v2 the same from before plans were scored; the current benchmark
 crates/headless   AI-vs-AI batches, benchmark, replay verification, traces
 crates/game_core     Bevy resources for the battle, input, camera state, CLI args (no AI dependency)
 crates/game_session  starts battles and replays, steps the sim, lets the AI or a recording give orders
@@ -120,7 +133,8 @@ assets/scenarios  tutorial and historical-inspired battles
 
 ```sh
 cargo run --release -p headless -- ai-vs-ai --battles 20 [--map river_crossing] [--a hard --b easy] [--mirror]
-cargo run --release -p headless -- duel --a hard --b base:hard [--seeds 40] [--asym] [--list]
+cargo run --release -p headless -- duel --a hard/cunning --b v2:hard [--seeds 40] [--asym] [--list] [--held-out] [--params FILE]
+cargo run --release -p headless -- tune --out target/tune         # tune the AI's numbers with CMA-ES (hours; can be resumed)
 cargo run --release -p headless -- scenarios --battles 20         # who wins the historical battles
 cargo run --release -p headless -- duel-trace --a hard --b easy --seed 3 [--swap] [--every 60]
 cargo run --release -p headless -- bench            # ~6,000 soldiers, ms per tick
