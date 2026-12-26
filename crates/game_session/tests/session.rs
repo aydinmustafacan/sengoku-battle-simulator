@@ -23,7 +23,15 @@ fn start(app: &mut App, spectate: bool) {
     let world = app.world_mut();
     world.resource_scope(|world, content: Mut<Content>| {
         let setup = quick_setup(&content, Some("open_plains"), 3, 3000, 0);
-        let args = StartArgs { setup, title: "Test".into(), difficulty: Difficulty::Normal, tutorial: false, fog: true, spectate };
+        let args = StartArgs {
+            setup,
+            title: "Test".into(),
+            difficulty: Difficulty::Normal,
+            generals: [None; 2],
+            tutorial: false,
+            fog: true,
+            spectate,
+        };
         start_battle(&mut world.commands(), &content, args);
     });
     world.flush();

@@ -4,10 +4,13 @@
 //!   headless bench [--budget B]
 //!   headless replay-check [--seed S]
 //!   headless duel --a hard --b base:hard [--seeds N] [--map STEM] [--budget B] [--seed S]
+//!   headless tune --out DIR [--generations N] [--battles N] [--only a,b]
 //!   headless scenarios [--battles N] [--a ...] [--b ...]
+mod cma;
 mod duel;
+mod tune;
 
-use ai::{compose_army, AiCommander, AiConfig, ArmyStyle, Difficulty};
+use ai::{compose_army, AiCommander, AiConfig, AiParams, ArmyStyle, Difficulty};
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use rayon::prelude::*;
@@ -33,6 +36,16 @@ fn difficulty(s: Option<&str>) -> Difficulty {
         Some("hard") => Difficulty::Hard,
         _ => Difficulty::Normal,
     }
+}
+
+/// The numbers in `--params FILE`, if given.
+fn params_file(args: &Args) -> Option<AiParams> {
+    let path = args.get("--params")?;
+    let read = std::fs::read_to_string(path).map_err(|e| e.to_string());
+    Some(read.and_then(|t| AiParams::from_text(&t)).unwrap_or_else(|e| {
+        eprintln!("{path}: {e}");
+        std::process::exit(2);
+    }))
 }
 
 pub struct Outcome {
@@ -87,10 +100,7 @@ fn setup_sized(map: MapDef, defs: &DefLibrary, budget: [u32; 2], seed: u64, max_
 fn run_ai_battle(setup: BattleSetup, defs: DefLibrary, da: Difficulty, db: Difficulty) -> (Battle, Outcome) {
     let seed = setup.seed;
     let mut b = Battle::new(setup, defs);
-    let mut ais = [
-        AiCommander::new(0, AiConfig { difficulty: da, cheat_vision: false }, seed),
-        AiCommander::new(1, AiConfig { difficulty: db, cheat_vision: false }, seed + 1),
-    ];
+    let mut ais = [AiCommander::new(0, AiConfig::new(da), seed), AiCommander::new(1, AiConfig::new(db), seed + 1)];
     for ai in ais.iter_mut() {
         ai.deploy(&mut b);
     }
@@ -190,11 +200,13 @@ fn main() {
             let map = maps.iter().find(|(s, _)| s == "open_plains").map(|m| m.1.clone()).unwrap_or(MapDef::test_field());
             let setup = setup_sized(map, &defs, [budget; 2], 5, [40; 2]);
             let mut b = Battle::new(setup, defs.clone());
-            let mut ais = [AiCommander::new(0, AiConfig::default(), 1), AiCommander::new(1, AiConfig::default(), 2)];
+            let mut ais =
+                [AiCommander::new(0, AiConfig::new(Difficulty::Hard), 1), AiCommander::new(1, AiConfig::new(Difficulty::Hard), 2)];
             b.issue(0, Command::StartBattle).unwrap();
             println!("soldiers: {}  units: {}", b.soldiers.len(), b.units.len());
             let mut worst = 0.0f64;
             let mut total = 0.0f64;
+            let mut thinking = 0.0f64;
             let ticks = 20 * 240;
             let mut done = 0;
             for _ in 0..ticks {
@@ -202,7 +214,10 @@ fn main() {
                     break;
                 }
                 for ai in ais.iter_mut() {
-                    for c in ai.think(&b) {
+                    let t = Instant::now();
+                    let orders = ai.think(&b);
+                    thinking = thinking.max(t.elapsed().as_secs_f64() * 1000.0);
+                    for c in orders {
                         let _ = b.issue(ai.side, c);
                     }
                 }
@@ -219,6 +234,7 @@ fn main() {
                 worst,
                 50.0 / (total / done as f64)
             );
+            println!("one Hard AI thinking: worst {thinking:.2} ms");
         }
         "replay-check" => {
             let seed: u64 = args.num("--seed", 77);
@@ -290,15 +306,19 @@ fn main() {
             println!("{:?}", b.result.map(|r| (r.winner, r.reason, r.duration_s)));
         }
         "duel" => {
-            let a = duel::Spec::parse(args.get("--a").unwrap_or("hard"));
+            let mut a = duel::Spec::parse(args.get("--a").unwrap_or("hard"));
             let bspec = duel::Spec::parse(args.get("--b").unwrap_or("base:hard"));
+            a.params = params_file(&args);
             let seeds: u64 = args.num("--seeds", 40);
             let budget: u32 = args.num("--budget", 9000);
-            let seed0: u64 = args.num("--seed", 1);
+            // The maps and seeds that `tune` never uses.
+            let held_out = args.0.iter().any(|a| a == "--held-out");
+            let seed0: u64 = args.num("--seed", 1) + if held_out { tune::HELD_OUT_SEED } else { 0 };
             let map_filter = args.get("--map");
-            let pool: Vec<(String, MapDef)> = maps.iter().filter(|(s, _)| map_filter.is_none_or(|f| f == s)).cloned().collect();
+            let wanted = |s: &str| map_filter.is_none_or(|f| f == s) && (!held_out || tune::HELD_OUT.contains(&s));
+            let pool: Vec<(String, MapDef)> = maps.iter().filter(|(s, _)| wanted(s)).cloned().collect();
             let t0 = Instant::now();
-            let s = duel::duel(&pool, &defs, a, bspec, seeds, seed0, budget, setup_for);
+            let s = duel::duel(&pool, &defs, &a, &bspec, seeds, seed0, budget, setup_for);
             println!(
                 "{} vs {}: score {:.1}% ± {:.1} (95% CI) | W {} D {} L {} | {} battles in {:.0?} | avg {:.0}s, timeouts {}",
                 a.label(),
@@ -322,7 +342,11 @@ fn main() {
             for (k, (sum, n)) in &s.by_plan {
                 println!("    {:>5.1}% of {:>3}  {k}", sum / *n as f32 * 100.0, n);
             }
-            for (who, spec) in [(0, a), (1, bspec)] {
+            for (k, (sum, n)) in &s.by_manoeuvre {
+                let ends: Vec<String> = s.outcomes.iter().filter(|o| &o.0 .0 == k).map(|(o, n)| format!("{} x{n}", o.1)).collect();
+                println!("    {:>5.1}% of {:>3}  {k}: {}", sum / *n as f32 * 100.0, n, ends.join(", "));
+            }
+            for (who, spec) in [(0, &a), (1, &bspec)] {
                 println!(
                     "  {:<12} infantry time in forest {:>4.1}% | soldiers lost {:>4.1}% | plans {:?}",
                     spec.label(),
@@ -332,10 +356,24 @@ fn main() {
                 );
             }
         }
+        "tune" => {
+            let options = tune::Options {
+                out: std::path::Path::new(args.get("--out").unwrap_or("target/tune")),
+                generations: args.num("--generations", 40),
+                battles: args.num("--battles", 24),
+                only: args.get("--only"),
+                budget: args.num("--budget", 9000),
+            };
+            if let Err(e) = tune::tune(&maps, &defs, options, setup_for) {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
         "duel-trace" => {
             // One battle of a duel, printed: --a/--b/--map as for duel, --seed S, --swap, --every SECS.
-            let a = duel::Spec::parse(args.get("--a").unwrap_or("hard"));
+            let mut a = duel::Spec::parse(args.get("--a").unwrap_or("hard"));
             let bspec = duel::Spec::parse(args.get("--b").unwrap_or("easy"));
+            a.params = params_file(&args);
             let seed: u64 = args.num("--seed", 1);
             let mut pool: Vec<(String, MapDef)> = maps.clone();
             if let Some(m) = args.get("--map") {
@@ -347,7 +385,7 @@ fn main() {
             let swap = args.0.iter().any(|x| x == "--swap");
             let (s, n) = if swap { (bspec, a) } else { (a, bspec) };
             println!("map {stem}, south {} north {}", s.label(), n.label());
-            let r = duel::play_traced(setup, defs.clone(), s, n, args.num("--every", 60));
+            let r = duel::play_traced(setup, defs.clone(), &s, &n, args.num("--every", 60));
             println!("winner {:?} after {:.0}s: {}", r.winner, r.duration, r.reason);
         }
         "scenarios" => {

@@ -70,14 +70,16 @@ in the command log, or log it beside it as `StatReload` does.
 ## AI strength
 
 ```sh
-cargo run --release -p headless -- duel --a hard --b base:hard --seeds 20
+cargo run --release -p headless -- duel --a hard --b v2:hard --seeds 20
 ```
 
 Takes under a minute and uses every core, so don't time anything else
 meanwhile. Run it before and after on the same seeds. 20 seeds (40 battles)
 gives about ±15 points and only shows large changes; `--seeds 100` gives about
 ±7. Don't report a difference smaller than the interval as an improvement.
-`base:*` is the frozen `ai_baseline` crate: never edit it.
+`v2:*` and `base:*` are the frozen `ai_baseline_v2` and `ai_baseline` crates: never
+edit them. For a final result use `--held-out`, but don't choose between versions
+with it.
 
 ## Reporting
 

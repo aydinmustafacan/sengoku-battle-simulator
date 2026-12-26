@@ -7,80 +7,130 @@
 //! played twice with the AIs swapped, so each plays both roles. A's score counts
 //! a win as 1 and a draw as 0.5. Battles run in parallel.
 //!
-//! An AI is `easy|normal|hard` (the current `ai` crate) or `base:easy|...`
-//! (the frozen `ai_baseline` crate).
+//! An AI is `easy|normal|hard` (the current `ai` crate), `v2:easy|...` or
+//! `base:easy|...` (the frozen `ai_baseline_v2` and `ai_baseline` crates).
+//! `hard/cunning` is Hard with that personality.
+//! `--params FILE` gives A other numbers (see `ai::AiParams`).
 use rayon::prelude::*;
 use sim_core::*;
 
+/// Which generation of the AI plays.
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Version {
+    Current,
+    /// `ai_baseline`: before there were attackers and defenders.
+    Base,
+    /// `ai_baseline_v2`: the last one with fixed rules for its plans.
+    V2,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Spec {
-    pub baseline: bool,
+    pub version: Version,
     pub level: u8, // 0 easy, 1 normal, 2 hard
+    /// Whose character the current AI has.
+    pub personality: ai::Personality,
+    /// Numbers for the current AI instead of its own.
+    pub params: Option<ai::AiParams>,
 }
 
 impl Spec {
     pub fn parse(s: &str) -> Spec {
-        let (baseline, lvl) = match s.strip_prefix("base:") {
-            Some(r) => (true, r),
-            None => (false, s),
+        let (version, lvl) = match s.split_once(':') {
+            Some(("base", r)) => (Version::Base, r),
+            Some(("v2", r)) => (Version::V2, r),
+            _ => (Version::Current, s),
         };
+        let (lvl, name) = lvl.split_once('/').unwrap_or((lvl, "balanced"));
+        let personality = ai::Personality::parse(name).unwrap_or_else(|| {
+            eprintln!("no personality '{name}'");
+            std::process::exit(2);
+        });
         let level = match lvl {
             "easy" => 0,
             "hard" => 2,
             _ => 1,
         };
-        Spec { baseline, level }
+        Spec { version, level, personality, params: None }
     }
     pub fn label(&self) -> String {
-        format!("{}{}", if self.baseline { "base:" } else { "" }, ["easy", "normal", "hard"][self.level as usize])
+        let version = match self.version {
+            Version::Current => "",
+            Version::Base => "base:",
+            Version::V2 => "v2:",
+        };
+        let own = if self.params.is_some() { "*" } else { "" };
+        let who = match self.personality {
+            ai::Personality::Balanced => String::new(),
+            p => format!("/{}", p.label().to_lowercase()),
+        };
+        format!("{version}{}{who}{own}", ["easy", "normal", "hard"][self.level as usize])
     }
 }
 
-/// Either AI behind one interface.
+/// Any of the AIs behind one interface.
 pub enum Commander {
-    New(ai::AiCommander),
+    New(Box<ai::AiCommander>),
     Base(ai_baseline::AiCommander),
+    V2(ai_baseline_v2::AiCommander),
+}
+
+/// The same expression for whichever AI it is.
+macro_rules! each {
+    ($c:expr, $a:ident => $e:expr) => {
+        match $c {
+            Commander::New($a) => $e,
+            Commander::Base($a) => $e,
+            Commander::V2($a) => $e,
+        }
+    };
 }
 
 impl Commander {
-    pub fn new(spec: Spec, side: u8, seed: u64) -> Self {
-        if spec.baseline {
-            let d = [ai_baseline::Difficulty::Easy, ai_baseline::Difficulty::Normal, ai_baseline::Difficulty::Hard][spec.level as usize];
-            Commander::Base(ai_baseline::AiCommander::new(side, ai_baseline::AiConfig { difficulty: d, cheat_vision: false }, seed))
-        } else {
-            let d = [ai::Difficulty::Easy, ai::Difficulty::Normal, ai::Difficulty::Hard][spec.level as usize];
-            Commander::New(ai::AiCommander::new(side, ai::AiConfig { difficulty: d, cheat_vision: false }, seed))
+    pub fn new(spec: &Spec, side: u8, seed: u64) -> Self {
+        let level = spec.level as usize;
+        match spec.version {
+            Version::Current => {
+                let d = [ai::Difficulty::Easy, ai::Difficulty::Normal, ai::Difficulty::Hard][level];
+                let mut cfg = ai::AiConfig { personality: spec.personality, ..ai::AiConfig::new(d) };
+                if let Some(p) = &spec.params {
+                    cfg.params = p.clone();
+                }
+                Commander::New(Box::new(ai::AiCommander::new(side, cfg, seed)))
+            }
+            Version::Base => {
+                use ai_baseline::*;
+                let difficulty = [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard][level];
+                Commander::Base(AiCommander::new(side, AiConfig { difficulty, cheat_vision: false }, seed))
+            }
+            Version::V2 => {
+                use ai_baseline_v2::*;
+                let difficulty = [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard][level];
+                Commander::V2(AiCommander::new(side, AiConfig { difficulty, cheat_vision: false }, seed))
+            }
         }
     }
     pub fn side(&self) -> u8 {
-        match self {
-            Commander::New(a) => a.side,
-            Commander::Base(a) => a.side,
-        }
+        each!(self, a => a.side)
     }
     pub fn deploy(&mut self, b: &mut Battle) {
-        match self {
-            Commander::New(a) => a.deploy(b),
-            Commander::Base(a) => a.deploy(b),
-        }
+        each!(self, a => a.deploy(b))
     }
     pub fn think(&mut self, b: &Battle) -> Vec<Command> {
-        match self {
-            Commander::New(a) => a.think(b),
-            Commander::Base(a) => a.think(b),
-        }
+        each!(self, a => a.think(b))
     }
     pub fn thoughts(&self) -> Vec<String> {
+        each!(self, a => a.thoughts.clone())
+    }
+    /// The manoeuvres it tried, and how they ended.
+    pub fn manoeuvres(&self) -> Vec<(String, String)> {
         match self {
-            Commander::New(a) => a.thoughts.clone(),
-            Commander::Base(a) => a.thoughts.clone(),
+            Commander::New(a) => a.outcomes.iter().map(|(g, why)| (g.label().to_string(), why.to_string())).collect(),
+            _ => Vec::new(),
         }
     }
     pub fn plan_label(&self) -> String {
-        match self {
-            Commander::New(a) => a.plan.label().to_string(),
-            Commander::Base(a) => a.plan.label().to_string(),
-        }
+        each!(self, a => a.plan.label().to_string())
     }
 }
 
@@ -93,6 +143,7 @@ pub struct SideStats {
     /// Share of the side's soldiers lost.
     pub losses: f32,
     pub plans: Vec<String>,
+    pub manoeuvres: Vec<(String, String)>,
 }
 
 pub struct DuelResult {
@@ -103,12 +154,12 @@ pub struct DuelResult {
     pub stats: [SideStats; 2],
 }
 
-pub fn play(setup: BattleSetup, defs: DefLibrary, south: Spec, north: Spec) -> DuelResult {
+pub fn play(setup: BattleSetup, defs: DefLibrary, south: &Spec, north: &Spec) -> DuelResult {
     play_traced(setup, defs, south, north, 0)
 }
 
 /// `trace_every` > 0 prints every unit each that many seconds.
-pub fn play_traced(setup: BattleSetup, defs: DefLibrary, south: Spec, north: Spec, trace_every: u64) -> DuelResult {
+pub fn play_traced(setup: BattleSetup, defs: DefLibrary, south: &Spec, north: &Spec, trace_every: u64) -> DuelResult {
     let seed = setup.seed;
     let mut b = Battle::new(setup, defs);
     let mut ais = [Commander::new(south, 0, seed), Commander::new(north, 1, seed + 1)];
@@ -178,6 +229,7 @@ pub fn play_traced(setup: BattleSetup, defs: DefLibrary, south: Spec, north: Spe
             forest_time: forest[s] as f32 / samples[s].max(1) as f32,
             losses: lost as f32 / total.max(1) as f32,
             plans: std::mem::take(&mut plans[s]),
+            manoeuvres: ais[s].manoeuvres(),
         };
     }
     DuelResult { reason: r.reason.clone(), winner: r.winner, duration: r.duration_s, timeout: r.reason.contains("Time"), stats }
@@ -198,6 +250,9 @@ pub struct Summary {
     pub by_role: [(f32, u32); 2],
     /// A's score by the set of plans A used in that battle: (score sum, battles).
     pub by_plan: std::collections::BTreeMap<String, (f32, u32)>,
+    /// The same by manoeuvre, and how often each ended in which way.
+    pub by_manoeuvre: std::collections::BTreeMap<String, (f32, u32)>,
+    pub outcomes: std::collections::BTreeMap<(String, String), u32>,
 }
 
 /// The defender's share of an attacking army, with the same mix of units.
@@ -210,8 +265,8 @@ pub fn defenders(attackers: &[String]) -> Vec<String> {
 pub fn duel(
     maps: &[(String, MapDef)],
     defs: &DefLibrary,
-    a: Spec,
-    b: Spec,
+    a: &Spec,
+    b: &Spec,
     seeds: u64,
     seed0: u64,
     budget: u32,
@@ -249,6 +304,8 @@ pub fn duel(
         plan_counts: Default::default(),
         by_role: Default::default(),
         by_plan: Default::default(),
+        by_manoeuvre: Default::default(),
+        outcomes: Default::default(),
     };
     let mut scores = Vec::new();
     for ((seed, _), (swapped, r)) in jobs.iter().zip(&results) {
@@ -293,6 +350,15 @@ pub fn duel(
         let e = s.by_plan.entry(key).or_default();
         e.0 += sc;
         e.1 += 1;
+        let tried = &r.stats[a_side as usize].manoeuvres;
+        for goal in tried.iter().map(|t| &t.0).collect::<std::collections::BTreeSet<_>>() {
+            let e = s.by_manoeuvre.entry(goal.clone()).or_default();
+            e.0 += sc;
+            e.1 += 1;
+        }
+        for t in tried {
+            *s.outcomes.entry(t.clone()).or_default() += 1;
+        }
         s.timeouts += r.timeout as u32;
         s.avg_duration += r.duration;
         for who in 0..2 {

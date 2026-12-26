@@ -140,6 +140,9 @@ pub struct ScenarioDef {
     /// Index into `armies`; the player has the first one.
     #[serde(default)]
     pub attacker: u8,
+    /// The personalities of the two generals when the AI commands, by name
+    /// (see `ai::Personality`).
+    pub generals: (String, String),
     #[serde(default)]
     pub tutorial: bool,
 }

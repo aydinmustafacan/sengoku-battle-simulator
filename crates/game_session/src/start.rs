@@ -1,6 +1,6 @@
 //! Starting battles, from the menu or the command line.
 use crate::Commanders;
-use ai::{compose_army, AiCommander, AiConfig, ArmyStyle, Difficulty};
+use ai::{compose_army, AiCommander, AiConfig, ArmyStyle, Difficulty, Personality};
 use bevy::prelude::Commands;
 use game_core::session::{BattleSession, Selection, SimClock};
 use game_core::state::Content;
@@ -12,6 +12,8 @@ pub struct StartArgs {
     pub setup: BattleSetup,
     pub title: String,
     pub difficulty: Difficulty,
+    /// Who commands each side when the AI does; None for whoever the seed brings.
+    pub generals: [Option<Personality>; 2],
     pub tutorial: bool,
     pub fog: bool,
     pub spectate: bool,
@@ -21,8 +23,12 @@ pub struct StartArgs {
 pub fn start_battle(commands: &mut Commands, content: &Content, a: StartArgs) {
     let seed = a.setup.seed;
     let mut battle = Battle::new(a.setup, content.defs.clone());
-    let mut commander = |side, seed| {
-        let mut ai = AiCommander::new(side, AiConfig { difficulty: a.difficulty, cheat_vision: false }, seed);
+    let mut commander = |side: u8, seed| {
+        let mut ai = AiCommander::new(
+            side,
+            AiConfig { personality: a.generals[side as usize].unwrap_or(Personality::random(seed)), ..AiConfig::new(a.difficulty) },
+            seed,
+        );
         ai.deploy(&mut battle);
         ai
     };
@@ -46,6 +52,11 @@ pub(crate) fn insert(commands: &mut Commands, session: BattleSession, commanders
     commands.insert_resource(Selection::default());
     commands.insert_resource(commanders);
     commands.insert_resource(session);
+}
+
+/// The generals a scenario names.
+pub fn scenario_generals(sc: &ScenarioDef) -> [Option<Personality>; 2] {
+    [&sc.generals.0, &sc.generals.1].map(|name| Personality::parse(name))
 }
 
 /// `attacker` is the attacking side; the player is side 0.

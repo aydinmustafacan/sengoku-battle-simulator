@@ -4,6 +4,7 @@ members = [
     "crates/sim_core",
     "crates/ai",
     "crates/ai_baseline",
+    "crates/ai_baseline_v2",
     "crates/headless",
     "crates/game_core",
     "crates/game_session",
@@ -22,6 +23,7 @@ license = "MIT"
 sim_core = { path = "crates/sim_core" }
 ai = { path = "crates/ai" }
 ai_baseline = { path = "crates/ai_baseline" }
+ai_baseline_v2 = { path = "crates/ai_baseline_v2" }
 game_core = { path = "crates/game_core" }
 game_session = { path = "crates/game_session" }
 game_render = { path = "crates/game_render" }

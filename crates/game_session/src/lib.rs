@@ -12,4 +12,4 @@ mod start;
 pub use commanders::Commanders;
 pub use drive::SessionPlugin;
 pub use replays::{save_replay, start_replay};
-pub use start::{quick_setup, start_battle, StartArgs};
+pub use start::{quick_setup, scenario_generals, start_battle, StartArgs};

@@ -8,7 +8,7 @@
 //!              [--offscreen WxH]   render to an image; works with the screen locked
 //!              [--melee]   with --quick --spectate: armies start face to face and attack
 //!              [--fps]   vsync off; print the mean frame time before the screenshot
-use ai::Difficulty;
+use ai::{Difficulty, Personality};
 use bevy::camera::RenderTarget;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
@@ -17,7 +17,7 @@ use game_core::args::CliArgs;
 use game_core::camera::{Cam2d, CamRig};
 use game_core::session::*;
 use game_core::state::*;
-use game_session::{quick_setup, start_battle, StartArgs};
+use game_session::{quick_setup, scenario_generals, start_battle, StartArgs};
 use sim_core::Command;
 use sim_core::*;
 
@@ -85,7 +85,7 @@ fn quick_start(
     }
     run.started = true;
     let seed = cli.get("--seed").and_then(|s| s.parse().ok()).unwrap_or(3);
-    let (mut setup, title, tutorial) =
+    let (mut setup, title, tutorial, mut generals) =
         if let Some(sc) = cli.get("--scenario").and_then(|s| content.scenarios.iter().find(|(st, _)| st == s)) {
             let sc = &sc.1;
             let map = content.map(&sc.map).cloned().unwrap_or_else(|| content.maps[0].1.clone());
@@ -101,6 +101,7 @@ fn quick_start(
                 },
                 sc.name.clone(),
                 sc.tutorial,
+                scenario_generals(sc),
             )
         } else {
             (
@@ -113,12 +114,16 @@ fn quick_start(
                 ),
                 "Quick battle".to_string(),
                 false,
+                [None; 2],
             )
         };
     match cli.get("--weather") {
         Some("rain") => setup.weather = Weather::Rain,
         Some("fog") => setup.weather = Weather::Fog,
         _ => {}
+    }
+    if let Some(general) = cli.get("--general").and_then(Personality::parse) {
+        generals[1] = Some(general);
     }
     if cli.has("--night") {
         setup.time_of_day = TimeOfDay::Night;
@@ -139,7 +144,7 @@ fn quick_start(
     start_battle(
         &mut commands,
         &content,
-        StartArgs { setup, title, difficulty: Difficulty::Normal, tutorial, fog: true, spectate: cli.has("--spectate") },
+        StartArgs { setup, title, difficulty: Difficulty::Normal, generals, tutorial, fog: true, spectate: cli.has("--spectate") },
     );
     next_view.set(if cli.has("--3d") { ViewMode::ThreeD } else { ViewMode::TwoD });
     next.set(AppState::Battle);
