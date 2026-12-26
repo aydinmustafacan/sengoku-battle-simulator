@@ -12,6 +12,7 @@ pub const HORIZON_S: f32 = 90.0;
 #[derive(Clone, Copy, Debug)]
 pub struct Troop<'a> {
     pub def: &'a UnitDef,
+    pub rules: &'a CombatRules,
     pub alive: f32,
     pub fatigue: f32,
     /// Added to morale: a general nearby (+12), friends fleeing (-6 each)...
@@ -19,8 +20,8 @@ pub struct Troop<'a> {
 }
 
 impl<'a> Troop<'a> {
-    pub fn new(def: &'a UnitDef, alive: u32) -> Self {
-        Troop { def, alive: alive as f32, fatigue: 0.0, spirit: 0.0 }
+    pub fn new(def: &'a UnitDef, alive: u32, rules: &'a CombatRules) -> Self {
+        Troop { def, rules, alive: alive as f32, fatigue: 0.0, spirit: 0.0 }
     }
 }
 
@@ -40,14 +41,14 @@ fn hit_share(m: &MissileDef, distance: f32, target: &Troop) -> f32 {
 const ARROW: [f32; 3] = [0.75, 0.25, 0.1];
 const BULLET: [f32; 3] = [0.9, 0.2, 0.1];
 
-/// Hits per second on a target from one unit that stands and shoots.
+/// Hits that wound, per second, on a target from one unit that stands and shoots.
 pub fn hits_per_s(shooter: &UnitDef, men: f32, distance: f32, target: &Troop) -> f32 {
     let Some(m) = &shooter.missile else { return 0.0 };
     if distance > m.range {
         return 0.0;
     }
     let deflect = (target.def.armour / 300.0).min(0.35);
-    men / (m.reload * 1.05) * hit_share(m, distance, target) * (1.0 - deflect)
+    men / (m.reload * 1.05) * hit_share(m, distance, target) * (1.0 - deflect) * target.rules.missile_lethality
 }
 
 /// How many hits by this shooter a man of the target survives, plus one.
@@ -66,8 +67,9 @@ fn fallen(k: f32, mean: f32) -> f32 {
     (1.0 - sum).clamp(0.0, 1.0)
 }
 
-/// Morale after losing men, some of them just now (as in `sim_core::morale`).
-fn morale(t: &Troop, alive: f32, recent: f32) -> f32 {
+/// Morale after losing men, some of them just now, `felt` as strongly as the
+/// rules say (as in `sim_core::morale`).
+fn morale(t: &Troop, alive: f32, recent: f32, felt: f32) -> f32 {
     let all = t.def.soldiers as f32;
     let tired = if t.fatigue > 0.9 {
         14.0
@@ -76,7 +78,7 @@ fn morale(t: &Troop, alive: f32, recent: f32) -> f32 {
     } else {
         0.0
     };
-    t.def.morale + t.spirit - tired - (1.0 - alive / all) * 45.0 - (recent / all * 180.0).min(40.0)
+    t.def.morale + t.spirit - tired - (1.0 - alive / all) * 45.0 - (recent * felt / all * 180.0).min(40.0)
 }
 
 /// Fitted: share of a unit that takes most of the hits, the men in front.
@@ -96,8 +98,10 @@ pub fn breaks_after(t: &Troop, hits: f32, k: f32, opening: f32) -> f32 {
         let now = fallen(k, mean) * t.alive * EXPOSED + fallen(k, mean * 0.3) * t.alive * (1.0 - EXPOSED);
         recent = recent * 0.865 + (now - dead);
         dead = now;
-        let shot_at = (hits * 40.0 / t.alive.max(1.0)).min(12.0);
-        if morale(t, t.alive - dead, recent) - shot_at < 0.0 {
+        // Arrows frighten whether they wound or not.
+        let landing = hits / t.rules.missile_lethality.max(0.01);
+        let shot_at = (landing * 40.0 / t.alive.max(1.0)).min(12.0) * t.rules.missile_morale;
+        if morale(t, t.alive - dead, recent, t.rules.missile_morale) - shot_at < 0.0 {
             return s;
         }
         // Whoever has fallen doesn't stop any more arrows.
@@ -116,14 +120,14 @@ fn blows(a: &Troop, d: &Troop, charge: bool, side: Side) -> f32 {
         attack += a.def.bonus_vs_cavalry;
     }
     if charge {
-        attack += a.def.charge_bonus * 0.5;
+        attack += a.def.charge_bonus * 0.5 * if a.def.class.is_cavalry() { a.rules.cavalry_charge } else { 1.0 };
     }
     let guard = match side {
         Side::Front => 0.9, // some of them are fighting somebody else
         Side::Flank => 0.45,
         Side::Rear => 0.15,
     };
-    let hit = (0.35 + (attack - d.def.melee_defence * tired(d.fatigue) * guard) / 100.0).clamp(0.08, 0.92);
+    let hit = (0.35 + (attack - d.def.melee_defence * tired(d.fatigue) * guard) / 100.0).clamp(0.08, 0.92) * a.rules.melee_lethality;
     let mut damage = a.def.weapon_damage * armour_factor(d.def.armour) + a.def.ap_damage;
     if horse {
         damage += a.def.bonus_vs_cavalry * 0.35;
@@ -148,7 +152,7 @@ pub fn melee(us: &[(Troop, Side)], them: &Troop, their_front: &Troop) -> f32 {
     // What they do to the one in front of them, and all of us do to them.
     let theirs = blows(them, their_front, true, Side::Front) * them.alive * IN_CONTACT;
     let ours: f32 = us.iter().map(|(t, side)| blows(t, them, true, *side) * t.alive * IN_CONTACT).sum();
-    let shaken = us.iter().map(|(_, s)| [0.0, 10.0, 20.0][*s as usize]).fold(0.0, f32::max);
+    let shaken = us.iter().map(|(_, s)| [0.0, 10.0, 20.0][*s as usize]).fold(0.0, f32::max) * them.rules.flank_morale;
     let them = Troop { spirit: them.spirit - shaken, ..*them };
     lasts(their_front, theirs) - lasts(&them, ours)
 }
@@ -162,7 +166,7 @@ fn lasts(t: &Troop, dead_per_s: f32) -> f32 {
         let now = dead_per_s * 0.5 * (s / 3.0).min(1.0);
         dead = (dead + now).min(t.alive);
         recent = recent * 0.93 + now;
-        if morale(t, t.alive - dead, recent) < 0.0 || dead >= t.alive {
+        if morale(t, t.alive - dead, recent, t.rules.melee_morale) < 0.0 || dead >= t.alive {
             return s;
         }
     }
@@ -181,7 +185,7 @@ mod tests {
     fn more_arrows_break_a_unit_sooner() {
         let defs = DefLibrary::builtin();
         let (bow, spear) = (unit(&defs, "yumi_ashigaru"), unit(&defs, "yari_ashigaru"));
-        let them = Troop::new(&spear, spear.soldiers);
+        let them = Troop::new(&spear, spear.soldiers, &defs.rules);
         let k = hits_to_kill(&bow, &spear);
         let hits = hits_per_s(&bow, 120.0, 80.0, &them);
         let (one, three) = (breaks_after(&them, hits, k, 0.0), breaks_after(&them, 3.0 * hits, k, 0.0));
@@ -194,7 +198,7 @@ mod tests {
     fn two_beat_one_and_a_blow_in_the_back_helps() {
         let defs = DefLibrary::builtin();
         let spear = unit(&defs, "yari_ashigaru");
-        let t = Troop::new(&spear, spear.soldiers);
+        let t = Troop::new(&spear, spear.soldiers, &defs.rules);
         let alone = melee(&[(t, Side::Front)], &t, &t);
         assert!(melee(&[(t, Side::Front), (t, Side::Front)], &t, &t) > alone);
         assert!(melee(&[(t, Side::Rear)], &t, &t) > melee(&[(t, Side::Flank)], &t, &t));

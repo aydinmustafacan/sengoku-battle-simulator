@@ -34,7 +34,7 @@ impl AiCommander {
         units: &[&Unit],
         allowed: impl Fn(&Unit, &Known) -> bool,
     ) -> BTreeMap<UnitId, UnitId> {
-        let us = |u: &Unit| Troop { fatigue: u.fatigue, ..Troop::new(&b.defs.defs[u.def], u.alive) };
+        let us = |u: &Unit| Troop { fatigue: u.fatigue, ..Troop::new(&b.defs.defs[u.def], u.alive, &b.defs.rules) };
         let foes: Vec<(&Known, Troop, f32)> = view
             .active()
             .filter(|e| e.visible)

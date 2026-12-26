@@ -7,7 +7,7 @@ use game_core::session::{BattleSession, Selection, SimClock};
 use game_core::state::{AppState, Content};
 use game_session::{quick_setup, start_battle, start_replay, SessionPlugin, StartArgs};
 use sim_core::replay::Replay;
-use sim_core::{Command, Phase};
+use sim_core::{army_budget, Command, Phase};
 use std::time::Duration;
 
 fn app() -> App {
@@ -92,8 +92,13 @@ fn the_attacker_gets_the_bigger_army() {
     for attacker in [0, 1] {
         let setup = quick_setup(&content, None, 3, 6000, attacker);
         assert_eq!(setup.attacker, Some(attacker));
-        let cost = |side: u8| ai::army_cost(&content.defs, &setup.armies[side as usize].units);
-        assert!(cost(attacker) > 6000 && cost(attacker) <= 9000, "attacker {}", cost(attacker));
+        // The battle adds a general to an army without one.
+        let general = content.defs.get("hatamoto").unwrap().cost;
+        let cost = |side: u8| {
+            let units = &setup.armies[side as usize].units;
+            ai::army_cost(&content.defs, units) + if units.iter().any(|u| u == "hatamoto") { 0 } else { general }
+        };
+        assert!(cost(attacker) > 6000 && cost(attacker) <= army_budget(6000, true), "attacker {}", cost(attacker));
         assert!(cost(1 - attacker) <= 6000, "defender {}", cost(1 - attacker));
     }
 }

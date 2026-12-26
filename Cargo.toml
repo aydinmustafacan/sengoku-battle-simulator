@@ -6,6 +6,7 @@ members = [
     "crates/ai_baseline",
     "crates/ai_baseline_v2",
     "crates/ai_baseline_v3",
+    "crates/ai_baseline_v4",
     "crates/headless",
     "crates/game_core",
     "crates/game_session",
@@ -26,6 +27,7 @@ ai = { path = "crates/ai" }
 ai_baseline = { path = "crates/ai_baseline" }
 ai_baseline_v2 = { path = "crates/ai_baseline_v2" }
 ai_baseline_v3 = { path = "crates/ai_baseline_v3" }
+ai_baseline_v4 = { path = "crates/ai_baseline_v4" }
 game_core = { path = "crates/game_core" }
 game_session = { path = "crates/game_session" }
 game_render = { path = "crates/game_render" }

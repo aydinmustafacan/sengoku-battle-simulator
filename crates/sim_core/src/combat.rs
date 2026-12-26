@@ -166,6 +166,7 @@ impl Battle {
             }
             return;
         }
+        let force = if adef.class.is_cavalry() { self.defs.rules.cavalry_charge } else { 1.0 };
         let momentum = adef.mass * speed;
         let resist = tdef.mass * 4.0 * if self.units[tu].braced { 2.0 } else { 1.0 };
         let ratio = momentum / resist;
@@ -174,13 +175,13 @@ impl Battle {
             let push = (ratio.min(4.0)) * 1.6;
             self.soldiers[ti].vel += dir * push;
             self.soldiers[ti].stun = self.soldiers[ti].stun.max(0.8 + 0.3 * ratio.min(3.0));
-            let dmg = adef.charge_bonus * 0.5 * armour_factor(tdef.armour) * ratio.min(2.5) * 0.5;
+            let dmg = adef.charge_bonus * 0.5 * armour_factor(tdef.armour) * ratio.min(2.5) * 0.5 * force;
             self.soldiers[ti].hp -= dmg;
             if self.soldiers[ti].hp <= 0.0 {
                 self.kill(ti as SoldierId, Some(au as UnitId));
             }
         }
-        self.units[tu].shock += if adef.class.is_cavalry() { 0.6 } else { 0.15 };
+        self.units[tu].shock += if adef.class.is_cavalry() { 0.6 * force } else { 0.15 } * self.defs.rules.melee_morale;
         if self.rng.random::<f32>() < 0.12 {
             self.events.push(BattleEvent::Charge { pos, braced: false });
         }
@@ -201,7 +202,8 @@ impl Battle {
             atk *= 0.85;
         }
         if a.charge_window > 0.0 {
-            atk += adef.charge_bonus * (a.charge_window / 4.0);
+            let force = if adef.class.is_cavalry() { self.defs.rules.cavalry_charge } else { 1.0 };
+            atk += adef.charge_bonus * (a.charge_window / 4.0) * force;
         }
         let t_cav = tdef.class.is_cavalry();
         if t_cav {
@@ -228,7 +230,7 @@ impl Battle {
         // Fighting uphill is hard, striking downhill is easy.
         let rise = self.terrain.gradient_at(a.pos).dot(-to_attacker);
         atk -= (rise * 55.0).clamp(-15.0, 15.0);
-        let hit_chance = (0.35 + (atk - def) / 100.0).clamp(0.08, 0.92);
+        let hit_chance = (0.35 + (atk - def) / 100.0).clamp(0.08, 0.92) * self.defs.rules.melee_lethality;
         let roll: f32 = self.rng.random();
         if roll < hit_chance {
             let mut dmg = adef.weapon_damage * armour_factor(tdef.armour) + adef.ap_damage;

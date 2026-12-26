@@ -11,6 +11,7 @@ impl Battle {
     pub(crate) fn update_morale(&mut self) {
         let dt = DT * SLOW_TICKS as f32;
         let n = self.units.len();
+        let slow = self.defs.rules.rally_time;
 
         // Flank / rear attack counts per unit.
         let mut flank = vec![0u32; n];
@@ -61,7 +62,7 @@ impl Battle {
             if lost > 0.01 {
                 mods.push(("Casualties", -lost * 45.0));
             }
-            let recent = (u.recent_losses / u.initial as f32 * 180.0).min(40.0);
+            let recent = self.defs.rules.recent_losses(u.recent_losses, u.recent_shot, u.initial as f32);
             if recent > 0.5 {
                 mods.push(("Heavy recent losses", -recent));
             }
@@ -78,9 +79,9 @@ impl Battle {
                 0
             };
             if flanked == 2 {
-                mods.push(("Attacked from the rear", -20.0));
+                mods.push(("Attacked from the rear", -20.0 * self.defs.rules.flank_morale));
             } else if flanked == 1 {
-                mods.push(("Attacked in the flank", -10.0));
+                mods.push(("Attacked in the flank", -10.0 * self.defs.rules.flank_morale));
             }
             if u.is_general {
                 mods.push(("Commanded by the general", 10.0));
@@ -98,7 +99,7 @@ impl Battle {
                     mods.push(("Allies fleeing", -(rcount as f32 * 6.0).min(24.0)));
                 }
             }
-            let fire = (u.under_fire / u.alive as f32 * 40.0).min(12.0);
+            let fire = (u.under_fire / u.alive as f32 * 40.0).min(12.0) * self.defs.rules.missile_morale;
             if fire > 0.5 {
                 mods.push(("Under missile fire", -fire));
             }
@@ -126,6 +127,7 @@ impl Battle {
             u.morale = total;
             u.morale_breakdown = mods;
             u.recent_losses *= 0.93;
+            u.recent_shot *= 0.93;
             u.recent_kills *= 0.93;
             u.shock *= 0.88;
             u.under_fire *= 0.7;
@@ -161,15 +163,16 @@ impl Battle {
                             self.units.iter().filter(|v| v.side != s && v.is_active()).all(|v| v.centroid.distance(c) - v.radius > 60.0);
                         let u = &mut self.units[ui];
                         // Panic itself does not count against rallying.
-                        if safe && u.rout_time > 8.0 && total + 12.0 > STEADY_THRESHOLD {
+                        if safe && u.rout_time > 8.0 * slow && total + 12.0 > STEADY_THRESHOLD {
                             u.rally_progress += dt;
                         } else {
                             u.rally_progress = 0.0;
                         }
-                        if u.rally_progress >= 4.0 {
+                        if u.rally_progress >= 4.0 * slow {
                             u.morale_state = MoraleState::Wavering;
                             u.shock = 0.0;
                             u.recent_losses = 0.0;
+                            u.recent_shot = 0.0;
                             self.events.push(BattleEvent::Rallied { unit: ui as UnitId });
                             self.rally_in_place(ui);
                         }

@@ -232,6 +232,7 @@ impl Battle {
             fatigue: 0.0,
             shock: 0.0,
             recent_losses: 0.0,
+            recent_shot: 0.0,
             recent_kills: 0.0,
             kills: 0,
             in_melee: false,

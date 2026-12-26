@@ -83,11 +83,15 @@ pub struct ArmySetup {
 /// How long a battle lasts at most, unless it says otherwise.
 pub const TIME_LIMIT_S: f32 = 20.0 * 60.0;
 
-/// What an army may cost. With equal armies standing still is the stronger
-/// choice, so the attacker gets half as much again.
+/// By how many percent an attacker's army may be bigger. With equal armies
+/// standing still is the stronger choice. How much it takes depends on the
+/// `CombatRules`: see docs/adr/0005-slower-fights-and-weaker-missiles.md.
+pub const ATTACKER_MORE: u32 = 10;
+
+/// What an army may cost.
 pub fn army_budget(budget: u32, attacks: bool) -> u32 {
     if attacks {
-        budget * 3 / 2
+        budget * (100 + ATTACKER_MORE) / 100
     } else {
         budget
     }
