@@ -2,6 +2,7 @@
 //! of reach and goes back with others, and nobody stands in the enemy's arrows
 //! who neither shoots nor charges.
 use super::AiCommander;
+use crate::evaluator::Stance;
 use crate::params::ticks;
 use crate::view::SideView;
 use sim_core::math::safe_norm;
@@ -14,7 +15,7 @@ impl AiCommander {
     }
 
     /// The way out of reach of everybody who shoots, if this place isn't.
-    fn out_of_range(b: &Battle, view: &SideView, at: Vec2, spare: f32) -> Option<Vec2> {
+    pub(super) fn out_of_range(b: &Battle, view: &SideView, at: Vec2, spare: f32) -> Option<Vec2> {
         let mut to = at;
         let mut moved = false;
         for e in view.active().filter(|e| e.visible) {
@@ -88,7 +89,7 @@ impl AiCommander {
 
     /// Units that would only stand in their arrows step back out of range.
     pub(super) fn dodge(&self, b: &Battle, view: &SideView, out: &mut Vec<(UnitId, Command)>) {
-        if !self.skilled("dodge") || self.engaged {
+        if !self.skilled("dodge") || self.engaged || self.stance_is(Stance::Charge) {
             return;
         }
         let going_in: Vec<UnitId> = out.iter().filter(|o| matches!(o.1, Command::Attack { .. })).map(|o| o.0).collect();

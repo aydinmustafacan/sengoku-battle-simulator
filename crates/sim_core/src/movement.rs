@@ -322,11 +322,9 @@ impl Battle {
         let grid = &self.grid;
         let widest = units.iter().map(|u| defs[u.def].radius).fold(0.0, f32::max);
 
-        // Whoever plays many battles at once keeps all cores busy already.
-        let at_once = if rayon::current_thread_index().is_some() { usize::MAX } else { 256 };
         let results: Vec<Option<(Vec2, Vec2, Vec2, f32)>> = (0..soldiers.len())
             .into_par_iter()
-            .with_min_len(at_once)
+            .with_min_len(256)
             .map(|i| {
                 let s = &soldiers[i];
                 if !s.alive() {

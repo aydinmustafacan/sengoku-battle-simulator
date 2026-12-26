@@ -171,12 +171,15 @@ params! {
     cav_locked = 80.0, 0.0, 250.0;
 
     // --- Hard's charges (assault.rs)
-    /// How good the forecast must be: ln of our strength on arrival against
-    /// theirs, for an attacker who is still shooting it out...
+    /// How good the forecast must be for an attacker who is still shooting it
+    /// out: ln of our strength on arrival against theirs.
     charge_odds = 0.8, -1.0, 3.0;
-    /// ...and for a defender to come out, against enemies this close.
-    sortie_odds = 0.6, -1.0, 3.0;
+    /// How far from its position a defender goes when it charges.
     sortie_reach = 230.0, 120.0, 400.0;
+    /// How much more an enemy is worth for each other one that its rout would shake.
+    spread = 0.15, 0.0, 1.0;
+    /// What a metre of the way costs, in armies' worth of a thousand.
+    far = 0.05, 0.0, 0.5;
     /// Under their arrows the line runs from this distance on.
     dash = 120.0, 45.0, 200.0;
 
@@ -187,6 +190,18 @@ params! {
     regroup_last_s = 200.0, 0.0, 480.0;
     /// How far out of their range the line waits.
     dodge = 10.0, 0.0, 60.0;
+
+    // --- Hard's horsemen after the fleeing (pursuit.rs)
+    /// How far they go for it, in metres, detours for danger included...
+    hunt_reach = 350.0, 0.0, 800.0;
+    /// ...metres that it counts when the enemy on the way is as strong as they are...
+    hunt_wary = 100.0, 0.0, 400.0;
+    /// ...and how tired they may be.
+    hunt_fatigue = 0.75, 0.3, 1.0;
+
+    // --- the learned judge (stance.rs)
+    /// How much of an army a stance must promise to gain before it is taken.
+    judge_sure = 0.05, 0.0, 0.5;
 
     // --- Hard's archers (firepower.rs)
     /// They stop shooting it out with this share of their arrows left...
@@ -201,8 +216,10 @@ params! {
     fire_give_way = 40.0, 0.0, 80.0;
     /// How far before the line they wait.
     fire_front = 30.0, -30.0, 60.0;
-    /// A defender's archers go out to enemies who stop this close.
+    /// A defender's archers go out to enemies this close...
     sally = 200.0, 0.0, 400.0;
+    /// ...once they have come no closer for so many seconds.
+    sally_after_s = 15.0, 0.0, 120.0;
 
     // --- missiles and reserve (missile.rs, reserve.rs)
     /// Archers fall back from an enemy this close.

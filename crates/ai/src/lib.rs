@@ -18,6 +18,7 @@ mod army;
 mod commander;
 pub mod composition;
 pub mod config;
+pub mod evaluator;
 pub mod htn;
 pub mod influence;
 pub mod odds;

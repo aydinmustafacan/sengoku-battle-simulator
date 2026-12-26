@@ -61,7 +61,7 @@ fn examine(setup: BattleSetup, defs: &DefLibrary, south: &Spec, north: &Spec) ->
         b.step();
         for i in 0..n {
             let u = &b.units[i];
-            let died = alive[i].saturating_sub(u.alive + 0);
+            let died = alive[i].saturating_sub(u.alive);
             alive[i] = u.alive;
             let how = if was[i] { 2 } else { !u.in_melee as usize };
             a.deaths[u.side as usize][how] += died;
@@ -122,7 +122,7 @@ fn examine(setup: BattleSetup, defs: &DefLibrary, south: &Spec, north: &Spec) ->
             }
         }
     }
-    for side in 0..2 {
+    for (side, left_over) in a.ammo_left.iter_mut().enumerate() {
         let (mut left, mut full) = (0, 0);
         for u in b.units.iter().filter(|u| u.side as usize == side) {
             if let Some(m) = &b.defs.defs[u.def].missile {
@@ -130,7 +130,7 @@ fn examine(setup: BattleSetup, defs: &DefLibrary, south: &Spec, north: &Spec) ->
                 left += u.soldiers.iter().map(|&s| b.soldiers[s as usize].ammo).sum::<u32>();
             }
         }
-        a.ammo_left[side] = left as f32 / full.max(1) as f32;
+        *left_over = left as f32 / full.max(1) as f32;
     }
     a.attacker_won = b.result.as_ref().is_some_and(|r| r.winner == Some(0));
     a

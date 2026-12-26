@@ -14,6 +14,7 @@ mod duel;
 mod exam;
 mod fights;
 mod lab;
+mod learn;
 mod regret;
 mod tune;
 
@@ -418,6 +419,23 @@ fn main() {
                 horizon_s: args.num("--horizon", 150.0),
             };
             regret::run(&maps, &defs, (&spec("--a"), &spec("--b")), side, o, setup_for);
+        }
+        "forks" => {
+            let ours: Vec<(String, MapDef)> = maps.iter().filter(|(m, _)| !tune::HELD_OUT.contains(&m.as_str())).cloned().collect();
+            let foes: Vec<duel::Spec> = args.get("--foes").unwrap_or("v3:hard,v3:hard,hard").split(',').map(duel::Spec::parse).collect();
+            let o = learn::ForkOptions {
+                battles: args.num("--battles", 20),
+                seed: args.num("--seed", 20_000),
+                tries: args.num("--tries", 2),
+                for_s: args.num("--for", 20.0),
+                horizon_s: args.num("--horizon", 120.0),
+                csv: args.get("--csv").unwrap_or("forks.csv"),
+            };
+            learn::forks(&ours, &defs, &duel::Spec::parse(args.get("--a").unwrap_or("hard")), &foes, o, setup_for);
+        }
+        "learn" => {
+            let fresh = args.get("--fresh").map(learn::read);
+            learn::learn(&learn::read(args.get("--data").unwrap_or("forks.csv")), fresh.as_deref(), args.get("--out"));
         }
         "fights" => fights::run(&defs, args.num("--n", 2000), args.num("--seed", 1), args.get("--csv")),
         "scenarios" => {

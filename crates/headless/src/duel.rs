@@ -508,8 +508,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_copied_battle_goes_on_like_the_original() {
+    fn small_battle() -> BattleSetup {
         let army = |units: &[&str]| ArmySetup {
             name: "Test".into(),
             color: [1.0; 3],
@@ -517,7 +516,7 @@ mod tests {
             no_general: false,
         };
         let units = ["yari_ashigaru", "yumi_ashigaru", "katana_samurai", "yari_cavalry"];
-        let setup = BattleSetup {
+        BattleSetup {
             map: MapDef::test_field(),
             armies: [army(&units), army(&units[..3])],
             seed: 3,
@@ -525,8 +524,34 @@ mod tests {
             time_of_day: TimeOfDay::Day,
             time_limit_s: 600.0,
             attacker: Some(0),
-        };
-        let mut game = Game::new(setup, DefLibrary::builtin(), &Spec::parse("hard"), &Spec::parse("v3:hard"));
+        }
+    }
+
+    /// The new skills are Hard's: the easier levels stay as they were.
+    #[test]
+    fn easy_and_normal_play_as_before() {
+        let (easy, normal) = (Spec::parse("easy"), Spec::parse("normal"));
+        let mut game = Game::new(small_battle(), DefLibrary::builtin(), &easy, &normal);
+        let before = Game::new(small_battle(), DefLibrary::builtin(), &Spec::parse("v3:easy"), &Spec::parse("v3:normal"));
+        assert_eq!(game.b.state_hash(), before.b.state_hash());
+        // The old generals look on, and would give the same orders.
+        let mut old = before.ais;
+        for _ in 0..400 * TICK_HZ {
+            for (new, old) in game.ais.iter_mut().zip(&mut old) {
+                let orders = new.think(&game.b);
+                assert_eq!(format!("{orders:?}"), format!("{:?}", old.think(&game.b)), "at {:.0} s", game.b.time_s());
+                for c in orders {
+                    let _ = game.b.issue(new.side(), c);
+                }
+            }
+            game.b.step();
+        }
+        assert!(game.b.soldiers.iter().any(|s| !s.alive()), "nothing happened");
+    }
+
+    #[test]
+    fn a_copied_battle_goes_on_like_the_original() {
+        let mut game = Game::new(small_battle(), DefLibrary::builtin(), &Spec::parse("hard"), &Spec::parse("v3:hard"));
         game.run(330.0);
         let (mut same, mut other) = (game.clone(), game.clone());
         other.b.reseed(99);

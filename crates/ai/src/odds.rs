@@ -168,3 +168,36 @@ fn lasts(t: &Troop, dead_per_s: f32) -> f32 {
     }
     HORIZON_S
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unit(defs: &DefLibrary, id: &str) -> UnitDef {
+        defs.defs.iter().find(|d| d.id == id).unwrap_or_else(|| panic!("no {id}")).clone()
+    }
+
+    #[test]
+    fn more_arrows_break_a_unit_sooner() {
+        let defs = DefLibrary::builtin();
+        let (bow, spear) = (unit(&defs, "yumi_ashigaru"), unit(&defs, "yari_ashigaru"));
+        let them = Troop::new(&spear, spear.soldiers);
+        let k = hits_to_kill(&bow, &spear);
+        let hits = hits_per_s(&bow, 120.0, 80.0, &them);
+        let (one, three) = (breaks_after(&them, hits, k, 0.0), breaks_after(&them, 3.0 * hits, k, 0.0));
+        assert!(three < one && one < HORIZON_S, "{three} s, {one} s");
+        assert_eq!(breaks_after(&them, 0.0, k, 0.0), HORIZON_S);
+        assert_eq!(hits_per_s(&bow, 120.0, 500.0, &them), 0.0, "out of range");
+    }
+
+    #[test]
+    fn two_beat_one_and_a_blow_in_the_back_helps() {
+        let defs = DefLibrary::builtin();
+        let spear = unit(&defs, "yari_ashigaru");
+        let t = Troop::new(&spear, spear.soldiers);
+        let alone = melee(&[(t, Side::Front)], &t, &t);
+        assert!(melee(&[(t, Side::Front), (t, Side::Front)], &t, &t) > alone);
+        assert!(melee(&[(t, Side::Rear)], &t, &t) > melee(&[(t, Side::Flank)], &t, &t));
+        assert!(melee(&[(Troop { fatigue: 0.9, ..t }, Side::Front)], &t, &t) <= alone);
+    }
+}

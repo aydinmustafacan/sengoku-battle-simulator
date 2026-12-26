@@ -7,3 +7,4 @@ newer record, not rewritten.
 - [1. Battles have a time limit, an attacker and a defender](0001-time-limit-and-battle-roles.md)
 - [2. The attacker gets a bigger army](0002-the-attacker-gets-a-bigger-army.md)
 - [3. The AI scores its plans and plans manoeuvres with an HTN](0003-utility-plans-and-htn-manoeuvres.md)
+- [4. Hard fights by forecasts, and its skills are kept only if they are measured to help](0004-forecasts-and-a-tactical-layer-for-hard.md)

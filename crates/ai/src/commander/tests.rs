@@ -376,3 +376,74 @@ fn easy_doesnt_try_manoeuvres() {
     a.consider_manoeuvre(&b, &view);
     assert!(a.manoeuvre.is_none());
 }
+
+#[test]
+fn hard_archers_stop_and_shoot_as_soon_as_they_can() {
+    let mut b = battle(flat_map(), &["yumi_ashigaru"; 3], &["yari_ashigaru"; 2], 1);
+    b.setup.attacker = Some(0);
+    let mut b = started(b);
+    let mut a = ai(0, Difficulty::Hard);
+    let shooter = loop {
+        if let Some(u) = b.units.iter().find(|u| u.side == 0 && u.missile_target.is_some()) {
+            break u.id as usize;
+        }
+        step(&mut b, &mut a);
+        assert!(b.phase == Phase::Battle, "never shot");
+    };
+    let range = b.defs.defs[b.units[shooter].def].missile.as_ref().unwrap().range;
+    let gap = b.units.iter().filter(|u| u.side == 1).map(|u| u.centroid.distance(b.units[shooter].centroid)).fold(f32::MAX, f32::min);
+    assert!(gap > range * 0.8, "went as close as {gap} m");
+    for _ in 0..20 * 5 {
+        step(&mut b, &mut a);
+    }
+    assert!(!b.units[shooter].marching, "still walking");
+}
+
+#[test]
+fn units_that_fled_gather_before_they_go_back() {
+    let (mut b, mut a) = alone(flat_map(), &["yari_ashigaru"; 6], Some(0));
+    step(&mut b, &mut a);
+    let gone = b.units.iter().find(|u| u.side == 0).unwrap().id;
+    b.units[gone as usize].morale_state = MoraleState::Routing;
+    for _ in 0..20 {
+        for c in a.think(&b) {
+            assert_ne!(c.unit(), Some(gone), "{c:?}");
+        }
+        b.tick += 1;
+    }
+    assert!(a.regrouping(gone));
+    // One of six is enough to go back, once it is itself again.
+    let u = &mut b.units[gone as usize];
+    (u.morale_state, u.fatigue) = (MoraleState::Steady, 0.0);
+    for _ in 0..20 {
+        a.think(&b);
+        b.tick += 1;
+    }
+    assert!(!a.regrouping(gone));
+    // Normal knows nothing of this.
+    let mut n = ai(0, Difficulty::Normal);
+    b.units[gone as usize].morale_state = MoraleState::Routing;
+    n.think(&b);
+    assert!(!n.regrouping(gone));
+}
+
+#[test]
+fn everyone_gets_an_enemy_he_is_allowed_and_helps_where_it_counts() {
+    let mut b = battle(flat_map(), &["yari_ashigaru"; 3], &["yari_ashigaru"; 2], 1);
+    for (id, (x, y, facing)) in
+        [(280.0, 200.0, Vec2::Y), (300.0, 200.0, Vec2::Y), (320.0, 200.0, Vec2::Y), (280.0, 260.0, -Vec2::Y), (320.0, 260.0, -Vec2::Y)]
+            .into_iter()
+            .enumerate()
+    {
+        (b.units[id].centroid, b.units[id].facing) = (Vec2::new(x, y), facing);
+    }
+    let a = ai(0, Difficulty::Hard);
+    let view = SideView::new(&b, 0, true);
+    let units: Vec<&Unit> = b.units.iter().filter(|u| u.side == 0).collect();
+    let orders = a.share_out(&b, &view, &units, |_, _| true);
+    assert_eq!(orders.len(), 3);
+    assert_eq!(orders.values().collect::<BTreeSet<_>>().len(), 2, "one of them is left alone: {orders:?}");
+    let orders = a.share_out(&b, &view, &units, |_, e| e.id == 3);
+    assert!(orders.values().all(|e| *e == 3), "{orders:?}");
+    assert!(a.share_out(&b, &view, &units, |_, _| false).is_empty());
+}

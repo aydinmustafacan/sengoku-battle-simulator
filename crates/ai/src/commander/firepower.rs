@@ -3,7 +3,9 @@
 //! at as many different enemies as will break, wins (docs/AI_RESULTS.md).
 use super::AiCommander;
 use crate::config::{ablated, Difficulty};
+use crate::evaluator::Stance;
 use crate::odds::{breaks_after, hits_per_s, hits_to_kill, Troop, HORIZON_S};
+use crate::params::ticks;
 use crate::plan::{Plan, Role};
 use crate::view::{Known, SideView};
 use sim_core::math::{right_of, safe_norm};
@@ -51,11 +53,25 @@ impl AiCommander {
         let right = right_of(facing);
         let along = |p: Vec2| (p - anchor).dot(facing);
         // Go up to them? An attacker does once its line is behind it; a
-        // defender only to those who stop within reach of its position.
+        // defender lets them come, and shoots first at whoever walks up, unless
+        // they stop.
         let near = view.nearest_active(anchor, |e| !e.class.is_cavalry()).map_or(f32::MAX, |e| e.pos.distance(anchor));
+        let came_closer = match self.closest {
+            Some((since, d)) if near > d - 5.0 && near < d + 40.0 => since,
+            _ => {
+                self.closest = Some((b.tick, near));
+                b.tick
+            }
+        };
         let holding = self.plan.holds().is_some();
         let alone = self.own(b, Role::Line).is_empty();
-        let go = if holding { near < self.p.sally } else { alone || near < self.p.assemble + 60.0 };
+        let go = if self.stance.is_some() {
+            !self.stance_is(Stance::Back)
+        } else if holding {
+            near < self.p.sally && b.tick > came_closer + ticks(self.p.sally_after_s)
+        } else {
+            alone || near < self.p.assemble + 60.0
+        };
         // Side by side, from left to right, so that nobody arrives alone.
         archers.sort_by(|a, c| (a.centroid - anchor).dot(right).total_cmp(&(c.centroid - anchor).dot(right)));
         let rearmost = archers.iter().filter(|u| !u.in_melee).map(|u| along(u.centroid)).fold(f32::MAX, f32::min);
@@ -132,6 +148,15 @@ impl AiCommander {
                     continue;
                 }
                 *load.entry(target).or_default() += hits;
+                // Close enough already: shoot from here instead of walking up.
+                let e = view.enemies.iter().find(|e| e.id == target);
+                let far = e.is_some_and(|e| e.pos.distance(u.centroid) > range * 0.9);
+                if far && self.skilled("stand") {
+                    if u.marching || matches!(u.order, Order::Attack { .. }) {
+                        out.push((u.id, Command::Halt { unit: u.id }));
+                    }
+                    continue;
+                }
                 out.push((u.id, Command::Attack { unit: u.id, target, run: false }));
                 continue;
             }

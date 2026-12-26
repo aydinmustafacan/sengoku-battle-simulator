@@ -1,9 +1,10 @@
 //! The main battle line: formation slots, advancing, engaging and resting.
 use super::AiCommander;
 use crate::config::{ablated, Difficulty};
+use crate::evaluator::Stance;
 use crate::params::ticks;
 use crate::plan::{Plan, Role};
-use crate::view::SideView;
+use crate::view::{Known, SideView};
 use sim_core::math::{right_of, safe_norm};
 use sim_core::*;
 use std::collections::BTreeMap;
@@ -122,19 +123,21 @@ impl AiCommander {
         let contact_time = self.first_contact.map(|t| b.tick.saturating_sub(t)).unwrap_or(0);
         let enemy_dist = nearest_enemy.unwrap_or(f32::MAX);
         let attacking = self.attacks(b);
-        self.sortie(b, view, anchor);
-        let sortie = b.tick < self.sortie_until;
-        let defended = if sortie { p.sortie_reach } else { p.defended };
+        let charge = self.stance_is(Stance::Charge);
+        let defended = if charge { p.sortie_reach } else { p.defended };
         let should_engage = any_melee
             || attacking && !self.engaged && self.assault_now(b, view, line_centre)
             || enemy_dist < p.engage_near
-            || sortie
+            || charge
             || (self.cfg.difficulty == Difficulty::Easy && !holding && view.active().any(|e| e.visible))
             || (!attacking
                 && matches!(self.plan, Plan::AdvanceInLine | Plan::RefuseFlank { .. })
                 && enemy_dist < p.engage_far
                 && (!have_missiles || contact_time > ticks(p.contact_s)));
-        if should_engage && !self.engaged {
+        let stay = !any_melee && enemy_dist > p.engage_near && (self.stance_is(Stance::Shoot) || self.stance_is(Stance::Back));
+        if stay {
+            self.engaged = false;
+        } else if should_engage && !self.engaged {
             self.engaged = true;
             self.note(format!("[{:.0}s] Line engages", b.time_s()));
         }
@@ -172,6 +175,17 @@ impl AiCommander {
             let shot_at = self.skilled("assault") && view.active().any(|e| e.visible && e.class.is_missile());
             let run_from = if shot_at { p.dash } else { p.run_from };
             let disciplined = self.cfg.difficulty != Difficulty::Easy && !ablated("no_chase");
+            // Foot soldiers can't catch horsemen: don't chase cavalry (or the
+            // general) that isn't already fighting.
+            let sensible = |u: &Unit, e: &Known| {
+                !(disciplined
+                    && !b.defs.defs[u.def].class.is_cavalry()
+                    && (e.class.is_cavalry() || e.class == UnitClass::General)
+                    && !e.in_melee
+                    && e.pos.distance(u.centroid) > e.radius + 25.0)
+            };
+            let in_bounds = |e: &Known| !holding || e.pos.distance(anchor) < defended;
+            let shared = self.skilled("targets").then(|| self.share_out(b, view, &line, |u, e| in_bounds(e) && sensible(u, e)));
             for u in &line {
                 if u.in_melee {
                     continue;
@@ -203,16 +217,8 @@ impl AiCommander {
                 let best = view
                     .active()
                     .filter(|e| e.visible)
-                    .filter(|e| !holding || e.pos.distance(anchor) < defended)
-                    // Foot soldiers can't catch horsemen: don't chase cavalry
-                    // (or the general) that isn't already fighting.
-                    .filter(|e| {
-                        !(disciplined
-                            && foot
-                            && (e.class.is_cavalry() || e.class == UnitClass::General)
-                            && !e.in_melee
-                            && e.pos.distance(u.centroid) > e.radius + 25.0)
-                    })
+                    .filter(|e| in_bounds(e) && sensible(u, e))
+                    .filter(|e| shared.as_ref().is_none_or(|s| s.get(&u.id) == Some(&e.id)))
                     .map(|e| {
                         let d = e.pos.distance(u.centroid);
                         let ahead = safe_norm(e.pos - u.centroid, u.facing).dot(facing);

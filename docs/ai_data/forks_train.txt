@@ -1,0 +1,7 @@
+863 moments in 110 battles, written to docs/ai_data/forks_train.csv
+  Charge        as the attacker: -0.002 ± 0.006 over the rules
+  Charge        as the defender: -0.047 ± 0.020 over the rules
+  Shoot it out  as the attacker: +0.009 ± 0.011 over the rules
+  Shoot it out  as the defender: +0.004 ± 0.014 over the rules
+  Pull back     as the attacker: -0.020 ± 0.019 over the rules
+  Pull back     as the defender: +0.004 ± 0.017 over the rules

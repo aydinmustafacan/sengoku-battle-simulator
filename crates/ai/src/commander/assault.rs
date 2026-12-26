@@ -1,9 +1,7 @@
-//! Hard's charges: when to go in, and when a defender should come out. A
-//! charge is a race: will enough of us get through their arrows, and win once
+//! Hard's charges: when to go in. A charge is a race: will enough of us get through their arrows, and win once
 //! we are there? Many who go together share the arrows between them.
 use super::AiCommander;
 use crate::odds::{breaks_after, hits_per_s, hits_to_kill, Troop};
-use crate::params::ticks;
 use crate::plan::Role;
 use crate::view::{Known, SideView};
 use sim_core::*;
@@ -62,23 +60,5 @@ impl AiCommander {
         let odds = self.charge_odds(b, view, &self.chargers(b), within);
         self.odds = odds;
         odds.is_some_and(|o| o > at_least)
-    }
-
-    /// A defender comes out when it would win, and goes back once it is over.
-    pub(super) fn sortie(&mut self, b: &Battle, view: &SideView, anchor: Vec2) {
-        if !self.skilled("sortie") || self.plan.holds().is_none() {
-            self.sortie_until = 0;
-            return;
-        }
-        let near = view.nearest_active(anchor, |e| !e.class.is_cavalry()).is_some_and(|e| e.pos.distance(anchor) < self.p.sortie_reach);
-        let out = b.tick < self.sortie_until;
-        // Once out there, don't turn round at the first setback.
-        let enough = if out { self.p.sortie_odds - 0.5 } else { self.p.sortie_odds };
-        if near && self.charge_pays(b, view, self.p.sortie_reach, enough) {
-            if !out {
-                self.note(format!("[{:.0}s] Counterattack (odds {:+.1})", b.time_s(), self.odds.unwrap_or(0.0)));
-            }
-            self.sortie_until = b.tick + ticks(20.0);
-        }
     }
 }

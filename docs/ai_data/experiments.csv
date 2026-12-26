@@ -1,0 +1,48 @@
+# Hard against v3:hard, both roles, changed one thing at a time. score, attacker and defender in %; ci = half of the 95% interval.
+version,change,seeds,first_seed,score,ci,attacker,defender
+fire only,first version of the archers,21,1,57.1,15.1,76.2,38.1
+fire+assault,charge forecast and counterattacks,21,1,59.5,15.0,66.7,52.4
+fire+assault,charge forecast and counterattacks,42,1,50.0,10.8,59.5,40.5
+fire+assault,counterattack from odds 0.1 instead of 0.6,42,1,47.6,10.7,59.5,35.7
+fire+assault,counterattack from odds -0.6,42,1,44.0,10.7,59.5,28.6
+fire+assault,no counterattacks; charge from odds -1,42,1,47.6,10.7,50.0,45.2
+fire+assault,no counterattacks; fire_until 0.6,42,1,52.4,10.7,59.5,45.2
+fire+assault,no counterattacks; archers behind the line,42,1,46.4,10.7,52.4,40.5
+fire+assault,no counterattacks; no sallies by archers,42,1,52.4,10.7,59.5,45.2
+fire+assault,none of the new behaviour (= v3),42,1,50.0,10.8,59.5,40.5
++regroup+dodge,no counterattacks,42,1,65.5,10.2,64.3,66.7
++regroup+dodge,no counterattacks; no dodge,42,1,59.5,10.6,59.5,59.5
++regroup+dodge,no counterattacks; no regroup,42,1,54.8,10.7,61.9,47.6
++regroup+dodge,no counterattacks; no fire,42,1,52.4,10.7,47.6,57.1
++regroup+dodge,no counterattacks,42,1000,60.7,10.5,61.9,59.5
++regroup+dodge,regroup_share 0.3,42,1000,58.3,10.6,59.5,57.1
++regroup+dodge,regroup_share 0.05,42,1000,58.3,10.6,59.5,57.1
++regroup+dodge,no manoeuvres,42,1000,60.7,10.5,57.1,64.3
++regroup+dodge,charge_odds 1.8,42,1000,60.7,10.5,61.9,59.5
++regroup+dodge,charge_odds 0.2,42,1000,58.9,10.5,58.3,59.5
++regroup+dodge,dash 60,42,1000,60.7,10.5,61.9,59.5
++regroup+dodge,+pursuit: horsemen hunt the fleeing,42,1000,61.9,10.4,59.5,64.3
++regroup+dodge,+stand: archers stop as soon as they are in range,42,1000,70.2,9.8,73.8,66.7
++regroup+dodge,+rally: the general waits for two shaken units,42,1000,60.1,10.5,58.3,61.9
++regroup+dodge,+at_archers: charges prefer archers,42,1000,57.1,10.6,61.9,52.4
++regroup+dodge,+wide: fronts 1.4 times as wide,42,1000,58.3,10.6,52.4,64.3
++stand+pursuit,base for the next rows,42,2000,69.0,9.9,81.0,57.1
++stand+pursuit,+targets: joint assignment by the forecast,42,2000,66.7,10.1,83.3,50.0
++stand+pursuit,+judge: learned stances (sure of 0.03),42,2000,64.3,10.3,64.3,64.3
++stand+pursuit,no pursuit,42,2000,63.1,10.4,73.8,52.4
++stand+pursuit,no stand,42,2000,66.7,10.1,73.8,59.5
++stand+pursuit,defending archers don't go out (sally 0),42,2000,72.6,9.6,81.0,64.3
++stand+pursuit,no manoeuvres,42,2000,67.9,10.0,76.2,59.5
++stand+pursuit,fire_at_archers 4,42,2000,67.9,10.0,81.0,54.8
++stand+pursuit,hunt_reach 700 and hunt_wary 40,42,2000,70.2,9.8,83.3,57.1
++stand+pursuit,dodge 40,42,2000,67.9,10.0,83.3,52.4
++stand+pursuit,archers never give way (fire_give_way 0),42,2000,66.7,10.1,81.0,52.4
++stand+pursuit,fire_at_charge 5,42,2000,67.9,10.0,81.0,54.8
++stand+pursuit,sally 0; +raid: horsemen strike archers who are shooting,42,2000,73.8,9.5,78.6,69.0
++stand+pursuit,sally 0; +raid,60,3000,67.5,8.4,70.0,65.0
++stand+pursuit,sally 0; no raid,60,3000,70.0,8.2,75.0,65.0
++stand+pursuit,sally 200; no raid,60,3000,68.3,8.4,75.0,61.7
++stand+pursuit,sally 0; +raid; +targets,60,3000,70.0,8.2,71.7,68.3
+final skills,all of them; archers go out 15 s after the enemy has stopped,80,4000,72.5,6.9,77.5,67.5
+final skills,no targets,80,4000,70.6,7.1,76.2,65.0
+final skills,no assault (charge forecast),80,4000,67.5,7.3,73.8,61.2
