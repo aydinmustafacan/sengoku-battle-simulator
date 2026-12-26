@@ -139,7 +139,7 @@ Fights that the model had never seen (3,000 of each):
 ### Regret: what would other orders have been worth?
 
 `headless regret`: 70 moments for each role, copied from v3's battles; in each copy
-one arm does something else for 60 s, and 120 s later the armies are compared.
+one arm does something else for 60 s, and the armies are compared 120 s after the copy.
 The best option is judged again on fresh luck.
 
 - **v3 lost 0.10 ± 0.05 of an army per moment as the attacker, 0.12 ± 0.05 as the defender.**
