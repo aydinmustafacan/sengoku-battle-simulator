@@ -80,6 +80,24 @@ D was then played on 200 battles from seeds that had no say in the choice:
 | Chances for a reserve | 4.2 | 20.7 |
 | Kills by shock cavalry per 1000 points | 9.6 | 24.0 |
 
+### Then weaker arrows and slower loading
+
+The figures above and below in this section are from before this change; Hard has not been
+measured in full since. `headless matchup`, 28 battles each, an attacker without archers and
+with 10% more points, both sides led by v4 Hard. The two runs used different seeds.
+
+| Defender's army | Won before | Won after |
+|---|---|---|
+| 70% bows | 3.6% ± 5.4 | 57.1% ± 17.9 |
+| 70% guns | 14.3% ± 12.5 | 60.7% ± 17.9 |
+| 70% both | 0% | 28.6% ± 16.1 |
+| 35% both | 0% | 39.3% ± 17.9 |
+
+In 40 battles of mixed armies the attacker won 52% ± 15 and 51% of the units broke before
+melee, but **40% ended on time**, and a duel of archers takes 135 s. Walking up and charging
+without any plan wins 4 to 25%. An army of 70% missiles attacking one without any wins only
+18% ± 14, and 61% of those battles end on time.
+
 ### Hard under the new rules
 
 | Match-up (held-out) | Battles | Score |

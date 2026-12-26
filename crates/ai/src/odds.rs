@@ -48,7 +48,7 @@ pub fn hits_per_s(shooter: &UnitDef, men: f32, distance: f32, target: &Troop) ->
         return 0.0;
     }
     let deflect = (target.def.armour / 300.0).min(0.35);
-    men / (m.reload * 1.05) * hit_share(m, distance, target) * (1.0 - deflect) * target.rules.missile_lethality
+    men / (m.reload * 1.05) * hit_share(m, distance, target) * (1.0 - deflect) * target.rules.wounds(m.kind)
 }
 
 /// How many hits by this shooter a man of the target survives, plus one.
@@ -98,7 +98,8 @@ pub fn breaks_after(t: &Troop, hits: f32, k: f32, opening: f32) -> f32 {
         let now = fallen(k, mean) * t.alive * EXPOSED + fallen(k, mean * 0.3) * t.alive * (1.0 - EXPOSED);
         recent = recent * 0.865 + (now - dead);
         dead = now;
-        // Arrows frighten whether they wound or not.
+        // Arrows frighten whether they wound or not. Hits don't say which are arrows, so
+        // `arrow_lethality` is left out: their fright is guessed a little too low.
         let landing = hits / t.rules.missile_lethality.max(0.01);
         let shot_at = (landing * 40.0 / t.alive.max(1.0)).min(12.0) * t.rules.missile_morale;
         if morale(t, t.alive - dead, recent, t.rules.missile_morale) - shot_at < 0.0 {
@@ -188,8 +189,9 @@ mod tests {
         let them = Troop::new(&spear, spear.soldiers, &defs.rules);
         let k = hits_to_kill(&bow, &spear);
         let hits = hits_per_s(&bow, 120.0, 80.0, &them);
-        let (one, three) = (breaks_after(&them, hits, k, 0.0), breaks_after(&them, 3.0 * hits, k, 0.0));
-        assert!(three < one && one < HORIZON_S, "{three} s, {one} s");
+        // One unit alone may take longer than the forecast looks ahead.
+        let (two, six) = (breaks_after(&them, 2.0 * hits, k, 0.0), breaks_after(&them, 6.0 * hits, k, 0.0));
+        assert!(six < two && two < HORIZON_S, "{six} s, {two} s");
         assert_eq!(breaks_after(&them, 0.0, k, 0.0), HORIZON_S);
         assert_eq!(hits_per_s(&bow, 120.0, 500.0, &them), 0.0, "out of range");
     }

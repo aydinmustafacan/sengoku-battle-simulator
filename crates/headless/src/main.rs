@@ -7,12 +7,13 @@
 //!   headless tune --out DIR [--generations N] [--battles N] [--only a,b]
 //!   headless lab [--fights N] [--only NAME] [--csv FILE]
 //!   headless balance --try "RULES; RULES" [--seeds N] [--csv FILE]
+//!   headless matchup [--ai v4:hard] [--seeds N] [--budget N]   # melee against missile armies
 //!   headless evaluate [--a hard] [--b v4:hard] [--seeds N] [--only NAME]
 //!   headless scenarios [--battles N] [--a ...] [--b ...]
 //!
 //! `--rules missile_lethality=0.7,rally_time=2` plays by other combat rules than
 //! those in units.ron (see `sim_core::CombatRules`); `original` stands for the
-//! first balance.
+//! first balance. `--units FILE` reads another units.ron.
 mod anatomy;
 mod arena;
 mod balance;
@@ -24,6 +25,7 @@ mod exam;
 mod fights;
 mod lab;
 mod learn;
+mod matchup;
 mod regret;
 mod stats;
 mod tune;
@@ -148,6 +150,13 @@ fn main() {
     let assets = find_assets_dir();
     let maps = load_maps(&assets);
     let (mut defs, units_ron) = load_units(&assets);
+    if let Some(file) = args.get("--units") {
+        let read = std::fs::read_to_string(file).map_err(|e| e.to_string()).and_then(|t| DefLibrary::from_ron(&t));
+        defs = read.unwrap_or_else(|e| {
+            eprintln!("--units {file}: {e}");
+            std::process::exit(2);
+        });
+    }
     if let Some(changes) = args.get("--rules") {
         // A replay takes its rules from units.ron.
         let changed = if cmd == "replay-check" { Err("replays go by units.ron".into()) } else { defs.rules.with(changes) };
@@ -448,6 +457,10 @@ fn main() {
                 eprintln!("{e}");
                 std::process::exit(1);
             }
+        }
+        "matchup" => {
+            let ai = duel::Spec::parse(args.get("--ai").unwrap_or("v4:hard"));
+            matchup::run(&maps, &defs, &ai, args.num("--seeds", 40), args.num("--seed", 1), args.num("--budget", 8000), args.get("--only"));
         }
         "evaluate" => {
             let spec = |k, d| duel::Spec::parse(args.get(k).unwrap_or(d));

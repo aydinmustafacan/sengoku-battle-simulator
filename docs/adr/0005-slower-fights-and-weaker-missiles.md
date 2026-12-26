@@ -30,6 +30,20 @@ Seven settings were screened one at a time, then widened and combined: about 4,0
 - The AI's forecasts read the rules. `ai_baseline_v4` was frozen after that change, so it isn't
   misinformed under any balance.
 
+### Amended after playing it
+
+An attacker without archers still won 0 to 14% against an army with 70% missiles. So:
+
+- `arrow_lethality` 0.6: arrows wound less often than bullets, as armour stops them sooner.
+- `steady_fire` 1: men on foot stand still to shoot and to reload. Before, those running to their
+  places shot, and everybody reloaded on the march. Horse archers still shoot from the saddle.
+- Reloading takes 28 s for matchlocks (was 15), 10 s and 8 s for bows (6 and 5), 6 s on horseback (4).
+  These are estimates of what can be kept up, not taken from a source.
+
+The attacker without archers now wins 57% against bows, 61% against guns and 29% against both (28
+battles each, about ± 17). Price: about 40% of the battles end on time, and one unit of archers takes
+two minutes to break another. The figures below are from before this change.
+
 ## Consequences
 
 - Archers' duels last about 28 s and sword fights 36 s; a reserve could help in time about 20 times a

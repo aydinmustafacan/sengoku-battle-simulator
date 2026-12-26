@@ -48,7 +48,7 @@ pub fn hits_per_s(shooter: &UnitDef, men: f32, distance: f32, target: &Troop) ->
         return 0.0;
     }
     let deflect = (target.def.armour / 300.0).min(0.35);
-    men / (m.reload * 1.05) * hit_share(m, distance, target) * (1.0 - deflect) * target.rules.missile_lethality
+    men / (m.reload * 1.05) * hit_share(m, distance, target) * (1.0 - deflect) * target.rules.wounds(m.kind)
 }
 
 /// How many hits by this shooter a man of the target survives, plus one.

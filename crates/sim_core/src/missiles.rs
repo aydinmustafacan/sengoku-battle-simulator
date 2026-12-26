@@ -157,11 +157,12 @@ impl Battle {
             if target_ids.is_empty() {
                 continue;
             }
+            let steady = self.defs.rules.steady_fire_binds(def.class);
             let accuracy = m.accuracy * self.setup.weather.accuracy_factor();
             let mut fired = false;
             for sid in soldier_ids {
                 let s = &self.soldiers[sid as usize];
-                if !s.alive() || s.target.is_some() || s.reload > 0.0 || s.ammo == 0 {
+                if !s.alive() || s.target.is_some() || s.reload > 0.0 || s.ammo == 0 || steady && !s.is_steady() {
                     continue;
                 }
                 let tsid = target_ids[self.rng.random_range(0..target_ids.len())];
@@ -214,7 +215,7 @@ impl Battle {
     fn step_projectiles(&mut self) {
         let mut projectiles = std::mem::take(&mut self.projectiles);
         let mut keep = Vec::with_capacity(projectiles.len());
-        let (lethality, lasting) = (self.defs.rules.missile_lethality, self.defs.rules.missile_morale);
+        let lasting = self.defs.rules.missile_morale;
         for mut p in projectiles.drain(..) {
             let p0 = p.pos;
             p.vel.z -= GRAVITY * DT;
@@ -266,6 +267,7 @@ impl Battle {
                     if self.rng.random::<f32>() > deflect {
                         let dmg = p.damage * armour_factor(tdef.armour) + p.ap;
                         // Only asked when it matters: the original balance needs no dice.
+                        let lethality = self.defs.rules.wounds(p.kind);
                         let wounds = lethality >= 1.0 || self.rng.random::<f32>() < lethality;
                         if wounds {
                             self.soldiers[j as usize].hp -= dmg;

@@ -1,0 +1,11 @@
+attacker (+10%) v defender, 28 battles each | attacker wins | time up | lost by attacker, defender
+melee v 70% bows      AI       |  57.1% ± 17.9 |   0% |  38%  42%
+melee v 70% bows      charges  |  14.3% ± 12.5 |   0% |  43%  21%
+melee v 70% guns      AI       |  60.7% ± 17.9 |  18% |  37%  61%
+melee v 70% guns      charges  |  25.0% ± 16.1 |   7% |  40%  30%
+melee v 70% missiles  AI       |  28.6% ± 16.1 |   0% |  44%  48%
+melee v 70% missiles  charges  |  17.9% ± 12.5 |   0% |  42%  20%
+melee v 35% missiles  AI       |  39.3% ± 17.9 |   4% |  40%  51%
+melee v 35% missiles  charges  |   3.6% ±  5.4 |   4% |  42%  20%
+melee v melee         AI       |  71.4% ± 16.1 |  39% |  30%  75%
+70% missiles v melee  AI       |  17.9% ± 14.3 |  61% |  14%  45%

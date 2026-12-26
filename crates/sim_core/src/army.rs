@@ -46,6 +46,11 @@ impl Soldier {
     pub fn alive(&self) -> bool {
         self.state == SoldierState::Alive
     }
+
+    /// Standing where he is, but for a step to dress the ranks.
+    pub(crate) fn is_steady(&self) -> bool {
+        self.vel.length_squared() < 0.6 * 0.6
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

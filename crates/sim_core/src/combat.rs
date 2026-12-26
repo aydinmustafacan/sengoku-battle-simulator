@@ -26,10 +26,12 @@ impl Battle {
                 s.charge_window = (s.charge_window - DT).max(0.0);
                 s.attack_anim = (s.attack_anim - DT).max(0.0);
                 s.fire_anim = (s.fire_anim - DT).max(0.0);
-                s.reload -= DT;
             }
             let ui = self.soldiers[i].unit as usize;
             let u = &self.units[ui];
+            if !self.defs.rules.steady_fire_binds(self.defs.defs[u.def].class) || self.soldiers[i].is_steady() {
+                self.soldiers[i].reload -= DT;
+            }
             if u.is_routing() {
                 self.soldiers[i].target = None;
                 continue;

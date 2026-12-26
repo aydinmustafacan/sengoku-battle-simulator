@@ -149,6 +149,7 @@ cargo run --release -p headless -- duel --a hard/cunning --b v4:hard [--seeds 40
 cargo run --release -p headless -- exam --a hard --b v4:hard [--held-out] [--new]   # small situations with a known answer (half a minute)
 cargo run --release -p headless -- evaluate --a hard --b v4:hard  # new seeds, maps, army mixes, opponents and situations, one at a time (10 minutes)
 cargo run --release -p headless -- balance --try "; melee_lethality=0.3; original"   # what battles are like by other combat rules
+cargo run --release -p headless -- matchup                        # can an army without archers beat one full of them?
 cargo run --release -p headless -- lab                            # what the simulation rewards: flanks, volleys, width, fatigue...
 cargo run --release -p headless -- anatomy --a hard --b v4:hard   # what breaks units, how long fights last, who arrives together
 cargo run --release -p headless -- regret --role defender         # what other orders would have been worth

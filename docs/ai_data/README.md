@@ -17,4 +17,5 @@ Commands are described in the main README.
 | balance/5 to 9 | candidates by army size, why attackers win, finalists, and the choice on seeds that had no say in it. In 5 to 7, `defenders` is the defender's army as a share of the attacker's |
 | balance/rejected_flank_by_unit.txt | front, flank and rear by a rule that was tried and removed |
 | balance/tutorial_armies.txt | the tutorial's orders on 60 seeds, by both armies; Y yari ashigaru, B archers, C cavalry, S yari samurai, K katana samurai |
+| balance/matchup_*.txt | an army without archers against missile armies, before and after arrows were weakened and loading slowed |
 | balance/chosen_* | exam, duels, evaluation, anatomy, laboratory and forecasts by the chosen rules |
