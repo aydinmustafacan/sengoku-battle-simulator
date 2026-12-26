@@ -22,6 +22,22 @@ env:
   BEVY_LINUX_DEPS: libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
 
 jobs:
+  wiki:
+    runs-on: ubuntu-latest
+    env:
+      VOLTA_FEATURE_PNPM: 1
+    defaults:
+      run:
+        working-directory: wiki
+    steps:
+      - uses: actions/checkout@v4
+      # Takes the versions of Node and pnpm from wiki/package.json.
+      - uses: volta-cli/action@v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+
   format:
     runs-on: ubuntu-latest
     steps:

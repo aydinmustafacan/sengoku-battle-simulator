@@ -136,10 +136,31 @@ crates/game_render   2D and 3D renderers (depends on game_core only)
 crates/game_ui       egui menus, HUD (one module per panel), tutorial
 crates/game_devtools input scripts and recording (optional, feature `devtools`)
 crates/game          the `battle-sim` binary: wires the plugins, audio, CLI quick-start
+wiki              the wiki: a React site about the game's rules and the AI's results
 assets/data       units.ron (hot-reloaded while the game runs)
 assets/maps       procedural map descriptions (hills, ridges, rivers, forests...)
 assets/scenarios  tutorial and historical-inspired battles
 ```
+
+## Wiki
+
+`wiki/` explains the units, combat, terrain, fatigue and morale, and shows how the AI
+does in dashboards. It is a single-page app (Vite, React 19, MUI).
+
+```sh
+export VOLTA_FEATURE_PNPM=1   # lets Volta manage pnpm; put it in your shell profile
+cd wiki
+pnpm install
+pnpm dev      # http://localhost:5173
+pnpm test     # also checks that the wiki's formulas still match the Rust source
+pnpm build    # to wiki/dist; the web server must answer unknown paths with index.html
+```
+
+- [Volta](https://volta.sh) picks the versions of Node and pnpm from `wiki/package.json`.
+- Unit stats, combat rules and measurements are read from `assets/` and `docs/ai_data`
+  when the wiki is built, so changes there show up by themselves.
+- The rules in Rust are written a second time in `wiki/src/game/mechanics.ts`. After changing
+  morale, fatigue, terrain or combat, `pnpm test` says what no longer agrees.
 
 ## Tools
 
