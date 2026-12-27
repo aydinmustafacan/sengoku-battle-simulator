@@ -207,6 +207,7 @@ cargo run --release -p game -- --mute --input-script assets/scripts/smoke.ron
 cargo run --release -p game -- --mute --input-script assets/scripts/menu_flow.ron
 cargo run --release -p game -- --mute --input-script assets/scripts/fight.ron
 .claude/skills/verify/playtest.sh       # all of them, a few at a time
+.claude/skills/verify/compare-playtests.sh BEFORE AFTER   # whether two such runs ended in the same states
 ```
 
 A script (RON; every step and check is listed in `crates/game_devtools/src/script.rs`)
