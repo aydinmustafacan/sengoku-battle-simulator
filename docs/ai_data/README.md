@@ -1,6 +1,6 @@
 # Raw data behind AI_RESULTS.md
 
-All from 2026-12-26. Everything outside `balance/` is by the original rules (`--rules original --attacker-more 50`).
+From 2026-12-26 unless it says otherwise. Everything outside `balance/` and `time_limit/` is by the original rules (`--rules original --attacker-more 50`).
 Commands are described in the main README.
 
 | Files | What |
@@ -19,3 +19,4 @@ Commands are described in the main README.
 | balance/tutorial_armies.txt | the tutorial's orders on 60 seeds, by both armies; Y yari ashigaru, B archers, C cavalry, S yari samurai, K katana samurai |
 | balance/matchup_*.txt | an army without archers against missile armies, before and after arrows were weakened and loading slowed |
 | balance/chosen_* | exam, duels, evaluation, anatomy, laboratory and forecasts by the chosen rules |
+| time_limit/ | 2026-12-27: `headless duel`, Hard against itself with 20 and with 30 minutes, and with 30 and equal armies |

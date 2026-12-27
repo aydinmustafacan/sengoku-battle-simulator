@@ -68,11 +68,12 @@ Requires Rust 1.85+ (uses Bevy 0.16).
   recover them, and the general's death shakes the whole army.
 - **Fog of war**: each side only sees what its units can see. Forests hide units.
   Weather and time of day cut sight range.
-- **Attacker and defender**: battles last at most 20 minutes. The attacker must
+- **Attacker and defender**: battles last at most 30 minutes. The attacker must
   destroy 80% of the defender by then, or the defender wins. An army that has
   lost 80%, not counting units that may still rally, retreats early once there
   has been no fighting for a minute
-  ([why](docs/adr/0001-time-limit-and-battle-roles.md)). In custom battles the
+  ([why](docs/adr/0001-time-limit-and-battle-roles.md), and
+  [why 30](docs/adr/0006-thirty-minutes.md)). In custom battles the
   attacker may spend 10% more ([why](docs/adr/0005-slower-fights-and-weaker-missiles.md)).
 
 ## AI

@@ -1,0 +1,115 @@
+$ headless duel --a hard --b hard --seeds 100 --seed 40001 --list   # limit of 30 minutes
+seed 40001 open_plains     A=S A wins   839s lostA   5% lostB  79% 436e7b6b51b0820d North (Missile-heavy) has lost 80% of its force and retreats
+seed 40002 river_crossing  A=S A wins  1211s lostA  22% lostB  88% 8cfdc1158846460e North (Shock (samurai & horse)) has been routed
+seed 40003 sekigahara      A=S A wins  1292s lostA   9% lostB  77% c33947aee6dd1039 North (Shock (samurai & horse)) has been routed
+seed 40004 shitara_plain   A=S A wins  1375s lostA  33% lostB  88% 4363a034d7011ac7 North (Shock (samurai & horse)) has been routed
+seed 40005 forest_hills    A=S A wins  1107s lostA   9% lostB  55% 61f43337ae51e492 North (Balanced) has been routed
+seed 40006 mountain_pass   A=S A wins  1753s lostA  20% lostB  52% 8da924fb6683e0c9 North (Balanced) has been routed
+seed 40007 okehazama       A=S A wins  1258s lostA  20% lostB  87% a3e47c52407747fc North (Balanced) has been routed
+seed 40008 open_plains     A=S B wins  1287s lostA  57% lostB  26% ef6400210e2a8b19 South (Balanced) has been routed
+seed 40009 river_crossing  A=S A wins  1432s lostA  43% lostB  49% 1d372a477bc6d97b North (Missile-heavy) has been routed
+seed 40010 sekigahara      A=S A wins  1105s lostA  26% lostB  88% 4f488bb5043118c7 North (Missile-heavy) has been routed
+seed 40011 shitara_plain   A=S B wins  1307s lostA  69% lostB  52% 1575e744880b56fb South (Balanced) has been routed
+seed 40012 forest_hills    A=S A wins  1254s lostA  26% lostB  89% 9fd57f0501f58a6e North (Shock (samurai & horse)) has been routed
+seed 40013 mountain_pass   A=S A wins  1364s lostA  30% lostB  87% bbf0b148b9cf562c North (Shock (samurai & horse)) has lost 88% of its force and retreats
+seed 40014 okehazama       A=S A wins  1562s lostA  25% lostB  85% a01306671d8f5f24 North (Balanced) has been routed
+seed 40015 open_plains     A=S B wins  1152s lostA  18% lostB  17% 43e0f33955ab9f5d South (Missile-heavy) has been routed
+seed 40016 river_crossing  A=S A wins  1213s lostA  17% lostB  86% f645752ac63728aa North (Balanced) has lost 87% of its force and retreats
+seed 40017 sekigahara      A=S A wins  1252s lostA   8% lostB  87% 464f03839b0cecbe North (Missile-heavy) has been routed
+seed 40018 shitara_plain   A=S A wins  1074s lostA  22% lostB  89% 4902d26a7f8999ff North (Missile-heavy) has been routed
+seed 40019 forest_hills    A=S A wins  1110s lostA  19% lostB  84% 30c9da9c72e0b01d North (Missile-heavy) has lost 86% of its force and retreats
+seed 40020 mountain_pass   A=S A wins  1573s lostA  20% lostB  68% 3f86e135ed63ce96 North (Shock (samurai & horse)) has been routed
+seed 40021 okehazama       A=S A wins  1210s lostA  13% lostB  82% 3c5aeeea647819c1 North (Shock (samurai & horse)) has been routed
+seed 40022 open_plains     A=S A wins  1262s lostA  29% lostB  80% a4bf8bc26d2a5722 North (Shock (samurai & horse)) has been routed
+seed 40023 river_crossing  A=S A wins  1574s lostA  15% lostB  87% 4a714fc02f609770 North (Balanced) has been routed
+seed 40024 sekigahara      A=S A wins  1270s lostA   9% lostB  39% 0ef61c0f801a45b9 North (Balanced) has been routed
+seed 40025 shitara_plain   A=S A wins  1596s lostA  10% lostB  85% 3d287f06eaf2179c North (Balanced) has been routed
+seed 40026 forest_hills    A=S A wins  1065s lostA  14% lostB  80% 8e58d6aff93c6005 North (Missile-heavy) has been routed
+seed 40027 mountain_pass   A=S A wins  1160s lostA  15% lostB  15% b3623258ae073118 North (Missile-heavy) has been routed
+seed 40028 okehazama       A=S A wins  1157s lostA  20% lostB  85% 89133b6cc1d2879b North (Missile-heavy) has been routed
+seed 40029 open_plains     A=S A wins  1092s lostA  17% lostB  83% abcec82bb1177669 North (Shock (samurai & horse)) has been routed
+seed 40030 river_crossing  A=S B wins  1556s lostA  39% lostB  34% a2521dc5790a3ba0 South (Missile-heavy) has been routed
+seed 40031 sekigahara      A=S A wins  1262s lostA  23% lostB  87% 5403bc01fa3f8a34 North (Shock (samurai & horse)) has lost 88% of its force and retreats
+seed 40032 shitara_plain   A=S A wins  1800s lostA  22% lostB  83% 724d486940c7ad57 Time is up: North (Balanced) has lost 84% of its force and retreats
+seed 40033 forest_hills    A=S A wins  1356s lostA  33% lostB  55% 65305dd753ce52a0 North (Balanced) has been routed
+seed 40034 mountain_pass   A=S A wins  1437s lostA  44% lostB  63% cc7ac3f21e52c204 North (Balanced) has been routed
+seed 40035 okehazama       A=S A wins  1672s lostA  44% lostB  38% 79ea401c855a85aa North (Missile-heavy) has been routed
+seed 40036 open_plains     A=S A wins  1286s lostA  15% lostB  47% 2050bd248ce92917 North (Missile-heavy) has been routed
+seed 40037 river_crossing  A=S A wins  1230s lostA  36% lostB  76% 6a83697aa58e7465 North (Missile-heavy) has been routed
+seed 40038 sekigahara      A=S A wins  1436s lostA  21% lostB  65% 572ddc73adce6cc5 North (Shock (samurai & horse)) has been routed
+seed 40039 shitara_plain   A=S B wins  1800s lostA  32% lostB  47% 1153909f87bbe5ae Time is up: South (Missile-heavy) has lost 81% of its force and retreats
+seed 40040 forest_hills    A=S A wins  1572s lostA  81% lostB  79% c6fdf30a6980399d North (Shock (samurai & horse)) has lost 80% of its force and retreats
+seed 40041 mountain_pass   A=S B wins  1440s lostA  35% lostB  50% 54d948bd377251a1 South (Balanced) has been routed
+seed 40042 okehazama       A=S A wins  1378s lostA  32% lostB  66% b3b133b2f9901105 North (Balanced) has been routed
+seed 40043 open_plains     A=S A wins   760s lostA  18% lostB  17% d8b416ce68d40a21 North (Balanced) has been routed
+seed 40044 river_crossing  A=S A wins  1186s lostA  18% lostB  16% acce47083522b3f8 North (Missile-heavy) has been routed
+seed 40045 sekigahara      A=S A wins  1124s lostA   9% lostB  69% c73165e0f8a94ce9 North (Missile-heavy) has been routed
+seed 40046 shitara_plain   A=S A wins  1767s lostA  34% lostB  86% 73d69b703ed53125 North (Missile-heavy) has been routed
+seed 40047 forest_hills    A=S A wins  1578s lostA  13% lostB  78% cf437dcc9b7c9465 North (Shock (samurai & horse)) has been routed
+seed 40048 mountain_pass   A=S A wins  1494s lostA  15% lostB  51% d120b279186b354f North (Shock (samurai & horse)) has been routed
+seed 40049 okehazama       A=S B wins  1684s lostA  79% lostB  25% f99c4d4c4ee38891 South (Shock (samurai & horse)) has lost 80% of its force and retreats
+seed 40050 open_plains     A=S A wins   888s lostA  37% lostB  40% 409bbf4b3247f6ce North (Balanced) has been routed
+seed 40051 river_crossing  A=S B wins  1286s lostA  22% lostB  27% 42fb06c93a3113af South (Missile-heavy) has been routed
+seed 40052 sekigahara      A=S B wins  1551s lostA  61% lostB  68% 6d47ccb0cfd79d86 South (Shock (samurai & horse)) has been routed
+seed 40053 shitara_plain   A=S A wins  1399s lostA   9% lostB  70% 71ab4bf6e039b834 North (Missile-heavy) has been routed
+seed 40054 forest_hills    A=S A wins  1338s lostA  22% lostB  37% 760940d27ce09240 North (Missile-heavy) has been routed
+seed 40055 mountain_pass   A=S A wins  1096s lostA  30% lostB  86% ff0552d09dfa6adb North (Missile-heavy) has been routed
+seed 40056 okehazama       A=S A wins  1525s lostA  45% lostB  83% a8a7c80b6fb6d931 North (Shock (samurai & horse)) has been routed
+seed 40057 open_plains     A=S A wins  1249s lostA  31% lostB  88% 26ee1a899414f936 North (Shock (samurai & horse)) has lost 88% of its force and retreats
+seed 40058 river_crossing  A=S A wins  1278s lostA  26% lostB  83% 6faf98858fa6a57b North (Shock (samurai & horse)) has been routed
+seed 40059 sekigahara      A=S A wins  1155s lostA  20% lostB  86% 925f84b7068c5161 North (Balanced) has been routed
+seed 40060 shitara_plain   A=S A wins   864s lostA  23% lostB  43% 8b7a333e87999a77 North (Balanced) has been routed
+seed 40061 forest_hills    A=S A wins  1800s lostA  12% lostB  79% 499c977cc897fabe Time is up: North (Balanced) has lost 80% of its force and retreats
+seed 40062 mountain_pass   A=S A wins  1451s lostA  27% lostB  80% 2706c127d8c0ff6f North (Missile-heavy) has been routed
+seed 40063 okehazama       A=S A wins  1240s lostA   7% lostB  25% 9354f6831863d50a North (Missile-heavy) has been routed
+seed 40064 open_plains     A=S A wins  1576s lostA  37% lostB  55% 5170a2d64fcf922e North (Missile-heavy) has been routed
+seed 40065 river_crossing  A=S B wins  1114s lostA  45% lostB  26% 0c6b520793afd429 South (Balanced) has been routed
+seed 40066 sekigahara      A=S A wins  1530s lostA  17% lostB  78% bcf89b7dc83cd4f8 North (Shock (samurai & horse)) has been routed
+seed 40067 shitara_plain   A=S A wins  1665s lostA  43% lostB  88% be27c80c9adb45be North (Shock (samurai & horse)) has been routed
+seed 40068 forest_hills    A=S A wins  1458s lostA  18% lostB  83% 4f334e38b0756c12 North (Balanced) has lost 84% of its force and retreats
+seed 40069 mountain_pass   A=S B wins  1400s lostA  29% lostB  55% 94787f66259686ef South (Missile-heavy) has been routed
+seed 40070 okehazama       A=S A wins  1190s lostA  23% lostB  88% 73c837b48f8192e2 North (Balanced) has been routed
+seed 40071 open_plains     A=S A wins   882s lostA  33% lostB  45% 2e5fb48a660e591b North (Missile-heavy) has been routed
+seed 40072 river_crossing  A=S A wins  1264s lostA  37% lostB  88% b19a5b97ceb880e1 North (Missile-heavy) has been routed
+seed 40073 sekigahara      A=S A wins  1300s lostA  18% lostB  78% e36db1da06fd9cdb North (Missile-heavy) has been routed
+seed 40074 shitara_plain   A=S B wins  1071s lostA  27% lostB  80% 872ca5cb8e344b58 South (Balanced) has been routed
+seed 40075 forest_hills    A=S A wins  1136s lostA  30% lostB  78% 7b9b375505ff5468 North (Shock (samurai & horse)) has been routed
+seed 40076 mountain_pass   A=S A wins  1273s lostA  21% lostB  80% 9e3aabcc50c959c2 North (Shock (samurai & horse)) has lost 82% of its force and retreats
+seed 40077 okehazama       A=S B wins  1334s lostA  38% lostB  25% 701856e9962f0b69 South (Balanced) has been routed
+seed 40078 open_plains     A=S B wins  1211s lostA  41% lostB  47% f6bc4ae78acab8e1 South (Missile-heavy) has been routed
+seed 40079 river_crossing  A=S A wins   879s lostA  21% lostB  55% 65e64f2cf93758b1 North (Balanced) has been routed
+seed 40080 sekigahara      A=S A wins  1740s lostA  29% lostB  51% 3e8d130d0f1447b6 North (Missile-heavy) has been routed
+seed 40081 shitara_plain   A=S A wins  1532s lostA  25% lostB  47% 55dd92012878bae0 North (Missile-heavy) has been routed
+seed 40082 forest_hills    A=S A wins   990s lostA  19% lostB  80% b33deed553390e4f North (Missile-heavy) has lost 82% of its force and retreats
+seed 40083 mountain_pass   A=S A wins  1447s lostA  18% lostB  83% 7857f7d88751bddc North (Shock (samurai & horse)) has lost 84% of its force and retreats
+seed 40084 okehazama       A=S B wins  1299s lostA  22% lostB  44% e6d5325cd06fe2f8 South (Missile-heavy) has been routed
+seed 40085 open_plains     A=S A wins  1356s lostA  24% lostB  82% 3a9c79ce610406e5 North (Shock (samurai & horse)) has lost 83% of its force and retreats
+seed 40086 river_crossing  A=S A wins  1249s lostA  25% lostB  83% 6147b9ef80ffe30a North (Balanced) has been routed
+seed 40087 sekigahara      A=S A wins  1252s lostA  26% lostB  81% aed7d5e14b96d98c North (Balanced) has been routed
+seed 40088 shitara_plain   A=S B wins  1800s lostA  40% lostB  66% 96192a1379ed75cc Time is up: South (Shock (samurai & horse)) has lost 86% of its force and retreats
+seed 40089 forest_hills    A=S B wins  1800s lostA  22% lostB  49% d7a94db8125ef285 Time is up: North (Missile-heavy) holds the field
+seed 40090 mountain_pass   A=S B wins  1800s lostA  20% lostB  75% b05d240aea41c127 Time is up: North (Missile-heavy) holds the field
+seed 40091 okehazama       A=S A wins  1466s lostA  25% lostB  84% f5eac790451b0d22 North (Missile-heavy) has been routed
+seed 40092 open_plains     A=S A wins   878s lostA  21% lostB  66% acb8b9d9ba7d450c North (Shock (samurai & horse)) has been routed
+seed 40093 river_crossing  A=S B wins  1410s lostA  47% lostB  58% d85af56a298773b7 South (Missile-heavy) has been routed
+seed 40094 sekigahara      A=S B wins  1800s lostA  66% lostB  62% d0106ad85ff4e330 Time is up: North (Shock (samurai & horse)) holds the field
+seed 40095 shitara_plain   A=S A wins  1432s lostA  16% lostB  60% 659dcfdf3be407b4 North (Balanced) has been routed
+seed 40096 forest_hills    A=S A wins   962s lostA  21% lostB  77% 1d93cf248a35b065 North (Balanced) has been routed
+seed 40097 mountain_pass   A=S A wins  1644s lostA  65% lostB  73% c76488e960a698b1 North (Balanced) has been routed
+seed 40098 okehazama       A=S A wins  1278s lostA  14% lostB  89% 6807683dd202ee31 North (Missile-heavy) has been routed
+seed 40099 open_plains     A=S A wins  1435s lostA  18% lostB  81% a9316b1c59e9c128 North (Missile-heavy) has been routed
+seed 40100 river_crossing  A=S A wins  1643s lostA  56% lostB  88% 7aaeb22accaa40df North (Missile-heavy) has been routed
+hard vs hard: score 80.0% ± 8.0 (95% CI) | W 80 D 0 L 20 | 100 battles in 188s | avg 1343s, timeouts 7
+  losses: hard lost +38.7 ± 5.7 points less of its army
+  hard score as attacker 80.0%, as defender 20.0%
+  hard score by the plans it used:
+     79.3% of  92  Advance in line only
+     66.7% of   3  Refuse the left flank
+    100.0% of   1  Refuse the left flank > Refuse the left flank
+    100.0% of   3  Refuse the right flank
+    100.0% of   1  Refuse the right flank > Refuse the right flank
+     72.2% of  18  Breakthrough: done x13, nobody to strike x2, waited in vain x10
+     78.7% of  89  Hammer and anvil: caught on the way x10, done x47, too few left x4, took too long x12, waited in vain x33
+    100.0% of   1  Refuse and counterattack: waited in vain x1
+  hard         infantry time in forest  2.6% | soldiers lost 27.5% | plans {"Advance in line": 109, "Refuse the left flank": 5, "Refuse the right flank": 5}
+  hard         infantry time in forest  0.5% | soldiers lost 66.3% | plans {"Advance in line": 16, "Hold the position": 105}

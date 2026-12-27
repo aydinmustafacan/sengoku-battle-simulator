@@ -27,7 +27,7 @@ selectable opponent.
   frozen baseline opponent (`ai_baseline`).
 
 **What makes it hard:**
-- **Long episodes.** A battle lasts 10 to 20 minutes, which is 600 to 1,000
+- **Long episodes.** A battle lasts 10 to 30 minutes, which is 600 to 1,800
   decisions if the policy acts every second. The win/loss reward only arrives
   at the end.
 - **Large, variable action space.** There are up to 20 units, each able to move

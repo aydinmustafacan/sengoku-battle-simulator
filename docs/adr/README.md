@@ -9,3 +9,4 @@ newer record, not rewritten.
 - [3. The AI scores its plans and plans manoeuvres with an HTN](0003-utility-plans-and-htn-manoeuvres.md)
 - [4. Hard fights by forecasts, and its skills are kept only if they are measured to help](0004-forecasts-and-a-tactical-layer-for-hard.md)
 - [5. Slower fights, weaker missiles, and only 10% more for the attacker](0005-slower-fights-and-weaker-missiles.md)
+- [6. Battles last at most 30 minutes](0006-thirty-minutes.md)
