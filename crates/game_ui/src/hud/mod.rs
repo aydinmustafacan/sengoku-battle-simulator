@@ -8,6 +8,7 @@ mod unit_cards;
 mod unit_details;
 
 use crate::root_ui;
+use crate::theme::{Icons, ThemeSet};
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -16,6 +17,7 @@ use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
 use game_audio::AudioSettings;
 use game_core::camera::{Cam2d, CamRig, MapTexture};
 use game_core::feedback::CommandFeedback;
+use game_core::graphics::Quality;
 use game_core::input::DragState;
 use game_core::session::{BattleSession, Selection, SimClock, SimSet};
 use game_core::state::{AppState, ViewMode};
@@ -36,7 +38,7 @@ impl Plugin for HudPlugin {
         app.init_resource::<HudState>()
             .add_systems(OnEnter(AppState::Battle), |mut hs: ResMut<HudState>| *hs = HudState::default())
             .add_systems(Update, hud_hotkeys.before(SimSet).run_if(in_state(AppState::Battle)))
-            .add_systems(EguiPrimaryContextPass, (hud, drop_keyboard_focus).chain().run_if(in_state(AppState::Battle)));
+            .add_systems(EguiPrimaryContextPass, (hud, drop_keyboard_focus).chain().after(ThemeSet).run_if(in_state(AppState::Battle)));
     }
 }
 
@@ -104,6 +106,8 @@ fn hud(
     mut next_app: ResMut<NextState<AppState>>,
     mut feedback: MessageWriter<CommandFeedback>,
     mut audio: ResMut<AudioSettings>,
+    mut quality: ResMut<Quality>,
+    icons: Option<Res<Icons>>,
 ) {
     let map_tex = map.map(|m| contexts.add_image(bevy_egui::EguiTextureHandle::Weak(m.0.id())));
     let Ok(ctx) = contexts.ctx_mut() else { return };
@@ -113,7 +117,7 @@ fn hud(
     // last widget with a given label, so the order matters.
     let mut root = root_ui(ctx);
     top_bar::show(&mut root, &mut session, &mut clock, &mut hs, &mut view, fps);
-    feedback.write_batch(unit_cards::show(&mut root, &session, &mut selection, &mut view));
+    feedback.write_batch(unit_cards::show(&mut root, &session, &mut selection, &mut view, icons.as_deref()));
     feedback.write_batch(unit_details::show(ctx, &mut session, &selection));
     if let Some(tex) = map_tex {
         minimap::show(ctx, tex, &session, &selection, &mut view);
@@ -128,7 +132,7 @@ fn hud(
     if hs.confirm_retreat {
         dialogs::confirm_retreat(ctx, &mut session, &mut hs);
     }
-    if hs.pause_menu && dialogs::pause_menu(ctx, &mut clock, &mut hs, &mut audio) {
+    if hs.pause_menu && dialogs::pause_menu(ctx, &mut clock, &mut hs, &mut audio, &mut quality) {
         next_app.set(AppState::Menu);
     }
 }

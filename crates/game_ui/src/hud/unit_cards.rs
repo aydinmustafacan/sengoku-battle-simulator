@@ -1,14 +1,22 @@
 //! Bottom strip: one card per unit; click selects, double-click looks there.
 use super::{c32, fatigue_label, View};
+use crate::theme::{icon, Icons, GOLD, PARCHMENT, WELL};
 use crate::uitarget::track;
 use bevy_egui::egui;
 use game_core::feedback::CommandFeedback;
 use game_core::session::{BattleSession, Selection};
-use game_core::state::{class_abbrev, morale_color};
+use game_core::state::morale_color;
+use game_core::symbols::Symbol;
 use sim_core::UnitId;
 
 /// Returns what to confirm if the player clicked a card.
-pub(super) fn show(root: &mut egui::Ui, session: &BattleSession, selection: &mut Selection, view: &mut View) -> Option<CommandFeedback> {
+pub(super) fn show(
+    root: &mut egui::Ui,
+    session: &BattleSession,
+    selection: &mut Selection,
+    view: &mut View,
+    icons: Option<&Icons>,
+) -> Option<CommandFeedback> {
     let mut answer = None;
     egui::Panel::bottom("cards").show(root, |ui| {
         egui::ScrollArea::horizontal().show(ui, |ui| {
@@ -19,24 +27,39 @@ pub(super) fn show(root: &mut egui::Ui, session: &BattleSession, selection: &mut
                     let def = &session.battle.defs.defs[u.def];
                     let selected = selection.units.contains(&id);
                     let frame = egui::Frame::group(ui.style())
-                        .fill(if selected { egui::Color32::from_rgb(70, 60, 30) } else { egui::Color32::from_rgb(30, 30, 34) })
+                        .fill(if selected { egui::Color32::from_rgb(92, 34, 24) } else { WELL })
                         .stroke(egui::Stroke::new(
                             if selected { 2.0 } else { 1.0 },
-                            if u.alive == 0 { egui::Color32::DARK_GRAY } else { c32(morale_color(u.morale_state)) },
+                            if selected {
+                                GOLD
+                            } else if u.alive == 0 {
+                                egui::Color32::DARK_GRAY
+                            } else {
+                                c32(morale_color(u.morale_state))
+                            },
                         ));
                     let resp = frame
                         .show(ui, |ui| {
                             ui.set_width(118.0);
                             ui.vertical(|ui| {
                                 ui.label(egui::RichText::new(&u.name).small().strong());
-                                ui.label(egui::RichText::new(format!("{} {}/{}", class_abbrev(def.class), u.alive, u.initial)).small());
-                                let morale_f = (u.morale / 60.0).clamp(0.0, 1.0);
-                                ui.add(
-                                    egui::ProgressBar::new(morale_f)
-                                        .desired_width(110.0)
-                                        .desired_height(6.0)
-                                        .fill(c32(morale_color(u.morale_state))),
-                                );
+                                ui.horizontal(|ui| {
+                                    if let Some(icons) = icons {
+                                        let color = if u.alive == 0 { egui::Color32::DARK_GRAY } else { PARCHMENT };
+                                        icon(ui, icons, Symbol::of(def), 22.0, color);
+                                    }
+                                    ui.vertical(|ui| {
+                                        ui.spacing_mut().item_spacing.y = 2.0;
+                                        ui.label(egui::RichText::new(format!("{}/{}", u.alive, u.initial)).small());
+                                        let morale_f = (u.morale / 60.0).clamp(0.0, 1.0);
+                                        ui.add(
+                                            egui::ProgressBar::new(morale_f)
+                                                .desired_width(84.0)
+                                                .desired_height(6.0)
+                                                .fill(c32(morale_color(u.morale_state))),
+                                        );
+                                    });
+                                });
                                 let mut extra = fatigue_label(u.fatigue).to_string();
                                 if let Some(m) = &def.missile {
                                     let total = (m.ammo * u.initial).max(1);

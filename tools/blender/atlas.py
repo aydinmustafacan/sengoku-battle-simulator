@@ -31,6 +31,8 @@ REGIONS = {
     "string": (640, 896, 64, 64),
     "brass": (704, 896, 64, 64),
     "feather": (768, 896, 64, 64),
+    # Side 1's crest; the game lays it over side 0's on the flags.
+    "coins": (0, 896, 128, 128),
     # Samurai and horses.
     "kabuto": (1024, 0, 512, 256),
     "gold": (1536, 0, 128, 128),
@@ -246,6 +248,15 @@ def flag(w, h):
     return p
 
 
+def coins(w, h):
+    """Six coins. The clan channel says where they are."""
+    p = Patch(w, h, (0.86, 0.84, 0.77), 0.9)
+    for k in range(6):
+        dx, dy = p.u - 0.20 - 0.30 * (k % 3), p.v - 0.34 - 0.32 * (k // 3)
+        p.clan = np.maximum(p.clan, (1 - smooth(0.118, 0.134, np.hypot(dx, dy))) * smooth(0.034, 0.048, np.maximum(abs(dx), abs(dy))))
+    return p
+
+
 def straw(w, h):
     p = Patch(w, h, (0.50, 0.40, 0.22), 0.95)
     rope = np.sin((p.u * 9 + p.v * 14) * 2 * np.pi)
@@ -433,6 +444,7 @@ PAINT = {
     "cuirass": cuirass,
     "face": face,
     "flag": flag,
+    "coins": coins,
     "lames": lames,
     "hat": hat,
     "sleeve": sleeve,

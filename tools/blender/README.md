@@ -2,7 +2,8 @@
 
 `build.py` generates the soldiers and horses: ten models at four levels of
 detail, their textures and their animation. `build_nature.py` does the trees,
-bushes, reeds and rocks. Everything is code, so a change can be reviewed
+bushes, reeds, bamboo and rocks, and the farmhouses, shrine, torii, fences and
+camps that stand around the battlefield. Everything is code, so a change can be reviewed
 like any other.
 
 ```sh
@@ -21,6 +22,7 @@ blender -b --factory-startup -P tools/blender/build_nature.py               # th
 | `motion.py` | the clips, as functions of time; `mount` seats a standing pose on the horse |
 | `shapes.py` | tubes, lofts, boxes and sheets that know their bones and texture |
 | `nature.py`, `foliage.py` | plants and rocks, and their textures |
+| `buildings.py` | farms, shrine and camps; they share the plants' texture |
 | `export.py` | writes the files |
 | `preview.py` | the renders |
 
@@ -28,5 +30,7 @@ What the game expects of the files is described in
 `crates/game_render/src/soldier_model.rs`. A vertex follows at most two bones:
 they are packed in the second UV channel as `first + 64 * second`, and the
 second one's share. The vertex colour's red is baked occlusion; green marks a
-horse's hair, which the game colours. Plants are described in
+horse's hair, which the game colours; blue is a quarter of the number of a part
+that only some men wear (another helmet, another crest). `motion.py` holds 19 clips; their order is that of `Clip` in
+`soldier_model.rs`. Plants and buildings are described in
 `crates/game_render/src/nature.rs`.

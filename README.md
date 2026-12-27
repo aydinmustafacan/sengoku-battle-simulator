@@ -140,9 +140,10 @@ crates/game_devtools input scripts and recording (optional, feature `devtools`)
 crates/game          the `battle-sim` binary: wires the plugins, CLI quick-start
 wiki              the wiki: a React site about the game's rules and the AI's results
 assets/audio      sounds, music and voices (tools/audio builds the synthesised ones)
+assets/fonts      the typeface of the titles
 assets/data       units.ron (hot-reloaded while the game runs)
 assets/maps       procedural map descriptions (hills, ridges, rivers, forests...)
-assets/models     soldiers, horses, plants and rocks at four levels of detail, written by tools/blender
+assets/models     soldiers, horses, plants and buildings at four levels of detail, written by tools/blender
 assets/textures   ground (tools/textures), soldiers, their animation and foliage (tools/blender)
 assets/scenarios  tutorial and historical-inspired battles
 ```
@@ -202,6 +203,19 @@ tools/perf.sh
 cargo run --release -p game -- --quick --melee --budget 30000 --3d --spectate --mute --seed 7 --focus 640,500 \
   --dist 110 --pitch 0.4 --offscreen 1920x1080 --render-bench lods
 ```
+
+### Graphics
+
+The 3D view has two settings, in the main menu and the pause menu or with
+`--graphics standard|high`. **Standard** (the default) is made to draw 8,000
+soldiers at 60 frames a second on an M1 Pro. **High** adds bloom and ambient
+occlusion, which take about 8 ms more a frame there: a battle that size drops to
+50 frames a second. The choice is kept in
+`saves/graphics.txt`.
+
+Farms, shrines and camps stand only outside the battlefield, so nothing you see
+there can block a soldier. Trampled ground, blood and lost weapons are for the
+eye alone too: the simulation doesn't know about them.
 
 ### Sound
 

@@ -1,4 +1,4 @@
-"""Paints the atlas of leaves, bark and stone.
+"""Paints the atlas of leaves, bark and stone, and of what houses are made of.
 
 foliage.ktx2: RGB = colour, A = where there is leaf. Leaves are painted for a
 middling green; the game tints each plant.
@@ -7,7 +7,7 @@ import numpy as np
 
 from atlas import noise, smooth
 
-W, H = 1024, 512
+W, H = 1024, 1024
 # Left, top, width, height in texels.
 REGIONS = {
     "cedar": (0, 0, 256, 256),
@@ -19,7 +19,25 @@ REGIONS = {
     "rock": (512, 256, 256, 256),
     # Foliage seen from so far that no gaps show, for the inside of crowns.
     "dense": (768, 256, 256, 256),
+    "blossom": (0, 512, 256, 256),
+    "bamboo": (256, 512, 256, 256),
+    # Buildings and other works of men.
+    "thatch": (512, 512, 256, 256),
+    "planks": (768, 512, 256, 256),
+    "tiles": (0, 768, 256, 256),
+    "plaster": (256, 768, 256, 128),
+    "vermilion": (256, 896, 128, 128),
+    "stone": (384, 896, 128, 128),
+    "cloth": (512, 768, 256, 128),
+    "stars": (512, 896, 128, 128),
+    "coins": (640, 896, 128, 128),
+    "culm": (768, 768, 128, 128),
+    "beam": (896, 768, 128, 128),
+    "shoji": (768, 896, 128, 128),
+    "dark": (896, 896, 128, 128),
 }
+# Regions with holes; the others are solid.
+CUT = ("cedar", "pine", "leaves", "reeds", "blossom", "bamboo", "stars", "coins")
 
 
 class Sheet:
@@ -124,6 +142,125 @@ def reeds():
     return s
 
 
+def blossom():
+    """Cherry blossom: clouds of five-petalled flowers with a few red buds."""
+    s = Sheet(seed=13, ground=(0.40, 0.28, 0.29))
+    for k in range(7):
+        s.leaf(0.5, 0.5, k / 7 * 2 * np.pi + 0.3, 0.38, 0.016, (0.17, 0.10, 0.09))
+    for k in range(210):
+        a, r = s.rng.uniform(0, 2 * np.pi), 0.41 * s.rng.random() ** 0.6
+        x, y = 0.5 + np.cos(a) * r, 0.5 + np.sin(a) * r
+        lift, turn, size = 0.72 + 0.30 * k / 209, s.rng.uniform(0, 6.3), s.rng.uniform(0.026, 0.038)
+        color = shaded(s.rng, np.array((0.60, 0.465, 0.485)) * lift, 0.14)
+        for petal in range(5):
+            s.leaf(x, y, turn + petal * 1.257, size, size * 0.95, color, tip=1.5)
+        if k % 6 == 0:
+            s.leaf(x, y, turn, 0.022, 0.014, (0.36, 0.13, 0.14))
+    return s
+
+
+def bamboo():
+    """Sprays of long, narrow, hanging leaves."""
+    s = Sheet(seed=15)
+    for k in range(7):
+        s.leaf(0.5, 0.5, k / 7 * 2 * np.pi, 0.42, 0.010, (0.22, 0.24, 0.10))
+    for k in range(240):
+        a, r = s.rng.uniform(0, 2 * np.pi), 0.36 * s.rng.random() ** 0.55
+        x, y = 0.5 + np.cos(a) * r, 0.5 + np.sin(a) * r
+        lift = 0.60 + 0.55 * k / 239
+        s.leaf(x, y, a + s.rng.normal(0, 0.55), s.rng.uniform(0.09, 0.14), 0.021, shaded(s.rng, np.array((0.25, 0.295, 0.105)) * lift, 0.35), vein=0.15, tip=0.7)
+    return s
+
+
+def mark(name):
+    """A clan's crest, cut out and tinted by the game. As in symbols.rs."""
+    s = Sheet(128, ground=(0.62, 0.62, 0.62))
+    y, x = np.mgrid[0:128, 0:128]
+    x, y = (x + 0.5) / 128, 1 - (y + 0.5) / 128
+    a = np.zeros((128, 128))
+    if name == "stars":
+        for k in range(3):
+            t = 2 * np.pi * (0.25 + k / 3)
+            a = np.maximum(a, 1 - smooth(0.180, 0.198, np.hypot(x - 0.5 - np.cos(t) * 0.25, y - 0.45 - np.sin(t) * 0.25)))
+    else:
+        for k in range(6):
+            dx, dy = x - 0.20 - 0.30 * (k % 3), y - 0.34 - 0.32 * (k // 3)
+            a = np.maximum(a, (1 - smooth(0.118, 0.134, np.hypot(dx, dy))) * smooth(0.034, 0.048, np.maximum(abs(dx), abs(dy))))
+    s.alpha = a
+    return s
+
+
+def thatch():
+    """Bundles of straw in courses, v up the roof."""
+    n = 256
+    v = 1 - (np.arange(n) + 0.5)[:, None] / n
+    straw = noise(n, n, (10, 120), 61) * 0.6 + noise(n, n, (20, 200), 62) * 0.4
+    course = (v * 7 + 0.25 * noise(n, n, (3, 26), 63)) % 1
+    c = opaque((0.36, 0.295, 0.20), np.clip((straw - 0.5) * 2 + 0.5, 0, 1), 0.7) * (0.70 + 0.36 * smooth(0, 0.30, course))[..., None]
+    moss = smooth(0.58, 0.75, noise(n, n, (7, 7), 64) * 0.7 + noise(n, n, (40, 40), 65) * 0.3)
+    return c * (1 - 0.45 * moss[..., None]) + np.array((0.17, 0.20, 0.09)) * 0.45 * moss[..., None]
+
+
+def planks(n=256, boards=9, color=(0.27, 0.205, 0.15), seed=71):
+    u = ((np.arange(n) + 0.5) / n)[None] * np.ones((n, 1))
+    grain = noise(n, n, (5, 70), seed) * 0.6 + noise(n, n, (12, 140), seed + 1) * 0.4
+    each = np.random.default_rng(seed).uniform(0.78, 1.18, boards + 1)[(u * boards).astype(int)]
+    gap = smooth(0.5, 0.455, abs((u * boards) % 1 - 0.5))
+    return opaque(color, grain, 0.8) * (each * (0.25 + 0.75 * gap))[..., None]
+
+
+def tiles():
+    """Grey half-round tiles in columns, v up the roof."""
+    n = 256
+    y, x = np.mgrid[0:n, 0:n]
+    u, v = (x + 0.5) / n, 1 - (y + 0.5) / n
+    round_ = np.sqrt(np.clip(1 - (((u * 14) % 1 - 0.5) * 2) ** 2, 0, 1))
+    row = (v * 10) % 1
+    f = (0.45 + 0.65 * round_) * (0.62 + 0.42 * smooth(0, 0.25, row))
+    return np.array((0.225, 0.235, 0.25)) * (f * (0.80 + 0.4 * noise(n, n, (10, 14), 81)))[..., None]
+
+
+def plaster():
+    """Clay walls between dark posts and rails."""
+    h, w = 128, 256
+    y, x = np.mgrid[0:h, 0:w]
+    u, v = (x + 0.5) / w, 1 - (y + 0.5) / h
+    c = opaque((0.60, 0.53, 0.41), noise(h, w, (8, 16), 91) * 0.5 + noise(h, w, (30, 60), 92) * 0.5, 0.35)
+    c = c * (0.72 + 0.28 * smooth(0.0, 0.35, v))[..., None]
+    post = np.minimum(abs((u * 4 + 0.5) % 1 - 0.5) / 4 * w, abs((v * 2 + 0.5) % 1 - 0.5) / 2 * h)
+    wood = 1 - smooth(4.0, 5.2, post)
+    return c * (1 - wood[..., None]) + np.array((0.15, 0.105, 0.075)) * wood[..., None]
+
+
+def shoji():
+    n = 128
+    y, x = np.mgrid[0:n, 0:n]
+    u, v = (x + 0.5) / n, 1 - (y + 0.5) / n
+    bar = np.minimum(abs((u * 4 + 0.5) % 1 - 0.5) / 4, abs((v * 5 + 0.5) % 1 - 0.5) / 5) * n
+    wood = 1 - smooth(1.4, 2.4, bar)
+    c = opaque((0.72, 0.68, 0.57), noise(n, n, (6, 6), 95), 0.25)
+    return c * (1 - wood[..., None]) + np.array((0.16, 0.11, 0.08)) * wood[..., None]
+
+
+def culm():
+    """A bamboo stem, v along it."""
+    n = 128
+    v = 1 - (np.arange(n) + 0.5)[:, None] / n
+    knot = abs((v * 4) % 1 - 0.5)
+    c = opaque((0.30, 0.33, 0.13), noise(n, n, (6, 12), 97), 0.4) * (0.62 + 0.38 * smooth(0.0, 0.05, 0.5 - knot))[..., None]
+    return c + (0.10 * smooth(0.40, 0.46, knot) * smooth(0.495, 0.47, knot))[..., None]
+
+
+def cloth():
+    h, w = 128, 256
+    f = noise(h, w, (3, 22), 99) * 0.6 + noise(h, w, (6, 50), 98) * 0.4
+    return opaque((0.68, 0.66, 0.60), f, 0.45)
+
+
+def flat(color, seed, contrast=0.4, cells=9):
+    return opaque(color, noise(128, 128, (cells, cells), seed) * 0.6 + noise(128, 128, (cells * 4, cells * 4), seed + 1) * 0.4, contrast)
+
+
 def opaque(color, height, contrast):
     h = np.clip(height, 0, 1)
     return np.asarray(color) * (1 - contrast / 2 + contrast * h)[..., None]
@@ -158,8 +295,10 @@ def dense():
 def paint():
     """(H, W, 4) in 0..1, sRGB."""
     out = np.ones((H, W, 4))
-    cut = {"cedar": cedar(), "pine": pine(), "leaves": leaves(), "reeds": reeds()}
+    cut = {"cedar": cedar(), "pine": pine(), "leaves": leaves(), "reeds": reeds(), "blossom": blossom(), "bamboo": bamboo(), "stars": mark("stars"), "coins": mark("coins")}
     solid = {"bark": bark((0.30, 0.205, 0.14), 22, 21), "pine_bark": bark((0.36, 0.25, 0.18), 16, 31, True), "rock": rock(), "dense": dense()}
+    solid |= {"thatch": thatch(), "planks": planks(), "tiles": tiles(), "plaster": plaster(), "cloth": cloth(), "culm": culm(), "shoji": shoji()}
+    solid |= {"beam": planks(128, 3, (0.20, 0.145, 0.10), 73), "vermilion": flat((0.52, 0.115, 0.065), 75, 0.35), "stone": flat((0.40, 0.395, 0.375), 77, 0.7), "dark": flat((0.045, 0.038, 0.032), 79)}
     for name, (x, y, w, h) in REGIONS.items():
         box = np.s_[y : y + h, x : x + w]
         if name in cut:
@@ -182,7 +321,7 @@ def mips(linear, count):
     that pass the shader's test, or trees would go bald in the distance."""
     levels = [linear]
     share = {}
-    for name in ("cedar", "pine", "leaves", "reeds"):
+    for name in CUT:
         x, y, w, h = REGIONS[name]
         share[name] = (linear[y : y + h, x : x + w, 3] > 0.5).mean()
     img = linear.copy()

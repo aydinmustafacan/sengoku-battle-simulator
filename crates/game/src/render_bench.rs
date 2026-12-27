@@ -114,6 +114,7 @@ fn cases(which: &str) -> Vec<Case> {
             ("MSAA", RenderTuning { anti_alias: AntiAlias::Msaa, ..base() }),
             ("no plants", RenderTuning { plants: false, ..base() }),
             ("no grass", RenderTuning { grass: false, ..base() }),
+            ("high quality", RenderTuning { high: true, ..base() }),
         ],
         "gate" => vec![("as shipped", base())],
         "lods" => vec![

@@ -31,6 +31,12 @@ MODELS = {
 }
 
 
+# Headgear in the model of which each man wears one; the game picks. Ashigaru:
+# hat or headband. Samurai: horns, crescent or sun disc on the helmet.
+HAT, HEADBAND = 1, 2
+HORNS, CRESCENT, DISC = 1, 2, 3
+
+
 def ring(c, rx, ry, v, skin=None, tilt=0.0):
     """Horizontal ellipse, tilted about x."""
     y = vec(0, math.cos(tilt), math.sin(tilt))
@@ -212,6 +218,9 @@ def jingasa(m):
     n = m.pick(14, 8, 5, 4)
     c = skull(m, "face")
     skin = on("head")
+    if m.detail < 3:
+        headband(m, c, skin)
+    m.part = HAT if m.detail < 3 else 0
     if m.detail == 0:
         for s in (1, -1):
             # Cords that hold the hat.
@@ -228,6 +237,21 @@ def jingasa(m):
         m.loft([ring(b + Z * 0.085, 0.05, 0.05, 0.02, skin), ring(b, 0.205, 0.205, 0.0, skin)], "hat", n)
     else:
         m.loft([ring(b + Z * 0.02, 0.01, 0.01, 0.02, skin), ring(b, 0.205, 0.205, 0.0, skin)], "hat", n)
+    m.part = 0
+
+
+def headband(m, c, skin):
+    """Hachimaki: a band in the clan's colour, tied behind, and the hair in a topknot."""
+    m.part = HEADBAND
+    n = m.pick(14, 8, 5)
+    m.loft([ring(c + Z * 0.038, 0.080, 0.096, 0.0, skin), ring(c + Z * 0.068, 0.076, 0.091, 1.0, skin)], "cord", n, turn=-math.pi / 2)
+    if m.detail < 2:
+        knot = c + vec(0, -0.052, 0.104)
+        m.tube(knot, knot + vec(0, -0.018, 0.038), 0.022, 0.017, "horse_hair", m.pick(7, 5), skin)
+        m.tube(knot + vec(0, -0.018, 0.038), knot + vec(0, 0.050, 0.050), 0.016, 0.011, "horse_hair", m.pick(6, 4), skin)
+        for s in (1, -1)[: m.pick(2, 1)]:
+            m.box(c + vec(s * 0.018, -0.110, 0.010), X * 0.012, Y * 0.003, unit(vec(s * -0.25, 0.25, 1)) * 0.050, "cord", skin)
+    m.part = 0
 
 
 def kabuto(m, horns):
@@ -250,8 +274,13 @@ def kabuto(m, horns):
         m.box(b + vec(0, 0.128, 0.004), -X * 0.058, vec(0, 0.030, -0.014), vec(0, 0.002, 0.005), "kabuto", skin, uv=(0.4, 0.3, 0.6, 0.6))
         for s in (1, -1):
             m.box(c + vec(s * 0.128, 0.065, 0.028), vec(s * 0.026, 0.020, 0), vec(s * -0.003, 0.004, 0), Z * 0.028, "gold" if horns > 1 else "leather", skin)
-    # Kuwagata: two flat horns that curve up and outwards.
+    # Kuwagata: two flat horns that curve up and outwards. The general always
+    # wears his; other samurai may have another crest.
     root = b + vec(0, 0.142, 0.030)
+    choice = horns <= 1 and m.detail < 2
+    if choice:
+        other_crests(m, root, skin)
+    m.part = HORNS if choice else 0
     steps = m.pick(5, 3, 1, 1)
     for s in (1, -1):
         rings = []
@@ -261,8 +290,26 @@ def kabuto(m, horns):
             w = 0.016 * horns * (1 - 0.55 * f) * m.pick(1, 1.1, 1.7, 2.2)
             rings.append((p, X * w, -Y * 0.003 * m.pick(1, 1, 2, 3), f, skin))
         m.loft(rings, "gold", 4, caps=(False, True))
+    m.part = 0
     if horns > 1:
         m.tube(root + vec(0, -0.004, 0.035), root + vec(0, 0.006, 0.035), 0.040, 0.040, "gold", m.pick(12, 8, 5, 4), skin)
+
+
+def other_crests(m, root, skin):
+    """A crescent moon lying on its back, and a sun disc."""
+    m.part = CRESCENT
+    steps, middle = m.pick(8, 5), root + vec(0, 0.0, 0.115)
+    rings = []
+    for k in range(steps + 1):
+        a = math.radians(-90 - 118 + 236 * k / steps)
+        out = vec(math.cos(a), 0, math.sin(a))
+        w = m.pick(1, 1.1) * 0.020 * math.sin(math.pi * (0.06 + 0.88 * k / steps))
+        rings.append((middle + out * 0.110, out * w, -Y * 0.003, k / steps, skin))
+    m.loft(rings, "gold", 4, caps=(True, True))
+    m.part = DISC
+    c = root + vec(0, -0.002, 0.062)
+    m.tube(c, c + vec(0, 0.006, 0), 0.058, 0.058, "gold", m.pick(14, 8), skin)
+    m.part = 0
 
 
 def haidate(m):

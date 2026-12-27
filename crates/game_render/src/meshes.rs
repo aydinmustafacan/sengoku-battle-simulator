@@ -1,4 +1,4 @@
-//! Procedural low-poly meshes: soldiers, horses, trees, banners.
+//! Procedural low-poly meshes: soldiers, horses, trees.
 use crate::soldier_anim::Part;
 use crate::terrain_tex::srgb_to_linear;
 use bevy::asset::RenderAssetUsages;
@@ -124,6 +124,12 @@ impl MeshB {
     fn add_limb(&mut self, a: Vec3, b: Vec3, half: f32, color: [f32; 3]) {
         let d = b - a;
         self.add_box((a + b) * 0.5, Vec3::new(half, half, d.length() * 0.5), Quat::from_rotation_arc(Vec3::Z, d.normalize()), color);
+    }
+
+    /// Positions, normals, colours and indices, to build on.
+    #[allow(clippy::type_complexity)]
+    pub fn parts(self) -> (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 4]>, Vec<u32>) {
+        (self.pos, self.nor, self.col, self.idx)
     }
 
     pub fn build(self) -> Mesh {
@@ -360,16 +366,6 @@ fn soldier_lod(kind: Kind, team: [f32; 3], variant: usize) -> MeshB {
     }
     m.part(kind.arms(), y + SHOULDER);
     m
-}
-
-/// Nobori: a tall unit banner.
-pub fn banner_mesh(team: [f32; 3], accent: [f32; 3]) -> Mesh {
-    let mut m = MeshB::default();
-    m.add_box(Vec3::new(0.0, 4.5, 0.0), Vec3::new(0.05, 4.5, 0.05), Quat::IDENTITY, WOOD);
-    m.add_box(Vec3::new(0.0, 8.7, 0.55), Vec3::new(0.02, 0.04, 0.6), Quat::IDENTITY, WOOD);
-    m.add_box(Vec3::new(0.0, 7.0, 0.55), Vec3::new(0.02, 1.7, 0.55), Quat::IDENTITY, team);
-    m.add_box(Vec3::new(0.025, 7.6, 0.55), Vec3::new(0.01, 0.35, 0.35), Quat::IDENTITY, accent);
-    m.build()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

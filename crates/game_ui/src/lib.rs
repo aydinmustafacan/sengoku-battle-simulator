@@ -3,11 +3,13 @@
 pub mod hud;
 pub mod menu;
 mod sound;
+mod theme;
 pub mod tutorial;
 pub mod uitarget;
 
 pub use hud::HudPlugin;
 pub use menu::MenuPlugin;
+pub use theme::ThemePlugin;
 pub use tutorial::TutorialPlugin;
 
 use bevy_egui::egui;

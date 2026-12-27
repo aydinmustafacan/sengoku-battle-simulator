@@ -1,10 +1,12 @@
 //! Main menu: custom battles, historical scenarios, tutorial and replays;
 //! plus the results screen.
+use crate::theme::{graphics_setting, rule, title, ThemeSet, GOLD, VERMILION};
 use crate::uitarget::{track, UiExt};
 use ai::{army_cost, compose_army, ArmyStyle, Difficulty, Personality};
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
 use game_audio::AudioSettings;
+use game_core::graphics::Quality;
 use game_core::session::*;
 use game_core::state::*;
 use game_session::{save_replay, scenario_generals, start_battle, start_replay, StartArgs};
@@ -21,6 +23,7 @@ enum Tab {
     Historical,
     Replays,
     Sound,
+    Graphics,
 }
 
 #[derive(Resource)]
@@ -86,9 +89,9 @@ impl Plugin for MenuPlugin {
         app.init_resource::<MenuState>()
             .init_resource::<SavedReplay>()
             .add_systems(OnEnter(AppState::Menu), (refresh_replays, menu_camera))
-            .add_systems(EguiPrimaryContextPass, menu_ui.run_if(in_state(AppState::Menu)))
+            .add_systems(EguiPrimaryContextPass, menu_ui.after(ThemeSet).run_if(in_state(AppState::Menu)))
             .add_systems(OnEnter(AppState::Results), (menu_camera, |mut s: ResMut<SavedReplay>| s.0 = None))
-            .add_systems(EguiPrimaryContextPass, results_ui.run_if(in_state(AppState::Results)));
+            .add_systems(EguiPrimaryContextPass, results_ui.after(ThemeSet).run_if(in_state(AppState::Results)));
     }
 }
 
@@ -106,7 +109,7 @@ fn refresh_replays(mut m: ResMut<MenuState>) {
 }
 
 fn heading(ui: &mut egui::Ui, t: &str) {
-    ui.label(egui::RichText::new(t).size(18.0).strong().color(egui::Color32::from_rgb(230, 200, 140)));
+    ui.label(title(ui, t, 19.0).color(GOLD));
 }
 
 fn menu_ui(
@@ -117,6 +120,7 @@ fn menu_ui(
     mut next: ResMut<NextState<AppState>>,
     mut next_view: ResMut<NextState<ViewMode>>,
     mut audio: ResMut<AudioSettings>,
+    mut quality: ResMut<Quality>,
 ) {
     let Ok(ctx) = contexts.ctx_mut() else { return };
     let mut start: Option<StartArgs> = None;
@@ -124,15 +128,17 @@ fn menu_ui(
     egui::CentralPanel::default().show(&mut crate::root_ui(ctx), |ui| {
         ui.vertical_centered(|ui| {
             ui.add_space(10.0);
-            ui.label(egui::RichText::new("SENGOKU BATTLE SIMULATOR").size(34.0).strong().color(egui::Color32::from_rgb(220, 60, 40)));
+            ui.label(title(ui, "戦国  SENGOKU BATTLE SIMULATOR", 36.0).color(VERMILION));
             ui.label(egui::RichText::new("Real-time tactical battles of the Warring States period").italics());
-            ui.add_space(10.0);
+            rule(ui, 620.0);
+            ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.add_space((ui.available_width() - 480.0).max(0.0) * 0.5);
+                ui.add_space((ui.available_width() - 560.0).max(0.0) * 0.5);
                 ui.tselectable_value(&mut m.tab, Tab::Custom, egui::RichText::new("Custom Battle").size(16.0));
                 ui.tselectable_value(&mut m.tab, Tab::Historical, egui::RichText::new("Historical & Tutorial").size(16.0));
                 ui.tselectable_value(&mut m.tab, Tab::Replays, egui::RichText::new("Replays").size(16.0));
                 ui.tselectable_value(&mut m.tab, Tab::Sound, egui::RichText::new("Sound").size(16.0));
+                ui.tselectable_value(&mut m.tab, Tab::Graphics, egui::RichText::new("Graphics").size(16.0));
             });
         });
         ui.separator();
@@ -212,6 +218,11 @@ fn menu_ui(
             Tab::Sound => {
                 heading(ui, "Sound");
                 crate::sound::volumes(ui, &mut audio);
+            }
+            Tab::Graphics => {
+                heading(ui, "Graphics of the 3D view");
+                graphics_setting(ui, &mut quality);
+                ui.label(egui::RichText::new(quality.description()).italics());
             }
         }
         if !m.status.is_empty() {
@@ -396,7 +407,10 @@ fn custom_tab(ui: &mut egui::Ui, m: &mut MenuState, content: &Content, start: &m
             }
         });
         ui.add_space(12.0);
-        let fight = ui.add_enabled(!over && !m.units.is_empty(), egui::Button::new(egui::RichText::new("  FIGHT!  ").size(22.0).strong()));
+        let label = title(ui, "FIGHT!", 26.0).color(egui::Color32::WHITE);
+        let fight = ui
+            .vertical_centered_justified(|ui| ui.add_enabled(!over && !m.units.is_empty(), egui::Button::new(label).fill(VERMILION.gamma_multiply(0.8))))
+            .inner;
         track(&fight, "FIGHT!");
         if fight.clicked() {
             let mut rng = ChaCha8Rng::seed_from_u64(m.seed ^ 0xBEEF);
@@ -453,12 +467,13 @@ fn results_ui(
     let mut watch = None;
     egui::CentralPanel::default().show(&mut crate::root_ui(ctx), |ui| {
         ui.vertical_centered(|ui| {
-            let (title, col) = match r.winner {
+            let (outcome, col) = match r.winner {
                 Some(w) if w == player => ("VICTORY", egui::Color32::from_rgb(120, 220, 120)),
                 Some(_) => ("DEFEAT", egui::Color32::from_rgb(230, 80, 60)),
                 None => ("DRAW", egui::Color32::LIGHT_GRAY),
             };
-            ui.label(egui::RichText::new(title).size(40.0).strong().color(col));
+            ui.label(title(ui, outcome, 44.0).color(col));
+            rule(ui, 420.0);
             ui.label(egui::RichText::new(&session.title).size(18.0));
             ui.tlabel(format!("{} - battle lasted {}:{:02}", r.reason, (r.duration_s / 60.0) as u32, (r.duration_s % 60.0) as u32));
         });

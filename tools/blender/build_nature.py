@@ -1,4 +1,4 @@
-"""Builds trees, undergrowth, reeds and rocks.
+"""Builds trees, undergrowth, reeds, rocks and buildings.
 
     blender -b --factory-startup -P tools/blender/build_nature.py [-- --preview DIR]
 
@@ -18,7 +18,10 @@ sys.path[:0] = [str(HERE), str(HERE.parent / "textures")]
 import foliage  # noqa: E402
 from bcn import BC3_SRGB, bc3, ktx2  # noqa: E402
 from export import ASSETS, export, linear, srgb, triangles  # noqa: E402
+from buildings import BUILDINGS  # noqa: E402
 from nature import LEVELS, PLANTS, SHADOW  # noqa: E402
+
+MODELS = PLANTS | BUILDINGS
 
 
 def make_object(name, plant):
@@ -73,8 +76,8 @@ def preview(out, objects, color):
     bsdf.inputs["Roughness"].default_value = 0.9
     for o in objects.values():
         o.hide_render = True
-    gaps = {"cedar": 5, "pine": 5, "broadleaf": 5.5, "bush": 2.5, "reeds": 2.2, "rock": 2.8}
-    for name in PLANTS:
+    gaps = {"cedar": 5, "pine": 5, "broadleaf": 5.5, "bush": 2.5, "reeds": 2.2, "rock": 2.8, "cherry": 6, "bamboo": 6, "farmhouse": 15, "shrine": 8, "torii": 9, "fence": 6.6, "curtain": 18, "lantern": 1.6, "campfire": 2, "stack": 3}
+    for name in MODELS:
         made = []
         for level in range(LEVELS):
             c = objects[name, 0, level].copy()
@@ -94,7 +97,7 @@ def preview(out, objects, color):
             bpy.context.collection.objects.link(c)
             made.append(c)
         size = gaps[name]
-        shot(out / f"{name}.png", (0, 0, size * 0.55), size * 5.2, 0.25, 0.0, (1800, 760))
+        shot(out / f"{name}.png", (0, 0, size * (0.2 if name in BUILDINGS else 0.55)), size * 5.2, 0.25, 0.35 if name in BUILDINGS else 0.0, (1800, 760))
         for o in made:
             bpy.data.objects.remove(o)
 
@@ -104,7 +107,7 @@ def main():
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete()
     objects = {}
-    for name, (shape, count) in PLANTS.items():
+    for name, (shape, count) in MODELS.items():
         for which in range(count):
             for level in range(LEVELS):
                 obj = make_object(f"{name}_{which}_{level}", shape(level, which + 1))

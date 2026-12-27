@@ -13,6 +13,8 @@ import package::matte_light::{matte_light, sky_light};
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var layer_colors: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(106) var layer_normals: texture_2d_array<f32>;
+/// R: how trampled the ground is, G: blood.
+@group(constants::MATERIAL_BIND_GROUP) @binding(107) var wear_map: texture_2d<f32>;
 
 // Layers of the scanned materials, in the order of tools/textures/build_ground.py.
 const GRASS = 0;
@@ -133,6 +135,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let forest = smoothstep(0.30, 0.62, m.g + blotch) * inside;
     g = cover(g, at, LITTER, 3.4, mix(vec3(0.75), vec3(1.25, 1.05, 0.9), smoothstep(0.4, 0.7, mid.r)), forest);
 
+    // Thousands of feet tread the grass into earth, or into mud when it rains.
+    let wear = textureSample(wear_map, masks_sampler, p / params.xy).rg * step(outside, 0.0);
+    let trodden = clamp(wear.r * 1.35 * (0.55 + 0.9 * mid.r) + (fine.r - 0.5) * 0.4 * smoothstep(0.0, 0.2, wear.r), 0.0, 1.0);
+    if trodden > 0.0 {
+        g.color = mix(g.color, g.color * vec3(0.80, 0.72, 0.60), smoothstep(0.0, 0.3, trodden));
+        g = cover(g, at, EARTH, 2.8, vec3(0.80), 0.80 * trodden);
+        g = cover(g, at, MUD, 2.4, vec3(0.95), (0.25 + 0.65 * params.z) * smoothstep(0.35, 1.0, trodden));
+    }
+
     // Beyond the map the hills are wooded, more so the higher they rise.
     if outside > 60.0 {
         let wild = (broad - 0.5) * 0.5 + (mid.a - 0.5) * 0.22 + (mid.r - 0.5) * 0.10;
@@ -204,6 +215,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     color = pebbles.color;
     slope = pebbles.slope;
     roughness = mix(roughness, 0.6, bed);
+
+    // Blood soaks in: dark, in ragged patches, washed out by water.
+    let stain = smoothstep(0.20, 0.62, wear.g + (fine.r - 0.5) * 0.55 * smoothstep(0.0, 0.15, wear.g)) * (1.0 - bed);
+    color = mix(color, vec3(0.050, 0.0100, 0.0065), 0.66 * stain);
+    roughness = mix(roughness, 0.55, stain);
 
     // Rain darkens the ground, and leaves puddles where a road dips.
     let wet = params.z;
