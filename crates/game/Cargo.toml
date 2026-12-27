@@ -22,10 +22,9 @@ sim_core.workspace = true
 ai.workspace = true
 game_core.workspace = true
 game_session.workspace = true
+game_audio.workspace = true
 game_render.workspace = true
 game_ui.workspace = true
 game_devtools = { workspace = true, optional = true }
-rand.workspace = true
-rand_chacha.workspace = true
 bevy.workspace = true
 bevy_egui.workspace = true

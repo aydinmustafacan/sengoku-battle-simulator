@@ -2,12 +2,15 @@
 use super::{c32, fatigue_label};
 use crate::uitarget::{track, UiExt};
 use bevy_egui::egui;
+use game_core::feedback::CommandFeedback;
 use game_core::session::{BattleSession, Selection};
 use game_core::state::morale_color;
 use sim_core::*;
 
-pub(super) fn show(ctx: &egui::Context, session: &mut BattleSession, selection: &Selection) {
-    let Some(&id) = selection.units.first() else { return };
+/// Returns what to confirm if the player gave an order.
+pub(super) fn show(ctx: &egui::Context, session: &mut BattleSession, selection: &Selection) -> Option<CommandFeedback> {
+    let &id = selection.units.first()?;
+    let mut answer = None;
     let u = session.battle.units[id as usize].clone();
     let def = session.battle.defs.defs[u.def].clone();
     egui::Window::new(format!("{}  ", u.name))
@@ -57,19 +60,15 @@ pub(super) fn show(ctx: &egui::Context, session: &mut BattleSession, selection: 
                 ui.horizontal_wrapped(|ui| {
                     let sel = selection.units.clone();
                     if ui.tbutton("Halt (H)").clicked() {
-                        for &s in &sel {
-                            session.issue(Command::Halt { unit: s });
-                        }
+                        answer = session.issue_all(sel.iter().map(|&unit| Command::Halt { unit }), CommandFeedback::Halt);
                     }
                     if ui.tbutton(if u.run { "Walk (R)" } else { "Run (R)" }).clicked() {
-                        for &s in &sel {
-                            session.issue(Command::SetRun { unit: s, run: !u.run });
-                        }
+                        let orders = sel.iter().map(|&unit| Command::SetRun { unit, run: !u.run });
+                        answer = session.issue_all(orders, CommandFeedback::StanceChanged);
                     }
                     if def.missile.is_some() && ui.tbutton(if u.fire_at_will { "Hold fire (F)" } else { "Fire at will (F)" }).clicked() {
-                        for &s in &sel {
-                            session.issue(Command::FireAtWill { unit: s, on: !u.fire_at_will });
-                        }
+                        let orders = sel.iter().map(|&unit| Command::FireAtWill { unit, on: !u.fire_at_will });
+                        answer = session.issue_all(orders, CommandFeedback::StanceChanged);
                     }
                     if u.is_general {
                         let ready = u.rally_cooldown <= 0.0;
@@ -79,7 +78,7 @@ pub(super) fn show(ctx: &egui::Context, session: &mut BattleSession, selection: 
                         );
                         track(&rally, "Rally");
                         if rally.clicked() {
-                            session.issue(Command::Rally { unit: id });
+                            answer = session.issue_all([Command::Rally { unit: id }], CommandFeedback::Rally);
                         }
                     }
                 });
@@ -94,11 +93,13 @@ pub(super) fn show(ctx: &egui::Context, session: &mut BattleSession, selection: 
                     }
                     if change != 0 {
                         let files = ((u.files as i32) + change * (u.files as i32 / 5).max(2)).clamp(1, u.alive as i32) as u32;
-                        session.issue(Command::Move { unit: id, dest: u.anchor, facing: Some(u.facing), files: Some(files), run: false });
+                        let order = Command::Move { unit: id, dest: u.anchor, facing: Some(u.facing), files: Some(files), run: false };
+                        answer = session.issue_all([order], CommandFeedback::FormationChanged);
                     }
                 });
             }
         });
+    answer
 }
 
 fn order_label(b: &Battle, u: &Unit) -> String {

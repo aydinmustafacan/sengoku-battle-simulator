@@ -4,6 +4,7 @@ use crate::uitarget::{track, UiExt};
 use ai::{army_cost, compose_army, ArmyStyle, Difficulty, Personality};
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
+use game_audio::AudioSettings;
 use game_core::session::*;
 use game_core::state::*;
 use game_session::{save_replay, scenario_generals, start_battle, start_replay, StartArgs};
@@ -19,6 +20,7 @@ enum Tab {
     Custom,
     Historical,
     Replays,
+    Sound,
 }
 
 #[derive(Resource)]
@@ -114,6 +116,7 @@ fn menu_ui(
     content: Res<Content>,
     mut next: ResMut<NextState<AppState>>,
     mut next_view: ResMut<NextState<ViewMode>>,
+    mut audio: ResMut<AudioSettings>,
 ) {
     let Ok(ctx) = contexts.ctx_mut() else { return };
     let mut start: Option<StartArgs> = None;
@@ -125,10 +128,11 @@ fn menu_ui(
             ui.label(egui::RichText::new("Real-time tactical battles of the Warring States period").italics());
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                ui.add_space((ui.available_width() - 420.0).max(0.0) * 0.5);
+                ui.add_space((ui.available_width() - 480.0).max(0.0) * 0.5);
                 ui.tselectable_value(&mut m.tab, Tab::Custom, egui::RichText::new("Custom Battle").size(16.0));
                 ui.tselectable_value(&mut m.tab, Tab::Historical, egui::RichText::new("Historical & Tutorial").size(16.0));
                 ui.tselectable_value(&mut m.tab, Tab::Replays, egui::RichText::new("Replays").size(16.0));
+                ui.tselectable_value(&mut m.tab, Tab::Sound, egui::RichText::new("Sound").size(16.0));
             });
         });
         ui.separator();
@@ -204,6 +208,10 @@ fn menu_ui(
                         });
                     }
                 });
+            }
+            Tab::Sound => {
+                heading(ui, "Sound");
+                crate::sound::volumes(ui, &mut audio);
             }
         }
         if !m.status.is_empty() {

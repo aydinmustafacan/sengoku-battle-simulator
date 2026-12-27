@@ -3,6 +3,7 @@ use super::HudState;
 use crate::uitarget::UiExt;
 use ai::AiCommander;
 use bevy_egui::egui;
+use game_audio::AudioSettings;
 use game_core::session::{BattleSession, SimClock};
 use game_session::Commanders;
 
@@ -75,7 +76,7 @@ pub(super) fn confirm_retreat(ctx: &egui::Context, session: &mut BattleSession, 
 }
 
 /// True when the player quits to the menu.
-pub(super) fn pause_menu(ctx: &egui::Context, clock: &mut SimClock, hs: &mut HudState) -> bool {
+pub(super) fn pause_menu(ctx: &egui::Context, clock: &mut SimClock, hs: &mut HudState, audio: &mut AudioSettings) -> bool {
     let mut quit = false;
     egui::Window::new("Paused").anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).collapsible(false).resizable(false).show(ctx, |ui| {
         ui.vertical_centered(|ui| {
@@ -89,6 +90,9 @@ pub(super) fn pause_menu(ctx: &egui::Context, clock: &mut SimClock, hs: &mut Hud
                 quit = true;
             }
             ui.add_space(6.0);
+            ui.separator();
+            crate::sound::volumes(ui, audio);
+            ui.separator();
             ui.label(
                 egui::RichText::new(
                     "Left-click / drag: select   Right-click: move / attack   Right-drag: form line\n\

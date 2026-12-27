@@ -74,3 +74,5 @@ jobs:
       - run: cargo test --locked --workspace --profile ci
       - name: The renderers must not depend on the AI
         run: "! cargo tree --locked -p game_render -e normal --prefix none | grep -E '^(ai|game_session) '"
+      - name: The simulation and headless tools must not depend on the engine or the audio
+        run: "! cargo tree --locked -p sim_core -p headless -e normal --prefix none | grep -E '^(bevy|game_audio|game_core) '"

@@ -3,6 +3,7 @@
 //!
 //! Who gives the orders (AI or a recording) and how a battle starts is
 //! `game_session`'s business, so that the renderers don't depend on the AI.
+use crate::feedback::CommandFeedback;
 use bevy::prelude::*;
 use sim_core::Command;
 use sim_core::*;
@@ -66,14 +67,28 @@ impl BattleSession {
             self.log.remove(0);
         }
     }
-    /// Give an order as the player.
-    pub fn issue(&mut self, cmd: Command) {
+    /// Give an order as the player. False if it was refused.
+    pub fn issue(&mut self, cmd: Command) -> bool {
         if self.replay {
-            return;
+            return false;
         }
-        if let Err(e) = self.battle.issue(self.player, cmd.clone()) {
-            self.cmd_errors.push(format!("{cmd:?}: {e:?}"));
+        match self.battle.issue(self.player, cmd.clone()) {
+            Ok(()) => true,
+            Err(e) => {
+                self.cmd_errors.push(format!("{cmd:?}: {e:?}"));
+                false
+            }
         }
+    }
+    /// Gives several orders that are one action of the player: `done` confirms
+    /// them once, if any unit obeys. None if there was nobody to order.
+    pub fn issue_all(&mut self, cmds: impl IntoIterator<Item = Command>, done: CommandFeedback) -> Option<CommandFeedback> {
+        if self.replay {
+            return None;
+        }
+        // Every order has to be given, even after one was obeyed.
+        let obeyed = cmds.into_iter().map(|c| self.issue(c)).reduce(|a, b| a | b)?;
+        Some(if obeyed { done } else { CommandFeedback::InvalidOrder })
     }
     pub fn side_color(&self, side: u8) -> Color {
         let c = self.battle.setup.armies[side as usize].color;
@@ -96,6 +111,14 @@ impl Selection {
                 self.units.remove(i);
             }
             None => self.units.push(unit),
+        }
+    }
+    /// What to confirm after the player selected something; None if nothing is.
+    pub fn feedback(&self) -> Option<CommandFeedback> {
+        match self.units[..] {
+            [] => None,
+            [unit] => Some(CommandFeedback::UnitSelected(unit)),
+            _ => Some(CommandFeedback::GroupSelected),
         }
     }
 }
@@ -134,5 +157,51 @@ impl SimClock {
             Some(p) if p.distance_squared(cur) < 100.0 => p.lerp(cur, self.alpha),
             _ => cur,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sim_core::content::{find_assets_dir, load_maps};
+
+    fn session() -> BattleSession {
+        let map = load_maps(&find_assets_dir()).remove(0).1;
+        let army = |units: &[&str]| ArmySetup {
+            name: "Army".into(),
+            color: [1.0; 3],
+            units: units.iter().map(|u| u.to_string()).collect(),
+            no_general: true,
+        };
+        let armies = [army(&["yari_ashigaru"; 5]), army(&["yari_ashigaru"])];
+        let setup =
+            BattleSetup { map, armies, seed: 1, weather: Weather::Clear, time_of_day: TimeOfDay::Day, time_limit_s: 0.0, attacker: None };
+        let mut s = BattleSession::new(Battle::new(setup, DefLibrary::builtin()), String::new(), "test".into());
+        s.issue(Command::StartBattle);
+        s
+    }
+
+    #[test]
+    fn many_units_told_to_attack_are_one_confirmation() {
+        let mut s = session();
+        let orders = |units: std::ops::Range<u32>| units.map(|unit| Command::Attack { unit, target: 5, run: false });
+        assert_eq!(s.issue_all(orders(0..5), CommandFeedback::Attack), Some(CommandFeedback::Attack));
+        assert_eq!(s.battle.log.len(), 6, "all five were told, after the start");
+        // One of them obeying is enough; none is an invalid order.
+        assert_eq!(s.issue_all(orders(4..7), CommandFeedback::Attack), Some(CommandFeedback::Attack));
+        assert_eq!(s.issue_all(orders(5..7), CommandFeedback::Attack), Some(CommandFeedback::InvalidOrder));
+        assert_eq!(s.issue_all([], CommandFeedback::Attack), None);
+        s.replay = true;
+        assert_eq!(s.issue_all(orders(0..5), CommandFeedback::Attack), None);
+    }
+
+    #[test]
+    fn selecting_is_confirmed_once_and_deselecting_is_not() {
+        let mut sel = Selection::default();
+        assert_eq!(sel.feedback(), None);
+        sel.toggle(3);
+        assert_eq!(sel.feedback(), Some(CommandFeedback::UnitSelected(3)));
+        sel.toggle(4);
+        assert_eq!(sel.feedback(), Some(CommandFeedback::GroupSelected));
     }
 }

@@ -2,11 +2,14 @@
 use super::{c32, fatigue_label, View};
 use crate::uitarget::track;
 use bevy_egui::egui;
+use game_core::feedback::CommandFeedback;
 use game_core::session::{BattleSession, Selection};
 use game_core::state::{class_abbrev, morale_color};
 use sim_core::UnitId;
 
-pub(super) fn show(root: &mut egui::Ui, session: &BattleSession, selection: &mut Selection, view: &mut View) {
+/// Returns what to confirm if the player clicked a card.
+pub(super) fn show(root: &mut egui::Ui, session: &BattleSession, selection: &mut Selection, view: &mut View) -> Option<CommandFeedback> {
+    let mut answer = None;
     egui::Panel::bottom("cards").show(root, |ui| {
         egui::ScrollArea::horizontal().show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -59,6 +62,7 @@ pub(super) fn show(root: &mut egui::Ui, session: &BattleSession, selection: &mut
                         } else {
                             selection.units = vec![id];
                         }
+                        answer = selection.units.contains(&id).then_some(CommandFeedback::UnitSelected(id));
                     }
                     if resp.double_clicked() {
                         let c = session.battle.units[id as usize].centroid;
@@ -68,4 +72,5 @@ pub(super) fn show(root: &mut egui::Ui, session: &BattleSession, selection: &mut
             });
         });
     });
+    answer
 }

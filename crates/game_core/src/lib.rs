@@ -3,6 +3,7 @@
 //! must not depend on `ai`: see `game_session`.
 pub mod args;
 pub mod camera;
+pub mod feedback;
 pub mod input;
 pub mod session;
 pub mod state;

@@ -1,0 +1,5 @@
+numpy
+scipy
+soundfile
+# For build_voices.py only.
+kokoro-onnx
