@@ -80,8 +80,9 @@ pub struct ArmySetup {
     pub no_general: bool,
 }
 
-/// How long a battle lasts at most, unless it says otherwise.
-pub const TIME_LIMIT_S: f32 = 20.0 * 60.0;
+/// How long a battle lasts at most, unless it says otherwise: see
+/// docs/adr/0006-thirty-minutes.md.
+pub const TIME_LIMIT_S: f32 = 30.0 * 60.0;
 
 /// By how many percent an attacker's army may be bigger. With equal armies
 /// standing still is the stronger choice. How much it takes depends on the

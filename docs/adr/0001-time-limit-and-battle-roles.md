@@ -1,6 +1,7 @@
 # 1. Battles have a time limit, an attacker and a defender
 
-Date: 2026-12-25. Status: accepted.
+Date: 2026-12-25. Status: accepted; the limit is 30 minutes since
+[record 6](0006-thirty-minutes.md).
 
 ## Context
 

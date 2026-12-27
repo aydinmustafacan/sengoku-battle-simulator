@@ -30,6 +30,9 @@ cargo run --release -p headless -- exam --a hard --b v4:hard                    
   Comparisons on the **same seeds** (with and without a behaviour, via
   `AI_ABLATE`) are paired and more sensitive.
 
+**Everything below was measured with a time limit of 20 minutes.** It is 30 since
+2026-12-27, which favours the attacker: [ADR 6](adr/0006-thirty-minutes.md).
+
 ## A new combat balance (2026-12-26)
 
 What was decided and why: [ADR 5](adr/0005-slower-fights-and-weaker-missiles.md).
