@@ -1,0 +1,16 @@
+[package]
+name = "game_audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+sim_core.workspace = true
+game_core.workspace = true
+bevy.workspace = true
+hound.workspace = true
+lewton.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true
+ron.workspace = true
+serde.workspace = true

@@ -1,34 +1,38 @@
 # Battlefield audio
 
-These original AI-generated sound effects are stereo 48 kHz, 16-bit PCM WAV files.
-They are staged for review. The game still uses its procedural sounds.
+Every sound the game plays from a file. `crates/game_audio/src/assets.rs` lists them all,
+with the category each belongs to and how loud it is; a test fails if a file is missing,
+can't be decoded or is never played. The suffix `_01`, `_02`... numbers variations, of which the
+game picks one at random: add the new file to the list.
 
-- `combat/` contains one-shot weapon sounds. Use a volley in place of triggering one sound per soldier for mass fire.
-- `movement/` contains full-file loops. Infantry march lasts 8.04 seconds. Infantry run and cavalry charge each last 10 seconds.
-- `feedback/` contains the five selection and six command cues in Batch 2.
-- `signals/` contains a horagai conch call and a single taiko strike.
+| Folder | What | Made by |
+|---|---|---|
+| `combat/` | one-shot weapon sounds; the volleys stand for mass fire | AI-generated |
+| `movement/` | loops of marching, running and galloping | AI-generated; `_wet_` adds splashes (`build_ambience.py`) |
+| `feedback/` | one cue per action of the player, however many units it concerns | AI-generated |
+| `signals/` | a horagai call and a taiko strike | AI-generated |
+| `voices/` | the soldiers' answers, in Japanese | `tools/audio/build_voices.py`, a speech model |
+| `ambience/` | 20 s loops of places, weather and the battle from afar | `tools/audio/build_ambience.py`, synthesised |
+| `music/` | a loop for each state of the battle, and an accent for charges | `tools/audio/build_music.py`, synthesised around the recorded taiko and horagai |
 
-The `_01` suffix identifies the first variation. The approved recordings are
-`matchlock_fire_01`, `katana_clash_01` and `infantry_march_loop_01`.
-Batch 1 added twelve combat, movement and signal clips. The matchlock volley layers staggered
-copies of the approved single shot over the generated volley. The movement
-loops use crossfades at their boundaries.
+Formats: 16-bit WAV or Ogg Vorbis, mono or stereo, any sample rate. Sounds that belong
+to a place on the field are reduced to nearly a point, so their own stereo matters little.
+The five battle loops (approach, skirmish, melee, losing, routing) must keep the same tempo
+and length, because the game fades between them in step.
 
-## Player feedback (Batch 2)
+A few simple cues have no file: `crates/game_audio/src/synthesis.rs` computes them.
 
-Play one cue per player action, even when the selection includes multiple units.
-These cues are intended for centered playback independent of camera distance.
+## What the voices say
 
-| File | Cue |
-|---|---|
-| `select_infantry_01.wav` | Layered armour rattle |
-| `select_archers_01.wav` | Bowstring tension |
-| `select_cavalry_01.wav` | Horse snort and reins |
-| `select_matchlocks_01.wav` | Mechanical click |
-| `select_general_01.wav` | Resonant ceremonial drum |
-| `order_move_01.wav` | Synchronized steps |
-| `order_attack_01.wav` | Short sword clash |
-| `order_charge_01.wav` | Sword draw and wordless battle cry |
-| `order_halt_01.wav` | Muted drum strike |
-| `order_formation_01.wav` | Equipment shifting into line |
-| `order_invalid_01.wav` | Wooden knock |
+| File | Line | Meaning |
+|---|---|---|
+| `ack_select_01..03` | はい！ / おう！ / お呼びで！ | Yes! / Aye! / You called? |
+| `ack_move_01..02` | 進め！ / 承知した！ | Forward! / Understood! |
+| `ack_attack_01..02` | かかれ！ / 討ち取れ！ | At them! / Strike them down! |
+| `ack_charge_01` | 突撃！ | Charge! |
+| `ack_halt_01` | 止まれ！ | Halt! |
+| `ack_formation_01` | 並べ！ | Line up! |
+| `rally_01` | 怯むな！持ちこたえろ！ | Don't falter! Hold on! |
+| `general_lost_01` | 大将が討たれた！ | The general has been slain! |
+| `enemy_flees_01` | 敵が逃げるぞ！ | The enemy is fleeing! |
+| `victory_01` | えい、えい、おう！ | the victory cheer |

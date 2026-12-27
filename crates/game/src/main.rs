@@ -1,9 +1,8 @@
 //! Sengoku Battle Simulator: the playable game (2D and 3D views).
 //!
 //! This binary only wires plugins together; the game lives in
-//! `game_core`, `game_session`, `game_render`, `game_ui` and (feature `devtools`)
+//! `game_core`, `game_session`, `game_audio`, `game_render`, `game_ui` and (feature `devtools`)
 //! `game_devtools`.
-mod audio;
 mod cli;
 mod render_bench;
 
@@ -73,7 +72,7 @@ fn main() {
         game_render::Render3dPlugin,
         game_ui::HudPlugin,
         game_ui::MenuPlugin,
-        audio::AudioFxPlugin,
+        game_audio::GameAudioPlugin,
         game_ui::TutorialPlugin,
         cli::CliPlugin,
         render_bench::RenderBenchPlugin,

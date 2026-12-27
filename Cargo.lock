@@ -2726,13 +2726,27 @@ dependencies = [
  "ai",
  "bevy",
  "bevy_egui",
+ "game_audio",
  "game_core",
  "game_devtools",
  "game_render",
  "game_session",
  "game_ui",
+ "sim_core",
+]
+
+[[package]]
+name = "game_audio"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "game_core",
+ "hound",
+ "lewton",
  "rand",
  "rand_chacha",
+ "ron",
+ "serde",
  "sim_core",
 ]
 
@@ -2789,6 +2803,7 @@ dependencies = [
  "ai",
  "bevy",
  "bevy_egui",
+ "game_audio",
  "game_core",
  "game_session",
  "rand",
@@ -3364,6 +3379,17 @@ name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
+
+[[package]]
+name = "lewton"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "777b48df9aaab155475a83a7df3070395ea1ac6902f5cd062b8f2b028075c030"
+dependencies = [
+ "byteorder",
+ "ogg",
+ "tinyvec",
+]
 
 [[package]]
 name = "lexical"
@@ -4154,6 +4180,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ogg"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6951b4e8bf21c8193da321bcce9c9dd2e13c858fe078bf9054a288b419ae5d6e"
+dependencies = [
+ "byteorder",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4643,7 +4678,6 @@ checksum = "d0a536bb79db59098ef71a4dd4246c02eb87b316deceb1b68e0cde7167ec01eb"
 dependencies = [
  "cpal",
  "dasp_sample",
- "hound",
  "num-rational",
  "thiserror 2.0.21",
  "tracing",

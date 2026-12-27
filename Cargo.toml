@@ -10,6 +10,7 @@ members = [
     "crates/headless",
     "crates/game_core",
     "crates/game_session",
+    "crates/game_audio",
     "crates/game_render",
     "crates/game_ui",
     "crates/game_devtools",
@@ -30,6 +31,7 @@ ai_baseline_v3 = { path = "crates/ai_baseline_v3" }
 ai_baseline_v4 = { path = "crates/ai_baseline_v4" }
 game_core = { path = "crates/game_core" }
 game_session = { path = "crates/game_session" }
+game_audio = { path = "crates/game_audio" }
 game_render = { path = "crates/game_render" }
 game_ui = { path = "crates/game_ui" }
 game_devtools = { path = "crates/game_devtools" }
@@ -39,8 +41,11 @@ ron = "0.12"
 rand = "0.10"
 rand_chacha = "0.10"
 rayon = "1"
-# Bevy with only what the game uses: 2D sprites + text, 3D PBR, gizmos, wav
-# audio, glTF meshes, egui. No Bevy UI, picking, gamepads or animation.
+# Decoders for the sounds. Bevy's own would decode a file again for every voice.
+hound = "3.5"
+lewton = { version = "0.10", default-features = false, features = ["ogg"] }
+# Bevy with only what the game uses: 2D sprites + text, 3D PBR, gizmos,
+# audio output, glTF meshes, egui. No Bevy UI, picking, gamepads or animation.
 bevy = { version = "0.20.1", default-features = false, features = [
     # app + platform
     "std", "async_executor", "multi_threaded", "reflect_auto_register",
@@ -57,7 +62,7 @@ bevy = { version = "0.20.1", default-features = false, features = [
     "bevy_text", "default_font", # 2D unit labels
     "png", # screenshots
     # audio
-    "bevy_audio", "wav",
+    "bevy_audio", # the output device; game_audio decodes and mixes
 ] }
 bevy_egui = { version = "0.43.1", default-features = false, features = ["render", "default_fonts", "manage_clipboard"] }
 

@@ -1,5 +1,6 @@
 //! Player input shared by both views: selection, orders, hotkeys.
 use crate::camera::MainCam;
+use crate::feedback::CommandFeedback;
 use crate::session::*;
 use crate::state::*;
 use bevy::prelude::*;
@@ -64,7 +65,8 @@ pub struct InputPlugin;
 
 impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<CursorWorld>()
+        app.add_message::<CommandFeedback>()
+            .init_resource::<CursorWorld>()
             .init_resource::<DragState>()
             .init_resource::<ScriptCursor>()
             .configure_sets(Update, CursorSet.before(InputSet))
@@ -167,6 +169,7 @@ fn mouse_orders(
     mut session: ResMut<BattleSession>,
     mut selection: ResMut<Selection>,
     clock: Res<SimClock>,
+    mut feedback: MessageWriter<CommandFeedback>,
 ) {
     let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     let over_ui = egui.wants_any_pointer_input();
@@ -210,6 +213,7 @@ fn mouse_orders(
                             selection.units.push(id);
                         }
                     }
+                    feedback.write_batch(selection.feedback());
                 }
             } else if !over_ui {
                 match unit_at(&session, &clock, world) {
@@ -218,6 +222,10 @@ fn mouse_orders(
                             selection.toggle(u);
                         } else {
                             selection.units = vec![u];
+                        }
+                        // Not when a shift-click took it out.
+                        if selection.units.contains(&u) {
+                            feedback.write(CommandFeedback::UnitSelected(u));
                         }
                     }
                     _ => {
@@ -254,26 +262,29 @@ fn mouse_orders(
             drag.last_right_click = now;
             drag.last_right_pos = screen;
             let run = double || drag.run_toggle || keys.pressed(KeyCode::AltLeft);
-            if !drag.preview.is_empty() {
+            let move_to = |p: Placement, files| Command::Move { unit: p.unit, dest: p.dest, facing: Some(p.facing), files, run };
+            let answer = if !drag.preview.is_empty() {
                 drag.line_drag_used = true;
-                for p in std::mem::take(&mut drag.preview) {
-                    session.issue(Command::Move { unit: p.unit, dest: p.dest, facing: Some(p.facing), files: Some(p.files), run });
-                }
+                let line = std::mem::take(&mut drag.preview);
+                let orders = line.into_iter().map(|p| {
+                    let files = Some(p.files);
+                    move_to(p, files)
+                });
+                session.issue_all(orders, CommandFeedback::FormationChanged)
             } else {
                 let target = unit_at(&session, &clock, world).filter(|&t| session.battle.units[t as usize].side != session.player);
                 match target {
-                    Some(t) => {
-                        for &u in &ordered {
-                            session.issue(Command::Attack { unit: u, target: t, run });
-                        }
+                    Some(target) => {
+                        let done = if run { CommandFeedback::Charge } else { CommandFeedback::Attack };
+                        session.issue_all(ordered.iter().map(|&unit| Command::Attack { unit, target, run }), done)
                     }
                     None => {
-                        for p in group_placements(&session.battle, &ordered, world) {
-                            session.issue(Command::Move { unit: p.unit, dest: p.dest, facing: Some(p.facing), files: None, run });
-                        }
+                        let places = group_placements(&session.battle, &ordered, world);
+                        session.issue_all(places.into_iter().map(|p| move_to(p, None)), CommandFeedback::Move)
                     }
                 }
-            }
+            };
+            feedback.write_batch(answer);
             drag.right_start = None;
             drag.preview.clear();
         }
@@ -289,6 +300,7 @@ fn hotkeys(
     mut session: ResMut<BattleSession>,
     mut selection: ResMut<Selection>,
     mut clock: ResMut<SimClock>,
+    mut feedback: MessageWriter<CommandFeedback>,
 ) {
     if egui.wants_any_keyboard_input() {
         return;
@@ -330,35 +342,32 @@ fn hotkeys(
                 selection.groups[i] = selection.units.clone();
             } else if !selection.groups[i].is_empty() {
                 selection.units = selection.groups[i].clone();
+                feedback.write_batch(selection.feedback());
             }
         }
     }
     if ctrl && keys.just_pressed(KeyCode::KeyA) {
         let p = session.player;
         selection.units = session.battle.units.iter().filter(|u| u.side == p && u.is_active()).map(|u| u.id).collect();
+        feedback.write_batch(selection.feedback());
     }
     let sel = selection.units.clone();
     if keys.just_pressed(KeyCode::KeyH) {
-        for &u in &sel {
-            session.issue(Command::Halt { unit: u });
-        }
+        feedback.write_batch(session.issue_all(sel.iter().map(|&unit| Command::Halt { unit }), CommandFeedback::Halt));
     }
     if keys.just_pressed(KeyCode::KeyR) {
         drag.run_toggle = !drag.run_toggle;
         let run = drag.run_toggle;
-        for &u in &sel {
-            session.issue(Command::SetRun { unit: u, run });
-        }
+        feedback.write_batch(session.issue_all(sel.iter().map(|&unit| Command::SetRun { unit, run }), CommandFeedback::StanceChanged));
     }
     if keys.just_pressed(KeyCode::KeyF) {
-        for &u in &sel {
-            let on = !session.battle.units[u as usize].fire_at_will;
-            session.issue(Command::FireAtWill { unit: u, on });
-        }
+        let orders: Vec<Command> =
+            sel.iter().map(|&unit| Command::FireAtWill { unit, on: !session.battle.units[unit as usize].fire_at_will }).collect();
+        feedback.write_batch(session.issue_all(orders, CommandFeedback::StanceChanged));
     }
     if keys.just_pressed(KeyCode::KeyG) {
         if let Some(g) = session.battle.general_unit(session.player).map(|g| g.id) {
-            session.issue(Command::Rally { unit: g });
+            feedback.write_batch(session.issue_all([Command::Rally { unit: g }], CommandFeedback::Rally));
         }
     }
 }
