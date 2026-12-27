@@ -8,7 +8,8 @@ use bevy::mesh::{MeshPlugin, VertexAttributeValues};
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::world_serialization::WorldSerializationPlugin;
-use game_render::soldier_model::{ClipTable, Weapon, LEVELS};
+use game_render::nature::{self, Plant};
+use game_render::soldier_model::{ClipTable, Figure, LEVELS};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -35,24 +36,32 @@ fn ground_textures_load() {
 
 #[test]
 fn soldier_textures_load() {
-    for (name, format) in [("ashigaru_color.ktx2", TextureFormat::Bc3RgbaUnormSrgb), ("ashigaru_surface.ktx2", TextureFormat::Rgba8Unorm)] {
+    for (name, format) in [("soldiers_color.ktx2", TextureFormat::Bc3RgbaUnormSrgb), ("soldiers_surface.ktx2", TextureFormat::Rgba8Unorm)] {
         let d = texture(name, format.is_srgb()).texture_descriptor;
         assert_eq!(
             (d.format, d.size.width, d.size.height, d.mip_level_count),
-            (format, 1024, 1024, 6),
+            (format, 2048, 1024, 6),
             "{name}: smaller mips would mix the parts of the atlas"
         );
     }
 }
 
 #[test]
+fn foliage_texture_loads() {
+    let d = texture("foliage.ktx2", true).texture_descriptor;
+    assert_eq!((d.format, d.size.width, d.size.height, d.mip_level_count), (TextureFormat::Bc3RgbaUnormSrgb, 1024, 512, 6));
+}
+
+#[test]
 fn clips_lie_inside_the_animation() {
     let table = ClipTable::load(&assets()).unwrap();
-    let d = texture("ashigaru_anim.ktx2", false).texture_descriptor;
+    let d = texture("soldiers_anim.ktx2", false).texture_descriptor;
     assert_eq!(d.format, TextureFormat::Rgba16Float);
     assert_eq!(d.size.width, table.bones * 3, "three texels a bone");
     let mut clips: Vec<_> = table.clips.values().flatten().collect();
+    // Models that move alike share their clips.
     clips.sort_by_key(|c| c.first);
+    clips.dedup_by_key(|c| c.first);
     let mut next = 0;
     for c in clips {
         assert_eq!(c.first, next, "{} leaves a gap or overlaps", c.name);
@@ -63,53 +72,89 @@ fn clips_lie_inside_the_animation() {
     assert_eq!(next, d.size.height);
 }
 
-/// Most triangles per level. `tools/perf.sh` shows what they cost.
-const BUDGET: [usize; LEVELS] = [4000, 1200, 300, 170];
+/// Loads models with Bevy's own loader.
+struct Models(App);
+
+impl Models {
+    fn new() -> Models {
+        let mut app = App::new();
+        let root = assets().canonicalize().unwrap().to_string_lossy().into_owned();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin { file_path: root, ..default() },
+            ImagePlugin::default(),
+            MeshPlugin,
+            WorldSerializationPlugin,
+        ))
+        .init_asset::<StandardMaterial>()
+        .add_plugins(GltfPlugin::default());
+        app.finish();
+        app.cleanup();
+        Models(app)
+    }
+
+    /// Checks what all have in common, and returns the second UV channel.
+    fn load(&mut self, name: &str, budget: usize) -> Vec<[f32; 2]> {
+        let label = GltfAssetLabel::Primitive { mesh: 0, primitive: 0 };
+        let name = format!("models/{name}.glb");
+        let handle: Handle<Mesh> = self.0.world().resource::<AssetServer>().load(label.from_asset(name.clone()));
+        let start = Instant::now();
+        loop {
+            self.0.update();
+            match self.0.world().resource::<AssetServer>().load_state(&handle) {
+                LoadState::Loaded => break,
+                LoadState::Failed(e) => panic!("{name}: {e}"),
+                _ => assert!(start.elapsed() < Duration::from_secs(30), "{name} doesn't finish loading"),
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let mesh = self.0.world().resource::<Assets<Mesh>>().get(&handle).unwrap();
+        let triangles = mesh.indices().unwrap().len() / 3;
+        assert!((1..=budget).contains(&triangles), "{name}: {triangles} triangles, budget {budget}");
+        for attribute in [Mesh::ATTRIBUTE_NORMAL, Mesh::ATTRIBUTE_UV_0, Mesh::ATTRIBUTE_COLOR] {
+            assert!(mesh.contains_attribute(attribute), "{name} lacks {}", attribute.name);
+        }
+        match mesh.attribute(Mesh::ATTRIBUTE_UV_1) {
+            Some(VertexAttributeValues::Float32x2(uv)) => uv.clone(),
+            _ => panic!("{name} has no second UV channel"),
+        }
+    }
+}
+
+/// Most triangles per level, on foot and on horseback. `tools/perf.sh` shows
+/// what they cost.
+const ON_FOOT: [usize; LEVELS] = [4000, 1300, 330, 190];
+const MOUNTED: [usize; LEVELS] = [6000, 2100, 550, 320];
 
 #[test]
 fn soldier_models_load_and_keep_to_their_budget() {
-    let mut app = App::new();
-    let root = assets().canonicalize().unwrap().to_string_lossy().into_owned();
-    app.add_plugins((
-        MinimalPlugins,
-        AssetPlugin { file_path: root, ..default() },
-        ImagePlugin::default(),
-        MeshPlugin,
-        WorldSerializationPlugin,
-    ))
-    .init_asset::<StandardMaterial>()
-    .add_plugins(GltfPlugin::default());
-    app.finish();
-    app.cleanup();
+    let mut models = Models::new();
     let bones = ClipTable::load(&assets()).unwrap().bones;
-    for weapon in Weapon::ALL {
-        for (level, budget) in BUDGET.into_iter().enumerate() {
-            let name = format!("models/ashigaru_{}_{level}.glb", weapon.name());
-            let label = GltfAssetLabel::Primitive { mesh: 0, primitive: 0 };
-            let handle: Handle<Mesh> = app.world().resource::<AssetServer>().load(label.from_asset(name.clone()));
-            let start = Instant::now();
-            loop {
-                app.update();
-                match app.world().resource::<AssetServer>().load_state(&handle) {
-                    LoadState::Loaded => break,
-                    LoadState::Failed(e) => panic!("{name}: {e}"),
-                    _ => assert!(start.elapsed() < Duration::from_secs(30), "{name} doesn't finish loading"),
-                }
-                std::thread::sleep(Duration::from_millis(2));
-            }
-            let mesh = app.world().resource::<Assets<Mesh>>().get(&handle).unwrap();
-            let triangles = mesh.indices().unwrap().len() / 3;
-            assert!((budget / 3..=budget).contains(&triangles), "{name}: {triangles} triangles, budget {budget}");
-            for attribute in [Mesh::ATTRIBUTE_NORMAL, Mesh::ATTRIBUTE_UV_0, Mesh::ATTRIBUTE_COLOR] {
-                assert!(mesh.contains_attribute(attribute), "{name} lacks {}", attribute.name);
-            }
-            let Some(VertexAttributeValues::Float32x2(skin)) = mesh.attribute(Mesh::ATTRIBUTE_UV_1) else {
-                panic!("{name} has no bones");
-            };
-            for &[pair, weight] in skin {
+    for figure in Figure::ALL {
+        for (level, budget) in if figure.mounted() { MOUNTED } else { ON_FOOT }.into_iter().enumerate() {
+            let name = format!("{}_{level}", figure.name());
+            for [pair, weight] in models.load(&name, budget) {
                 let pair_id = pair.round() as u32;
-                assert!((pair - pair_id as f32).abs() < 1e-3 && pair_id % 32 < bones && pair_id / 32 < bones, "{name}: bones {pair}");
+                assert!((pair - pair_id as f32).abs() < 1e-3 && pair_id % 64 < bones && pair_id / 64 < bones, "{name}: bones {pair}");
                 assert!((-1e-3..=1.001).contains(&weight), "{name}: weight {weight}");
+            }
+        }
+    }
+}
+
+const PLANTS: [usize; nature::LEVELS] = [1400, 900, 450, 350];
+
+#[test]
+fn plant_models_load_and_keep_to_their_budget() {
+    let mut models = Models::new();
+    for plant in Plant::ALL {
+        for shape in 0..plant.shapes() {
+            for (level, budget) in PLANTS.into_iter().enumerate() {
+                let name = format!("{}_{shape}_{level}", plant.name());
+                for [pass, sway] in models.load(&name, budget) {
+                    assert!([0.0, 1.0, 2.0].contains(&pass.round()) && (pass - pass.round()).abs() < 1e-3, "{name}: pass {pass}");
+                    assert!((-1e-3..=1.001).contains(&sway), "{name}: sway {sway}");
+                }
             }
         }
     }

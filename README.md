@@ -140,8 +140,8 @@ crates/game          the `battle-sim` binary: wires the plugins, audio, CLI quic
 wiki              the wiki: a React site about the game's rules and the AI's results
 assets/data       units.ron (hot-reloaded while the game runs)
 assets/maps       procedural map descriptions (hills, ridges, rivers, forests...)
-assets/models     soldiers at four levels of detail, written by tools/blender
-assets/textures   ground (tools/textures), soldiers and their animation (tools/blender)
+assets/models     soldiers, horses, plants and rocks at four levels of detail, written by tools/blender
+assets/textures   ground (tools/textures), soldiers, their animation and foliage (tools/blender)
 assets/scenarios  tutorial and historical-inspired battles
 ```
 

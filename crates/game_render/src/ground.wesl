@@ -3,7 +3,7 @@ import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     pbr_fragment::pbr_input_from_standard_material,
 };
-import package::matte_light::matte_light;
+import package::matte_light::{matte_light, sky_light};
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> params: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var masks: texture_2d<f32>;
@@ -144,6 +144,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // Paddies: plots between earth banks, some flooded, some green with rice.
     let paddy = smoothstep(0.47, 0.53, m.a + (fine.r - 0.5) * 0.05) * inside;
+    var open_water = 0.0;
     if paddy > 0.0 {
         let plot = p / PLOT;
         let from_line = (0.5 - abs(fract(plot) - 0.5)) * PLOT;
@@ -154,29 +155,47 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // Seedling rows, blended to their average once they get too small to see.
         let rows = smoothstep(0.25, 0.75, 0.5 + 0.5 * sin(p.x * 7.0));
         let seen = 1.0 - smoothstep(0.10, 0.45, texel);
-        let rice = growth * mix(1.0, 0.45 + 1.1 * rows * (0.6 + 0.8 * fine.r), seen);
+        let rice = growth * mix(1.0, 0.20 + 1.3 * rows * (0.6 + 0.8 * fine.r), seen);
         let field = mix(PADDY_WATER, RICE * (0.75 + 0.5 * mid.r), clamp(rice, 0.0, 1.0));
         let bank_color = mix(layer_color(at, EARTH, 2.8).rgb, grass, 0.5);
         color = mix(color, mix(field, bank_color, bank), paddy);
-        let open_water = (1.0 - bank) * (1.0 - clamp(rice, 0.0, 1.0)) * paddy;
+        open_water = (1.0 - bank) * (1.0 - clamp(rice, 0.0, 1.0)) * paddy;
         roughness = mix(roughness, 0.22, open_water);
         slope *= 1.0 - paddy * mix(0.4, 0.97, open_water);
     }
 
-    // Road: packed earth, two wheel ruts, a grassier crown and a worn verge.
+    // Road: packed earth, two muddy wheel ruts sunk into it, gravel and tufts
+    // on the crown, stones thrown to the verge.
     let verge = smoothstep(-1.6, 0.3, road_in);
     let road = smoothstep(-0.25, 0.35, road_in);
-    let rut = smoothstep(0.6, 0.15, abs(road_in - ragged * 0.6 - 2.0));
+    let from_rut = road_in - ragged * 0.6 - 2.0;
+    let rut = smoothstep(0.55, 0.12, abs(from_rut));
     if verge > 0.0 {
         let earth = layer_color(at, EARTH, 2.8);
-        var track = earth.rgb * ROAD * (0.85 + 0.3 * mid.a);
-        track *= 1.0 - 0.42 * rut;
-        track = mix(track, color, 0.45 * smoothstep(2.8, 3.6, road_in) * smoothstep(0.4, 0.6, mid.r));
+        var track = Ground(earth.rgb * ROAD * (0.85 + 0.3 * mid.a), layer_slope(at, EARTH, 2.8) * 0.8);
+        let crown = smoothstep(2.7, 3.4, road_in);
+        let thrown = smoothstep(1.3, 0.2, road_in);
+        track = cover(track, at, STONES, 2.3, ROAD * 0.95, 0.62 * max(crown * smoothstep(0.35, 0.6, mid.a), thrown) * (1.0 - rut));
+        track = cover(track, at, MUD, 2.4, ROAD * 1.15, 0.72 * rut);
+        track.color *= 1.0 - 0.10 * rut;
+        track.color = mix(track.color, color, 0.55 * crown * smoothstep(0.42, 0.58, mid.r));
+        // The sides of a rut face away from each other. The mask says which way
+        // the road's middle lies.
+        let sides = smoothstep(0.12, 0.33, abs(from_rut)) * smoothstep(0.55, 0.33, abs(from_rut)) * (1.0 - smoothstep(0.06, 0.4, texel));
+        if sides > 0.0 {
+            let here = textureSampleLevel(masks, masks_sampler, p / params.xy, 0.0).r;
+            let inward = vec2(
+                textureSampleLevel(masks, masks_sampler, (p + vec2(1.0, 0.0)) / params.xy, 0.0).r - here,
+                textureSampleLevel(masks, masks_sampler, (p + vec2(0.0, 1.0)) / params.xy, 0.0).r - here,
+            );
+            track.slope -= inward / max(length(inward), 0.02) * sign(from_rut) * sides * 0.55;
+        }
         color = mix(color, mix(color, earth.rgb, 0.6), verge);
-        color = mix(color, track, road);
-        slope = mix(slope, layer_slope(at, EARTH, 2.8) * 0.8, road);
+        color = mix(color, track.color, road);
+        slope = mix(slope, track.slope, road);
     }
     roughness = mix(roughness, 0.9, road);
+    open_water *= 1.0 - road;
 
     // River bed and the damp bank beside it.
     let bed = smoothstep(-5.0, -1.5, river_in + ragged) * inside;
@@ -194,6 +213,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     slope *= 1.0 - puddle;
 
     pbr.material.base_color = vec4(color, 1.0);
+    // Trees keep the sky's light from the forest floor.
+    pbr.diffuse_occlusion *= 1.0 - 0.15 * forest;
     pbr.material.perceptual_roughness = roughness;
     // Slopes are in map space; north is -Z in the world.
     let swell = (mid.gb - 0.5) * 0.9 * (1.0 - paddy);
@@ -201,5 +222,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     var out: FragmentOutput;
     out.color = matte_light(pbr);
+    // Still water mirrors the sky, more so the flatter you look at it.
+    let mirror = max(open_water, puddle);
+    if mirror > 0.0 {
+        let glance = pow(1.0 - max(dot(pbr.N, pbr.V), 0.0), 3.0);
+        out.color = vec4(out.color.rgb + sky_light(vec3(0.0, 1.0, 0.0)) * mirror * (0.04 + 0.5 * glance), 1.0);
+    }
     return out;
 }

@@ -7,13 +7,13 @@ from mathutils import Vector
 
 import atlas
 import motion
-from ashigaru import WEAPONS
+from soldiers import MODELS
 
 CLANS = [(0.62, 0.035, 0.025), (0.03, 0.07, 0.42)]
 
 
 def image(name, pixels, srgb):
-    img = bpy.data.images.new(name, atlas.SIZE, atlas.SIZE, alpha=True, float_buffer=False)
+    img = bpy.data.images.new(name, atlas.W, atlas.H, alpha=True, float_buffer=False)
     img.colorspace_settings.name = "sRGB" if srgb else "Non-Color"
     img.alpha_mode = "CHANNEL_PACKED"
     img.pixels.foreach_set(np.asarray(pixels[::-1], np.float32).ravel())
@@ -36,8 +36,16 @@ def material(clan, color, surface):
     dark = n.new("ShaderNodeMix")
     dark.data_type, dark.blend_type = "RGBA", "MULTIPLY"
     dark.inputs["Factor"].default_value = 1
-    l.new(tint.outputs["Result"], dark.inputs["A"])
-    l.new(shade.outputs["Color"], dark.inputs["B"])
+    parts = n.new("ShaderNodeSeparateColor")
+    l.new(shade.outputs["Color"], parts.inputs["Color"])
+    l.new(parts.outputs["Red"], dark.inputs["B"])
+    # A bay horse.
+    coat = n.new("ShaderNodeMix")
+    coat.data_type, coat.blend_type = "RGBA", "MULTIPLY"
+    coat.inputs["B"].default_value = (0.30, 0.13, 0.06, 1)
+    l.new(parts.outputs["Green"], coat.inputs["Factor"])
+    l.new(tint.outputs["Result"], coat.inputs["A"])
+    l.new(coat.outputs["Result"], dark.inputs["A"])
     l.new(dark.outputs["Result"], bsdf.inputs["Base Color"])
     sep = n.new("ShaderNodeSeparateColor")
     l.new(s.outputs["Color"], sep.inputs["Color"])
@@ -46,7 +54,8 @@ def material(clan, color, surface):
     return mat
 
 
-def posed(obj, kind, clip, t, at, mat):
+def posed(obj, model, clip, t, at, mat):
+    kind = MODELS[model][0]
     copy = obj.copy()
     copy.data = obj.data.copy()
     bpy.context.collection.objects.link(copy)
@@ -73,13 +82,7 @@ def shot(path, target, distance, pitch, yaw, size, lens=50):
     bpy.ops.render.render(write_still=True)
 
 
-def render(out, objects):
-    out.mkdir(parents=True, exist_ok=True)
-    color, surface = atlas.paint()
-    images = image("color", color, True), image("surface", surface, False)
-    mats = [material(c, *images) for c in CLANS]
-    for o in objects.values():
-        o.hide_render = True
+def scene_setup():
     scene = bpy.context.scene
     scene.render.engine = "BLENDER_EEVEE"
     scene.view_settings.view_transform = "AgX"
@@ -102,6 +105,16 @@ def render(out, objects):
     ground.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 1
     bpy.context.object.data.materials.append(ground)
 
+
+def render(out, objects):
+    out.mkdir(parents=True, exist_ok=True)
+    color, surface = atlas.paint()
+    images = image("color", color, True), image("surface", surface, False)
+    mats = [material(c, *images) for c in CLANS]
+    for o in objects.values():
+        o.hide_render = True
+    scene_setup()
+
     def line(items, gap):
         made = [posed(objects[k, lod], k, c, t, Vector(((i - (len(items) - 1) / 2) * gap, 0, 0)), mats[side]) for i, (k, lod, c, t, side) in enumerate(items)]
         return made
@@ -110,27 +123,28 @@ def render(out, objects):
         for o in made:
             bpy.data.objects.remove(o)
 
-    made = line([("yari", 0, "stand", 0.2, 0), ("yumi", 0, "stand", 0.2, 1), ("teppo", 0, "stand", 0.2, 0)], 1.1)
-    shot(out / "front.png", (0, 0, 1.15), 5.2, 0.12, 0.35, (1500, 1100))
-    shot(out / "back.png", (0, 0, 1.15), 5.2, 0.2, math.pi + 0.5, (1500, 1100))
-    clear(made)
-    made = line([("yari", lod, "guard", 0.0, 1) for lod in range(4)], 1.2)
-    shot(out / "levels.png", (0, 0.3, 1.0), 6.5, 0.15, 0.6, (1500, 900))
-    clear(made)
-    for kind in WEAPONS:
-        items = []
-        for clip, times in (("walk", (0, 0.25, 0.5)), ("run", (0, 0.25, 0.5)), ("attack", (0.28, 0.5)), ("hit", (0.3,))):
-            items += [(kind, 0, clip, t, 0) for t in times]
-        made = line(items, 1.5)
-        shot(out / f"move_{kind}.png", (0, 0, 0.9), 16, 0.08, 1.15, (2000, 800))
+    foot = [m for m, (moves, _) in MODELS.items() if not moves.startswith("cav_")]
+    horse = [m for m in MODELS if m not in foot]
+    for name, models, gap, far in (("foot", foot, 1.1, 9.5), ("horse", horse, 2.4, 11)):
+        made = line([(m, 0, "stand", 0.2, i % 2) for i, m in enumerate(models)], gap)
+        shot(out / f"{name}_front.png", (0, 0, 1.2), far, 0.12, 0.5, (2000, 900))
+        shot(out / f"{name}_back.png", (0, 0, 1.2), far, 0.2, math.pi + 0.6, (2000, 900))
         clear(made)
-        items = [(kind, 0, c, t, 1) for c, times in (("shoot", (0.0, 0.1, 0.45)), ("reload", (0.05, 0.22, 0.42, 0.63, 0.85)))for t in times] if kind != "yari" else []
-        items = items or [(kind, 0, "attack", t, 1) for t in (0, 0.15, 0.28, 0.4, 0.5, 0.7, 0.85)]
-        made = line(items, 1.5)
-        shot(out / f"act_{kind}.png", (0, 0, 0.9), 16, 0.08, 1.15, (2000, 800))
+    for model in ("yari_samurai", "general"):
+        made = line([(model, lod, "guard", 0.0, 1) for lod in range(4)], 1.2 if model in foot else 2.4)
+        shot(out / f"levels_{model}.png", (0, 0.3, 1.0), 8 if model in foot else 12, 0.15, 0.6, (1800, 900))
         clear(made)
-        items = [(kind, 0, c, t, 0) for c in ("death_back", "death_front") for t in (0.26, 0.5, 1.0)]
-        made = line(items, 2.0)
-        shot(out / f"death_{kind}.png", (0, 0, 0.6), 16, 0.35, 0.5, (2000, 800))
-        clear(made)
-    bpy.ops.wm.save_as_mainfile(filepath=str(out / "ashigaru.blend"))
+    seen = set()
+    for model, (moves, _) in MODELS.items():
+        if moves in seen:
+            continue
+        seen.add(moves)
+        wide = moves.startswith("cav_")
+        rows = {"move": [("walk", t) for t in (0, 0.25, 0.5)] + [("run", t) for t in (0, 0.25, 0.5, 0.75)], "act": [("attack", t) for t in (0, 0.28, 0.4, 0.5)] + [("hit", 0.3)], "death": [(c, t) for c in ("death_back", "death_front") for t in (0.26, 0.5, 1.0)]}
+        if moves.removeprefix("cav_") in ("yumi", "teppo"):
+            rows["shoot"] = [("shoot", t) for t in (0.0, 0.45)] + [("reload", t) for t in (0.05, 0.22, 0.42, 0.63, 0.85)]
+        for row, items in rows.items():
+            made = line([(model, 0, c, t, i % 2) for i, (c, t) in enumerate(items)], (3.0 if row == "death" else 2.6) if wide else 1.6)
+            shot(out / f"{row}_{moves}.png", (0, 0, 1.0), 27 if wide else 16, 0.35 if row == "death" else 0.10, 0.5 if row == "death" else 0.95, (2000, 800))
+            clear(made)
+    bpy.ops.wm.save_as_mainfile(filepath=str(out / "soldiers.blend"))
