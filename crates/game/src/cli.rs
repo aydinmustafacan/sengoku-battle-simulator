@@ -7,7 +7,7 @@
 //!              [--focus X,Y] [--dist M] [--pitch R]   fixed camera, in sim metres
 //!              [--offscreen WxH]   render to an image; works with the screen locked
 //!              [--melee]   with --quick --spectate: armies start face to face and attack
-//!              [--render-bench profile|lods]   see render_bench.rs
+//!              [--render-bench profile|lods|gate]   see render_bench.rs
 //!              [--fps]   vsync off; print the mean frame time before the screenshot
 use ai::{Difficulty, Personality};
 use bevy::camera::RenderTarget;

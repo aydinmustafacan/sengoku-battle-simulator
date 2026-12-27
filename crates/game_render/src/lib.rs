@@ -1,4 +1,5 @@
 //! 2D and 3D battle views.
+mod grass;
 pub mod ground;
 pub mod meshes;
 pub mod render2d;

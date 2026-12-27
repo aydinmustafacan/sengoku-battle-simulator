@@ -39,6 +39,12 @@ fn main() {
                 }),
                 ..default()
             })
+            .set(AssetPlugin {
+                // The same folder as the maps and unit data; it may lie outside
+                // the one Bevy would pick.
+                file_path: sim_core::content::find_assets_dir().canonicalize().unwrap_or_default().to_string_lossy().into_owned(),
+                ..default()
+            })
             .set(RenderPlugin {
                 render_creation: WgpuSettings {
                     // With texture arrays Bevy searches a list of reflection probes for

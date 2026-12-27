@@ -1,0 +1,110 @@
+// Grass blades around the camera. See grass.rs.
+//
+// Each vertex holds its place in the patch in UV and its offset from the
+// blade's root in the position. The root is put on the terrain here, so one
+// patch mesh serves the whole map.
+import bevy_pbr::render::{
+    mesh_functions,
+    view_transformations::position_world_to_clip,
+    forward_io::{FragmentOutput, Vertex, VertexOutput, decompress_vertex},
+    pbr_fragment::pbr_input_from_standard_material,
+    mesh_view_bindings::{globals, view},
+};
+import package::matte_light::matte_light;
+
+/// Map width and depth, terrain cell size, distance at which the grass ends.
+@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> params: vec4<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(101) var masks: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(102) var masks_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(103) var noise: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(104) var noise_sampler: sampler;
+/// Per terrain corner: height and how much grass grows there.
+@group(constants::MATERIAL_BIND_GROUP) @binding(105) var corners: texture_2d<f32>;
+
+fn hash(p: vec2<f32>) -> f32 {
+    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.547);
+}
+
+/// Height and growth, matching the two triangles of each terrain cell.
+fn ground_at(p: vec2<f32>) -> vec2<f32> {
+    let q = clamp(p / params.z, vec2(0.0), vec2<f32>(textureDimensions(corners)) - 1.001);
+    let c = vec2<i32>(q);
+    let f = q - floor(q);
+    let a = textureLoad(corners, c, 0).rg;
+    let d = textureLoad(corners, c + vec2(1, 1), 0).rg;
+    if f.x > f.y {
+        let b = textureLoad(corners, c + vec2(1, 0), 0).rg;
+        return a + (b - a) * f.x + (d - b) * f.y;
+    }
+    let e = textureLoad(corners, c + vec2(0, 1), 0).rg;
+    return a + (d - e) * f.x + (e - a) * f.y;
+}
+
+@vertex
+fn vertex(packed: Vertex) -> VertexOutput {
+    let i = packed.instance_index;
+    let v = decompress_vertex(packed, i);
+    let patch_at = mesh_functions::get_world_from_local(i)[3].xyz;
+    let root = vec2(patch_at.x + v.uv.x, patch_at.z + v.uv.y);
+    let p = vec2(root.x, -root.y);
+    let ground = ground_at(p);
+    let roll = v.color.r;
+    let chance = hash(floor(p * 50.0));
+
+    var none: VertexOutput;
+    none.position = vec4(0.0, 0.0, -1.0, 1.0);
+    // Thinner with distance; none in water and beyond the map.
+    let d = distance(view.world_position.xyz, vec3(root.x, ground.x, root.y));
+    let far = 1.0 - smoothstep(params.w * 0.25, params.w, d);
+    let edge = min(min(p.x, p.y), min(params.x - p.x, params.y - p.y));
+    // Most blades end here, before any texture is read.
+    if far * ground.y <= roll * 0.95 || edge < 0.0 {
+        return none;
+    }
+
+    // The same mottling as the ground's, so that patches of dry and lush grass
+    // carry on into the blades.
+    let mid = textureSampleLevel(noise, noise_sampler, vec2(0.80 * p.x - 0.60 * p.y, 0.60 * p.x + 0.80 * p.y) / 43.0, 1.0);
+    let broad = textureSampleLevel(noise, noise_sampler, vec2(0.45 * p.x + 0.89 * p.y, 0.45 * p.y - 0.89 * p.x) / 290.0, 0.0).a;
+    let m = textureSampleLevel(masks, masks_sampler, p / params.xy, 0.0);
+    let dry = smoothstep(0.46, 0.74, broad * 0.6 + mid.a * 0.4);
+    let lush = smoothstep(0.55, 0.20, broad * 0.5 + mid.a * 0.5);
+    let worn = smoothstep(0.60, 0.72, mid.r * 0.35 + mid.a * 0.25 + broad * 0.4);
+
+    // Thinner on worn earth and under trees; none on roads and paddies.
+    var amount = far * ground.y * (1.0 - 0.85 * worn) * (1.0 - smoothstep(0.25, 0.6, m.g) * 0.85);
+    amount *= (1.0 - smoothstep(0.36, 0.44, m.r + (mid.r - 0.5) * 0.1)) * (1.0 - smoothstep(0.35, 0.45, m.a));
+    // Blades shrink away rather than pop.
+    let grown = smoothstep(0.0, 0.25, amount - roll * 0.95);
+    if grown <= 0.0 {
+        return none;
+    }
+
+    let tip = v.color.a;
+    let height = (0.55 + 0.75 * mid.a + 0.35 * chance) * mix(1.0, 0.8, dry);
+    var offset = v.position * vec3(1.0, height, 1.0) * grown;
+    // The few that are left further off are wider, to cover the same ground.
+    offset *= vec3(1.0 + 1.6 * (1.0 - far), 1.0, 1.0 + 1.6 * (1.0 - far));
+    let gust = sin(globals.time * 1.7 + p.x * 0.35 + p.y * 0.22) * 0.6 + sin(globals.time * 3.9 + chance * 6.3) * 0.4;
+    offset += vec3(0.045, 0.0, 0.03) * (gust + 0.6) * tip * tip * height;
+
+    var out: VertexOutput;
+    out.world_position = vec4(root.x + offset.x, ground.x + offset.y - 0.01, root.y + offset.z, 1.0);
+    out.position = position_world_to_clip(out.world_position.xyz);
+    // Lit like the ground it stands on, or every blade would flicker.
+    out.world_normal = normalize(vec3(v.normal.x * 0.35, 1.0, v.normal.z * 0.35));
+    let green = mix(vec3(0.120, 0.150, 0.044), vec3(0.080, 0.122, 0.034), 0.7 * lush);
+    let straw = vec3(0.250, 0.205, 0.090);
+    let color = mix(green, straw, clamp(dry * 0.75 + (chance - 0.75) * 1.2, 0.0, 1.0));
+    out.color = vec4(color * mix(0.55, 1.35, tip) * (0.8 + 0.4 * hash(floor(p * 31.0))), 1.0);
+@if(VERTEX_OUTPUT_INSTANCE_INDEX)
+    out.instance_index = i;
+    return out;
+}
+
+@fragment
+fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
+    var out: FragmentOutput;
+    out.color = matte_light(pbr_input_from_standard_material(in, is_front));
+    return out;
+}

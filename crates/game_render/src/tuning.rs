@@ -10,8 +10,11 @@ pub struct RenderTuning {
     pub shadow_distance: f32,
     /// Soldiers further than this many metres cast no shadow.
     pub soldier_shadows: f32,
-    pub ssao: bool,
-    pub bloom: bool,
+    /// Ambient occlusion samples on each side of a pixel; 0 for none.
+    pub ssao: u32,
+    /// Size of the largest glow image in pixels; 0 for no glow.
+    pub bloom: u32,
+    pub grass: bool,
 }
 
 impl Default for RenderTuning {
@@ -21,8 +24,9 @@ impl Default for RenderTuning {
             soldiers: Soldiers::Normal,
             shadow_distance: 450.0,
             soldier_shadows: f32::INFINITY,
-            ssao: true,
-            bloom: true,
+            ssao: 1,
+            bloom: 32,
+            grass: true,
         }
     }
 }

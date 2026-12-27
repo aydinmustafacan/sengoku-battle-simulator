@@ -1,4 +1,6 @@
-//! `--render-bench profile|lods`: what each part of the 3D view costs.
+//! `--render-bench profile|lods|gate`: what each part of the 3D view costs.
+//! `gate` only measures the game as it is, and fails if that is over [`BUDGET`];
+//! `tools/perf.sh` runs it from several viewpoints.
 //!
 //! Switches renderer settings on and off within one running battle and prints
 //! the frame time of each. The cases take turns, round after round, and are
@@ -31,6 +33,8 @@ const FRAMES: u32 = 45;
 const CASE_TIME: f32 = 1.5;
 /// The first round compiles pipelines and doesn't count.
 const ROUNDS: usize = 5;
+/// Milliseconds a frame may take: 60 frames a second.
+const BUDGET: f64 = 16.6;
 
 /// Milliseconds: whole frame, main world, render world.
 type Sample = [f64; 3];
@@ -105,9 +109,14 @@ fn cases(which: &str) -> Vec<Case> {
             ("soldier shadows to 100 m", RenderTuning { soldier_shadows: 100.0, ..base() }),
             ("all shadows to 200 m", RenderTuning { shadow_distance: 200.0, ..base() }),
             ("no shadows", RenderTuning { shadow_distance: 0.0, ..base() }),
-            ("no SSAO", RenderTuning { ssao: false, ..base() }),
-            ("no bloom", RenderTuning { bloom: false, ..base() }),
+            ("SSAO, half the samples", RenderTuning { ssao: 1, ..base() }),
+            ("no SSAO", RenderTuning { ssao: 0, ..base() }),
+            ("no grass", RenderTuning { grass: false, ..base() }),
+            ("bloom from 64 px", RenderTuning { bloom: 64, ..base() }),
+            ("bloom from 32 px", RenderTuning { bloom: 32, ..base() }),
+            ("no bloom", RenderTuning { bloom: 0, ..base() }),
         ],
+        "gate" => vec![("as shipped", base())],
         "lods" => vec![
             ("as shipped", base()),
             ("everyone 800", lods(LodPlan::Flat(800))),
@@ -118,7 +127,7 @@ fn cases(which: &str) -> Vec<Case> {
             ("8000/1500/300/card, 150", lods(tiers([8000, 1500, 300], 150))),
         ],
         other => {
-            eprintln!("--render-bench takes 'profile' or 'lods', not '{other}'");
+            eprintln!("--render-bench takes 'profile', 'lods' or 'gate', not '{other}'");
             std::process::exit(2);
         }
     };
@@ -171,7 +180,12 @@ fn bench(
     }
     if b.round == ROUNDS {
         report(&b.cases, session.battle.soldiers.len());
-        exit.write(AppExit::Success);
+        let frame = median(b.cases[0].samples.iter().map(|s| s[0]).collect());
+        let too_slow = b.cases.len() == 1 && frame > BUDGET;
+        if too_slow {
+            eprintln!("FAIL: {frame:.2} ms a frame is over the budget of {BUDGET} ms");
+        }
+        exit.write(if too_slow { AppExit::error() } else { AppExit::Success });
     }
 }
 
