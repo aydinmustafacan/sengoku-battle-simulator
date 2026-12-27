@@ -16,7 +16,7 @@ use bevy::render::{Render, RenderApp, RenderSystems};
 use game_core::args::CliArgs;
 use game_core::session::{BattleSession, SimClock};
 use game_core::state::AppState;
-use game_render::tuning::{LodCounts, LodPlan, RenderTuning, Soldiers};
+use game_render::tuning::{AntiAlias, LodCounts, LodPlan, RenderTuning, Soldiers};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::Instant;
@@ -108,12 +108,12 @@ fn cases(which: &str) -> Vec<Case> {
             ("soldier shadows to 100 m", RenderTuning { soldier_shadows: 100.0, ..base() }),
             ("all shadows to 200 m", RenderTuning { shadow_distance: 200.0, ..base() }),
             ("no shadows", RenderTuning { shadow_distance: 0.0, ..base() }),
-            ("SSAO, half the samples", RenderTuning { ssao: 1, ..base() }),
-            ("no SSAO", RenderTuning { ssao: 0, ..base() }),
+            ("2 shadow cascades", RenderTuning { cascades: 2, ..base() }),
+            ("no anti-aliasing", RenderTuning { anti_alias: AntiAlias::None, ..base() }),
+            ("FXAA", RenderTuning { anti_alias: AntiAlias::Fxaa, ..base() }),
+            ("MSAA", RenderTuning { anti_alias: AntiAlias::Msaa, ..base() }),
+            ("no plants", RenderTuning { plants: false, ..base() }),
             ("no grass", RenderTuning { grass: false, ..base() }),
-            ("bloom from 64 px", RenderTuning { bloom: 64, ..base() }),
-            ("bloom from 32 px", RenderTuning { bloom: 32, ..base() }),
-            ("no bloom", RenderTuning { bloom: 0, ..base() }),
         ],
         "gate" => vec![("as shipped", base())],
         "lods" => vec![
@@ -204,19 +204,23 @@ fn median(mut v: Vec<f64>) -> f64 {
 fn report(cases: &[Case], soldiers: usize) {
     println!("{soldiers} soldiers; medians of {} rounds of up to {FRAMES} frames, in ms", ROUNDS - 1);
     println!("'vs base' compares within each round, with its lowest and highest value");
-    println!("{:<27}{:>7}{:>7}{:>8}{:>9}  {:<16}{:>9}  soldiers per level", "case", "frame", "main", "render", "vs base", "", "Mtris");
+    println!(
+        "{:<27}{:>7}{:>7}{:>8}{:>9}  {:<16}{:>9}  soldiers and plants per level",
+        "case", "frame", "main", "render", "vs base", "", "Mtris"
+    );
     let base: Vec<f64> = cases[0].samples.iter().map(|s| s[0]).collect();
     for c in cases {
         let [frame, main, render] = [0, 1, 2].map(|k| median(c.samples.iter().map(|s| s[k]).collect()));
         let diffs: Vec<f64> = c.samples.iter().zip(&base).map(|(s, b)| s[0] - b).collect();
         let (lo, hi) = diffs.iter().fold((f64::MAX, f64::MIN), |(l, h), d| (l.min(*d), h.max(*d)));
         println!(
-            "{:<27}{frame:>7.2}{main:>7.2}{render:>8.2}{:>+9.2}  {:<16}{:>9.2}  {:?}",
+            "{:<27}{frame:>7.2}{main:>7.2}{render:>8.2}{:>+9.2}  {:<16}{:>9.2}  {:?} {:?}",
             c.name,
             median(diffs),
             format!("({lo:+.1} to {hi:+.1})"),
             c.counts.triangles as f64 / 1e6,
             c.counts.soldiers,
+            c.counts.plants,
         );
     }
 }

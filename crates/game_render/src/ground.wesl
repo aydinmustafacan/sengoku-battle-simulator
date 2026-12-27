@@ -3,7 +3,7 @@ import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     pbr_fragment::pbr_input_from_standard_material,
 };
-import package::matte_light::matte_light;
+import package::matte_light::{matte_light, sky_light};
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> params: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var masks: texture_2d<f32>;
@@ -144,6 +144,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // Paddies: plots between earth banks, some flooded, some green with rice.
     let paddy = smoothstep(0.47, 0.53, m.a + (fine.r - 0.5) * 0.05) * inside;
+    var open_water = 0.0;
     if paddy > 0.0 {
         let plot = p / PLOT;
         let from_line = (0.5 - abs(fract(plot) - 0.5)) * PLOT;
@@ -154,11 +155,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // Seedling rows, blended to their average once they get too small to see.
         let rows = smoothstep(0.25, 0.75, 0.5 + 0.5 * sin(p.x * 7.0));
         let seen = 1.0 - smoothstep(0.10, 0.45, texel);
-        let rice = growth * mix(1.0, 0.45 + 1.1 * rows * (0.6 + 0.8 * fine.r), seen);
+        let rice = growth * mix(1.0, 0.20 + 1.3 * rows * (0.6 + 0.8 * fine.r), seen);
         let field = mix(PADDY_WATER, RICE * (0.75 + 0.5 * mid.r), clamp(rice, 0.0, 1.0));
         let bank_color = mix(layer_color(at, EARTH, 2.8).rgb, grass, 0.5);
         color = mix(color, mix(field, bank_color, bank), paddy);
-        let open_water = (1.0 - bank) * (1.0 - clamp(rice, 0.0, 1.0)) * paddy;
+        open_water = (1.0 - bank) * (1.0 - clamp(rice, 0.0, 1.0)) * paddy;
         roughness = mix(roughness, 0.22, open_water);
         slope *= 1.0 - paddy * mix(0.4, 0.97, open_water);
     }
@@ -194,6 +195,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     slope *= 1.0 - puddle;
 
     pbr.material.base_color = vec4(color, 1.0);
+    // Trees keep the sky's light from the forest floor.
+    pbr.diffuse_occlusion *= 1.0 - 0.15 * forest;
     pbr.material.perceptual_roughness = roughness;
     // Slopes are in map space; north is -Z in the world.
     let swell = (mid.gb - 0.5) * 0.9 * (1.0 - paddy);
@@ -201,5 +204,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     var out: FragmentOutput;
     out.color = matte_light(pbr);
+    // Still water mirrors the sky, more so the flatter you look at it.
+    let mirror = max(open_water, puddle);
+    if mirror > 0.0 {
+        let glance = pow(1.0 - max(dot(pbr.N, pbr.V), 0.0), 3.0);
+        out.color = vec4(out.color.rgb + sky_light(vec3(0.0, 1.0, 0.0)) * mirror * (0.04 + 0.5 * glance), 1.0);
+    }
     return out;
 }

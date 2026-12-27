@@ -1,4 +1,4 @@
-//! Soldiers made in Blender: the ashigaru with spear, bow or gun.
+//! Soldiers made in Blender: ashigaru, samurai, cavalry and the general.
 //!
 //! `tools/blender/build.py` writes the models at four levels of detail and
 //! bakes their animation to a texture. The vertex shader reads the pose from
@@ -9,6 +9,7 @@
 use crate::meshes::Kind;
 use crate::render3d::hash01;
 use bevy::asset::{embedded_asset, LoadState};
+use bevy::camera::primitives::Aabb;
 use bevy::gltf::GltfAssetLabel;
 use bevy::image::ImageLoaderSettings;
 use bevy::mesh::MeshTag;
@@ -105,11 +106,11 @@ impl Clip {
     }
 }
 
-/// `assets/models/ashigaru.ron`.
+/// `assets/models/soldiers.ron`.
 #[derive(Deserialize, Debug)]
 pub struct ClipTable {
     pub bones: u32,
-    /// By weapon, in the order of [`Clip`].
+    /// By model, in the order of [`Clip`].
     pub clips: HashMap<String, Vec<ClipEntry>>,
 }
 
@@ -126,41 +127,97 @@ pub struct ClipEntry {
 
 impl ClipTable {
     pub fn load(assets: &Path) -> Result<ClipTable, String> {
-        let path = assets.join("models/ashigaru.ron");
+        let path = assets.join("models/soldiers.ron");
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let table: ClipTable = ron::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-        for weapon in Weapon::ALL {
-            let names: Vec<_> = table.clips.get(weapon.name()).into_iter().flatten().map(|c| c.name.as_str()).collect();
+        for figure in Figure::ALL {
+            let names: Vec<_> = table.clips.get(figure.name()).into_iter().flatten().map(|c| c.name.as_str()).collect();
             if names != Clip::ALL.map(Clip::name) {
-                return Err(format!("{}: unexpected clips for {}: {names:?}", path.display(), weapon.name()));
+                return Err(format!("{}: unexpected clips for {}: {names:?}", path.display(), figure.name()));
             }
         }
         Ok(table)
     }
 }
 
+/// The models there are, as in `MODELS` in `tools/blender/soldiers.py`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Weapon {
-    Yari,
-    Yumi,
-    Teppo,
+pub enum Figure {
+    YariAshigaru,
+    YumiAshigaru,
+    TeppoAshigaru,
+    YariSamurai,
+    KatanaSamurai,
+    NaginataSamurai,
+    YumiSamurai,
+    YariCavalry,
+    BowCavalry,
+    General,
 }
 
-impl Weapon {
-    pub const ALL: [Weapon; 3] = [Weapon::Yari, Weapon::Yumi, Weapon::Teppo];
+impl Figure {
+    pub const COUNT: usize = 10;
+    pub const ALL: [Figure; Figure::COUNT] = {
+        use Figure::*;
+        [
+            YariAshigaru,
+            YumiAshigaru,
+            TeppoAshigaru,
+            YariSamurai,
+            KatanaSamurai,
+            NaginataSamurai,
+            YumiSamurai,
+            YariCavalry,
+            BowCavalry,
+            General,
+        ]
+    };
 
-    /// The model for a kind of soldier, if there is one.
-    pub fn of(kind: Kind) -> Option<Weapon> {
-        match kind {
-            Kind::Spear => Some(Weapon::Yari),
-            Kind::Bow => Some(Weapon::Yumi),
-            Kind::Gun => Some(Weapon::Teppo),
-            _ => None,
+    /// `samurai` tells the two kinds of spearmen and of archers apart.
+    pub fn of(kind: Kind, samurai: bool) -> Figure {
+        match (kind, samurai) {
+            (Kind::Spear, false) => Figure::YariAshigaru,
+            (Kind::Spear, true) => Figure::YariSamurai,
+            (Kind::Bow, false) => Figure::YumiAshigaru,
+            (Kind::Bow, true) => Figure::YumiSamurai,
+            (Kind::Gun, _) => Figure::TeppoAshigaru,
+            (Kind::Sword, _) => Figure::KatanaSamurai,
+            (Kind::Polearm, _) => Figure::NaginataSamurai,
+            (Kind::CavSpear, _) => Figure::YariCavalry,
+            (Kind::CavBow, _) => Figure::BowCavalry,
+            (Kind::General, _) => Figure::General,
         }
     }
 
     pub fn name(self) -> &'static str {
-        ["yari", "yumi", "teppo"][self as usize]
+        [
+            "yari_ashigaru",
+            "yumi_ashigaru",
+            "teppo_ashigaru",
+            "yari_samurai",
+            "katana_samurai",
+            "naginata_samurai",
+            "yumi_samurai",
+            "yari_cavalry",
+            "bow_cavalry",
+            "general",
+        ][self as usize]
+    }
+
+    pub fn mounted(self) -> bool {
+        matches!(self, Figure::YariCavalry | Figure::BowCavalry | Figure::General)
+    }
+
+    /// Room for every pose. The mesh's own bounds are those of the resting
+    /// pose, with the weapon at the feet; a levelled spear reaches three metres
+    /// ahead, and riders fall beside their horse.
+    pub fn bounds(self) -> Aabb {
+        let (min, max) = if self.mounted() {
+            (Vec3::new(-3.0, -0.3, -4.0), Vec3::new(1.8, 5.0, 2.6))
+        } else {
+            (Vec3::new(-1.5, -0.3, -3.6), Vec3::new(1.5, 4.4, 1.9))
+        };
+        Aabb::from_min_max(min, max)
     }
 }
 
@@ -170,7 +227,7 @@ pub const LEVELS: usize = 4;
 #[derive(Resource)]
 pub struct SoldierModels {
     table: Option<ClipTable>,
-    meshes: [[Handle<Mesh>; LEVELS]; 3],
+    meshes: [[Handle<Mesh>; LEVELS]; Figure::COUNT],
     animation: Handle<Image>,
     color: Handle<Image>,
     surface: Handle<Image>,
@@ -181,20 +238,20 @@ impl FromWorld for SoldierModels {
     fn from_world(world: &mut World) -> Self {
         let table = ClipTable::load(&world.resource::<Content>().assets).inspect_err(|e| warn!("no soldier models: {e}")).ok();
         let assets = world.resource::<AssetServer>();
-        let mesh = |weapon: Weapon, level: usize| {
-            let path = format!("models/ashigaru_{}_{level}.glb", weapon.name());
+        let mesh = |figure: Figure, level: usize| {
+            let path = format!("models/{}_{level}.glb", figure.name());
             assets.load(GltfAssetLabel::Primitive { mesh: 0, primitive: 0 }.from_asset(path))
         };
         SoldierModels {
             table,
-            meshes: Weapon::ALL.map(|w| std::array::from_fn(|level| mesh(w, level))),
-            animation: assets.load("textures/ashigaru_anim.ktx2"),
-            color: assets.load("textures/ashigaru_color.ktx2"),
+            meshes: Figure::ALL.map(|f| std::array::from_fn(|level| mesh(f, level))),
+            animation: assets.load("textures/soldiers_anim.ktx2"),
+            color: assets.load("textures/soldiers_color.ktx2"),
             // Slopes and roughness, not colours.
             surface: assets
                 .load_builder()
                 .with_settings(|s: &mut ImageLoaderSettings| s.is_srgb = false)
-                .load("textures/ashigaru_surface.ktx2"),
+                .load("textures/soldiers_surface.ktx2"),
         }
     }
 }
@@ -208,13 +265,13 @@ impl SoldierModels {
             && [&self.animation, &self.color, &self.surface].iter().all(|t| loaded(t.id().untyped()))
     }
 
-    pub fn mesh(&self, weapon: Weapon, level: usize) -> &Handle<Mesh> {
-        &self.meshes[weapon as usize][level]
+    pub fn mesh(&self, figure: Figure, level: usize) -> &Handle<Mesh> {
+        &self.meshes[figure as usize][level]
     }
 
-    /// The material of everyone with this weapon, for armies in these colours.
-    pub fn material(&self, weapon: Weapon, clans: [LinearRgba; 2]) -> Option<ModelMaterial> {
-        let clips = &self.table.as_ref()?.clips[weapon.name()];
+    /// The material of everyone with this model, for armies in these colours.
+    pub fn material(&self, figure: Figure, clans: [LinearRgba; 2]) -> Option<ModelMaterial> {
+        let clips = &self.table.as_ref()?.clips[figure.name()];
         let row = |clip: Clip| {
             let c = &clips[clip as usize];
             Vec4::new(c.first as f32, c.frames as f32, c.loops as u32 as f32, clip.own_time())
@@ -231,8 +288,8 @@ impl SoldierModels {
     }
 
     /// Metres covered by one turn of the walk and of the run.
-    pub fn strides(&self, weapon: Weapon) -> [f32; 2] {
-        let clips = self.table.as_ref().map(|t| &t.clips[weapon.name()]);
+    pub fn strides(&self, figure: Figure) -> [f32; 2] {
+        let clips = self.table.as_ref().map(|t| &t.clips[figure.name()]);
         [Clip::Walk, Clip::Run].map(|c| clips.map_or(1.0, |t| t[c as usize].stride))
     }
 }

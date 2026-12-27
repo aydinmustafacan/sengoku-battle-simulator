@@ -1,0 +1,107 @@
+// Trees, undergrowth, reeds and rocks from Blender. See nature.rs, and
+// tools/blender/nature.py for what the vertices hold.
+import bevy_pbr::render::{mesh_functions, view_transformations::position_world_to_clip};
+
+@if(PREPASS_PIPELINE)
+import bevy_pbr::prepass::io::{Vertex, VertexOutput, decompress_vertex};
+@if(PREPASS_PIPELINE)
+import bevy_render::globals::Globals;
+@else
+import bevy_pbr::render::{
+    forward_io::{FragmentOutput, Vertex, VertexOutput, decompress_vertex},
+    mesh_view_bindings::{globals, lights, view},
+    pbr_fragment::pbr_input_from_standard_material,
+};
+@if(!PREPASS_PIPELINE)
+import package::matte_light::matte_light;
+
+@if(PREPASS_PIPELINE)
+@group(0) @binding(1) var<uniform> globals: Globals;
+
+@if(!PREPASS_PIPELINE)
+@group(constants::MATERIAL_BIND_GROUP) @binding(100) var atlas: texture_2d<f32>;
+@if(!PREPASS_PIPELINE)
+@group(constants::MATERIAL_BIND_GROUP) @binding(101) var atlas_sampler: sampler;
+
+// Which passes draw a vertex, in the second UV.
+const SEEN = 1;
+const SHADOW = 2;
+
+@vertex
+fn vertex(packed: Vertex) -> VertexOutput {
+    let i = packed.instance_index;
+    let v = decompress_vertex(packed, i);
+    var out: VertexOutput;
+    let passes = i32(v.uv_b.x + 0.5);
+@if(PREPASS_PIPELINE)
+    let hidden = passes == SEEN;
+@else
+    let hidden = passes == SHADOW;
+    if hidden {
+        // Behind the camera, as is the rest of the face.
+        out.position = vec4(0.0, 0.0, -1.0, 1.0);
+        return out;
+    }
+    let world_from_local = mesh_functions::get_world_from_local(i);
+    var p = mesh_functions::mesh_position_local_to_world(world_from_local, vec4(v.position, 1.0));
+    // Gusts roll over the field; each part of a crown also trembles by itself.
+    let root = world_from_local[3].xz;
+    let gust = sin(globals.time * 1.1 + root.x * 0.05 + root.y * 0.03) * 0.6 + 0.5;
+    let shiver = sin(globals.time * 3.1 + dot(p.xyz, vec3(1.9, 1.3, 2.3)));
+    let sway = v.uv_b.y * (0.05 + 0.012 * v.position.y);
+    p += vec4(gust + 0.35 * shiver, 0.0, 0.6 * gust - 0.3 * shiver, 0.0) * sway;
+    out.world_position = p;
+    out.position = position_world_to_clip(p.xyz);
+@if(PREPASS_PIPELINE && UNCLIPPED_DEPTH_ORTHO_EMULATION) {
+    out.unclipped_depth = out.position.z;
+    out.position.z = min(out.position.z, 1.0);
+}
+@if(!PREPASS_PIPELINE)
+    out.world_normal = mesh_functions::mesh_normal_local_to_world(v.normal, i);
+    out.uv = v.uv;
+    out.uv_b = v.uv_b;
+@if(VERTEX_COLORS)
+    out.color = v.color;
+@if(VERTEX_OUTPUT_INSTANCE_INDEX)
+    out.instance_index = i;
+    return out;
+}
+
+@if(!PREPASS_PIPELINE)
+@fragment
+fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
+    let paint = textureSample(atlas, atlas_sampler, in.uv);
+    let to_eye = normalize(view.world_position.xyz - in.world_position.xyz);
+    // A card seen from its edge gives itself away; let it fade out.
+    let face = normalize(cross(dpdx(in.world_position.xyz), dpdy(in.world_position.xyz)));
+    let leaf = in.color.g;
+    // Cards fill the upper half of the atlas.
+    let card = select(0.0, 1.0, in.uv.y < 0.5);
+    let edge_on = card * (1.0 - smoothstep(0.08, 0.30, abs(dot(face, to_eye))));
+    if paint.a < 0.5 + 0.5 * edge_on {
+        discard;
+    }
+    let tag = mesh_functions::get_tag(in.instance_index);
+    let tint = unpack4x8unorm(tag);
+    var pbr = pbr_input_from_standard_material(in, true);
+    var color = paint.rgb * mix(vec3(1.0), tint.rgb * 2.0, leaf);
+    // Moss and grass grow on top of rocks; only those have any.
+    let n = normalize(in.world_normal);
+    let moss = in.color.b * tint.a * smoothstep(0.55, 0.85, n.y + (paint.r - 0.3) * 0.8);
+    color = mix(color, vec3(0.075, 0.105, 0.030), moss);
+    // Leaves against the sun glow a little.
+    if leaf > 0.5 && lights.n_directional_lights > 0u {
+        let sun = lights.directional_lights[0].direction_to_light.xyz;
+        color *= 1.0 + 0.9 * pow(max(dot(-to_eye, sun), 0.0), 3.0);
+    }
+    let shade = in.color.r;
+    pbr.material.base_color = vec4(color * mix(0.70, 1.0, shade), 1.0);
+    // Light from the sky also comes through the leaves.
+    pbr.diffuse_occlusion *= mix(0.5, 1.0, shade) * (1.0 + 1.3 * leaf);
+    // Both sides of a leaf are lit alike.
+    pbr.N = normalize(n + vec3(0.0, 0.35 * leaf, 0.0));
+    pbr.world_normal = n;
+    var out: FragmentOutput;
+    out.color = matte_light(pbr);
+    return out;
+}

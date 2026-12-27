@@ -4,7 +4,7 @@ import math
 
 import numpy as np
 
-from atlas import REGIONS, SIZE
+from atlas import H, REGIONS, W
 
 
 def vec(*v):
@@ -18,30 +18,33 @@ def unit(v):
 class Shape:
     def __init__(self, detail):
         self.detail = detail
-        self.points, self.faces, self.uvs, self.skins = [], [], [], []
+        self.points, self.faces, self.uvs, self.skins, self.regions = [], [], [], [], []
+        self.region = None
 
     def pick(self, *choices):
         """One value per level of detail."""
         return choices[min(self.detail, len(choices) - 1)]
 
     def uv(self, region, u, v):
+        self.region = region
         x, y, w, h = REGIONS[region]
         pad = 6
         # Far off, neighbours in the atlas bleed into each other. The simple
         # models stay near the middle of their region.
-        if region == "flag" and self.detail >= 2:
+        if region.endswith("flag") and self.detail >= 2:
             # Which side a man is on matters more there than the white crest.
             if self.detail == 3:
                 u, v = 0.3 + 0.4 * u, 0.26 + 0.06 * v
         elif self.detail >= 2:
             u, v = 0.5 + (u - 0.5) * 0.4, 0.5 + (v - 0.5) * 0.6
         u, v = min(max(u, 0), 1), min(max(v, 0), 1)
-        return (x + pad + u * (w - 2 * pad)) / SIZE, 1 - (y + pad + (1 - v) * (h - 2 * pad)) / SIZE
+        return (x + pad + u * (w - 2 * pad)) / W, 1 - (y + pad + (1 - v) * (h - 2 * pad)) / H
 
     def vertex(self, p, uv, skin):
         self.points.append(tuple(p))
         self.uvs.append(uv)
         self.skins.append(skin)
+        self.regions.append(self.region)
         return len(self.points) - 1
 
     def loft(self, rings, region, n, skin=None, caps=(False, False), turn=0.0, u0=0.0, u1=1.0):

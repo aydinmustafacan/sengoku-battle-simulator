@@ -1,4 +1,4 @@
-"""Paints the ashigaru's texture atlas.
+"""Paints the texture atlas that all soldiers and horses share.
 
 color.ktx2: RGB = colour, A = how much of it is the clan's colour. There the
 RGB is a neutral grey that the game multiplies with that colour, so both armies
@@ -7,7 +7,7 @@ surface.ktx2: RG = normal, B = roughness, A = metal.
 """
 import numpy as np
 
-SIZE = 1024
+W, H = 2048, 1024
 # Left, top, width, height in texels.
 REGIONS = {
     "cuirass": (0, 0, 512, 384),
@@ -31,6 +31,18 @@ REGIONS = {
     "string": (640, 896, 64, 64),
     "brass": (704, 896, 64, 64),
     "feather": (768, 896, 64, 64),
+    # Samurai and horses.
+    "kabuto": (1024, 0, 512, 256),
+    "gold": (1536, 0, 128, 128),
+    "leather": (1664, 0, 128, 128),
+    "odoshi": (1536, 128, 256, 128),
+    "laced": (1024, 256, 512, 384),
+    "menpo": (1536, 256, 256, 256),
+    "samurai_flag": (1792, 0, 256, 512),
+    "coat": (1536, 512, 256, 256),
+    "gold_flag": (1792, 512, 256, 512),
+    "horse": (1024, 640, 512, 384),
+    "horse_hair": (1536, 768, 256, 128),
 }
 
 LACQUER = (0.115, 0.095, 0.092)
@@ -296,7 +308,128 @@ def hilt(w, h):
     return p
 
 
+def kabuto(w, h):
+    """u runs around the bowl, v from the rim to the top."""
+    p = Patch(w, h, LACQUER, 0.30, 0.15)
+    lacquer(p, 0.5)
+    rib = np.abs((p.u * 24) % 1 - 0.5)
+    p.height += 6 * smooth(0.40, 0.5, rib)
+    p.shade(0.78 + 0.5 * smooth(0.40, 0.5, rib))
+    rivet = smooth(0.30, 0.18, np.hypot(rib * 1.0, ((p.v * 7) % 1 - 0.5) * 0.8))
+    p.height += 3 * rivet
+    rim = np.maximum(smooth(0.10, 0.08, p.v), smooth(0.90, 0.92, p.v))
+    p.lay(rim, (0.60, 0.44, 0.15), 0.35, 0.9)
+    return p
+
+
+def lacing(p, rows, cols, share):
+    """Kebiki lacing: rows of plates all but hidden by upright cords."""
+    f = (p.v * rows) % 1
+    cord = np.abs((p.u * cols) % 1 - 0.5)
+    on = smooth(0.46, 0.38, cord) * smooth(1 - share - 0.06, 1 - share, f)
+    p.height += 4 * on * (1 - (cord * 2) ** 2) + 5 * f
+    p.lay(on, (0.62,) * 3, 0.88, 0.0, 1.0)
+    p.shade((0.62 + 0.38 * smooth(0, 0.25, f)) * (0.86 + 0.14 * np.cos(cord * 2 * np.pi) * on))
+    # The knots that show between two rows.
+    knots = smooth(0.20, 0.12, np.abs(f - 0.12)) * smooth(0.25, 0.15, np.abs((p.u * cols / 6) % 1 - 0.5) * 2)
+    p.lay(knots * 0.8, (0.80, 0.76, 0.66), 0.8, 0.0, 0.0)
+    return p
+
+
+def odoshi(w, h):
+    return lacing(Patch(w, h, LACQUER, 0.36, 0.1), 1, 26, 0.70)
+
+
+def laced(w, h):
+    """A samurai's cuirass: laced rows under a chest of black leather."""
+    p = lacing(Patch(w, h, LACQUER, 0.36, 0.1), 7, 60, 0.62)
+    chest = smooth(0.70, 0.71, p.v)
+    p.lay(chest, LACQUER, 0.34, 0.05, 0.0)
+    p.height = p.height * (1 - chest) + 6 * chest
+    edge = smooth(0.012, 0.008, np.abs(p.v - 0.71)) + smooth(0.965, 0.975, p.v)
+    p.lay(np.clip(edge, 0, 1), (0.62, 0.46, 0.16), 0.35, 0.9, 0.0)
+    p.lay(crest(p, 0.5, 0.83, 0.085, 1.33 * 1.75), (0.66, 0.50, 0.18), 0.35, 0.9, 0.0)
+    return p
+
+
+def menpo(w, h):
+    """The face with an iron half mask, u = 0.5 forward as in `face`."""
+    p = face(w, h)
+    x = (p.u - 0.5) * 2 * np.pi
+    eye_v = 0.12 + 0.88 * (0.098 + 0.012) / 0.21
+    mask = smooth(1.75, 1.65, np.abs(x)) * smooth(eye_v - 0.075, eye_v - 0.09, p.v - 0.05 * np.exp(-((x / 0.22) ** 2)))
+    p.lay(mask, (0.24, 0.055, 0.04), 0.30, 0.1)
+    wrinkle = np.sin((p.v * 70 + np.abs(x) * 9)) * mask * smooth(0.25, 0.5, np.abs(x))
+    p.height += 3 * wrinkle + 5 * mask
+    p.shade(1 + 0.25 * wrinkle)
+    mouth = np.exp(-((x / 0.42) ** 2 + ((p.v - eye_v + 0.27) / 0.045) ** 2))
+    p.lay(smooth(0.45, 0.6, mouth), (0.02, 0.01, 0.01), 0.7)
+    teeth = smooth(0.45, 0.6, mouth) * smooth(0.018, 0.012, np.abs(p.v - eye_v + 0.245)) * (np.sin(x * 40) > -0.6)
+    p.lay(teeth, (0.72, 0.60, 0.32), 0.4, 0.5)
+    hair = smooth(0.030, 0.015, np.abs(p.v - eye_v + 0.205 + 0.05 * np.abs(x))) * smooth(0.75, 0.6, np.abs(x)) * smooth(0.05, 0.10, np.abs(x))
+    p.lay(hair, (0.62, 0.58, 0.50), 0.9)
+    return p
+
+
+def samurai_flag(w, h):
+    """A pale bar down the middle tells samurai from ashigaru."""
+    p = cloth(w, h, (0.88,) * 3, 1.0, threads=110, seed=140)
+    p.height *= 0.35
+    p.color = 0.55 * p.color + 0.45 * 0.80
+    ring = np.hypot((p.u - 0.5) * 0.53, p.v - 0.74)
+    pale = np.maximum(smooth(0.105, 0.10, ring) * smooth(0.062, 0.067, ring), smooth(0.07, 0.06, np.abs(p.u - 0.5)) * smooth(0.58, 0.57, p.v))
+    p.lay(pale, (0.86, 0.84, 0.77), None, None, 0.0)
+    return p
+
+
+def gold_flag(w, h):
+    """The general's: gold, with the crest in the clan's colour."""
+    p = cloth(w, h, (0.80, 0.60, 0.16), 0.0, threads=110, seed=150)
+    p.height *= 0.35
+    p.rough *= 0.6
+    p.lay(np.maximum(crest(p, 0.5, 0.60, 0.17, 0.53), smooth(0.92, 0.93, p.v)), (0.86,) * 3, 0.8, 0.0, 1.0)
+    return p
+
+
+def coat(w, h):
+    """Brocade in the clan's colour with a gold hem: surcoats and saddle cloths."""
+    p = cloth(w, h, (0.72,) * 3, 1.0, seed=160)
+    p.height *= 0.5
+    flower = smooth(0.30, 0.24, np.hypot((p.u * 6) % 1 - 0.5, (p.v * 6 + 0.5 * (np.floor(p.u * 6) % 2)) % 1 - 0.5))
+    p.lay(flower * 0.55, (0.62, 0.47, 0.18), 0.5, 0.5, 0.0)
+    edge = np.minimum(np.minimum(p.u, 1 - p.u), np.minimum(p.v, 1 - p.v))
+    p.lay(smooth(0.055, 0.045, edge), (0.64, 0.48, 0.17), 0.45, 0.7, 0.0)
+    return p
+
+
+def horse(w, h):
+    """Short hair in a neutral tone that the game tints; darker towards v = 0."""
+    p = Patch(w, h, (0.66, 0.64, 0.62), 0.55)
+    p.shade(0.86 + 0.20 * p.noise(5, 7, 170) + 0.10 * p.noise(90, 40, 171))
+    p.height += 1.2 * p.noise(120, 50, 172)
+    return p
+
+
+def horse_hair(w, h):
+    p = Patch(w, h, (0.085, 0.07, 0.06), 0.55)
+    strands = p.noise(3, 60, 180) * 0.6 + p.noise(5, 110, 181) * 0.4
+    p.height += 6 * strands
+    p.shade(0.45 + 1.1 * strands)
+    return p
+
+
 PAINT = {
+    "kabuto": kabuto,
+    "gold": plain((0.74, 0.55, 0.20), 0.30, 0.95, 0.2),
+    "leather": plain((0.17, 0.095, 0.06), 0.5, mottle=0.6),
+    "odoshi": odoshi,
+    "laced": laced,
+    "menpo": menpo,
+    "samurai_flag": samurai_flag,
+    "coat": coat,
+    "gold_flag": gold_flag,
+    "horse": horse,
+    "horse_hair": horse_hair,
     "cuirass": cuirass,
     "face": face,
     "flag": flag,
@@ -322,8 +455,8 @@ PAINT = {
 
 
 def paint():
-    """(color, surface), each (SIZE, SIZE, 4) in 0..1; colour is sRGB."""
-    color, surface = np.zeros((SIZE, SIZE, 4)), np.zeros((SIZE, SIZE, 4))
+    """(color, surface), each (H, W, 4) in 0..1; colour is sRGB."""
+    color, surface = np.zeros((H, W, 4)), np.zeros((H, W, 4))
     color[..., :3], surface[...] = 0.2, (0.5, 0.5, 0.8, 0)
     for name, (x, y, w, h) in REGIONS.items():
         p = PAINT[name](w, h)

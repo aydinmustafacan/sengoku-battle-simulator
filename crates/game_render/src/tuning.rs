@@ -10,11 +10,12 @@ pub struct RenderTuning {
     pub shadow_distance: f32,
     /// Soldiers further than this many metres cast no shadow.
     pub soldier_shadows: f32,
-    /// Ambient occlusion samples on each side of a pixel; 0 for none.
-    pub ssao: u32,
-    /// Size of the largest glow image in pixels; 0 for no glow.
-    pub bloom: u32,
     pub grass: bool,
+    /// Trees, bushes, reeds and rocks.
+    pub plants: bool,
+    pub anti_alias: AntiAlias,
+    /// Shadow maps, each for a further stretch of the view.
+    pub cascades: usize,
 }
 
 impl Default for RenderTuning {
@@ -24,11 +25,21 @@ impl Default for RenderTuning {
             soldiers: Soldiers::Normal,
             shadow_distance: 450.0,
             soldier_shadows: f32::INFINITY,
-            ssao: 1,
-            bloom: 32,
             grass: true,
+            plants: true,
+            anti_alias: AntiAlias::Smaa,
+            cascades: 3,
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AntiAlias {
+    None,
+    Fxaa,
+    Smaa,
+    /// Four samples a pixel.
+    Msaa,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -66,6 +77,8 @@ pub struct LodCounts {
     pub soldiers: [u32; 4],
     /// Triangles if every one of them is drawn once.
     pub triangles: u64,
+    /// Trees, rocks and so on at each level.
+    pub plants: [u32; 4],
 }
 
 #[cfg(test)]

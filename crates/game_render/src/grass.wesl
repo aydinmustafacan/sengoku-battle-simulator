@@ -21,6 +21,10 @@ import package::matte_light::matte_light;
 /// Per terrain corner: height and how much grass grows there.
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var corners: texture_2d<f32>;
 
+// As in ground.wesl: the distance between rows of rice, and a plot's size.
+const ROW = 0.8975979;
+const PLOT = vec2(24.0, 15.0);
+
 fn hash(p: vec2<f32>) -> f32 {
     return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.547);
 }
@@ -45,7 +49,13 @@ fn vertex(packed: Vertex) -> VertexOutput {
     let i = packed.instance_index;
     let v = decompress_vertex(packed, i);
     let patch_at = mesh_functions::get_world_from_local(i)[3].xyz;
-    let root = vec2(patch_at.x + v.uv.x, patch_at.z + v.uv.y);
+    var root = vec2(patch_at.x + v.uv.x, patch_at.z + v.uv.y);
+    // In paddies the blades are rice, planted in the rows that ground.wesl paints.
+    let rice = textureSampleLevel(masks, masks_sampler, vec2(root.x, -root.y) / params.xy, 0.0).a > 0.55;
+    if rice {
+        let row = (floor(root.x / ROW) + 0.25) * ROW;
+        root.x = row + (root.x - row - 0.25 * ROW) * 0.28;
+    }
     let p = vec2(root.x, -root.y);
     let ground = ground_at(p);
     let roll = v.color.r;
@@ -73,7 +83,15 @@ fn vertex(packed: Vertex) -> VertexOutput {
 
     // Thinner on worn earth and under trees; none on roads and paddies.
     var amount = far * ground.y * (1.0 - 0.85 * worn) * (1.0 - smoothstep(0.25, 0.6, m.g) * 0.85);
-    amount *= (1.0 - smoothstep(0.36, 0.44, m.r + (mid.r - 0.5) * 0.1)) * (1.0 - smoothstep(0.35, 0.45, m.a));
+    amount *= (1.0 - smoothstep(0.36, 0.44, m.r + (mid.r - 0.5) * 0.1));
+    if rice {
+        let plot = p / PLOT;
+        let from_line = (0.5 - abs(fract(plot) - 0.5)) * PLOT;
+        let growth = 0.25 + 0.6 * hash(floor(plot));
+        amount = far * mix(0.55, 1.0, smoothstep(0.25, 0.6, growth)) * step(1.0, min(from_line.x, from_line.y)) * (1.0 - smoothstep(0.36, 0.44, m.r));
+    } else {
+        amount *= 1.0 - smoothstep(0.35, 0.45, m.a);
+    }
     // Blades shrink away rather than pop.
     let grown = smoothstep(0.0, 0.25, amount - roll * 0.95);
     if grown <= 0.0 {
@@ -81,10 +99,16 @@ fn vertex(packed: Vertex) -> VertexOutput {
     }
 
     let tip = v.color.a;
-    let height = (0.55 + 0.75 * mid.a + 0.35 * chance) * mix(1.0, 0.8, dry);
+    var height = (0.55 + 0.75 * mid.a + 0.35 * chance) * mix(1.0, 0.8, dry);
+    if rice {
+        height = 0.8 + 1.1 * hash(floor(p / PLOT)) + 0.3 * chance;
+    }
     var offset = v.position * vec3(1.0, height, 1.0) * grown;
     // The few that are left further off are wider, to cover the same ground.
     offset *= vec3(1.0 + 1.6 * (1.0 - far), 1.0, 1.0 + 1.6 * (1.0 - far));
+    if rice {
+        offset *= vec3(2.6, 1.0, 2.6);
+    }
     let gust = sin(globals.time * 1.7 + p.x * 0.35 + p.y * 0.22) * 0.6 + sin(globals.time * 3.9 + chance * 6.3) * 0.4;
     offset += vec3(0.045, 0.0, 0.03) * (gust + 0.6) * tip * tip * height;
 
@@ -95,7 +119,10 @@ fn vertex(packed: Vertex) -> VertexOutput {
     out.world_normal = normalize(vec3(v.normal.x * 0.35, 1.0, v.normal.z * 0.35));
     let green = mix(vec3(0.120, 0.150, 0.044), vec3(0.080, 0.122, 0.034), 0.7 * lush);
     let straw = vec3(0.250, 0.205, 0.090);
-    let color = mix(green, straw, clamp(dry * 0.75 + (chance - 0.75) * 1.2, 0.0, 1.0));
+    var color = mix(green, straw, clamp(dry * 0.75 + (chance - 0.75) * 1.2, 0.0, 1.0));
+    if rice {
+        color = vec3(0.125, 0.215, 0.045);
+    }
     out.color = vec4(color * mix(0.55, 1.35, tip) * (0.8 + 0.4 * hash(floor(p * 31.0))), 1.0);
 @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = i;

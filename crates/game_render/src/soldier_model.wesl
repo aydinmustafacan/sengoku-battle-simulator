@@ -70,11 +70,11 @@ fn bone(index: i32, m: Moment) -> mat3x4<f32> {
 /// The vertex's matrix at one moment, its rows as columns.
 fn skin(bones: vec2<f32>, m: Moment) -> mat3x4<f32> {
     let pair = i32(bones.x + 0.5);
-    let first = bone(pair % 32, m);
+    let first = bone(pair % 64, m);
     if bones.y < 0.004 {
         return first;
     }
-    return first * (1.0 - bones.y) + bone(pair / 32, m) * bones.y;
+    return first * (1.0 - bones.y) + bone(pair / 64, m) * bones.y;
 }
 
 @vertex
@@ -144,7 +144,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // The vertex colour is baked occlusion. It is for light from the sky, but
     // a touch of it on the sunlit side brings the shapes out.
     let open = in.color.r;
-    let color = mix(paint.rgb * shade, paint.rgb * clan, paint.a) * (0.65 + 0.35 * open);
+    // Green marks a horse's hair: bay, black, chestnut or grey.
+    let coats = array<vec3<f32>, 4>(vec3(0.17, 0.070, 0.030), vec3(0.050, 0.042, 0.040), vec3(0.29, 0.110, 0.040), vec3(0.62, 0.60, 0.57));
+    let own = mix(shade, coats[(tag >> 30u) & 3u], in.color.g);
+    let color = mix(paint.rgb * own, paint.rgb * clan, paint.a) * (0.65 + 0.35 * open);
     pbr.material.base_color = vec4(color, 1.0);
     pbr.material.perceptual_roughness = clamp(surface.b, 0.089, 1.0);
     pbr.material.metallic = surface.a;
