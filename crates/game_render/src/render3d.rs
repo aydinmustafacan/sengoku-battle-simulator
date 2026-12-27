@@ -6,10 +6,13 @@ use crate::ground::{ground_material, river_alpha, GroundMaterial, GroundPlugin, 
 use crate::meshes::*;
 use crate::smoke::{puff_tag, SmokeMaterial, SmokePlugin};
 use crate::soldier_anim::{Fall, Gait, SoldierAnimPlugin, SoldierExt, SoldierMaterial};
+use crate::soldier_model::{Doing, ModelMaterial, Motion, SoldierModelPlugin, SoldierModels, Weapon, LEVELS};
 use crate::terrain_tex::{grass_color, kind_color};
-use crate::tuning::{LodCounts, LodPlan, RenderTuning, Soldiers};
+use crate::tuning::{LodCounts, RenderTuning, Soldiers};
 use bevy::anti_alias::smaa::{Smaa, SmaaPreset};
 use bevy::asset::RenderAssetUsages;
+use bevy::camera::primitives::Aabb;
+use bevy::camera::visibility::NoAutoAabb;
 use bevy::camera::{Exposure, Hdr};
 use bevy::core_pipeline::prepass::{DepthPrepass, NormalPrepass};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
@@ -45,29 +48,34 @@ struct Soldier3d {
     mesh: SoldierMesh,
     triangles: u32,
     look: Look,
+    /// His model, once it has loaded.
+    model: Option<Weapon>,
     gait: Gait,
+    motion: Motion,
 }
 
 /// Which soldier mesh an entity uses: side, kind and variant.
 type Look = (u8, Kind, usize);
+/// Stands for all of them.
+const ANY_LOOK: Look = (0, Kind::Spear, 0);
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum SoldierMesh {
+    /// Boxes, for those without a model.
     Near,
     Far,
-    /// Stand-in for a detailed model with about this many triangles.
-    Dense(u32),
-    /// Stand-in for a picture of a soldier.
-    Card,
+    /// From Blender, at one of its levels of detail.
+    Model(Weapon, usize),
 }
 
-fn mesh_for(plan: &LodPlan, level: usize) -> SoldierMesh {
-    match plan {
-        LodPlan::Game => [SoldierMesh::Near, SoldierMesh::Far][level],
-        LodPlan::Flat(tris) => SoldierMesh::Dense(*tris),
-        LodPlan::Tiers { tris, .. } => tris.get(level).map_or(SoldierMesh::Card, |t| SoldierMesh::Dense(*t)),
+fn mesh_for(model: Option<Weapon>, level: usize) -> SoldierMesh {
+    match model {
+        Some(weapon) => SoldierMesh::Model(weapon, level),
+        None if level <= 1 => SoldierMesh::Near,
+        None => SoldierMesh::Far,
     }
 }
+
 #[derive(Component)]
 struct Banner3d(UnitId);
 #[derive(Component)]
@@ -86,6 +94,8 @@ struct RainDrop;
 #[derive(Resource, Default)]
 struct Scene3d {
     spawned: bool,
+    /// Whether soldiers wear their models.
+    modelled: bool,
     /// Soldier meshes and their triangle counts.
     soldiers: HashMap<(SoldierMesh, Look), (Handle<Mesh>, u32)>,
     proj_pool: usize,
@@ -103,7 +113,7 @@ struct Scene3d {
 impl Plugin for Render3dPlugin {
     fn build(&self, app: &mut App) {
         let in_3d = in_state(AppState::Battle).and_then(in_state(ViewMode::ThreeD));
-        app.add_plugins((GroundPlugin, GrassPlugin, SoldierAnimPlugin, SmokePlugin, crate::sky_light::SkyLightPlugin))
+        app.add_plugins((GroundPlugin, GrassPlugin, SoldierAnimPlugin, SoldierModelPlugin, SmokePlugin, crate::sky_light::SkyLightPlugin))
             .init_resource::<Scene3d>()
             .init_resource::<RenderTuning>()
             .init_resource::<LodCounts>()
@@ -114,7 +124,13 @@ impl Plugin for Render3dPlugin {
             .add_systems(
                 Update,
                 (
-                    (apply_tuning, sync_soldiers.run_if(|t: Res<RenderTuning>| t.soldiers != Soldiers::Frozen), soldier_shadows).chain(),
+                    (
+                        apply_tuning,
+                        adopt_models,
+                        sync_soldiers.run_if(|t: Res<RenderTuning>| t.soldiers != Soldiers::Frozen),
+                        soldier_shadows,
+                    )
+                        .chain(),
                     grass::follow_camera.after(CursorSet),
                     sync_banners,
                     sync_projectiles,
@@ -137,6 +153,7 @@ fn despawn_3d(mut commands: Commands, q: Query<Entity, With<View3d>>, mut scene:
         commands.entity(e).despawn();
     }
     scene.spawned = false;
+    scene.modelled = false;
     scene.proj_pool = 0;
 }
 
@@ -602,7 +619,16 @@ fn spawn_scene(
             MeshTag::default(),
             // sync_soldiers only writes position and rotation, so the height stays.
             Transform::from_translation(w3(t, s.pos, 0.0)).with_scale(Vec3::splat(0.94 + 0.12 * hash01(i as u32, 2))),
-            Soldier3d { idx: i, lod: 1, mesh: SoldierMesh::Far, triangles, look, gait: Gait::new(hash01(i as u32, 4)) },
+            Soldier3d {
+                idx: i,
+                lod: 3,
+                mesh: SoldierMesh::Far,
+                triangles,
+                look,
+                model: None,
+                gait: Gait::new(hash01(i as u32, 4)),
+                motion: Motion::new(i as u32, s.side, look.2),
+            },
             View3d,
             ss.clone(),
         ));
@@ -782,11 +808,8 @@ fn sync_soldiers(
     time: Res<Time>,
     cams: Query<&GlobalTransform, With<MainCam>>,
     tuning: Res<RenderTuning>,
+    models: Res<SoldierModels>,
     mut counts: ResMut<LodCounts>,
-    // Distances of the soldiers who qualify for a capped first level, and how
-    // far it reached last frame.
-    mut close: Local<Vec<f32>>,
-    mut limit: Local<Option<f32>>,
     mut q: Query<(&mut Soldier3d, &mut Transform, &mut Visibility, &mut Mesh3d, &mut MeshTag)>,
 ) {
     let b = &session.battle;
@@ -796,13 +819,9 @@ fn sync_soldiers(
     // The simulation's timers step at its tick rate; carry them between ticks.
     let since_tick = clock.alpha * DT;
     *counts = LodCounts::default();
-    let ahead = cams.single().map(|g| g.forward().as_vec3()).unwrap_or(Vec3::NEG_Z);
-    let cap = match tuning.lods {
-        LodPlan::Tiers { bounds, cap, .. } if cap < usize::MAX => Some((bounds[0], cap)),
-        _ => None,
-    };
-    close.clear();
-    let first_level_ends = limit.filter(|_| cap.is_some()).unwrap_or(f32::INFINITY);
+    // Models move at the battle's pace, whatever its speed.
+    let battle_dt = if clock.paused { 0.0 } else { dt * clock.speed };
+    let strides = Weapon::ALL.map(|w| models.strides(w));
     for (mut s3, mut tf, mut vis, mut mesh, mut tag) in &mut q {
         let s = &b.soldiers[s3.idx];
         if tuning.soldiers == Soldiers::Hidden || s.state == SoldierState::Escaped || (s.alive() && !session.unit_visible(s.unit)) {
@@ -821,44 +840,105 @@ fn sync_soldiers(
             rot *= Quat::from_rotation_y((hash01(s3.idx as u32, 3) - 0.5) * 0.24);
             // Jumps (spawning, coming back into view) are not steps.
             let moved = Vec2::new(tf.translation.x, tf.translation.z).distance(Vec2::new(pos.x, pos.z));
-            s3.gait.advance(if moved < 3.0 { moved } else { 0.0 }, s.vel.length(), mounted, dt);
-            tag.set_if_neq(s3.gait.tag(s.attack_anim - since_tick, s.fire_anim - since_tick, mounted));
-        } else if Fall::is_settled(&tag) {
+            let (moved, speed) = (if moved < 3.0 { moved } else { 0.0 }, s.vel.length());
+            let (attack, fire) = (s.attack_anim - since_tick, s.fire_anim - since_tick);
+            tag.set_if_neq(if let Some(weapon) = s3.model {
+                let u = &b.units[s.unit as usize];
+                let fighting = s.target.is_some() || u.in_melee;
+                let doing = Doing { moved, speed, attack, fire, reload: s.reload - since_tick, hp: s.hp, fighting };
+                s3.motion.advance(doing, strides[weapon as usize], battle_dt)
+            } else {
+                s3.gait.advance(moved, speed, mounted, dt);
+                s3.gait.tag(attack, fire, mounted)
+            });
+        } else if if s3.model.is_some() { Motion::is_settled(&tag) } else { Fall::is_settled(&tag) } {
             pos = tf.translation;
             rot = tf.rotation;
         } else {
             let age = b.tick.saturating_sub(s.died_at) as f32 * DT + since_tick;
-            let fall = Fall::new(s3.idx as u32, age, mounted);
-            tag.set_if_neq(fall.tag());
-            pos = w3(t, p, fall.lift());
             // Lie along the slope, not level with the horizon.
             let slope =
                 Vec3::new(t.height_at(p - Vec2::X) - t.height_at(p + Vec2::X), 2.0, t.height_at(p + Vec2::Y) - t.height_at(p - Vec2::Y));
-            rot = Quat::IDENTITY.slerp(Quat::from_rotation_arc(Vec3::Y, slope.normalize()), fall.tilt()) * rot * fall.rotation();
+            let slope = Quat::from_rotation_arc(Vec3::Y, slope.normalize());
+            let fall = Fall::new(s3.idx as u32, age, mounted);
+            if s3.model.is_some() {
+                // The clip does the falling.
+                let idx = s3.idx as u32;
+                tag.set_if_neq(s3.motion.die(idx, age, battle_dt));
+                pos = w3(t, p, 0.0);
+                rot = Quat::IDENTITY.slerp(slope, fall.tilt()) * rot * fall.turn();
+            } else {
+                tag.set_if_neq(fall.tag());
+                pos = w3(t, p, fall.lift());
+                rot = Quat::IDENTITY.slerp(slope, fall.tilt()) * rot * fall.rotation();
+            }
         }
         // Leave the standing and the fallen untouched: Bevy re-uploads whatever changes.
         let scale = tf.scale;
         tf.set_if_neq(Transform { translation: pos, rotation: rot, scale });
         // LOD swap with hysteresis.
         let d = cam.distance(pos);
-        s3.lod = tuning.lods.level(d, s3.lod, first_level_ends);
-        // Those behind the camera would use up the cap unseen.
-        if cap.is_some_and(|(bound, _)| d < bound) && (pos - cam).dot(ahead) > 0.0 {
-            close.push(d);
-        }
-        let want = mesh_for(&tuning.lods, s3.lod);
+        s3.lod = tuning.lods.level(d, s3.lod);
+        let want = mesh_for(s3.model, s3.lod);
         if want != s3.mesh {
             s3.mesh = want;
-            (mesh.0, s3.triangles) = scene.soldiers[&(want, s3.look)].clone();
+            // The model is the same for everyone with that weapon.
+            let look = if s3.model.is_some() { ANY_LOOK } else { s3.look };
+            (mesh.0, s3.triangles) = scene.soldiers[&(want, look)].clone();
         }
         counts.soldiers[s3.lod] += 1;
         counts.triangles += s3.triangles as u64;
     }
-    *limit = cap.map(|(_, cap)| if close.len() > cap { *close.select_nth_unstable_by(cap, f32::total_cmp).1 } else { f32::INFINITY });
+}
+
+/// Dresses soldiers in their models once those have loaded. Until then, and if
+/// they are missing, everyone is made of boxes.
+fn adopt_models(
+    models: Res<SoldierModels>,
+    assets: Res<AssetServer>,
+    session: Res<BattleSession>,
+    mut scene: ResMut<Scene3d>,
+    meshes: Res<Assets<Mesh>>,
+    mut materials: ResMut<Assets<ModelMaterial>>,
+    mut commands: Commands,
+    mut q: Query<(Entity, &mut Soldier3d)>,
+) {
+    if scene.modelled || q.is_empty() || !models.ready(&assets) {
+        return;
+    }
+    scene.modelled = true;
+    let clans = [0, 1].map(|side| {
+        let [r, g, b] = team_rgb(&session, side);
+        Color::srgb(r, g, b).to_linear()
+    });
+    let mut dress = HashMap::new();
+    for weapon in Weapon::ALL {
+        for level in 0..LEVELS {
+            let handle = models.mesh(weapon, level).clone();
+            let triangles = meshes.get(&handle).map_or(0, triangles);
+            scene.soldiers.insert((SoldierMesh::Model(weapon, level), ANY_LOOK), (handle, triangles));
+        }
+        dress.extend(models.material(weapon, clans).map(|m| (weapon, materials.add(m))));
+    }
+    for (e, mut s) in &mut q {
+        s.model = Weapon::of(s.look.1);
+        let Some(material) = s.model.and_then(|w| dress.get(&w)) else { continue };
+        commands.entity(e).remove::<MeshMaterial3d<SoldierMaterial>>().insert((
+            MeshMaterial3d(material.clone()),
+            // The mesh's own bounds are those of the resting pose, with the
+            // weapon at the feet. A levelled spear reaches three metres ahead.
+            NoAutoAabb,
+            Aabb::from_min_max(Vec3::new(-1.5, -0.3, -3.6), Vec3::new(1.5, 4.4, 1.9)),
+        ));
+    }
+}
+
+fn triangles(mesh: &Mesh) -> u32 {
+    mesh.indices().map_or(0, |i| i.len() as u32 / 3)
 }
 
 fn add_soldier_mesh(scene: &mut Scene3d, meshes: &mut Assets<Mesh>, level: SoldierMesh, look: Look, mesh: Mesh) {
-    let triangles = mesh.indices().map_or(0, |i| i.len() as u32 / 3);
+    let triangles = triangles(&mesh);
     scene.soldiers.insert((level, look), (meshes.add(mesh), triangles));
 }
 
@@ -881,32 +961,12 @@ fn shadow_cascades(distance: f32) -> CascadeShadowConfig {
 /// spawned with the defaults.
 fn apply_tuning(
     tuning: Res<RenderTuning>,
-    session: Res<BattleSession>,
-    mut scene: ResMut<Scene3d>,
-    mut meshes: ResMut<Assets<Mesh>>,
     mut commands: Commands,
     cams: Query<Entity, With<MainCam>>,
     mut suns: Query<(&mut DirectionalLight, &mut CascadeShadowConfig)>,
 ) {
     if !tuning.is_changed() || tuning.is_added() {
         return;
-    }
-    let looks: Vec<Look> = scene.soldiers.keys().filter(|(m, _)| *m == SoldierMesh::Near).map(|(_, look)| *look).collect();
-    let levels = if matches!(tuning.lods, LodPlan::Tiers { .. }) { 4 } else { 1 };
-    for level in (0..levels).map(|l| mesh_for(&tuning.lods, l)) {
-        for &look in &looks {
-            if scene.soldiers.contains_key(&(level, look)) {
-                continue;
-            }
-            let (side, kind, v) = look;
-            let team = team_rgb(&session, side);
-            let mesh = match level {
-                SoldierMesh::Dense(tris) => dense_soldier_mesh(kind, team, v, tris),
-                SoldierMesh::Card => soldier_card_mesh(kind, team, v),
-                SoldierMesh::Near | SoldierMesh::Far => continue,
-            };
-            add_soldier_mesh(&mut scene, &mut meshes, level, look, mesh);
-        }
     }
     for cam in &cams {
         let mut cam = commands.entity(cam);

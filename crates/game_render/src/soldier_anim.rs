@@ -162,6 +162,11 @@ impl Fall {
         }
     }
 
+    /// The turn alone, for models whose own animation does the falling.
+    pub fn turn(&self) -> Quat {
+        Quat::from_rotation_y(self.twist * self.tilt)
+    }
+
     /// Lifts the model, whose origin is at the feet, to lie on the ground
     /// rather than halfway in it.
     pub fn lift(&self) -> f32 {

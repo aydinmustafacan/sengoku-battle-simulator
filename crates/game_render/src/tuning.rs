@@ -20,7 +20,7 @@ pub struct RenderTuning {
 impl Default for RenderTuning {
     fn default() -> Self {
         RenderTuning {
-            lods: LodPlan::Game,
+            lods: LodPlan::GAME,
             soldiers: Soldiers::Normal,
             shadow_distance: 450.0,
             soldier_shadows: f32::INFINITY,
@@ -39,46 +39,25 @@ pub enum Soldiers {
     Hidden,
 }
 
-/// Which meshes soldiers use. All but `Game` are stand-ins for detailed
-/// models: today's soldiers cut into more triangles, so they look the same.
-#[derive(Clone, PartialEq, Debug)]
-pub enum LodPlan {
-    /// The two meshes the game ships with.
-    Game,
-    /// One mesh of about this many triangles at every distance.
-    Flat(u32),
-    /// Three meshes and then a flat card.
-    Tiers {
-        tris: [u32; 3],
-        /// Metres at which each mesh gives way to the next.
-        bounds: [f32; 3],
-        /// At most about this many soldiers get the first mesh: the nearest.
-        cap: usize,
-    },
-}
+/// Distances in metres at which soldiers change to the next simpler mesh.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct LodPlan(pub [f32; 3]);
 
 impl LodPlan {
+    pub const GAME: LodPlan = LodPlan([22.0, 70.0, 150.0]);
+
+    /// Everyone at the same level, whatever the distance.
+    pub fn only(level: usize) -> LodPlan {
+        LodPlan(std::array::from_fn(|i| if i < level { 0.0 } else { f32::INFINITY }))
+    }
+
     /// The level for a soldier `d` metres away who now has level `now`.
-    /// `limit` is the distance at which the first level is full.
-    pub(crate) fn level(&self, d: f32, now: usize, limit: f32) -> usize {
-        // Leaving a level takes a little further than entering it did.
-        let within = |i: usize, bound: f32, slack: f32| if now > i { d < bound - slack } else { d <= bound + slack };
-        match self {
-            LodPlan::Game => !within(0, LOD_DIST, 10.0) as usize,
-            LodPlan::Flat(_) => 0,
-            LodPlan::Tiers { bounds, .. } => {
-                if d <= limit && within(0, bounds[0], bounds[0] * 0.08) {
-                    0
-                } else {
-                    (1..3).find(|&i| within(i, bounds[i], bounds[i] * 0.08)).unwrap_or(3)
-                }
-            }
-        }
+    /// Leaving a level takes a little further than entering it did.
+    pub(crate) fn level(&self, d: f32, now: usize) -> usize {
+        let within = |i: usize| if now > i { d < self.0[i] * 0.92 } else { d <= self.0[i] * 1.08 };
+        (0..3).find(|&i| within(i)).unwrap_or(3)
     }
 }
-
-/// Beyond this many metres soldiers use the simpler mesh.
-pub(crate) const LOD_DIST: f32 = 80.0;
 
 /// What the latest frame's soldiers add up to, seen or not.
 #[derive(Resource, Clone, Default, Debug)]
@@ -95,16 +74,16 @@ mod tests {
 
     #[test]
     fn levels_follow_distance_and_do_not_flicker() {
-        let tiers = LodPlan::Tiers { tris: [4000, 800, 150], bounds: [25.0, 80.0, 200.0], cap: 150 };
+        let plan = LodPlan([25.0, 80.0, 200.0]);
         for (d, level) in [(5.0, 0), (50.0, 1), (150.0, 2), (400.0, 3)] {
             for now in 0..4 {
-                assert_eq!(tiers.level(d, now, f32::INFINITY), level, "{d} m from level {now}");
+                assert_eq!(plan.level(d, now), level, "{d} m from level {now}");
             }
         }
         // At a boundary everyone keeps what they have.
-        assert_eq!([1, 2].map(|now| tiers.level(80.0, now, f32::INFINITY)), [1, 2]);
-        assert_eq!([0, 1].map(|now| LodPlan::Game.level(80.0, now, f32::INFINITY)), [0, 1]);
-        // A full first level sends the rest to the second.
-        assert_eq!(tiers.level(20.0, 0, 15.0), 1);
+        assert_eq!([1, 2].map(|now| plan.level(80.0, now)), [1, 2]);
+        for level in 0..4 {
+            assert_eq!([1.0, 900.0].map(|d| LodPlan::only(level).level(d, 1)), [level; 2]);
+        }
     }
 }

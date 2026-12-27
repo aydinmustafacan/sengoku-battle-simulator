@@ -139,6 +139,8 @@ crates/game          the `battle-sim` binary: wires the plugins, audio, CLI quic
 wiki              the wiki: a React site about the game's rules and the AI's results
 assets/data       units.ron (hot-reloaded while the game runs)
 assets/maps       procedural map descriptions (hills, ridges, rivers, forests...)
+assets/models     soldiers at four levels of detail, written by tools/blender
+assets/textures   ground (tools/textures), soldiers and their animation (tools/blender)
 assets/scenarios  tutorial and historical-inspired battles
 ```
 
@@ -190,7 +192,9 @@ cargo run --release -p game -- --quick --3d --spectate --mute --focus 400,150 --
 # Worst case for the renderer: two large armies fighting from the first seconds:
 cargo run --release -p game -- --quick --melee --budget 30000 --3d --spectate --mute --follow --dist 60 \
   --offscreen 3200x1800 --after 14 --fps --screenshot melee.png
-# What each part of the 3D view costs (`profile`), and how denser soldier models would do (`lods`); a minute each.
+# Whether 8,000 soldiers still draw within 16.6 ms a frame at 1080p (meant for an M1 Pro):
+tools/perf.sh
+# What each part of the 3D view costs (`profile`), and each level of detail of the soldiers (`lods`); a minute each.
 # Run one at a time with nothing else going on:
 cargo run --release -p game -- --quick --melee --budget 30000 --3d --spectate --mute --seed 7 --focus 640,500 \
   --dist 110 --pitch 0.4 --offscreen 1920x1080 --render-bench lods

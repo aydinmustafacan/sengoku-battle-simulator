@@ -99,7 +99,6 @@ impl Plugin for RenderBenchPlugin {
 fn cases(which: &str) -> Vec<Case> {
     let base = RenderTuning::default;
     let lods = |lods| RenderTuning { lods, ..base() };
-    let tiers = |tris, cap| LodPlan::Tiers { tris, bounds: [25.0, 80.0, 200.0], cap };
     let list = match which {
         "profile" => vec![
             ("as shipped", base()),
@@ -119,12 +118,12 @@ fn cases(which: &str) -> Vec<Case> {
         "gate" => vec![("as shipped", base())],
         "lods" => vec![
             ("as shipped", base()),
-            ("everyone 800", lods(LodPlan::Flat(800))),
-            ("everyone 4000", lods(LodPlan::Flat(4000))),
-            ("4000/800/150/card", lods(tiers([4000, 800, 150], usize::MAX))),
-            ("  + nearest 150 only", lods(tiers([4000, 800, 150], 150))),
-            ("  + soldier shadows 100 m", RenderTuning { soldier_shadows: 100.0, ..lods(tiers([4000, 800, 150], 150)) }),
-            ("8000/1500/300/card, 150", lods(tiers([8000, 1500, 300], 150))),
+            ("everyone at level 0", lods(LodPlan::only(0))),
+            ("everyone at level 1", lods(LodPlan::only(1))),
+            ("everyone at level 2", lods(LodPlan::only(2))),
+            ("everyone at level 3", lods(LodPlan::only(3))),
+            ("half the distances", lods(LodPlan(LodPlan::GAME.0.map(|d| d * 0.5)))),
+            ("twice the distances", lods(LodPlan(LodPlan::GAME.0.map(|d| d * 2.0)))),
         ],
         other => {
             eprintln!("--render-bench takes 'profile', 'lods' or 'gate', not '{other}'");
