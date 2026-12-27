@@ -1,8 +1,8 @@
 // Two AIs in a narrow pass, in fog: the attacker has to find the defender
-// before the time is up.
+// before the time is up. In the fog that takes longer than the usual 20 minutes.
 (
     name: "mountain pass in fog",
-    launch: ["--quick", "--spectate", "--seed", "3", "--budget", "3000", "--map", "mountain_pass", "--weather", "fog"],
+    launch: ["--quick", "--spectate", "--seed", "3", "--budget", "3000", "--map", "mountain_pass", "--weather", "fog", "--time-limit", "1800"],
     window: Some((1600, 900)),
     steps: [
         Require(UiVisible("Fog / Day")),

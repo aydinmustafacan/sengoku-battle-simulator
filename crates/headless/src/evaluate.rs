@@ -3,6 +3,7 @@
 //! Look at it to check a result, never to choose between versions.
 //!
 //!   headless evaluate [--a hard] [--b v4:hard] [--seeds 50] [--only NAME]
+use crate::cli::check_only;
 use crate::duel::{attacker_more, duel, Spec};
 use crate::exam;
 use ai::army_cost;
@@ -55,6 +56,7 @@ pub fn run(
     only: Option<&str>,
     make_setup: impl Fn(MapDef, &DefLibrary, u32, u64) -> BattleSetup + Sync,
 ) {
+    check_only(only, ["new seeds", "new maps", "new mixes", "new opponents", "new starts", "new situations"]);
     let wanted = |name: &str| only.is_none_or(|o| name.contains(o));
     let mixed = |map, defs: &DefLibrary, budget, seed| {
         let mut setup = make_setup(map, defs, budget, seed);

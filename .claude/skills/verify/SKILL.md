@@ -45,9 +45,14 @@ map, in each weather and time of day. It opens game windows, so it needs a
 logged-in desktop. Pass script files to run only those. If it can't run (no
 desktop, remote session), say in the PR that the play-tests were not run.
 
-**Refactors must not change the end state.** Run it *before* editing and note
-all `end state: tick … hash …` lines; they must be identical afterwards. If
-you have already started, run it from a `git worktree` of the base commit.
+**Refactors must not change the end state.** Run it *before* editing and again
+afterwards, and give both printed folders to
+
+```sh
+.claude/skills/verify/compare-playtests.sh BEFORE AFTER   # 0 same, 1 different, 2 can't tell
+```
+
+If you have already started, run it from a `git worktree` of the base commit.
 Compare only runs from the same machine. When a behaviour change is intended, a new
 hash is fine: say so in the PR.
 

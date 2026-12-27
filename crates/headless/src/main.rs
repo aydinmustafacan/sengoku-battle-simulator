@@ -14,9 +14,12 @@
 //! `--rules missile_lethality=0.7,rally_time=2` plays by other combat rules than
 //! those in units.ron (see `sim_core::CombatRules`); `original` stands for the
 //! first balance. `--units FILE` reads another units.ron.
+//!
+//! Exit codes: 0 done, 1 the check failed, 2 wrong arguments (see `cli`).
 mod anatomy;
 mod arena;
 mod balance;
+mod cli;
 mod cma;
 mod contact;
 mod duel;
@@ -31,6 +34,7 @@ mod stats;
 mod tune;
 
 use ai::{compose_army, AiCommander, AiConfig, AiParams, ArmyStyle, Difficulty};
+use cli::{wrong, Args};
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use rayon::prelude::*;
@@ -40,21 +44,12 @@ use sim_core::*;
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-struct Args(Vec<String>);
-impl Args {
-    fn get(&self, k: &str) -> Option<&str> {
-        self.0.iter().position(|a| a == k).and_then(|i| self.0.get(i + 1)).map(|s| s.as_str())
-    }
-    fn num<T: std::str::FromStr>(&self, k: &str, d: T) -> T {
-        self.get(k).and_then(|v| v.parse().ok()).unwrap_or(d)
-    }
-}
-
 fn difficulty(s: Option<&str>) -> Difficulty {
     match s {
         Some("easy") => Difficulty::Easy,
         Some("hard") => Difficulty::Hard,
-        _ => Difficulty::Normal,
+        Some("normal") | None => Difficulty::Normal,
+        Some(other) => wrong(format_args!("no difficulty '{other}': easy, normal or hard")),
     }
 }
 
@@ -62,10 +57,28 @@ fn difficulty(s: Option<&str>) -> Difficulty {
 fn params_file(args: &Args) -> Option<AiParams> {
     let path = args.get("--params")?;
     let read = std::fs::read_to_string(path).map_err(|e| e.to_string());
-    Some(read.and_then(|t| AiParams::from_text(&t)).unwrap_or_else(|e| {
-        eprintln!("{path}: {e}");
-        std::process::exit(2);
-    }))
+    Some(read.and_then(|t| AiParams::from_text(&t)).unwrap_or_else(|e| wrong(format_args!("{path}: {e}"))))
+}
+
+/// The map in `--map STEM`, if given.
+fn map_flag<'a>(args: &'a Args, maps: &[(String, MapDef)]) -> Option<&'a str> {
+    let stem = args.get("--map")?;
+    if !maps.iter().any(|(s, _)| s == stem) {
+        let all: Vec<&str> = maps.iter().map(|(s, _)| s.as_str()).collect();
+        wrong(format_args!("no map '{stem}'; there are: {}", all.join(", ")));
+    }
+    Some(stem)
+}
+
+/// `--weather`, clear by default.
+fn weather() -> Weather {
+    let args: Vec<String> = std::env::args().collect();
+    match args.iter().position(|a| a == "--weather").and_then(|i| args.get(i + 1)).map(String::as_str) {
+        Some("rain") => Weather::Rain,
+        Some("fog") => Weather::Fog,
+        Some("clear") | None => Weather::Clear,
+        Some(other) => wrong(format_args!("no weather '{other}': clear, rain or fog")),
+    }
 }
 
 pub struct Outcome {
@@ -83,12 +96,6 @@ fn setup_for(map: MapDef, defs: &DefLibrary, budget: u32, seed: u64) -> BattleSe
 }
 
 fn setup_sized(map: MapDef, defs: &DefLibrary, budget: [u32; 2], seed: u64, max_units: [usize; 2]) -> BattleSetup {
-    let args: Vec<String> = std::env::args().collect();
-    let weather = match args.iter().position(|a| a == "--weather").and_then(|i| args.get(i + 1)).map(String::as_str) {
-        Some("rain") => Weather::Rain,
-        Some("fog") => Weather::Fog,
-        _ => Weather::Clear,
-    };
     let mut rng = ChaCha8Rng::seed_from_u64(seed);
     let styles = [ArmyStyle::Balanced, ArmyStyle::Missile, ArmyStyle::Shock];
     let sa = styles[(seed % 3) as usize];
@@ -110,7 +117,7 @@ fn setup_sized(map: MapDef, defs: &DefLibrary, budget: [u32; 2], seed: u64, max_
             },
         ],
         seed,
-        weather,
+        weather: weather(),
         time_of_day: TimeOfDay::Day,
         time_limit_s: TIME_LIMIT_S,
         attacker: Some(0),
@@ -145,34 +152,35 @@ fn run_ai_battle(setup: BattleSetup, defs: DefLibrary, da: Difficulty, db: Diffi
 }
 
 fn main() {
-    let args = Args(std::env::args().skip(1).collect());
-    let cmd = args.0.first().cloned().unwrap_or_else(|| "ai-vs-ai".into());
+    let args = Args::from_env();
+    let problems = args.problems();
+    if !problems.is_empty() {
+        wrong(problems.join("\n"));
+    }
+    // Read deep inside the battles: a mistake should show before they start.
+    weather();
+    duel::attacker_more();
+    let cmd = args.command();
     let assets = find_assets_dir();
     let maps = load_maps(&assets);
     let (mut defs, units_ron) = load_units(&assets);
     if let Some(file) = args.get("--units") {
         let read = std::fs::read_to_string(file).map_err(|e| e.to_string()).and_then(|t| DefLibrary::from_ron(&t));
-        defs = read.unwrap_or_else(|e| {
-            eprintln!("--units {file}: {e}");
-            std::process::exit(2);
-        });
+        defs = read.unwrap_or_else(|e| wrong(format_args!("--units {file}: {e}")));
     }
     if let Some(changes) = args.get("--rules") {
         // A replay takes its rules from units.ron.
         let changed = if cmd == "replay-check" { Err("replays go by units.ron".into()) } else { defs.rules.with(changes) };
-        defs.rules = changed.unwrap_or_else(|e| {
-            eprintln!("--rules: {e}");
-            std::process::exit(2);
-        });
+        defs.rules = changed.unwrap_or_else(|e| wrong(format_args!("--rules: {e}")));
     }
-    match cmd.as_str() {
+    match cmd {
         "ai-vs-ai" => {
             let n: u64 = args.num("--battles", 12);
             let budget: u32 = args.num("--budget", 9000);
             let seed0: u64 = args.num("--seed", 1);
             let da = difficulty(args.get("--a"));
             let db = difficulty(args.get("--b"));
-            let map_filter = args.get("--map");
+            let map_filter = map_flag(&args, &maps);
             let pool: Vec<&(String, MapDef)> = maps.iter().filter(|(s, _)| map_filter.is_none_or(|f| f == s)).collect();
             let mut wins = [0u32; 3];
             let mut total_dur = 0.0;
@@ -182,7 +190,7 @@ fn main() {
             for k in 0..n {
                 let (stem, map) = pool[(k as usize) % pool.len()];
                 let mut setup = setup_for(map.clone(), &defs, budget, seed0 + k);
-                if args.0.iter().any(|a| a == "--mirror") {
+                if args.has("--mirror") {
                     setup.armies[1].units = setup.armies[0].units.clone();
                     setup.armies[1].name = setup.armies[1].name.replace("North", "North mirror");
                 }
@@ -290,7 +298,7 @@ fn main() {
         "trace" => {
             let seed: u64 = args.num("--seed", 1);
             let every: u64 = args.num("--every", 60);
-            let stem = args.get("--map").unwrap_or("open_plains");
+            let stem = map_flag(&args, &maps).unwrap_or("open_plains");
             let map = maps.iter().find(|(s, _)| s == stem).map(|m| m.1.clone()).unwrap_or(MapDef::test_field());
             let setup = setup_for(map, &defs, args.num("--budget", 9000), seed);
             let mut b = Battle::new(setup, defs.clone());
@@ -347,11 +355,14 @@ fn main() {
             let seeds: u64 = args.num("--seeds", 40);
             let budget: u32 = args.num("--budget", 9000);
             // The maps and seeds that `tune` never uses.
-            let held_out = args.0.iter().any(|a| a == "--held-out");
+            let held_out = args.has("--held-out");
             let seed0: u64 = args.num("--seed", 1) + if held_out { tune::HELD_OUT_SEED } else { 0 };
-            let map_filter = args.get("--map");
+            let map_filter = map_flag(&args, &maps);
             let wanted = |s: &str| map_filter.is_none_or(|f| f == s) && (!held_out || tune::HELD_OUT.contains(&s));
             let pool: Vec<(String, MapDef)> = maps.iter().filter(|(s, _)| wanted(s)).cloned().collect();
+            if pool.is_empty() {
+                wrong(format_args!("--held-out only plays on: {}", tune::HELD_OUT.join(", ")));
+            }
             let t0 = Instant::now();
             let s = duel::duel(&pool, &defs, &a, &bspec, seeds, seed0, budget, setup_for);
             println!(
@@ -412,13 +423,13 @@ fn main() {
             a.params = params_file(&args);
             let seed: u64 = args.num("--seed", 1);
             let mut pool: Vec<(String, MapDef)> = maps.clone();
-            if let Some(m) = args.get("--map") {
+            if let Some(m) = map_flag(&args, &maps) {
                 pool.retain(|(s, _)| s == m);
             }
             let (stem, map) = &pool[(seed as usize) % pool.len()];
             let mut setup = setup_for(map.clone(), &defs, args.num("--budget", 9000), seed);
             setup.armies[1].units = duel::defenders(&setup.armies[0].units);
-            let swap = args.0.iter().any(|x| x == "--swap");
+            let swap = args.has("--swap");
             let (s, n) = if swap { (bspec, a) } else { (a, bspec) };
             println!("map {stem}, south {} north {}", s.label(), n.label());
             let r = duel::play_traced(setup, defs.clone(), &s, &n, args.num("--every", 60));
@@ -433,12 +444,11 @@ fn main() {
             let mut a = duel::Spec::parse(args.get("--a").unwrap_or("hard"));
             a.params = params_file(&args);
             let ais: Vec<duel::Spec> = [Some(a), args.get("--b").map(duel::Spec::parse)].into_iter().flatten().collect();
-            let flag = |f: &str| args.0.iter().any(|a| a == f);
             let o = exam::Options {
                 variations: args.num("--variations", 20),
                 only: args.get("--only"),
-                held_out: flag("--held-out"),
-                new: flag("--new"),
+                held_out: args.has("--held-out"),
+                new: args.has("--new"),
                 csv: args.get("--csv"),
             };
             exam::run(&defs, &ais, o);
@@ -476,7 +486,11 @@ fn main() {
         }
         "regret" => {
             let spec = |k| duel::Spec::parse(args.get(k).unwrap_or("v3:hard"));
-            let side = (args.get("--role") == Some("defender")) as u8;
+            let side = match args.get("--role") {
+                Some("attacker") | None => 0,
+                Some("defender") => 1,
+                Some(other) => wrong(format_args!("no role '{other}': attacker or defender")),
+            };
             let o = regret::Options {
                 battles: args.num("--battles", 14),
                 csv: args.get("--csv"),
@@ -533,6 +547,6 @@ fn main() {
                 );
             }
         }
-        other => eprintln!("unknown command {other}"),
+        other => unreachable!("{other} is in cli::COMMANDS but not here"),
     }
 }
