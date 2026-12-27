@@ -282,13 +282,16 @@ fn follow(cli: Res<CliArgs>, session: Res<BattleSession>, mut cam2: ResMut<Cam2d
     view_args(&cli, &mut cam2, &mut rig);
 }
 
-/// `--dist`, `--pitch` (3D) and `--zoom` (2D).
+/// `--dist`, `--pitch`, `--yaw` (3D) and `--zoom` (2D).
 fn view_args(cli: &CliArgs, cam2: &mut Cam2d, rig: &mut CamRig) {
     if let Some(d) = cli.get("--dist").and_then(|s| s.parse().ok()) {
         rig.dist = d;
     }
     if let Some(p) = cli.get("--pitch").and_then(|s| s.parse().ok()) {
         rig.pitch = p;
+    }
+    if let Some(y) = cli.get("--yaw").and_then(|s| s.parse().ok()) {
+        rig.yaw = y;
     }
     if let Some(z) = cli.get("--zoom").and_then(|s| s.parse().ok()) {
         cam2.scale = z;

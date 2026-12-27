@@ -1,5 +1,6 @@
 //! Top bar: clock and speed, conditions, balance of power, view switch, menu.
 use super::{c32, HudState, View};
+use crate::theme::{title, GOLD};
 use crate::uitarget::UiExt;
 use bevy_egui::egui;
 use game_core::session::{BattleSession, SimClock};
@@ -20,7 +21,7 @@ pub(super) fn show(
     let phase = session.battle.phase;
     egui::Panel::top("top").show(root, |ui| {
         ui.horizontal(|ui| {
-            ui.tlabel(egui::RichText::new(&session.title).strong().size(16.0));
+            ui.tlabel(title(ui, &session.title, 17.0).color(GOLD));
             ui.separator();
             show_clock(ui, session);
             ui.separator();

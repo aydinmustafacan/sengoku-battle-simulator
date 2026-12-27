@@ -54,6 +54,8 @@ pub struct GrassExt {
     noise: Handle<Image>,
     #[texture(105, sample_type = "float", filterable = false)]
     corners: Handle<Image>,
+    #[texture(106)]
+    wear: Handle<Image>,
 }
 
 impl MaterialExtension for GrassExt {
@@ -96,7 +98,7 @@ pub fn spawn_grass(
     ground: &GroundExt,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<GrassMaterial>,
-    images: &mut Assets<Image>,
+    corners: &Handle<Image>,
 ) {
     let patches = [BLADES, BLADES / 2].map(|n| meshes.add(patch_mesh(n)));
     let mesh = patches[0].clone();
@@ -107,7 +109,8 @@ pub fn spawn_grass(
             params: Vec4::new(t.width(), t.depth(), t.cell, REACH),
             masks: ground.masks.clone(),
             noise: ground.noise.clone(),
-            corners: images.add(corner_image(t)),
+            corners: corners.clone(),
+            wear: ground.wear.clone(),
         },
     });
     let n = (REACH / PATCH).ceil() as i32;
@@ -199,7 +202,7 @@ fn patch_mesh(count: u32) -> Mesh {
 }
 
 /// Per terrain corner: height, and how much grass grows there (0..1).
-fn corner_image(t: &Terrain) -> Image {
+pub fn corner_image(t: &Terrain) -> Image {
     let grows = |cx: usize, cy: usize| match t.kind_cell(cx, cy) {
         TerrainKind::ShallowWater | TerrainKind::DeepWater => 0.0,
         TerrainKind::Rough => 0.4,

@@ -1,9 +1,9 @@
-// Gun smoke and dust: camera-facing squares shaded as soft, ragged puffs.
+// Gun smoke, dust, spray and fire on camera-facing squares.
 // See smoke.rs for the inputs. Output is premultiplied by alpha.
 import bevy_pbr::render::{
     forward_io::VertexOutput,
     mesh_functions,
-    mesh_view_bindings::view,
+    mesh_view_bindings::{globals, view},
     view_transformations::depth_ndc_to_view_z,
 };
 
@@ -24,6 +24,22 @@ struct Smoke {
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var noise_sampler: sampler;
 
 const DUST = vec3(0.56, 0.42, 0.24);
+const SPRAY = vec3(0.92, 0.98, 1.0);
+
+// As `PuffKind` in smoke.rs.
+const IS_DUST = 1u;
+const IS_SPLASH = 2u;
+const IS_FLASH = 3u;
+const IS_FLAME = 4u;
+
+/// Fire from white-hot to dark red. Adds light and hides next to nothing.
+fn fire(heat: f32, in: VertexOutput) -> vec4<f32> {
+    let h = clamp(heat, 0.0, 1.0);
+    var seen = 1.0;
+@if(DISTANCE_FOG)
+    seen = 1.0 - apply_fog(fog, vec4(0.0, 0.0, 0.0, 1.0), in.world_position.xyz, view.world_position, in.position.xy).g / max(fog.base_color.g, 1e-4);
+    return vec4(vec3(4.2, 1.5, 0.32) * h * h + vec3(1.6, 0.35, 0.04) * h, 0.35 * h) * seen;
+}
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
@@ -32,7 +48,21 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let tag = mesh_functions::get_tag(in.instance_index);
     let age = f32(tag & 0xfffu) / 4095.0;
     let seed = f32((tag >> 12u) & 0xffu) / 256.0;
-    let dust = (tag & 0x100000u) != 0u;
+    let kind = (tag >> 20u) & 7u;
+    let dust = kind == IS_DUST;
+    if kind == IS_FLAME {
+        // Tongues that narrow upwards, licked by rising noise. v runs down.
+        let up = 1.0 - in.uv.y;
+        let t = globals.time;
+        let lick = textureSampleLevel(noise, noise_sampler, vec2(in.uv.x * 0.16 + seed, in.uv.y * 0.13 + t * 0.21 + seed * 3.0), 0.0).a - 0.5;
+        let x = p.x + lick * 1.3 * up;
+        let width = 0.62 * pow(max(1.0 - up, 0.0), 0.6) * smoothstep(-0.10, 0.14, up);
+        return fire(smoothstep(width, width * 0.15, abs(x)) * (1.1 - 0.6 * up) * (0.85 + 0.5 * lick), in);
+    }
+    if kind == IS_FLASH {
+        let rays = 0.55 + 0.45 * sin(atan2(p.y, p.x) * 5.0 + seed * 40.0);
+        return fire((1.0 - smoothstep(0.05, 0.35 + 0.65 * rays, sqrt(r2))) * (1.0 - age) * 1.2, in);
+    }
 
     // Two layers sliding over each other make the smoke churn as it ages.
     let at = p * 0.17 + vec2(seed * 7.13, seed * 3.71);
@@ -42,7 +72,13 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
 
     // Solid in the middle, eaten away by the noise towards the rim and with age.
     var alpha = smoothstep(0.0, 0.6, (1.0 - r2) * 1.25 - (1.0 - n) * (0.95 + 0.3 * age));
-    alpha *= smoothstep(0.0, 0.03, age) * (1.0 - age) * (1.0 - age) * select(0.75, 0.5, dust);
+    alpha *= smoothstep(0.0, 0.03, age) * (1.0 - age) * (1.0 - age) * select(0.70, 0.42, dust);
+    if kind == IS_SPLASH {
+        // Droplets rather than a cloud.
+        let drops = textureSampleLevel(noise, noise_sampler, p * 0.42 + seed * 5.0 - vec2(0.0, age * 0.1), 0.0).r;
+        alpha = smoothstep(0.56, 0.74, drops + 0.20 * (1.0 - r2)) * (1.0 - r2) * (1.0 - age) * 0.8;
+        alpha = max(alpha, 0.0);
+    }
 
     // Fade out where the square cuts into the ground or men, and near the camera.
     let depth = -depth_ndc_to_view_z(in.position.z);
@@ -58,7 +94,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let up = cross(back, right);
     let normal = right * p.x - up * p.y + back * sqrt(max(1.0 - r2, 0.0));
     let light = saturate(dot(normal, smoke.sun.xyz) * 0.4 + 0.5 + (n - 0.5) * 0.7);
-    var color = mix(smoke.shade.rgb, smoke.lit.rgb, light) * select(vec3(1.0), DUST, dust);
+    var color = mix(smoke.shade.rgb, smoke.lit.rgb, light) * select(select(vec3(1.0), SPRAY, kind == IS_SPLASH), DUST, dust);
 @if(DISTANCE_FOG)
     color = apply_fog(fog, vec4(color, 1.0), in.world_position.xyz, view.world_position, in.position.xy).rgb;
     return vec4(color * alpha, alpha);

@@ -22,9 +22,12 @@ import bevy_pbr::render::{
 struct Params {
     /// Linear colours of both sides.
     clans: array<vec4<f32>, 2>,
+    /// x: which headgear there is to choose from: 0 hat or headband, 1 what a
+    /// samurai's helmet carries, 2 none.
+    look: vec4<f32>,
     /// Per clip: first row in the animation, frames, whether it repeats, and
     /// for clips that run on their own their length in seconds, else 0.
-    clips: array<vec4<f32>, 10>,
+    clips: array<vec4<f32>, 19>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> params: Params;
@@ -45,7 +48,7 @@ struct Moment {
 }
 
 fn moment(clip: u32, time: f32) -> Moment {
-    let c = params.clips[min(clip, 9u)];
+    let c = params.clips[min(clip, 18u)];
     // Clips that run on their own use the time to be out of step.
     let at = select(time, fract(time + globals.time / max(c.w, 0.01)), c.w > 0.0);
     if c.z > 0.5 {
@@ -77,15 +80,40 @@ fn skin(bones: vec2<f32>, m: Moment) -> mat3x4<f32> {
     return first * (1.0 - bones.y) + bone(pair / 64, m) * bones.y;
 }
 
+/// A man's number, 0 to 63, which is also his size. See `size_of`.
+fn number(instance: u32) -> u32 {
+    let scale = length(mesh_functions::get_world_from_local(instance)[0].xyz);
+    return u32(clamp((scale - 0.94) / 0.12 * 63.0 + 0.5, 0.0, 63.0));
+}
+
+/// Whether he wears a piece of headgear; the numbers are those in soldiers.py.
+fn wears(piece: u32, man: u32) -> bool {
+    let roll = (man * 37u) % 64u;
+    if params.look.x < 0.5 {
+        return piece == select(1u, 2u, roll < 12u);
+    }
+    // Horns, crescent, disc, or a bare helmet.
+    return piece == select(select(select(0u, 3u, roll < 56u), 2u, roll < 43u), 1u, roll < 27u);
+}
+
 @vertex
 fn vertex(packed: Vertex) -> VertexOutput {
     let i = packed.instance_index;
     let v = decompress_vertex(packed, i);
     let tag = mesh_functions::get_tag(i);
-    var m = skin(v.uv_b, moment(tag & 15u, f32((tag >> 4u) & 2047u) / 2047.0));
+@if(VERTEX_COLORS) {
+    let piece = u32(v.color.b * 4.0 + 0.5);
+    if piece > 0u && !wears(piece, number(i)) {
+        // Behind the camera, as is the rest of the face.
+        var none: VertexOutput;
+        none.position = vec4(0.0, 0.0, -1.0, 1.0);
+        return none;
+    }
+}
+    var m = skin(v.uv_b, moment(tag & 31u, f32((tag >> 5u) & 1023u) / 1023.0));
     let fade = f32((tag >> 25u) & 15u) / 15.0;
     if fade > 0.0 {
-        m = m * (1.0 - fade) + skin(v.uv_b, moment((tag >> 15u) & 15u, f32((tag >> 19u) & 63u) / 63.0)) * fade;
+        m = m * (1.0 - fade) + skin(v.uv_b, moment((tag >> 15u) & 31u, f32((tag >> 20u) & 31u) / 31.0)) * fade;
     }
     let position = vec4(v.position, 1.0) * m;
     let world_from_local = mesh_functions::get_world_from_local(i);
@@ -129,12 +157,50 @@ fn bump(n: vec3<f32>, position: vec3<f32>, uv: vec2<f32>, slope: vec2<f32>) -> v
     return normalize(n + (t * slope.x - b * slope.y) * inverseSqrt(scale));
 }
 
+/// Whether a place in the atlas lies in a region: left, top, width, height.
+@if(!PREPASS_PIPELINE)
+fn within(at: vec2<f32>, region: vec4<f32>) -> bool {
+    return all(at > region.xy) && all(at < region.xy + region.zw);
+}
+
 @if(!PREPASS_PIPELINE)
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     let tag = mesh_functions::get_tag(in.instance_index);
-    let paint = textureSample(color_map, color_sampler, in.uv);
-    let surface = textureSample(surface_map, color_sampler, in.uv);
+    let man = number(in.instance_index);
+    // The regions of the atlas are in tools/blender/atlas.py.
+    var uv = in.uv;
+    let at = uv * vec2(2048.0, 1024.0);
+    let dpdx_uv = dpdx(uv);
+    let dpdy_uv = dpdy(uv);
+    let masked = within(at, vec4(1536.0, 256.0, 256.0, 256.0));
+    let bare = masked && params.look.x < 1.5 && man % 5u < 2u;
+    if bare {
+        // No iron mask: the face that ashigaru have.
+        uv -= vec2(0.5, 0.25);
+    }
+    var paint = textureSample(color_map, color_sampler, uv);
+    let surface = textureSample(surface_map, color_sampler, uv);
+    if (tag & 0x20000000u) != 0u {
+        // The other side's crest goes over the three stars on flags.
+        let plain_flag = within(at, vec4(768.0, 0.0, 256.0, 512.0));
+        let general = within(at, vec4(1792.0, 512.0, 256.0, 512.0));
+        if plain_flag || general {
+            let v = fract(at.y / 512.0);
+            let place = (vec2(fract(at.x / 256.0), v) - vec2(0.5, 0.385)) / vec2(0.74, 0.37) + 0.5;
+            let d = length(place - 0.5);
+            if d < 0.70 {
+                let size = vec2(128.0 / 2048.0, 128.0 / 1024.0);
+                let to = size / vec2(0.74 * 0.125, 0.37 * 0.5);
+                let coin = textureSampleGrad(color_map, color_sampler, vec2(0.0, 0.875) + clamp(place, vec2(0.02), vec2(0.98)) * size, dpdx_uv * to, dpdy_uv * to).a;
+                // First the cloth without its crest, then the coins.
+                let cover = smoothstep(0.70, 0.60, d);
+                let cloth = select(vec4(0.604, 0.604, 0.604, 1.0), vec4(0.604, 0.319, 0.022, 0.0), general);
+                let print = select(vec4(0.71, 0.68, 0.55, 0.0), vec4(0.71, 0.71, 0.71, 1.0), general);
+                paint = mix(mix(paint, cloth, cover), print, coin * cover);
+            }
+        }
+    }
     let clan = params.clans[(tag >> 29u) & 1u].rgb;
     // Lacquer, cloth and skin differ a little from man to man.
     let shades = array<vec3<f32>, 4>(vec3(1.0), vec3(1.35, 1.0, 0.82), vec3(0.80, 0.84, 0.88), vec3(1.10, 1.14, 1.02));
@@ -146,14 +212,32 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let open = in.color.r;
     // Green marks a horse's hair: bay, black, chestnut or grey.
     let coats = array<vec3<f32>, 4>(vec3(0.17, 0.070, 0.030), vec3(0.050, 0.042, 0.040), vec3(0.29, 0.110, 0.040), vec3(0.62, 0.60, 0.57));
-    let own = mix(shade, coats[(tag >> 30u) & 3u], in.color.g);
+    var tone = shade;
+    if within(at, vec4(512.0, 0.0, 256.0, 256.0)) || within(at, vec4(640.0, 768.0, 128.0, 128.0)) || bare {
+        // Faces and hands: from pale to weathered.
+        let tan = f32((man * 11u) % 16u) / 15.0;
+        tone = mix(vec3(1.10, 1.06, 1.02), vec3(0.62, 0.52, 0.44), tan * tan);
+    } else if within(at, vec4(0.0, 0.0, 512.0, 640.0)) || within(at, vec4(512.0, 256.0, 256.0, 128.0)) || within(at, vec4(1024.0, 0.0, 512.0, 640.0)) {
+        // Lacquer: mostly black, some russet, red or bare iron. Gilding stays.
+        let roll = (man * 23u) % 64u;
+        var lacquer = vec3(1.0);
+        if roll > 58u {
+            lacquer = vec3(2.6, 2.9, 3.3);
+        } else if roll > 49u {
+            lacquer = vec3(7.5, 1.4, 0.9);
+        } else if roll > 34u {
+            lacquer = vec3(3.6, 1.9, 1.2);
+        }
+        tone = mix(lacquer, shade, smoothstep(0.03, 0.10, max(paint.r, paint.b)));
+    }
+    let own = mix(tone, coats[(tag >> 30u) & 3u], in.color.g);
     let color = mix(paint.rgb * own, paint.rgb * clan, paint.a) * (0.65 + 0.35 * open);
     pbr.material.base_color = vec4(color, 1.0);
     pbr.material.perceptual_roughness = clamp(surface.b, 0.089, 1.0);
     pbr.material.metallic = surface.a;
     pbr.diffuse_occlusion *= open;
     pbr.specular_occlusion *= open;
-    pbr.N = bump(pbr.N, in.world_position.xyz, in.uv, (surface.rg - 0.5) * 2.0);
+    pbr.N = bump(pbr.N, in.world_position.xyz, uv, (surface.rg - 0.5) * 2.0);
 
     var out: FragmentOutput;
     out.color = main_pass_post_lighting_processing(pbr, apply_pbr_lighting(pbr));

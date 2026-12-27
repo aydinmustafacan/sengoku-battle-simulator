@@ -51,6 +51,9 @@ pub struct GroundExt {
     colors: Handle<Image>,
     #[texture(106, dimension = "2d_array")]
     normals: Handle<Image>,
+    /// What the battle did to the ground, see traces.rs.
+    #[texture(107)]
+    pub(crate) wear: Handle<Image>,
 }
 
 /// Loaded at startup, so that the first battle doesn't wait for them.
@@ -94,7 +97,14 @@ pub(crate) fn matte_light(descriptor: &mut RenderPipelineDescriptor) {
     }
 }
 
-pub fn ground_material(map: &MapDef, t: &Terrain, wetness: f32, textures: &GroundTextures, images: &mut Assets<Image>) -> GroundMaterial {
+pub fn ground_material(
+    map: &MapDef,
+    t: &Terrain,
+    wetness: f32,
+    textures: &GroundTextures,
+    wear: Handle<Image>,
+    images: &mut Assets<Image>,
+) -> GroundMaterial {
     GroundMaterial {
         base: StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.95, reflectance: 0.15, ..default() },
         extension: GroundExt {
@@ -103,6 +113,7 @@ pub fn ground_material(map: &MapDef, t: &Terrain, wetness: f32, textures: &Groun
             noise: images.add(noise_image()),
             colors: textures.colors.clone(),
             normals: textures.normals.clone(),
+            wear,
         },
     }
 }

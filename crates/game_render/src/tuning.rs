@@ -16,6 +16,8 @@ pub struct RenderTuning {
     pub anti_alias: AntiAlias,
     /// Shadow maps, each for a further stretch of the view.
     pub cascades: usize,
+    /// Bloom and ambient occlusion, whatever the player's setting.
+    pub high: bool,
 }
 
 impl Default for RenderTuning {
@@ -29,6 +31,7 @@ impl Default for RenderTuning {
             plants: true,
             anti_alias: AntiAlias::Smaa,
             cascades: 3,
+            high: false,
         }
     }
 }

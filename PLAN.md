@@ -335,6 +335,7 @@ All phases 0–7 have a first implementation. See README.md for how to run.
 | 5 Complete 2D game | Done | Menus, deployment, HUD, minimap, replays (verified bit-exact), save/load setups, 7 maps, unit-stat hot reload. Sim: 6,280 soldiers at 0.63 ms/tick. |
 | 6 3D | Done | Terrain mesh, forests, water, low-poly soldiers with distance LOD, procedural animation, banners, shadows, RTS camera, 3D picking, Tab toggle. |
 | 7 Polish | Partly | Done: weather and time of day, smoke, dust, rain, positional audio with adaptive music (`game_audio`), tutorial, 3 historical scenarios. Not done: skeletal animation, more AI plans, sieges/naval. |
+| 8 Atmosphere | Done | Unit banners with crests, clouds, stars, exponential fog, rain, lanterns and camp fires, trampled and bloody ground, dropped weapons, smoke per gunner, 19 animation clips, farms and shrines around the map, bloom and ambient occlusion as an option, restyled interface. Not done: buildings, bridges or palisades *on* the battlefield, which would need rules in `sim_core`. |
 
 Known limitations / next steps
 - AI (see `docs/AI_RESULTS.md`): four plans now, fatigue discipline, reserve counterattack, timing.

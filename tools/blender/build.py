@@ -89,9 +89,10 @@ def make_object(name, shape):
     mesh.set_sharp_from_angle(angle=math.radians(50))
     shade = occlusion(obj)
     color = mesh.color_attributes.new("Shade", "FLOAT_COLOR", "POINT")
-    # Red: occlusion. Green: where the game puts the horse's own colour.
-    for d, s, region in zip(color.data, shade, shape.regions):
-        d.color = (s, float(region == "horse"), 0, 1)
+    # Red: occlusion. Green: where the game puts the horse's own colour. Blue:
+    # headgear that only some wear, in quarters.
+    for d, s, region, part in zip(color.data, shade, shape.regions, shape.parts):
+        d.color = (s, float(region == "horse"), part / 4, 1)
     mesh.color_attributes.active_color = color
     return obj
 

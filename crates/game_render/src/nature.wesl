@@ -75,8 +75,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // A card seen from its edge gives itself away; let it fade out.
     let face = normalize(cross(dpdx(in.world_position.xyz), dpdy(in.world_position.xyz)));
     let leaf = in.color.g;
-    // Cards fill the upper half of the atlas.
-    let card = select(0.0, 1.0, in.uv.y < 0.5);
+    // Where cards of leaves lie in the atlas, see foliage.py.
+    let card = f32(in.uv.y < 0.25 || (in.uv.x < 0.5 && in.uv.y > 0.5 && in.uv.y < 0.75));
     let edge_on = card * (1.0 - smoothstep(0.08, 0.30, abs(dot(face, to_eye))));
     if paint.a < 0.5 + 0.5 * edge_on {
         discard;

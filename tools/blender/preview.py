@@ -140,11 +140,14 @@ def render(out, objects):
             continue
         seen.add(moves)
         wide = moves.startswith("cav_")
-        rows = {"move": [("walk", t) for t in (0, 0.25, 0.5)] + [("run", t) for t in (0, 0.25, 0.5, 0.75)], "act": [("attack", t) for t in (0, 0.28, 0.4, 0.5)] + [("hit", 0.3)], "death": [(c, t) for c in ("death_back", "death_front") for t in (0.26, 0.5, 1.0)]}
+        rows = {"move": [("walk", t) for t in (0, 0.25, 0.5)] + [("run", t) for t in (0, 0.25, 0.5, 0.75)], "act": [("attack", t) for t in (0, 0.28, 0.4, 0.5)] + [("hit", 0.3)], "death": [(c, t) for c in ("death_back", "death_front") for t in (0.26, 0.5, 1.0)],
+                "death2": [(c, t) for c in ("death_side", "death_knees") for t in (0.26, 0.55, 1.0)],
+                "act2": [(c, t) for c in ("attack_b", "attack_c") for t in (0.3, 0.5)] + [("parry", 0.4)],
+                "mood": [("rout", 0.1), ("rout", 0.45), ("cheer", 0.0), ("cheer", 0.25), ("fidget_a", 0.35), ("fidget_b", 0.3)]}
         if moves.removeprefix("cav_") in ("yumi", "teppo"):
             rows["shoot"] = [("shoot", t) for t in (0.0, 0.45)] + [("reload", t) for t in (0.05, 0.22, 0.42, 0.63, 0.85)]
         for row, items in rows.items():
-            made = line([(model, 0, c, t, i % 2) for i, (c, t) in enumerate(items)], (3.0 if row == "death" else 2.6) if wide else 1.6)
-            shot(out / f"{row}_{moves}.png", (0, 0, 1.0), 27 if wide else 16, 0.35 if row == "death" else 0.10, 0.5 if row == "death" else 0.95, (2000, 800))
+            made = line([(model, 0, c, t, i % 2) for i, (c, t) in enumerate(items)], (3.4 if "death" in row else 2.6) if wide else 1.8 if "death" in row else 1.6)
+            shot(out / f"{row}_{moves}.png", (0, 0, 1.0), 27 if wide else 16, 0.35 if "death" in row else 0.10, 0.5 if "death" in row else 0.95, (2000, 800))
             clear(made)
     bpy.ops.wm.save_as_mainfile(filepath=str(out / "soldiers.blend"))

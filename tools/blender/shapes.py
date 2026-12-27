@@ -20,6 +20,8 @@ class Shape:
         self.detail = detail
         self.points, self.faces, self.uvs, self.skins, self.regions = [], [], [], [], []
         self.region = None
+        # Headgear that only some men wear: 0 for what everyone has. See PARTS in soldiers.py.
+        self.part, self.parts = 0, []
 
     def pick(self, *choices):
         """One value per level of detail."""
@@ -45,6 +47,7 @@ class Shape:
         self.uvs.append(uv)
         self.skins.append(skin)
         self.regions.append(self.region)
+        self.parts.append(self.part)
         return len(self.points) - 1
 
     def loft(self, rings, region, n, skin=None, caps=(False, False), turn=0.0, u0=0.0, u1=1.0):

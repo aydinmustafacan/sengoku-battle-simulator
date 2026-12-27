@@ -102,6 +102,30 @@ class Plant:
                 rings.append((c - Z * math.cos(a) * r * squash * grow, math.sin(a) * r * grow, math.sin(a) * r * grow))
             self.core(rings, "dense", n, passes, 0.3, shade, heart=c - Z * r * squash * 0.4, rough=0.12)
 
+    def shade_ball(self, c, r, squash):
+        """Only the shadow of a clump."""
+        n = 6
+        rings = [(c - Z * math.cos(math.pi * k / 3) * r * squash, math.sin(math.pi * k / 3) * r, math.sin(math.pi * k / 3) * r) for k in range(4)]
+        self.core(rings, "dense", n, SHADOW, 0.3, 1)
+
+    def panel(self, a, b, c, d, region, uv=(0, 0, 1, 1), leaf=0.0, sway=0.0, shade=(1.0, 1.0), passes=SEEN_AND_SHADOW, normal=None):
+        """A flat piece with corners from the bottom left, seen from outside."""
+        n = normal if normal is not None else unit(np.cross(b - a, d - a)) if np.linalg.norm(np.cross(b - a, d - a)) > 1e-9 else unit(np.cross(c - b, d - b))
+        u0, v0, u1, v1 = uv
+        corners = ((a, u0, v0, 0), (b, u1, v0, 0), (c, u1, v1, 1), (d, u0, v1, 1))
+        self.faces.append(tuple(self.vertex(p, n, self.at(region, u, v), passes, sway * k, shade[k], leaf) for p, u, v, k in corners))
+
+    def block(self, c, x, y, z, region, shade=(0.9, 1.0), leaf=0.0, bottom=False):
+        """A box around c with half axes x, y, z."""
+        p = lambda i, j, k: c + x * i + y * j + z * k
+        self.panel(p(-1, -1, -1), p(1, -1, -1), p(1, -1, 1), p(-1, -1, 1), region, shade=shade, leaf=leaf)
+        self.panel(p(1, 1, -1), p(-1, 1, -1), p(-1, 1, 1), p(1, 1, 1), region, shade=shade, leaf=leaf)
+        self.panel(p(1, -1, -1), p(1, 1, -1), p(1, 1, 1), p(1, -1, 1), region, shade=shade, leaf=leaf)
+        self.panel(p(-1, 1, -1), p(-1, -1, -1), p(-1, -1, 1), p(-1, 1, 1), region, shade=shade, leaf=leaf)
+        self.panel(p(-1, -1, 1), p(1, -1, 1), p(1, 1, 1), p(-1, 1, 1), region, shade=(shade[1],) * 2, leaf=leaf)
+        if bottom:
+            self.panel(p(-1, 1, -1), p(1, 1, -1), p(1, -1, -1), p(-1, -1, -1), region, shade=(shade[0] * 0.7,) * 2, leaf=leaf)
+
     def clump(self, c, r, squash, cards, size, region, shade, heart, flat=0.0, sway=0.5):
         """Leaf cards over an ellipsoid. `flat`: how level they lie."""
         golden = math.pi * (3 - math.sqrt(5))
@@ -206,6 +230,44 @@ def reeds(detail, seed):
     return m
 
 
+def cherry(detail, seed):
+    """Sakura in bloom: a forked trunk under wide, low clouds of blossom."""
+    m = Plant(detail, seed)
+    m.rough_phase = seed
+    turn = lambda a: vec(math.cos(a), math.sin(a), 0)
+    a0 = seed * 2.3
+    m.trunk([vec(0, 0, -0.3), vec(0, 0, 0.4), turn(a0) * 0.12 + Z * 1.4, turn(a0) * 0.2 + Z * 2.9], [0.38, 0.26, 0.21, 0.09], "bark")
+    heart = Z * 2.4
+    for c, r in [(turn(a0) * 0.3 + Z * 3.75, 1.30), (turn(a0 + 0.6) * 1.55 + Z * 3.05, 1.25), (turn(a0 + 2.7) * 1.60 + Z * 3.20, 1.20), (turn(a0 + 4.6) * 1.50 + Z * 2.90, 1.25)]:
+        # What shows between the flowers is their own shadow, not green.
+        m.clump(c, r * 0.62, 0.62, m.pick(12, 8, 4, 2), r * m.pick(1.0, 1.15, 1.5, 1.9), "blossom", 0.72, heart)
+        m.clump(c, r, 0.62, m.pick(34, 20, 9, 5), r * m.pick(0.72, 0.92, 1.35, 1.9), "blossom", 1.0, heart)
+        m.shade_ball(c, r, 0.62)
+    return m
+
+
+def bamboo(detail, seed):
+    """A stand of tall stems that bend under their leaves."""
+    m = Plant(detail, seed)
+    count = m.pick(15, 11, 7, 4)
+    for i in range(count):
+        a, r = 2.4 * i, 1.55 * math.sqrt((i + 0.5) / count)
+        foot = vec(math.cos(a) * r, math.sin(a) * r, 0)
+        lean = unit(foot + m.rng.normal(0, 0.3, 3) * vec(1, 1, 0))
+        tall = m.rng.uniform(6.5, 9.0)
+        line = lambda f: foot + Z * tall * f + lean * (0.25 * f + 1.1 * f * f)
+        steps = m.pick(5, 3, 2, 1)
+        rings = [(line(k / steps) - Z * (0.2 if k == 0 else 0), 0.055 * (1 - 0.7 * k / steps) * m.pick(1, 1, 1.5, 2), 0.055 * (1 - 0.7 * k / steps) * m.pick(1, 1, 1.5, 2)) for k in range(steps + 1)]
+        m.core(rings, "culm", m.pick(6, 4, 3, 3), SEEN_AND_SHADOW, 0.9, 0.9, leaf=0)
+        for k in range(m.pick(8, 5, 3, 2)):
+            f = 0.42 + 0.56 * (k + 0.5) / m.pick(8, 5, 3, 2)
+            b = m.rng.uniform(0, math.tau)
+            out = vec(math.cos(b), math.sin(b), -0.25)
+            size = m.pick(1.35, 1.7, 2.4, 3.2)
+            m.card(line(f) - out * size * 0.35, out * size, np.cross(Z, unit(out)) * size * 0.5, "bamboo", foot + Z * 2.5, 1.0, 0.65 + 0.4 * f, droop=0.35, shadow=m.pick(0.55, 0.55, 0))
+    return m
+
+
 def rock(detail, seed):
     """A boulder: a ball cut by planes, then roughened."""
     m = Plant(detail, seed)
@@ -239,5 +301,5 @@ def rock(detail, seed):
     return m
 
 
-# Name: function and how many different ones.
-PLANTS = {"cedar": (cedar, 2), "pine": (pine, 2), "broadleaf": (broadleaf, 2), "bush": (bush, 1), "reeds": (reeds, 1), "rock": (rock, 3)}
+# Name: function and how many different ones. The order is `Plant` in nature.rs.
+PLANTS = {"cedar": (cedar, 2), "pine": (pine, 2), "broadleaf": (broadleaf, 2), "bush": (bush, 1), "reeds": (reeds, 1), "rock": (rock, 3), "cherry": (cherry, 2), "bamboo": (bamboo, 1)}

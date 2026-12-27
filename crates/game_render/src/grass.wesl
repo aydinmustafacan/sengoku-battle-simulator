@@ -20,6 +20,8 @@ import package::matte_light::matte_light;
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var noise_sampler: sampler;
 /// Per terrain corner: height and how much grass grows there.
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var corners: texture_2d<f32>;
+/// R: how trampled the ground is, G: blood.
+@group(constants::MATERIAL_BIND_GROUP) @binding(106) var wear_map: texture_2d<f32>;
 
 // As in ground.wesl: the distance between rows of rice, and a plot's size.
 const ROW = 0.8975979;
@@ -92,6 +94,8 @@ fn vertex(packed: Vertex) -> VertexOutput {
     } else {
         amount *= 1.0 - smoothstep(0.35, 0.45, m.a);
     }
+    let wear = textureSampleLevel(wear_map, masks_sampler, p / params.xy, 0.0).rg;
+    amount *= 1.0 - 0.80 * smoothstep(0.15, 0.85, wear.r);
     // Blades shrink away rather than pop.
     let grown = smoothstep(0.0, 0.25, amount - roll * 0.95);
     if grown <= 0.0 {
@@ -103,7 +107,9 @@ fn vertex(packed: Vertex) -> VertexOutput {
     if rice {
         height = 0.8 + 1.1 * hash(floor(p / PLOT)) + 0.3 * chance;
     }
-    var offset = v.position * vec3(1.0, height, 1.0) * grown;
+    // Trodden grass lies flat.
+    let flat = smoothstep(0.02, 0.45, wear.r);
+    var offset = v.position * vec3(1.0 + 0.9 * flat, height * (1.0 - 0.72 * flat), 1.0 + 0.9 * flat) * grown;
     // The few that are left further off are wider, to cover the same ground.
     offset *= vec3(1.0 + 1.6 * (1.0 - far), 1.0, 1.0 + 1.6 * (1.0 - far));
     if rice {
@@ -123,6 +129,7 @@ fn vertex(packed: Vertex) -> VertexOutput {
     if rice {
         color = vec3(0.125, 0.215, 0.045);
     }
+    color = mix(color, vec3(0.080, 0.011, 0.007), 0.75 * smoothstep(0.25, 0.65, wear.g + (chance - 0.5) * 0.3));
     out.color = vec4(color * mix(0.55, 1.35, tip) * (0.8 + 0.4 * hash(floor(p * 31.0))), 1.0);
 @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = i;

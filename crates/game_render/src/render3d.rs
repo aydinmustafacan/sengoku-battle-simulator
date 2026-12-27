@@ -1,14 +1,19 @@
 //! 3D presentation of the same battle: terrain mesh, forests, water,
-//! instanced low-poly soldiers with LOD and procedural animation, banners,
-//! projectiles, smoke, dust, rain, weather and time-of-day lighting.
+//! instanced soldiers with LOD and animation, projectiles, weather and
+//! time-of-day lighting. Banners, smoke, traces and so on have their own files.
+use crate::banner::{self, BannerMaterial, BannerPlugin};
+use crate::effects::{self, Effects};
 use crate::grass::{self, GrassMaterial, GrassPlugin};
 use crate::ground::{ground_material, river_alpha, GroundMaterial, GroundPlugin, GroundTextures};
 use crate::meshes::*;
 use crate::nature::{self, NaturePlugin};
-use crate::smoke::{puff_tag, SmokeMaterial, SmokePlugin};
+use crate::rain::{spawn_rain, RainMaterial, RainPlugin};
+use crate::sky::{Sky, SkyMaterial, SkyPlugin};
+use crate::smoke::{SmokeMaterial, SmokePlugin};
 use crate::soldier_anim::{Fall, Gait, SoldierAnimPlugin, SoldierExt, SoldierMaterial};
-use crate::soldier_model::{Doing, Figure, ModelMaterial, Motion, SoldierModelPlugin, SoldierModels, LEVELS};
+use crate::soldier_model::{size_of, Doing, Figure, ModelMaterial, Motion, SoldierModelPlugin, SoldierModels, LEVELS};
 use crate::terrain_tex::{grass_color, kind_color};
+use crate::traces::{self, RelicAssets, Traces};
 use crate::tuning::{AntiAlias, LodCounts, RenderTuning, Soldiers};
 use crate::water::{spawn_water, WaterMaterial, WaterPlugin};
 use bevy::anti_alias::fxaa::Fxaa;
@@ -16,6 +21,7 @@ use bevy::anti_alias::smaa::{Smaa, SmaaPreset};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoAutoAabb;
 use bevy::camera::{Exposure, Hdr};
+use bevy::core_pipeline::prepass::{DepthPrepass, NormalPrepass};
 use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::light::atmosphere::{Falloff, PhaseFunction, ScatteringMedium, ScatteringTerm};
@@ -23,13 +29,15 @@ use bevy::light::{
     Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfig, CascadeShadowConfigBuilder, NotShadowCaster, ShadowFilteringMethod,
 };
 use bevy::mesh::MeshTag;
-use bevy::pbr::AtmosphereSettings;
+use bevy::pbr::{AtmosphereSettings, ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel};
+use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy::render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection};
 use bevy::window::PrimaryWindow;
 use bevy_egui::input::EguiWantsInput;
 use game_core::camera::*;
+use game_core::graphics::Quality;
 use game_core::input::{CursorSet, CursorWorld, DragState, ScriptCursor};
 use game_core::session::*;
 use game_core::state::*;
@@ -39,7 +47,7 @@ use std::collections::HashMap;
 
 pub struct Render3dPlugin;
 
-#[derive(Component)]
+#[derive(Component, Clone)]
 pub struct View3d;
 #[derive(Component)]
 struct Soldier3d {
@@ -85,23 +93,16 @@ struct LandAssets<'w> {
     ground_textures: Res<'w, GroundTextures>,
     grasses: ResMut<'w, Assets<GrassMaterial>>,
     waters: ResMut<'w, Assets<WaterMaterial>>,
+    skies: ResMut<'w, Assets<SkyMaterial>>,
+    rains: ResMut<'w, Assets<RainMaterial>>,
+    banners: ResMut<'w, Assets<BannerMaterial>>,
+    smokes: ResMut<'w, Assets<SmokeMaterial>>,
+    traces: ResMut<'w, Traces>,
+    effects: ResMut<'w, Effects>,
 }
 
-#[derive(Component)]
-struct Banner3d(UnitId);
 #[derive(Component)]
 struct Proj3d(usize);
-#[derive(Component)]
-struct Puff {
-    age: f32,
-    life: f32,
-    grow: f32,
-    dust: bool,
-    seed: u8,
-}
-#[derive(Component)]
-struct RainDrop;
-
 #[derive(Resource, Default)]
 struct Scene3d {
     spawned: bool,
@@ -114,11 +115,10 @@ struct Scene3d {
     bullet_mesh: Handle<Mesh>,
     arrow_mat: Handle<StandardMaterial>,
     bullet_mat: Handle<StandardMaterial>,
-    puff_mesh: Handle<Mesh>,
-    puff_mat: Handle<SmokeMaterial>,
-    /// Puffs spawned so far, to vary their looks.
-    puffs: u32,
-    dust_timer: f32,
+    trail_mesh: Handle<Mesh>,
+    trail_mat: Handle<StandardMaterial>,
+    /// Units with something to cheer about, and until which tick.
+    cheers: HashMap<UnitId, u64>,
 }
 
 impl Plugin for Render3dPlugin {
@@ -132,11 +132,16 @@ impl Plugin for Render3dPlugin {
             SoldierAnimPlugin,
             SoldierModelPlugin,
             SmokePlugin,
+            (BannerPlugin, SkyPlugin, RainPlugin),
             crate::sky_light::SkyLightPlugin,
         ))
         .init_resource::<Scene3d>()
         .init_resource::<RenderTuning>()
         .init_resource::<LodCounts>()
+        .init_resource::<Traces>()
+        .init_resource::<Effects>()
+        .init_resource::<RelicAssets>()
+        .add_systems(Update, traces::gather.after(game_core::session::SimSet).run_if(in_state(AppState::Battle)))
         .add_systems(OnExit(ViewMode::ThreeD), despawn_3d)
         .add_systems(OnExit(AppState::Battle), despawn_3d)
         .add_systems(Update, spawn_scene.run_if(in_3d.clone()))
@@ -144,14 +149,20 @@ impl Plugin for Render3dPlugin {
         .add_systems(
             Update,
             (
-                (apply_tuning, adopt_models, sync_soldiers.run_if(|t: Res<RenderTuning>| t.soldiers != Soldiers::Frozen), soldier_shadows)
+                (
+                    apply_tuning,
+                    apply_quality,
+                    adopt_models,
+                    sync_soldiers.run_if(|t: Res<RenderTuning>| t.soldiers != Soldiers::Frozen),
+                    soldier_shadows,
+                )
                     .chain(),
                 grass::follow_camera.after(CursorSet),
                 (nature::plant_models, nature::plant_levels.after(CursorSet)).chain(),
-                sync_banners,
+                (banner::sync_banners.after(CursorSet), effects::move_lamps).chain(),
                 sync_projectiles,
-                puffs,
-                rain,
+                (effects::spawn_puffs, effects::move_puffs).chain(),
+                traces::show.after(traces::gather),
                 gizmos_3d,
             )
                 .after(game_core::session::SimSet)
@@ -164,13 +175,15 @@ pub(crate) fn w3(t: &Terrain, p: Vec2, lift: f32) -> Vec3 {
     Vec3::new(p.x, t.height_at(p) + lift, -p.y)
 }
 
-fn despawn_3d(mut commands: Commands, q: Query<Entity, With<View3d>>, mut scene: ResMut<Scene3d>) {
+fn despawn_3d(mut commands: Commands, q: Query<Entity, With<View3d>>, mut scene: ResMut<Scene3d>, mut traces: ResMut<Traces>) {
     for e in &q {
         commands.entity(e).despawn();
     }
     scene.spawned = false;
     scene.modelled = false;
     scene.proj_pool = 0;
+    scene.cheers.clear();
+    traces.leave_view();
 }
 
 /// Stable pseudo-random number in 0..1 for cosmetic variation. The renderer
@@ -180,20 +193,6 @@ pub(crate) fn hash01(i: u32, salt: u32) -> f32 {
     h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
     h = (h ^ (h >> 12)).wrapping_mul(0x297A_2D39);
     ((h ^ (h >> 15)) >> 8) as f32 / (1u32 << 24) as f32
-}
-
-fn sky_color(b: &Battle) -> Color {
-    let base = match b.setup.time_of_day {
-        TimeOfDay::Day => Vec3::new(0.55, 0.7, 0.88),
-        TimeOfDay::Dusk => Vec3::new(0.85, 0.55, 0.38),
-        TimeOfDay::Night => Vec3::new(0.05, 0.07, 0.14),
-    };
-    let c = match b.setup.weather {
-        Weather::Clear => base,
-        Weather::Rain => base.lerp(Vec3::splat(0.45), 0.6),
-        Weather::Fog => base.lerp(Vec3::splat(0.75), 0.75),
-    };
-    Color::srgb(c.x, c.y, c.z)
 }
 
 /// Earth's atmosphere with a layer of haze near the ground. On its own the air
@@ -214,8 +213,6 @@ struct Lighting {
     /// Physically based sky, which also lights the scene. Only for clear
     /// weather: it can't draw overcast, and at night there is no sun.
     atmosphere: bool,
-    /// Distance fog range, used when there is no atmosphere.
-    fog: (f32, f32),
     sun_dir: Vec3,
     sun_color: Color,
     illuminance: f32,
@@ -246,11 +243,6 @@ impl Lighting {
         };
         Lighting {
             atmosphere,
-            fog: match weather {
-                Weather::Fog => (25.0, 260.0),
-                Weather::Rain => (150.0, 900.0),
-                Weather::Clear => (120.0, 700.0),
-            },
             sun_dir: match time {
                 TimeOfDay::Dusk => Vec3::new(-1.0, -0.2, -0.3),
                 _ => Vec3::new(-0.6, -0.75, -0.4),
@@ -346,6 +338,23 @@ fn hill_height(noise: &ValueNoise, p: Vec2, out: f32) -> f32 {
     foothills + ridge * bulk * (40.0 * smooth(400.0, 1200.0) + 460.0 * smooth(900.0, 3800.0))
 }
 
+/// Mean height of the map's edge: that of the plain around it.
+pub(crate) fn plain_level(t: &Terrain) -> f32 {
+    let (cols, rows) = (t.cols, t.rows);
+    let sides = (0..rows).map(|y| t.vertex_h(0, y + 1) + t.vertex_h(cols, y));
+    let ends = (0..cols).map(|x| t.vertex_h(x, 0) + t.vertex_h(x + 1, rows));
+    (sides.sum::<f32>() + ends.sum::<f32>()) / (2 * (cols + rows)) as f32
+}
+
+/// Height of the land at a point outside the map, up to where the hills start.
+/// `level` is `plain_level`. As in `surroundings_mesh`.
+pub(crate) fn height_outside(t: &Terrain, level: f32, p: Vec2) -> f32 {
+    let half = Vec2::new(t.width(), t.depth()) * 0.5;
+    let from_mid = p - half;
+    let edge = half + from_mid / (from_mid.abs() / half).max_element().max(1.0);
+    t.height_at(t.clamp_inside(edge)).lerp(level, (p.distance(edge) / 250.0).min(1.0))
+}
+
 /// Land around the battlefield, so the view ends in hazy hills instead of at
 /// the map edge. Slightly darker than the map, to keep its border readable.
 fn surroundings_mesh(t: &Terrain) -> Mesh {
@@ -358,7 +367,7 @@ fn surroundings_mesh(t: &Terrain) -> Mesh {
         .chain((1..=cols).rev().map(|x| (x, rows)))
         .chain((1..=rows).rev().map(|y| (0, y)))
         .collect();
-    let level = edge.iter().map(|&(x, y)| t.vertex_h(x, y)).sum::<f32>() / edge.len() as f32;
+    let level = plain_level(t);
     let mid = Vec2::new(t.width(), t.depth()) * 0.5;
     let noise = ValueNoise::new(1603);
     let g = kind_color(TerrainKind::Grass);
@@ -408,7 +417,6 @@ fn spawn_scene(
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut land: LandAssets,
     mut soldiers: ResMut<Assets<SoldierMaterial>>,
-    mut smokes: ResMut<Assets<SmokeMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut media: ResMut<Assets<ScatteringMedium>>,
     rig: Res<CamRig>,
@@ -419,16 +427,15 @@ fn spawn_scene(
     scene.spawned = true;
     let b = &session.battle;
     let t = &b.terrain;
-    let sky = sky_color(b);
+    let sky = Sky::of(b.setup.time_of_day, b.setup.weather);
     let ss = DespawnOnExit(AppState::Battle);
     let look = Lighting::of(b.setup.time_of_day, b.setup.weather);
     let mut cam = commands.spawn((
         Camera3d::default(),
-        Camera { clear_color: ClearColorConfig::Custom(sky), ..default() },
+        Camera { clear_color: ClearColorConfig::Custom(sky.horizon), ..default() },
         Projection::Perspective(PerspectiveProjection { far: 6000.0, ..default() }),
         Transform::from_translation(w3(t, rig.focus, 150.0)).looking_at(w3(t, rig.focus, 0.0) + Vec3::Z, Vec3::Y),
-        // No ambient occlusion or bloom: they took a third of the frame, and
-        // models and ground carry their own shading.
+        // `apply_quality` may add ambient occlusion and bloom.
         (Hdr, Msaa::Off, Smaa { preset: SmaaPreset::Medium }),
         ShadowFilteringMethod::Hardware2x2,
         look.grading(),
@@ -456,8 +463,7 @@ fn spawn_scene(
         ));
         commands.spawn((Atmosphere::earth(media.add(hazy_air())), View3d, ss.clone()));
     } else {
-        let (start, end) = look.fog;
-        cam.insert(DistanceFog { color: sky, falloff: FogFalloff::Linear { start, end }, ..default() });
+        cam.insert(sky.fog(b.setup.weather));
     }
     commands.insert_resource(GlobalAmbientLight { color: Color::srgb(0.75, 0.8, 1.0), brightness: look.ambient, ..default() });
     commands.spawn((
@@ -469,17 +475,18 @@ fn spawn_scene(
     ));
 
     let wetness = if b.setup.weather == Weather::Rain { 1.0 } else { 0.0 };
-    let ground = ground_material(&b.setup.map, t, wetness, &land.ground_textures, &mut images);
+    let ground = ground_material(&b.setup.map, t, wetness, &land.ground_textures, land.traces.image(b, &mut images), &mut images);
     let noise = ground.extension.noise.clone();
-    grass::spawn_grass(&mut commands, t, &ground.extension, &mut meshes, &mut land.grasses, &mut images);
+    let corners = images.add(grass::corner_image(t));
+    grass::spawn_grass(&mut commands, t, &ground.extension, &mut meshes, &mut land.grasses, &corners);
+    sky.spawn(&mut commands, look.atmosphere, look.sun_dir, &noise, &mut meshes, &mut land.skies);
     let ground_mat = land.grounds.add(ground);
     commands.spawn((Mesh3d(meshes.add(terrain_mesh(&b.setup.map, t))), MeshMaterial3d(ground_mat.clone()), View3d, ss.clone()));
     commands.spawn((Mesh3d(meshes.add(surroundings_mesh(t))), MeshMaterial3d(ground_mat), NotShadowCaster, View3d, ss.clone()));
     spawn_water(&mut commands, &b.setup.map, t, wetness, &noise, &mut meshes, &mut land.waters);
-    nature::spawn_box_trees(&mut commands, t, &mut meshes, &mut mats);
+    nature::spawn_box_trees(&mut commands, &b.setup.map, t, &mut meshes, &mut mats);
 
     // Soldiers.
-    let unit_mat = mats.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.8, ..default() });
     let soldier_mat = soldiers.add(SoldierMaterial {
         base: StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.8, ..default() },
         extension: SoldierExt {},
@@ -515,7 +522,7 @@ fn spawn_scene(
             MeshMaterial3d(soldier_mat.clone()),
             MeshTag::default(),
             // sync_soldiers only writes position and rotation, so the height stays.
-            Transform::from_translation(w3(t, s.pos, 0.0)).with_scale(Vec3::splat(0.94 + 0.12 * hash01(i as u32, 2))),
+            Transform::from_translation(w3(t, s.pos, 0.0)).with_scale(Vec3::splat(size_of(i as u32))),
             Soldier3d {
                 idx: i,
                 lod: 3,
@@ -531,64 +538,59 @@ fn spawn_scene(
             ss.clone(),
         ));
     }
-    // Banners.
-    for u in &b.units {
-        let def = &b.defs.defs[u.def];
-        let accent = match def.class {
-            c if c.is_cavalry() => [0.95, 0.95, 0.9],
-            c if c.is_missile() => [0.1, 0.1, 0.1],
-            _ => [0.95, 0.8, 0.2],
-        };
-        commands.spawn((
-            Mesh3d(meshes.add(banner_mesh(team_rgb(&session, u.side), accent))),
-            MeshMaterial3d(unit_mat.clone()),
-            Transform::from_translation(w3(t, u.centroid, 0.0)),
-            Banner3d(u.id),
-            View3d,
-            ss.clone(),
-        ));
-    }
+    banner::spawn_banners(&mut commands, &session, &mut meshes, &mut land.banners, &mut images);
     // Projectile / effect assets.
-    scene.arrow_mesh = meshes.add(Cuboid::new(0.04, 0.04, 1.0));
+    scene.arrow_mesh = meshes.add(traces::arrow_mesh());
+    scene.trail_mesh = meshes.add(trail_mesh());
     scene.bullet_mesh = meshes.add(Cuboid::new(0.08, 0.08, 1.6));
-    scene.arrow_mat = mats.add(StandardMaterial { base_color: Color::srgb(0.9, 0.85, 0.7), unlit: true, ..default() });
+    scene.arrow_mat = mats.add(traces::relic_material());
+    // Air shimmering behind a missile; without it arrows are lost in the distance.
+    let air = if b.setup.time_of_day == TimeOfDay::Night { 0.35 } else { 0.95 };
+    scene.trail_mat = mats.add(StandardMaterial {
+        base_color: Color::linear_rgba(air, air, air, 0.34),
+        alpha_mode: AlphaMode::Blend,
+        unlit: true,
+        cull_mode: None,
+        ..default()
+    });
     scene.bullet_mat = mats.add(StandardMaterial {
         // Unlit materials ignore `emissive`; this is brighter than any sunlit thing.
         base_color: Color::linear_rgb(6.0, 3.8, 1.2),
         unlit: true,
         ..default()
     });
-    scene.puff_mesh = meshes.add(Rectangle::new(2.0, 2.0));
-    scene.puff_mat = smokes.add(SmokeMaterial {
+    let smoke = land.smokes.add(SmokeMaterial {
         lit: look.smoke.0.into(),
         shade: look.smoke.1.into(),
         sun: (-look.sun_dir.normalize()).extend(0.0),
         noise,
     });
+    land.effects.begin(smoke, &mut meshes);
+    effects::spawn_lamps(&mut commands, b.setup.time_of_day);
     if b.setup.weather == Weather::Rain {
-        let drop_mesh = meshes.add(Cuboid::new(0.015, 0.9, 0.015));
-        let drop_mat = mats.add(StandardMaterial {
-            base_color: Color::srgba(0.8, 0.85, 0.95, 0.45),
-            alpha_mode: AlphaMode::Blend,
-            unlit: true,
-            ..default()
-        });
-        let noise = ValueNoise::new(7);
-        for k in 0..1500 {
-            let f = k as f32;
-            let off =
-                Vec3::new(noise.noise(Vec2::new(f * 0.37, 1.0)) * 90.0, (f * 7.31) % 60.0, noise.noise(Vec2::new(2.0, f * 0.53)) * 90.0);
-            commands.spawn((
-                Mesh3d(drop_mesh.clone()),
-                MeshMaterial3d(drop_mat.clone()),
-                Transform::from_translation(w3(t, rig.focus, 0.0) + off),
-                RainDrop,
-                NotShadowCaster,
-                View3d,
-                ss.clone(),
-            ));
-        }
+        spawn_rain(&mut commands, t, b.setup.time_of_day, &corners, &mut meshes, &mut land.rains);
     }
+}
+
+/// Five metres of thin air behind a missile that flies along -z, fading out.
+fn trail_mesh() -> Mesh {
+    let (mut pos, mut col, mut idx) = (vec![], vec![], vec![]);
+    for side in [Vec3::X, Vec3::Y] {
+        let base = pos.len() as u32;
+        for (z, half, alpha) in [(0.4, 0.016, 1.0), (5.0, 0.004, 0.0)] {
+            for s in [-half, half] {
+                pos.push((side * s + Vec3::Z * z).to_array());
+                col.push([1.0, 1.0, 1.0, alpha]);
+            }
+        }
+        idx.extend([0, 1, 3, 0, 3, 2].map(|k| base + k));
+    }
+    let n = pos.len();
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
+        .with_inserted_indices(Indices::U32(idx))
 }
 
 fn camera_3d(
@@ -702,7 +704,7 @@ fn cursor_3d(
 fn sync_soldiers(
     session: Res<BattleSession>,
     clock: Res<SimClock>,
-    scene: Res<Scene3d>,
+    mut scene: ResMut<Scene3d>,
     time: Res<Time>,
     cams: Query<&GlobalTransform, With<MainCam>>,
     tuning: Res<RenderTuning>,
@@ -720,6 +722,7 @@ fn sync_soldiers(
     // Models move at the battle's pace, whatever its speed.
     let battle_dt = if clock.paused { 0.0 } else { dt * clock.speed };
     let strides = Figure::ALL.map(|f| models.strides(f));
+    note_cheers(&session, &mut scene.cheers);
     for (mut s3, mut tf, mut vis, mut mesh, mut tag) in &mut q {
         let s = &b.soldiers[s3.idx];
         if tuning.soldiers == Soldiers::Hidden || s.state == SoldierState::Escaped || (s.alive() && !session.unit_visible(s.unit)) {
@@ -743,7 +746,20 @@ fn sync_soldiers(
             tag.set_if_neq(if s3.modelled {
                 let u = &b.units[s.unit as usize];
                 let fighting = s.target.is_some() || u.in_melee;
-                let doing = Doing { moved, speed, attack, fire, reload: s.reload - since_tick, hp: s.hp, fighting };
+                let foe = s.target.map(|f| &b.soldiers[f as usize]);
+                let doing = Doing {
+                    moved,
+                    speed,
+                    attack,
+                    fire,
+                    reload: s.reload - since_tick,
+                    hp: s.hp,
+                    fighting,
+                    threatened: foe.is_some_and(|f| f.alive() && f.attack_anim > 0.0 && f.target == Some(s3.idx as SoldierId)),
+                    routing: u.is_routing(),
+                    cheering: scene.cheers.get(&s.unit).is_some_and(|&until| b.tick < until),
+                    now: b.time_s(),
+                };
                 let strides = strides[s3.figure as usize];
                 s3.motion.advance(doing, strides, battle_dt)
             } else {
@@ -787,6 +803,29 @@ fn sync_soldiers(
         }
         counts.soldiers[s3.lod] += 1;
         counts.triangles += s3.triangles as u64;
+    }
+}
+
+/// Men cheer when their own rally or win, and when enemies nearby run.
+fn note_cheers(session: &BattleSession, cheers: &mut HashMap<UnitId, u64>) {
+    const NEAR: f32 = 90.0;
+    let b = &session.battle;
+    let until = b.tick + (4.0 / DT) as u64;
+    for e in &session.frame_events {
+        match *e {
+            BattleEvent::Routed { unit } | BattleEvent::Shattered { unit } => {
+                let beaten = &b.units[unit as usize];
+                let near = |u: &&Unit| u.side != beaten.side && !u.is_routing() && u.centroid.distance(beaten.centroid) < NEAR;
+                cheers.extend(b.units.iter().filter(near).map(|u| (u.id, until)));
+            }
+            BattleEvent::Rallied { unit } | BattleEvent::RallyCry { unit } => {
+                cheers.insert(unit, until);
+            }
+            BattleEvent::BattleEnded { winner: Some(side) } => {
+                cheers.extend(b.units.iter().filter(|u| u.side == side && !u.is_routing()).map(|u| (u.id, u64::MAX)));
+            }
+            _ => {}
+        }
     }
 }
 
@@ -877,6 +916,27 @@ fn apply_tuning(
     }
 }
 
+/// Bloom and ambient occlusion take 8 ms a frame at 1080p on an M1 Pro, so they
+/// are for those who ask for them. Everything carries its own shading without them.
+fn apply_quality(
+    quality: Res<Quality>,
+    tuning: Res<RenderTuning>,
+    mut commands: Commands,
+    cams: Query<(Entity, Has<Bloom>), With<MainCam>>,
+) {
+    let high = *quality == Quality::High || tuning.high;
+    for (cam, has) in &cams {
+        if high && !has {
+            commands.entity(cam).insert((
+                Bloom { intensity: 0.12, ..Bloom::NATURAL },
+                ScreenSpaceAmbientOcclusion { quality_level: ScreenSpaceAmbientOcclusionQualityLevel::Medium, radius: 0.9, ..default() },
+            ));
+        } else if !high && has {
+            commands.entity(cam).remove::<(Bloom, ScreenSpaceAmbientOcclusion, DepthPrepass, NormalPrepass)>();
+        }
+    }
+}
+
 /// Stops soldiers beyond `RenderTuning::soldier_shadows` casting shadows.
 fn soldier_shadows(
     tuning: Res<RenderTuning>,
@@ -899,33 +959,6 @@ fn soldier_shadows(
     }
 }
 
-fn sync_banners(
-    session: Res<BattleSession>,
-    selection: Res<Selection>,
-    time: Res<Time>,
-    mut q: Query<(&Banner3d, &mut Transform, &mut Visibility)>,
-) {
-    let b = &session.battle;
-    for (Banner3d(id), mut tf, mut vis) in &mut q {
-        let u = &b.units[*id as usize];
-        if u.alive == 0 || !session.unit_visible(*id) {
-            *vis = Visibility::Hidden;
-            continue;
-        }
-        *vis = Visibility::Inherited;
-        let p = u.centroid - u.facing * 2.0;
-        tf.translation = w3(&b.terrain, p, if b.defs.defs[u.def].class.is_cavalry() { 1.0 } else { 0.0 });
-        let dir = Vec3::new(u.facing.x, 0.0, -u.facing.y);
-        let mut rot = Transform::IDENTITY.looking_to(dir, Vec3::Y).rotation;
-        if u.is_routing() {
-            rot *= Quat::from_rotation_x(0.5 + (time.elapsed_secs() * 3.0).sin() * 0.1);
-        }
-        tf.rotation = rot;
-        let sel = selection.units.contains(id) || selection.hovered == Some(*id);
-        tf.scale = Vec3::splat(if sel { 1.35 } else { 1.0 });
-    }
-}
-
 fn sync_projectiles(
     mut commands: Commands,
     session: Res<BattleSession>,
@@ -934,6 +967,7 @@ fn sync_projectiles(
 ) {
     let projs = &session.battle.projectiles;
     while scene.proj_pool < projs.len() {
+        let trail = (Mesh3d(scene.trail_mesh.clone()), MeshMaterial3d(scene.trail_mat.clone()), NotShadowCaster);
         commands.spawn((
             Mesh3d(scene.arrow_mesh.clone()),
             MeshMaterial3d(scene.arrow_mat.clone()),
@@ -941,6 +975,7 @@ fn sync_projectiles(
             Visibility::Hidden,
             NotShadowCaster,
             Proj3d(scene.proj_pool),
+            children![trail],
             View3d,
             DespawnOnExit(AppState::Battle),
         ));
@@ -962,100 +997,6 @@ fn sync_projectiles(
         if mesh.0 != *m {
             mesh.0 = m.clone();
             mat.0 = mt.clone();
-        }
-    }
-}
-
-fn puffs(
-    mut commands: Commands,
-    time: Res<Time>,
-    session: Res<BattleSession>,
-    clock: Res<SimClock>,
-    mut scene: ResMut<Scene3d>,
-    cam: Single<&Transform, (With<MainCam>, Without<Puff>)>,
-    mut q: Query<(Entity, &mut Puff, &mut Transform, &mut MeshTag)>,
-) {
-    let b = &session.battle;
-    let t = &b.terrain;
-    let spawn = |commands: &mut Commands, pos: Vec3, dust: bool, scene: &mut Scene3d| {
-        scene.puffs = scene.puffs.wrapping_add(1);
-        let seed = (hash01(scene.puffs, 5) * 256.0) as u8;
-        commands.spawn((
-            Mesh3d(scene.puff_mesh.clone()),
-            MeshMaterial3d(scene.puff_mat.clone()),
-            puff_tag(0.0, seed, dust),
-            Transform::from_translation(pos).with_scale(Vec3::splat(0.8)),
-            Puff { age: 0.0, life: if dust { 2.5 } else { 7.0 }, grow: if dust { 2.5 } else { 4.0 }, dust, seed },
-            NotShadowCaster,
-            View3d,
-            DespawnOnExit(AppState::Battle),
-        ));
-    };
-    let count = q.iter().count();
-    for e in &session.frame_events {
-        if let BattleEvent::Fired { kind: MissileKind::Bullet, unit, .. } = e {
-            if !session.unit_visible(*unit) || count > 400 {
-                continue;
-            }
-            let u = &b.units[*unit as usize];
-            for k in 0..6usize {
-                let off = Vec2::new(((k * 37) % 13) as f32 / 13.0 - 0.5, 0.0) * u.files as f32 * 1.2;
-                let p = u.anchor + sim_core::math::local_to_world(off, u.facing) + u.facing * 1.5;
-                let jitter = |salt| hash01(scene.puffs, salt) - 0.5;
-                let (side, rise) = (Vec2::new(jitter(6), jitter(7)) * 2.0, jitter(8) * 0.6);
-                spawn(&mut commands, w3(t, p + side, 1.5 + rise), false, &mut scene);
-            }
-        }
-    }
-    // Dust behind galloping horses.
-    scene.dust_timer -= time.delta_secs();
-    if scene.dust_timer <= 0.0 && !clock.paused && count < 400 {
-        scene.dust_timer = 0.25;
-        for u in b.units.iter().filter(|u| u.alive > 0 && session.unit_visible(u.id)) {
-            let def = &b.defs.defs[u.def];
-            if !def.class.is_cavalry() {
-                continue;
-            }
-            if let Some(&sid) = u.soldiers.iter().find(|&&s| b.soldiers[s as usize].alive()) {
-                let s = &b.soldiers[sid as usize];
-                if s.vel.length() > 6.0 && b.terrain.kind_at(s.pos) != TerrainKind::ShallowWater {
-                    spawn(&mut commands, w3(t, s.pos - s.facing * 1.5, 0.5), true, &mut scene);
-                }
-            }
-        }
-    }
-    let dt = time.delta_secs() * if clock.paused { 0.0 } else { clock.speed.min(2.0) };
-    for (e, mut p, mut tf, mut tag) in &mut q {
-        p.age += dt;
-        if p.age >= p.life {
-            commands.entity(e).despawn();
-            continue;
-        }
-        let f = p.age / p.life;
-        // Puffs billow out fast, then hang.
-        tf.scale = Vec3::splat((0.8 + f.sqrt() * p.grow) * (0.8 + p.seed as f32 / 256.0 * 0.5));
-        tf.rotation = cam.rotation;
-        tf.translation += Vec3::new(0.5, if p.dust { 0.3 } else { 0.25 }, -0.2) * dt;
-        tag.set_if_neq(puff_tag(f, p.seed, p.dust));
-    }
-}
-
-fn rain(time: Res<Time>, session: Res<BattleSession>, rig: Res<CamRig>, mut q: Query<&mut Transform, With<RainDrop>>) {
-    let t = &session.battle.terrain;
-    let c = w3(t, rig.focus, 0.0);
-    let dt = time.delta_secs();
-    for mut tf in &mut q {
-        tf.translation.y -= 18.0 * dt;
-        tf.translation.x += 2.0 * dt;
-        let rel = tf.translation - c;
-        if tf.translation.y < c.y - 5.0 || rel.x.abs() > 100.0 || rel.z.abs() > 100.0 {
-            tf.translation.y = c.y + 50.0 + (rel.x * 7.7).rem_euclid(15.0);
-            if rel.x.abs() > 100.0 {
-                tf.translation.x = c.x - rel.x.signum() * 95.0;
-            }
-            if rel.z.abs() > 100.0 {
-                tf.translation.z = c.z - rel.z.signum() * 95.0;
-            }
         }
     }
 }
