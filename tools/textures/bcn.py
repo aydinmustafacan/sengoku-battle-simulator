@@ -9,6 +9,8 @@ import numpy as np
 
 BC3_SRGB = 138  # VK_FORMAT_BC3_SRGB_BLOCK
 BC5_UNORM = 141  # VK_FORMAT_BC5_UNORM_BLOCK
+RGBA8_UNORM = 37  # VK_FORMAT_R8G8B8A8_UNORM
+RGBA16_FLOAT = 97  # VK_FORMAT_R16G16B16A16_SFLOAT
 
 
 def _blocks(img):
@@ -90,23 +92,38 @@ def bc5(rg):
     return _interleave(_single(b[:, :, 0]), _single(b[:, :, 1]))
 
 
+def _descriptor(fmt):
+    """The data format descriptor that KTX2 wants besides the format number."""
+    # Colour model, transfer function, block width - 1, bytes per block, and per
+    # sample: bit offset, bits - 1, channel and flags, lowest and highest value.
+    whole = 0xFFFFFFFF
+    model, transfer, block, size, samples = {
+        BC3_SRGB: (130, 2, 3, 16, [(0, 63, 15, 0, whole), (64, 63, 0, 0, whole)]),
+        BC5_UNORM: (132, 1, 3, 16, [(0, 63, 0, 0, whole), (64, 63, 1, 0, whole)]),
+        RGBA8_UNORM: (1, 1, 0, 4, [(8 * k, 7, c, 0, 255) for k, c in enumerate((0, 1, 2, 15))]),
+        # 0xC0: signed and floating point; the range is -1..1.
+        RGBA16_FLOAT: (1, 1, 0, 8, [(16 * k, 15, c | 0xC0, 0xBF800000, 0x3F800000) for k, c in enumerate((0, 1, 2, 15))]),
+    }[fmt]
+    dfd = struct.pack("<IHH4B4B8B", 0, 2, 24 + 16 * len(samples), model, 1, transfer, 0, block, block, 0, 0, size, *[0] * 7)
+    for offset, bits, channel, low, high in samples:
+        dfd += struct.pack("<HBBIII", offset, bits, channel, 0, low, high)
+    return struct.pack("<I", len(dfd) + 4) + dfd, size
+
+
 def ktx2(path, fmt, size, levels, layers):
-    """`levels`: the bytes of each mip, largest first, layers one after another."""
-    srgb = fmt == BC3_SRGB
-    # Data format descriptor: two 64-bit samples, alpha/red then colour/green.
-    model = {BC3_SRGB: 130, BC5_UNORM: 132}[fmt]
-    samples = {BC3_SRGB: (15, 0), BC5_UNORM: (0, 1)}[fmt]
-    dfd = struct.pack("<IHHBBBBBBBBBBBBBBBB", 0, 2, 24 + 32, model, 1, 2 if srgb else 1, 0, 3, 3, 0, 0, 16, *[0] * 7)
-    for k, channel in enumerate(samples):
-        dfd += struct.pack("<HBBIII", k * 64, 63, channel, 0, 0, 0xFFFFFFFF)
-    dfd = struct.pack("<I", len(dfd) + 4) + dfd
+    """`size`: side, or (width, height). `levels`: the bytes of each mip, largest
+    first, layers one after another."""
+    width, height = size if isinstance(size, tuple) else (size, size)
+    dfd, block = _descriptor(fmt)
     dfd_at = 80 + 24 * len(levels)
     at = -(-(dfd_at + len(dfd)) // 16) * 16
     index, body = [None] * len(levels), b""
     for k in reversed(range(len(levels))):  # smallest first
+        body = body.ljust(-(-len(body) // block) * block, b"\0")
         index[k] = struct.pack("<QQQ", at + len(body), len(levels[k]), len(levels[k]))
         body += levels[k]
-    head = b"\xabKTX 20\xbb\r\n\x1a\n" + struct.pack("<9I", fmt, 1, size, size, 0, layers if layers > 1 else 0, 1, len(levels), 0)
+    type_size = {RGBA16_FLOAT: 2}.get(fmt, 1)
+    head = b"\xabKTX 20\xbb\r\n\x1a\n" + struct.pack("<9I", fmt, type_size, width, height, 0, layers if layers > 1 else 0, 1, len(levels), 0)
     head += struct.pack("<4I2Q", dfd_at, len(dfd), 0, 0, 0, 0) + b"".join(index) + dfd
     with open(path, "wb") as f:
         f.write(head.ljust(at, b"\0") + body)
