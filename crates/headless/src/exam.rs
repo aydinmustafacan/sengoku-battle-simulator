@@ -11,6 +11,7 @@
 //! and an AI's mark is where it lies between them. 0 is as good as the naive
 //! script, 100 as good as the expert's; it may be worse or better than either.
 use crate::arena::{dice, field, fight_with, Man, Report, Task};
+use crate::cli::check_only;
 use crate::duel::Spec;
 use crate::stats::resampled;
 use rand::RngExt;
@@ -295,6 +296,7 @@ pub struct Options<'a> {
 
 pub fn run(defs: &DefLibrary, ais: &[Spec], o: Options) -> Vec<Marks> {
     let all = if o.new { new_scenarios() } else { scenarios() };
+    check_only(o.only, all.iter().map(|s| s.name));
     let first = if o.held_out { HELD_OUT } else { 0 };
     let jobs: Vec<(u64, bool)> = (first..first + o.variations).flat_map(|v| [(v, false), (v, true)]).collect();
     let who: Vec<Who> = [Who::Naive, Who::Expert].into_iter().chain(ais.iter().map(Who::Ai)).collect();

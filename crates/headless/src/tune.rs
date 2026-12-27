@@ -10,6 +10,7 @@
 //!
 //! After each generation, DIR/state.ron and DIR/params.txt are written. Running
 //! the command again goes on from there.
+use crate::cli::wrong;
 use crate::cma::Cma;
 use crate::duel::{defenders, play, Spec};
 use ai::{AiParams, ParamSpec};
@@ -97,7 +98,7 @@ pub fn tune(
     o: Options,
     make_setup: impl Fn(MapDef, &DefLibrary, u32, u64) -> BattleSetup + Sync,
 ) -> Result<(), String> {
-    let specs = specs(o.only)?;
+    let specs = specs(o.only).unwrap_or_else(|e| wrong(format_args!("--only: {e}")));
     let maps: Vec<&(String, MapDef)> = maps.iter().filter(|m| !HELD_OUT.contains(&m.0.as_str())).collect();
     std::fs::create_dir_all(o.out).map_err(|e| e.to_string())?;
     let state = o.out.join("state.ron");

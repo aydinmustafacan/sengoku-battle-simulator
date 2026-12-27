@@ -3,6 +3,7 @@
 //!
 //!   headless lab [--fights 60] [--only NAME] [--csv FILE]
 use crate::arena::{dice, field, fight, fights, Man, Report, Task};
+use crate::cli::check_only;
 use rand::RngExt;
 use sim_core::*;
 use std::fmt::Write;
@@ -211,12 +212,14 @@ fn men_side1(men: &[Man]) -> usize {
 }
 
 pub fn run(defs: &DefLibrary, n: u64, only: Option<&str>, csv: Option<&str>) {
+    let experiments = experiments();
+    check_only(only, experiments.iter().map(|e| e.name));
     let mut table = String::from("name,what,fights,win_pct,win_ci,lost_us_pct,lost_them_pct,first_rout_s,first_rout_theirs_pct,victim_routs_s,min_morale,flank_pct,rear_pct,disorder_m\n");
     println!(
         "{:<20} {:>6} {:>5} {:>5} {:>6} {:>6} {:>6} {:>6} {:>5} {:>5}  what",
         "", "win%", "lost", "their", "1st s", "theirs", "morale", "flank%", "rear%", "disord"
     );
-    for e in experiments().iter().filter(|e| only.is_none_or(|o| e.name.contains(o))) {
+    for e in experiments.iter().filter(|e| only.is_none_or(|o| e.name.contains(o))) {
         let seeds: Vec<u64> = (0..n).collect();
         let results = fights(&seeds, |&seed| {
             let mut men = e.men.clone();

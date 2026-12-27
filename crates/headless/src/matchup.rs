@@ -7,6 +7,7 @@
 //! The defender is always the AI. The attacker is the AI, or somebody simple who
 //! walks up in line and then has everybody charge whoever is nearest.
 use crate::arena::dice;
+use crate::cli::check_only;
 use crate::duel::{attacker_more, Game, Spec};
 use crate::stats::grouped_ci;
 use rand::RngExt;
@@ -102,7 +103,6 @@ fn play(setup: BattleSetup, defs: &DefLibrary, ai: &Spec, simple: bool) -> Outco
 
 pub fn run(maps: &[(String, MapDef)], defs: &DefLibrary, ai: &Spec, seeds: u64, seed0: u64, budget: u32, only: Option<&str>) {
     let more = attacker_more();
-    println!("attacker (+{more}%) v defender, {seeds} battles each | attacker wins | time up | lost by attacker, defender");
     let rows: [(&str, Army, Army); 6] = [
         ("melee v 70% bows", (1.0, [MELEE, SPEARS]), (0.7, [BOWS, SPEARS])),
         ("melee v 70% guns", (1.0, [MELEE, SPEARS]), (0.7, [GUNS, SPEARS])),
@@ -111,6 +111,8 @@ pub fn run(maps: &[(String, MapDef)], defs: &DefLibrary, ai: &Spec, seeds: u64, 
         ("melee v melee", (1.0, [MELEE, SPEARS]), (1.0, [MELEE, SPEARS])),
         ("70% missiles v melee", (0.7, [MISSILES, SPEARS]), (1.0, [MELEE, SPEARS])),
     ];
+    check_only(only, rows.iter().map(|r| r.0));
+    println!("attacker (+{more}%) v defender, {seeds} battles each | attacker wins | time up | lost by attacker, defender");
     for (name, (share, mixes), (d_share, d_mixes)) in rows {
         if only.is_some_and(|o| !name.contains(o)) {
             continue;

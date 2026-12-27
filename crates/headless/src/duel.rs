@@ -13,6 +13,7 @@
 //! `v4:`, `v3:` and `base:` (the frozen `ai_baseline*` crates).
 //! `hard/cunning` is Hard with that personality.
 //! `--params FILE` gives A other numbers (see `ai::AiParams`).
+use crate::cli::wrong;
 use crate::stats::grouped_ci;
 use rayon::prelude::*;
 use sim_core::*;
@@ -48,17 +49,16 @@ impl Spec {
             Some(("v2", r)) => (Version::V2, r),
             Some(("v3", r)) => (Version::V3, r),
             Some(("v4", r)) => (Version::V4, r),
-            _ => (Version::Current, s),
+            Some((other, _)) => wrong(format_args!("no AI '{other}:' in '{s}': base, v2, v3 or v4")),
+            None => (Version::Current, s),
         };
         let (lvl, name) = lvl.split_once('/').unwrap_or((lvl, "balanced"));
-        let personality = ai::Personality::parse(name).unwrap_or_else(|| {
-            eprintln!("no personality '{name}'");
-            std::process::exit(2);
-        });
+        let personality = ai::Personality::parse(name).unwrap_or_else(|| wrong(format_args!("no personality '{name}'")));
         let level = match lvl {
             "easy" => 0,
+            "normal" => 1,
             "hard" => 2,
-            _ => 1,
+            other => wrong(format_args!("no difficulty '{other}' in '{s}': easy, normal or hard")),
         };
         Spec { version, level, personality, params: None }
     }
@@ -380,8 +380,8 @@ pub fn defenders(attackers: &[String]) -> Vec<String> {
 /// `--attacker-more` says otherwise.
 pub fn attacker_more() -> u32 {
     let args: Vec<String> = std::env::args().collect();
-    let given = args.iter().position(|a| a == "--attacker-more").and_then(|i| args.get(i + 1)?.parse().ok());
-    given.unwrap_or(ATTACKER_MORE)
+    let given = args.iter().position(|a| a == "--attacker-more").and_then(|i| args.get(i + 1));
+    given.map_or(ATTACKER_MORE, |v| v.parse().unwrap_or_else(|_| wrong(format_args!("--attacker-more: '{v}' isn't a whole number"))))
 }
 
 /// A smaller army with the same mix of units.
