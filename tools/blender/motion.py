@@ -1,0 +1,380 @@
+"""How the ashigaru moves: clips as functions of time, solved to bone matrices.
+
+A pose says where the hips, feet and weapon are; hands follow the weapon and
+the limbs are bent to fit. All in Blender's axes: x right, y forward, z up.
+"""
+import math
+
+import numpy as np
+
+from ashigaru import bow_points
+from shapes import unit, vec
+from skeleton import BONES, REST
+
+X, Y, Z = vec(1, 0, 0), vec(0, 1, 0), vec(0, 0, 1)
+
+# Name, frames, whether it repeats. The order is `Clip` in soldier_model.rs.
+CLIPS = [
+    ("stand", 40, True),
+    ("guard", 32, True),
+    ("walk", 32, True),
+    ("run", 24, True),
+    ("attack", 20, False),
+    ("hit", 14, False),
+    ("shoot", 16, False),
+    ("reload", 72, False),
+    ("death_back", 32, False),
+    ("death_front", 32, False),
+]
+# Metres covered by one turn of the clip.
+STRIDE = {"walk": 1.15, "run": 2.3}
+
+
+def rot(axis, a):
+    c, s = math.cos(a), math.sin(a)
+    x, y, z = axis
+    return np.array([
+        [c + x * x * (1 - c), x * y * (1 - c) - z * s, x * z * (1 - c) + y * s],
+        [y * x * (1 - c) + z * s, c + y * y * (1 - c), y * z * (1 - c) - x * s],
+        [z * x * (1 - c) - y * s, z * y * (1 - c) + x * s, c + z * z * (1 - c)],
+    ])
+
+
+def euler(r):
+    """(lean forward, lean right, turn left)"""
+    return rot(Z, r[2]) @ rot(Y, r[1]) @ rot(X, -r[0])
+
+
+def frame(main, side):
+    """Rotation whose z axis is `main` and whose y axis is near `side`."""
+    z = unit(main)
+    y = unit(side - z * np.dot(side, z))
+    return np.column_stack([np.cross(y, z), y, z])
+
+
+def smooth(t):
+    t = min(max(t, 0.0), 1.0)
+    return t * t * (3 - 2 * t)
+
+
+# --- Poses -----------------------------------------------------------------
+
+def base():
+    return {
+        "hip": vec(0, 0, 0.90), "hip_rot": vec(0, 0, 0), "spine_rot": vec(0, 0, 0), "chest_rot": vec(0, 0, 0), "head_rot": vec(0, 0, 0),
+        "foot_r": vec(0.105, -0.01, 0.085), "foot_l": vec(-0.105, 0.01, 0.085),
+        "foot_r_rot": vec(0, 0, -0.2), "foot_l_rot": vec(0, 0, 0.2),  # toes up, -, turn left
+        # Hands: free positions, and how far (0..1) each is on the weapon and where along it.
+        "free_r": vec(0.29, 0.06, 0.87), "free_l": vec(-0.29, 0.06, 0.87),
+        "grip_r": 0.0, "grip_l": 0.0, "along_r": 1.1, "along_l": 1.5,
+        "elbow_r": vec(0.5, -1, -0.3), "elbow_l": vec(-0.5, -1, -0.3),
+        "knee_r": vec(0.18, 1, 0), "knee_l": vec(-0.18, 1, 0),
+        "at": vec(0.3, 0.17, 0), "dir": vec(0, 0, 1), "top": vec(0, 1, 0),  # weapon: origin, axis, front
+        "flag_rot": vec(0, 0, 0),
+        "prop": 0.0, "ram": 0.5, "string": 0.0, "blade": 0.0, "blade_dir": vec(0, 0.5, 1),
+    }
+
+
+def pose(start, **changes):
+    return {**start, **{k: np.asarray(v, float) if isinstance(v, (tuple, list, np.ndarray)) else float(v) for k, v in changes.items()}}
+
+
+def mix(a, b, t):
+    return {k: a[k] + (b[k] - a[k]) * t for k in a}
+
+
+def keys(t, *frames):
+    """Eases from pose to pose; `frames` are (time, pose)."""
+    if t <= frames[0][0]:
+        return frames[0][1]
+    for (t0, a), (t1, b) in zip(frames, frames[1:]):
+        if t <= t1:
+            return mix(a, b, smooth((t - t0) / (t1 - t0)))
+    return frames[-1][1]
+
+
+def add(p, **changes):
+    return {**p, **{k: p[k] + np.asarray(v, float) for k, v in changes.items()}}
+
+
+def holds(kind):
+    """The weapon at rest, on the march, and ready to fight."""
+    b = base()
+    if kind == "yari":
+        up = pose(b, at=(0.30, 0.20, 0.0), dir=(0.0, -0.015, 1), grip_r=1, along_r=1.13, elbow_r=(0.8, -1, -0.4))
+        march = pose(up, at=(0.27, 0.22, 0.24), dir=(0.02, -0.14, 1), along_r=0.90)
+        level = pose(b, at=(0.21, -1.12, 0.95), dir=(-0.055, 1, 0.035), grip_r=1, grip_l=1, along_r=0.92, along_l=1.46,
+                     hip_rot=(0.04, 0, -0.45), spine_rot=(0.05, 0, -0.12), chest_rot=(0.06, 0, -0.12), head_rot=(0.0, 0, 0.6),
+                     elbow_r=(1, -0.8, -0.2), elbow_l=(-0.8, 0.1, -1))
+        return up, march, level
+    if kind == "yumi":
+        up = pose(b, at=(-0.30, 0.13, 0.80), dir=(0.0, 0.10, 1), top=(0, 1, -0.1), grip_l=1, along_l=0, elbow_l=(-0.8, -1, -0.3))
+        march = pose(up, at=(-0.31, 0.12, 0.84), dir=(0.05, 0.55, 1), top=(0, 1, -0.5))
+        level = pose(up, at=(-0.30, 0.26, 0.95), dir=(0.25, 0.25, 1), blade=1, free_r=(0.26, 0.28, 1.08), blade_dir=(-0.2, 0.75, 0.8),
+                     hip_rot=(0.05, 0, 0.35), chest_rot=(0.05, 0, 0.12), head_rot=(0, 0, -0.45), elbow_r=(1, -0.6, -0.5))
+        return up, march, level
+    # Muzzle up against the right shoulder; both hands on it when marching.
+    up = pose(b, at=(0.20, 0.13, 0.93), dir=(0.10, -0.16, 1), top=(0, -1, -0.2), grip_r=1, along_r=-0.06, elbow_r=(0.7, -1, -0.5))
+    march = pose(up, at=(0.17, 0.17, 0.98), dir=(-0.42, 0.10, 1), top=(0, 1, 0), grip_l=1, along_l=0.36, elbow_l=(-1, -0.3, -0.6))
+    level = pose(b, at=(-0.26, 0.20, 0.90), dir=(0.1, 0.9, 0.55), grip_l=1, along_l=0.20, blade=1, free_r=(0.26, 0.28, 1.08), blade_dir=(-0.2, 0.75, 0.8),
+                 hip_rot=(0.05, 0, 0.35), chest_rot=(0.05, 0, 0.12), head_rot=(0, 0, -0.45), elbow_r=(1, -0.6, -0.5))
+    return up, march, level
+
+
+def staggered(p, lead_left=True):
+    """Knees bent, one foot forward."""
+    s = 1 if lead_left else -1
+    return pose(p, hip=(0, 0.02, 0.835), foot_l=(-0.13, 0.20 * s, 0.085), foot_r=(0.15, -0.22 * s, 0.09), foot_l_rot=(0, 0, 0.1), foot_r_rot=(-0.05, 0, -0.55))
+
+
+def step(phase, a, duty, lift, center, roll):
+    """Ankle (y, z) and toe angle of one foot through a stride."""
+    phase %= 1.0
+    if phase < duty:
+        t = phase / duty
+        up = smooth((t - 0.55) / 0.45)
+        return center + a * (1 - 2 * t), 0.085 + roll * 0.11 * up, 0.22 * (1 - smooth(t / 0.2)) - 0.62 * roll * up
+    t = (phase - duty) / (1 - duty)
+    s = smooth(t)
+    return center + a * (2 * s - 1), 0.085 + roll * 0.11 * (1 - s) + lift * math.sin(math.pi * min(t * 1.08, 1)) ** 0.9, -0.62 * roll * (1 - s) - 0.35 * roll * math.sin(math.pi * t) + 0.22 * s
+
+
+def striding(p, t, clip, arms_free):
+    run = clip == "run"
+    duty, lift, center, roll, hip, bob = (0.36, 0.26, -0.10, 1.35, 0.855, 0.030) if run else (0.58, 0.075, 0.0, 0.9, 0.862, 0.014)
+    a = STRIDE[clip] * duty / 2
+    ry, rz, rp = step(t, a, duty, lift, center, roll)
+    ly, lz, lp = step(t + 0.5, a, duty, lift, center, roll)
+    swing = math.sin(math.tau * (t + 0.06))  # +1: right leg forward
+    beat = math.cos(math.tau * 2 * (t - (0.10 if run else 0.04)))
+    lean = 0.20 if run else 0.05
+    q = pose(p, foot_r=(0.085, ry, rz), foot_l=(-0.085, ly, lz), foot_r_rot=(rp, 0, -0.08), foot_l_rot=(lp, 0, 0.08), hip=(0, 0, hip - bob * beat))
+    q = add(q, hip_rot=(lean, 0, swing * 0.10), spine_rot=(lean * 0.4, 0, -swing * 0.10), chest_rot=(lean * 0.2, 0, -swing * 0.10), head_rot=(-lean * 1.3, 0, swing * 0.08),
+            flag_rot=(-0.05 - 0.10 * run + 0.03 * beat, 0.03 * swing, 0))
+    # The weapon rides with the body.
+    bounce = -bob * beat
+    q = add(q, at=(0, lean * 0.45 + 0.02 * swing, bounce))
+    reach = 0.30 if run else 0.19
+    for side, s in (("r", 1), ("l", -1)):
+        if side in arms_free:
+            f = -s * swing
+            q["free_" + side] = vec(s * (0.27 - 0.03 * run), 0.10 * run + 0.05 + reach * f, 0.88 + bounce + (0.17 if run else 0.03) + 0.08 * max(f, 0))
+    return q
+
+
+def clip_pose(kind, clip, t):
+    up, march, level = holds(kind)
+    tau = math.tau * t
+    if clip == "stand":
+        b = math.sin(tau)
+        sway = math.sin(tau + 1.0)
+        return add(up, hip=(0.012 * sway, 0, -0.004 + 0.003 * b), chest_rot=(-0.02 * b, 0, 0), spine_rot=(0.01 * b, -0.012 * sway, 0), head_rot=(0.012 * b, 0, 0.10 * math.sin(tau)),
+                   flag_rot=(0.02 * sway, 0.02 * b, 0), at=(0, 0, 0.004 * b if kind != "yari" else 0), free_l=(0, 0, 0.006 * b), free_r=(0, 0, 0.006 * b))
+    if clip == "guard":
+        b, s = math.sin(tau), math.sin(tau + 1.3)
+        return add(staggered(level), hip=(0.01 * s, 0.018 * b, -0.012 * abs(s)), chest_rot=(0.025 * b, 0, 0), at=(0.012 * s, 0.05 * b, 0.018 * s), dir=(0.01 * b, 0, 0.012 * s),
+                   free_r=(0.01 * s, 0.03 * b, 0.02 * s), blade_dir=(0.05 * s, 0.05 * b, 0), flag_rot=(0.03 * b, 0.02 * s, 0))
+    if clip == "walk":
+        return striding(march, t, clip, {"yari": "l", "yumi": "r", "teppo": ""}[kind])
+    if clip == "run":
+        hold = pose(level, hip_rot=level["hip_rot"] * 0.45, spine_rot=level["spine_rot"], head_rot=level["head_rot"] * 0.6) if kind == "yari" else march
+        return striding(hold, t, clip, {"yari": "", "yumi": "r", "teppo": ""}[kind])
+    if clip == "attack":
+        g = staggered(level)
+        if kind == "yari":
+            # The rear hand drives the shaft; the front foot lunges with it.
+            draw = add(g, at=(0.03, -0.30, 0.05), along_l=0.26, hip=(0, -0.07, 0.0), chest_rot=(-0.05, 0, -0.15), head_rot=(0, 0, 0.12))
+            hit = add(g, at=(-0.02, 0.52, 0.10), along_l=-0.30, along_r=-0.05, hip=(0, 0.17, -0.05), foot_l=(0, 0.24, 0), hip_rot=(0.10, 0, 0.15), chest_rot=(0.18, 0, 0.30), head_rot=(-0.15, 0, -0.35), flag_rot=(-0.12, 0, 0))
+            return keys(t, (0, g), (0.28, draw), (0.48, hit), (0.60, hit), (1, g))
+        # A cut from above the shoulder down to the left.
+        draw = add(g, free_r=(0.02, -0.26, 0.42), blade_dir=(0.3, -1.3, 0.35), hip=(0, -0.05, 0.01), chest_rot=(-0.12, 0, -0.35), head_rot=(0.05, 0, 0.3))
+        hit = add(g, free_r=(-0.22, 0.22, -0.10), blade_dir=(-0.35, 0.35, -0.95), hip=(0, 0.13, -0.05), foot_l=(0, 0.16, 0), hip_rot=(0.12, 0, 0.1), chest_rot=(0.22, 0, 0.35), head_rot=(-0.15, 0, -0.35), flag_rot=(-0.12, 0, 0))
+        return keys(t, (0, g), (0.30, draw), (0.50, hit), (0.62, hit), (1, g))
+    if clip == "hit":
+        g = staggered(level)
+        reel = add(g, hip=(0.02, -0.12, -0.04), hip_rot=(-0.12, 0.05, 0.12), chest_rot=(-0.22, 0.10, 0.22), head_rot=(-0.20, 0.08, -0.1), at=(0.05, -0.16, 0.10), dir=(0.10, 0, 0.14),
+                   free_r=(0.08, -0.14, 0.10), foot_r=(0.03, -0.12, 0), flag_rot=(0.18, 0, 0))
+        return keys(t, (0, g), (0.30, reel), (1, g))
+    if clip in ("shoot", "reload"):
+        return {"yari": lambda *_: staggered(level), "yumi": archer, "teppo": gunner}[kind](clip, t, up)
+    return dying(kind, clip, t, staggered(level) if kind == "yari" else up)
+
+
+def archer(clip, t, up):
+    # Side-on, left shoulder towards the enemy.
+    turned = pose(up, hip=(0, 0, 0.885), hip_rot=(0, 0, -1.05), spine_rot=(0, 0, -0.18), chest_rot=(0, 0, -0.12), head_rot=(0, 0, 1.25), foot_l=(-0.05, 0.21, 0.085), foot_r=(0.05, -0.21, 0.085),
+                  foot_l_rot=(0, 0, -0.55), foot_r_rot=(0, 0, -1.35), knee_l=(0.4, 1, 0), knee_r=(1, 0.4, 0), elbow_l=(-1, 0, -0.8), elbow_r=(1, -0.7, 0.1))
+    low = pose(turned, at=(0.06, 0.36, 1.02), dir=(0.45, 0.10, 1), top=(0.1, 1, -0.1))
+    hand = lambda p, back, x=0.0, z=0.02: p["at"] - unit(p["top"]) * back + vec(x, 0, z)
+    nocked = pose(low, prop=1, string=1)
+    nocked["free_r"] = hand(nocked, 0.17)
+    quiver = pose(low, free_r=(0.27, -0.16, 1.18))
+    fetched = pose(quiver, prop=1)
+    raised = pose(turned, at=(0.045, 0.43, 1.62), dir=(0.08, -0.06, 1), top=(0.0, 1, 0.12), prop=1, string=1)
+    raised["free_r"] = hand(raised, 0.24)
+    full = pose(turned, at=(0.045, 0.52, 1.44), dir=(0.10, -0.14, 1), top=(0.0, 1, 0.14), prop=1, string=1, chest_rot=(-0.05, 0, -0.30))
+    full["free_r"] = vec(0.075, -0.135, 1.475)
+    if clip == "shoot":
+        loose = pose(full, prop=0, string=0, free_r=(0.17, -0.34, 1.46), chest_rot=(-0.07, 0, -0.42))
+        after = pose(loose, dir=(0.10, 0.22, 1), top=(0.0, 1, -0.22))
+        # The string leaves the hand in one frame.
+        return full if t <= 0 else keys(t, (0.0, loose), (0.35, after), (0.6, after), (1, low))
+    if t < 0.26:
+        return keys(t, (0, low), (0.12, low), (0.24, quiver))
+    if t < 0.42:
+        near = pose(fetched, free_r=nocked["free_r"])
+        return keys(t, (0.26, fetched), (0.42, near))
+    return keys(t, (0.42, nocked), (0.74, add(nocked, chest_rot=(0.02, 0, 0))), (0.86, raised), (0.97, full), (1, full))
+
+
+def gunner(clip, t, up):
+    side = pose(up, hip=(0, 0, 0.865), hip_rot=(0.04, 0, -0.75), spine_rot=(0.04, 0, -0.10), chest_rot=(0.05, 0, -0.05), head_rot=(0.12, 0.10, 0.82), foot_l=(-0.10, 0.21, 0.085), foot_r=(0.12, -0.20, 0.085),
+                foot_l_rot=(0, 0, -0.2), foot_r_rot=(0, 0, -1.1), knee_r=(0.8, 1, 0))
+    # The short stock is held against the cheek, not the shoulder.
+    aim = pose(side, at=(0.095, 0.28, 1.485), dir=(-0.02, 1, 0.0), top=(0, 0, 1), grip_r=1, grip_l=1, along_r=-0.05, along_l=0.27, elbow_r=(1, -0.2, -0.35), elbow_l=(-0.2, 0.1, -1))
+    port = pose(side, at=(0.13, 0.22, 1.05), dir=(-0.40, 0.35, 1), top=(0, 1, -0.3), grip_r=1, grip_l=1, along_r=-0.05, along_l=0.34, head_rot=(0.25, 0, 0.6), elbow_l=(-1, 0, -0.6))
+    if clip == "shoot":
+        kick = add(aim, at=(0, -0.09, 0.035), dir=(0, 0, 0.17), hip=(0, -0.035, 0), chest_rot=(-0.10, 0, -0.05), flag_rot=(0.10, 0, 0))
+        return keys(t, (0, aim), (0.10, kick), (0.45, aim), (0.65, aim), (1, port))
+    # Butt on the ground, muzzle before the chest.
+    down = pose(up, hip_rot=(0.05, 0, 0), chest_rot=(0.12, 0, 0), head_rot=(0.28, 0, -0.05), foot_l=(-0.14, 0.10, 0.085), foot_r=(0.14, -0.06, 0.085), at=(-0.03, 0.36, 0.27), dir=(0.03, -0.10, 1), top=(0, 1, 0),
+                grip_l=1, along_l=0.74, grip_r=0, elbow_l=(-1, -0.2, -0.2), elbow_r=(1, -0.4, 0.1))
+    at = lambda z: down["at"] + unit(down["dir"]) * z
+    flask = pose(down, free_r=(0.21, 0.15, 0.98))
+    pour = pose(down, free_r=at(1.08) + vec(0.02, -0.02, 0.02))
+    out = pose(down, prop=1, ram=0.80, free_r=at(1.32))
+    push = pose(out, ram=0.18, free_r=at(1.10))
+    prime = pose(port, at=(0.02, 0.27, 1.10), dir=(-0.55, 0.75, 0.42), top=(0, 0, 1), grip_l=1, along_l=0.22, grip_r=0, free_r=(0.09, 0.31, 1.15), head_rot=(0.35, 0, 0.5))
+    if t < 0.36:
+        return keys(t, (0, port), (0.10, flask), (0.18, flask), (0.25, pour), (0.32, pour), (0.36, out))
+    if t < 0.66:
+        return keys(t, (0.36, out), (0.42, push), (0.48, out), (0.53, push), (0.58, out), (0.63, push), (0.66, out))
+    out = pose(out, prop=0)
+    return keys(t, (0.66, out), (0.75, prime), (0.86, prime), (0.95, aim), (1, aim))
+
+
+def dying(kind, clip, t, start):
+    """The weapon drops beside the body; the hands let go of it at once."""
+    s = start
+    solved = solve(kind, s)
+    s = pose(s, free_r=solved["hand_r"][1], free_l=solved["hand_l"][1], grip_r=0, grip_l=0, prop=0, string=0)
+    half = {"yari": 1.95, "yumi": 0.35, "teppo": 0.35}[kind]
+    side = 0.46 if kind != "yumi" else -0.48
+    if clip == "death_back":
+        buckle = pose(s, hip=(0.03, -0.10, 0.70), hip_rot=(-0.10, 0.05, s["hip_rot"][2] * 0.6), chest_rot=(-0.25, 0.1, 0), head_rot=(0.25, 0.1, 0.1), free_r=(0.36, 0.22, 1.05), free_l=(-0.34, 0.20, 1.12),
+                      at=s["at"] + vec(0.05, -0.05, -0.25), dir=unit(s["dir"]) + vec(0.35 * np.sign(side), 0, -0.1), flag_rot=(0.1, 0.1, 0))
+        falling = pose(buckle, hip=(0.03, -0.50, 0.30), hip_rot=(-0.95, 0.08, 0.05), spine_rot=(0.05, 0, 0), chest_rot=(0.10, 0.05, 0), head_rot=(0.45, 0, 0), free_r=(0.46, -0.50, 0.75), free_l=(-0.44, -0.45, 0.80))
+        flat = pose(falling, hip=(0.03, -0.60, 0.125), hip_rot=(-1.52, 0.04, 0.10), spine_rot=(-0.02, 0, 0), chest_rot=(-0.02, 0, 0), head_rot=(0.12, 0.25, 0.0), free_r=(0.58, -0.88, 0.055), free_l=(-0.50, -1.22, 0.055),
+                    foot_r=(0.17, 0.10, 0.085), foot_l=(-0.20, 0.17, 0.06), foot_r_rot=(0.15, 0, -0.5), foot_l_rot=(0.7, 0, 0.8), knee_r=(0.8, 0.5, 1), knee_l=(-1, 0.2, 0.7), flag_rot=(0.0, 0.0, 0),
+                    elbow_r=(1, 0, 0), elbow_l=(-1, 0, 0), at=(side, -0.55 - half * 0.8, 0.03), dir=(0.10, 1, 0.0), top=(1, 0, 0.1))
+        settle = add(flat, hip=(0, 0, 0.02), chest_rot=(0.05, 0, 0), free_r=(0, 0, 0.05), free_l=(0, 0, 0.06))
+        return keys(t, (0, s), (0.26, buckle), (0.52, falling), (0.70, flat), (0.80, settle), (0.92, flat), (1, flat))
+    knees = pose(s, hip=(0, 0.06, 0.47), hip_rot=(0.12, 0, s["hip_rot"][2] * 0.4), chest_rot=(0.30, 0, 0), head_rot=(0.35, 0, 0), foot_r=(0.12, -0.34, 0.10), foot_l=(-0.12, -0.30, 0.10), foot_r_rot=(-1.2, 0, 0), foot_l_rot=(-1.2, 0, 0),
+                 free_r=(0.20, 0.30, 0.80), free_l=(-0.16, 0.26, 0.86), at=s["at"] + vec(0.10 * np.sign(side), 0.02, -0.45), dir=unit(s["dir"]) + vec(0.5 * np.sign(side), 0.2, -0.2), flag_rot=(-0.1, 0, 0))
+    tipping = pose(knees, hip=(0, 0.16, 0.38), hip_rot=(0.95, 0.05, 0.0), chest_rot=(0.15, 0, 0), head_rot=(-0.10, 0, 0), free_r=(0.34, 0.70, 0.40), free_l=(-0.32, 0.66, 0.45))
+    flat = pose(tipping, hip=(0, 0.16, 0.135), hip_rot=(1.52, 0.0, 0.08), spine_rot=(0.0, 0, 0), chest_rot=(0.0, 0, 0), head_rot=(-0.10, 0.55, 0.0), foot_r=(0.17, -0.60, 0.09), foot_l=(-0.15, -0.58, 0.09),
+                foot_r_rot=(-1.45, 0, -0.5), foot_l_rot=(-1.45, 0, 0.4), free_r=(0.44, 0.86, 0.05), free_l=(-0.38, 0.52, 0.05), elbow_r=(1, 0, 0.1), elbow_l=(-1, 0, 0.1), knee_r=(0.3, 0.2, -1), knee_l=(-0.3, 0.2, -1),
+                at=(side, 0.2 - half * 0.8, 0.03), dir=(-0.12, 1, 0.0), top=(1, 0, 0.1), flag_rot=(0, 0, 0))
+    settle = add(flat, hip=(0, 0, 0.015), chest_rot=(-0.05, 0, 0))
+    return keys(t, (0, s), (0.34, knees), (0.46, knees), (0.76, flat), (0.85, settle), (0.95, flat), (1, flat))
+
+
+# --- Solving ---------------------------------------------------------------
+
+STRING_BACK = None
+
+
+def string_back():
+    """How far behind the grip the resting string runs."""
+    global STRING_BACK
+    if STRING_BACK is None:
+        p = bow_points(12)
+        a, b = p[0], p[-1]
+        STRING_BACK = a[1] + (b[1] - a[1]) * (0 - a[2]) / (b[2] - a[2])
+    return STRING_BACK
+
+
+def bend(root, target, pole, upper, lower):
+    """Two-bone limb: rotations of both bones and where it ends."""
+    a, b = np.linalg.norm(upper), np.linalg.norm(lower)
+    to = target - root
+    d = min(max(np.linalg.norm(to), abs(a - b) + 1e-3), (a + b) * 0.998)
+    to = unit(to)
+    cos = (a * a + d * d - b * b) / (2 * a * d)
+    out = unit(pole - to * np.dot(pole, to))
+    joint = root + to * a * cos + out * a * math.sqrt(max(1 - cos * cos, 0))
+    end = root + to * d
+    # Hinge axis, the same way round as at rest.
+    axis = unit(np.cross(to, out))
+    rest_axis = unit(np.cross(unit(upper + lower), vec(0, 1, 0)))
+    turn = lambda now, rest: np.column_stack([unit(now), axis, np.cross(unit(now), axis)]) @ np.column_stack([unit(rest), unit(rest_axis - unit(rest) * np.dot(rest_axis, unit(rest))), np.cross(unit(rest), unit(rest_axis - unit(rest) * np.dot(rest_axis, unit(rest))))]).T
+    return turn(joint - root, upper), joint, turn(end - joint, lower), end
+
+
+def solve(kind, p):
+    """Pose to {bone: (rotation, position)}."""
+    out = {}
+
+    def child(name, parent, r):
+        pr, pp = out[parent]
+        out[name] = (pr @ r, pp + pr @ (REST[name] - REST[parent]))
+
+    out["hips"] = (euler(p["hip_rot"]), p["hip"] + REST["hips"] - vec(0, 0, 0.90))
+    child("spine", "hips", euler(p["spine_rot"]))
+    child("chest", "spine", euler(p["chest_rot"]))
+    child("head", "chest", euler(p["head_rot"]))
+    child("flag", "chest", euler(p["flag_rot"]))
+    wr = frame(p["dir"], p["top"])
+    out["weapon"] = (wr, p["at"])
+    for s in ("r", "l"):
+        ankle = p["foot_" + s]
+        pr, pp = out["hips"]
+        hip = pp + pr @ (REST["thigh_" + s] - REST["hips"])
+        a, knee, b, end = bend(hip, ankle, p["knee_" + s], REST["shin_" + s] - REST["thigh_" + s], REST["foot_" + s] - REST["shin_" + s])
+        out["thigh_" + s], out["shin_" + s] = (a, hip), (b, knee)
+        toe, _, turn = p[f"foot_{s}_rot"]
+        out["foot_" + s] = (rot(Z, turn) @ rot(X, toe), end)
+        # The palm, not the wrist, is on the weapon.
+        held = p["at"] + wr @ vec(0, 0, p["along_" + s])
+        want = p["free_" + s] * (1 - p["grip_" + s]) + held * p["grip_" + s]
+        pr, pp = out["chest"]
+        shoulder = pp + pr @ (REST["arm_" + s] - REST["chest"])
+        palm = 0.055 * p["grip_" + s]
+        want = want - unit(want - shoulder) * palm
+        a, elbow, b, end = bend(shoulder, want, p["elbow_" + s], REST["fore_" + s] - REST["arm_" + s], REST["hand_" + s] - REST["fore_" + s])
+        out["arm_" + s], out["fore_" + s], out["hand_" + s] = (a, shoulder), (b, elbow), (b, end)
+    none = (np.zeros((3, 3)), out["hips"][1])
+    hand = out["hand_r"][1]
+    fist = hand + out["hand_r"][0] @ (unit(REST["hand_r"] - REST["fore_r"]) * 0.05)
+    out["nock"] = out["prop"] = out["blade"] = none
+    if kind == "yumi":
+        slack = p["at"] + wr @ vec(0, string_back(), 0)
+        nock = slack + (fist - slack) * p["string"]
+        out["nock"] = (wr, nock)
+        if p["prop"] > 0.5:
+            # On the string the arrow points past the grip, else it hangs from the hand.
+            aim = p["at"] + wr @ vec(0.012, 0, 0.03) - nock if p["string"] > 0.5 else vec(-0.3, 0.7, -0.5)
+            out["prop"] = (frame(aim, wr @ vec(0, 0, 1)), nock if p["string"] > 0.5 else fist)
+    elif kind == "teppo" and p["prop"] > 0.5:
+        out["prop"] = (wr, p["at"] + wr @ vec(0, 0.012, p["ram"]))
+    if p["blade"] > 0.5:
+        out["blade"] = (frame(p["blade_dir"], vec(0, -1, 0.2)), fist)
+    return out
+
+
+def skin_matrices(solved):
+    """(bones, 3, 4): from the model at rest to the pose."""
+    m = np.zeros((len(BONES), 3, 4))
+    for i, name in enumerate(BONES):
+        r, at = solved[name]
+        m[i, :, :3] = r
+        m[i, :, 3] = at - r @ REST[name]
+    return m
+
+
+def bake(kind):
+    """Yields (clip, frames × bones × 3 × 4). Repeating clips leave out the
+    last frame, which equals the first."""
+    for name, n, loop in CLIPS:
+        times = [i / (n if loop else n - 1) for i in range(n)]
+        yield name, np.stack([skin_matrices(solve(kind, clip_pose(kind, name, t))) for t in times])

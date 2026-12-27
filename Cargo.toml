@@ -40,7 +40,7 @@ rand = "0.10"
 rand_chacha = "0.10"
 rayon = "1"
 # Bevy with only what the game uses: 2D sprites + text, 3D PBR, gizmos, wav
-# audio, egui. No glTF, scenes, Bevy UI, picking, gamepads or animation.
+# audio, glTF meshes, egui. No Bevy UI, picking, gamepads or animation.
 bevy = { version = "0.20.1", default-features = false, features = [
     # app + platform
     "std", "async_executor", "multi_threaded", "reflect_auto_register",
@@ -52,6 +52,7 @@ bevy = { version = "0.20.1", default-features = false, features = [
     "bevy_camera", "bevy_color", "bevy_image", "bevy_mesh", "bevy_shader", "bevy_material",
     "bevy_sprite", "bevy_sprite_render",
     "bevy_pbr", "bevy_light", "tonemapping_luts", "ktx2", "zstd_rust",
+    "bevy_gltf", # soldier models
     "bevy_gizmos", "bevy_gizmos_render",
     "bevy_text", "default_font", # 2D unit labels
     "png", # screenshots

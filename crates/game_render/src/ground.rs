@@ -14,7 +14,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{
     AsBindGroup, Extent3d, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureDimension, TextureFormat,
 };
-use bevy::shader::ShaderRef;
+use bevy::shader::{load_shader_library, ShaderRef};
 use sim_core::math::dist_to_polyline;
 use sim_core::{MapDef, Terrain, TerrainKind};
 
@@ -24,8 +24,9 @@ pub struct GroundPlugin;
 
 impl Plugin for GroundPlugin {
     fn build(&self, app: &mut App) {
+        load_shader_library!(app, "matte_light.wesl");
         embedded_asset!(app, "ground.wesl");
-        app.add_plugins(MaterialPlugin::<GroundMaterial>::default());
+        app.add_plugins(MaterialPlugin::<GroundMaterial>::default()).init_resource::<GroundTextures>();
     }
 }
 
@@ -39,11 +40,31 @@ pub struct GroundExt {
     /// B: rough, A: paddy.
     #[texture(101)]
     #[sampler(102)]
-    masks: Handle<Image>,
+    pub(crate) masks: Handle<Image>,
     /// Tiling noise. R: fine height, GB: its slope, A: soft blotches.
     #[texture(103)]
     #[sampler(104)]
     pub(crate) noise: Handle<Image>,
+    /// Scanned materials, one per layer: colour with height in A, and normals.
+    /// See `tools/textures/build_ground.py`.
+    #[texture(105, dimension = "2d_array")]
+    colors: Handle<Image>,
+    #[texture(106, dimension = "2d_array")]
+    normals: Handle<Image>,
+}
+
+/// Loaded at startup, so that the first battle doesn't wait for them.
+#[derive(Resource)]
+pub struct GroundTextures {
+    colors: Handle<Image>,
+    normals: Handle<Image>,
+}
+
+impl FromWorld for GroundTextures {
+    fn from_world(world: &mut World) -> Self {
+        let assets = world.resource::<AssetServer>();
+        GroundTextures { colors: assets.load("textures/ground_color.ktx2"), normals: assets.load("textures/ground_normal.ktx2") }
+    }
 }
 
 impl MaterialExtension for GroundExt {
@@ -51,32 +72,37 @@ impl MaterialExtension for GroundExt {
         "embedded://game_render/ground.wesl".into()
     }
 
-    /// Swaps Bevy's sky lighting for the shader's own cheaper version. Bevy's
-    /// also reflects the sky, which earth and grass are too matte to show.
     fn specialize(
         _: &MaterialExtensionPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         _: &MeshVertexBufferLayoutRef,
         _: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        if let Some(fragment) = &mut descriptor.fragment {
-            for def in &mut fragment.shader_defs {
-                if *def == "ENVIRONMENT_MAP".into() {
-                    *def = "GROUND_SKY_LIGHT".into();
-                }
-            }
-        }
+        matte_light(descriptor);
         Ok(())
     }
 }
 
-pub fn ground_material(map: &MapDef, t: &Terrain, wetness: f32, images: &mut Assets<Image>) -> GroundMaterial {
+/// Swaps Bevy's sky lighting for the cheaper version in `matte_light.wesl`.
+pub(crate) fn matte_light(descriptor: &mut RenderPipelineDescriptor) {
+    if let Some(fragment) = &mut descriptor.fragment {
+        for def in &mut fragment.shader_defs {
+            if *def == "ENVIRONMENT_MAP".into() {
+                *def = "MATTE_SKY_LIGHT".into();
+            }
+        }
+    }
+}
+
+pub fn ground_material(map: &MapDef, t: &Terrain, wetness: f32, textures: &GroundTextures, images: &mut Assets<Image>) -> GroundMaterial {
     GroundMaterial {
         base: StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.95, reflectance: 0.15, ..default() },
         extension: GroundExt {
             params: Vec4::new(t.width(), t.depth(), wetness, 0.0),
             masks: images.add(mask_image(map, t)),
             noise: images.add(noise_image()),
+            colors: textures.colors.clone(),
+            normals: textures.normals.clone(),
         },
     }
 }

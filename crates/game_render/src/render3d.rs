@@ -1,17 +1,25 @@
 //! 3D presentation of the same battle: terrain mesh, forests, water,
 //! instanced low-poly soldiers with LOD and procedural animation, banners,
 //! projectiles, smoke, dust, rain, weather and time-of-day lighting.
-use crate::ground::{ground_material, river_alpha, GroundMaterial, GroundPlugin};
+use crate::grass::{self, GrassMaterial, GrassPlugin};
+use crate::ground::{ground_material, river_alpha, GroundMaterial, GroundPlugin, GroundTextures};
 use crate::meshes::*;
 use crate::smoke::{puff_tag, SmokeMaterial, SmokePlugin};
 use crate::soldier_anim::{Fall, Gait, SoldierAnimPlugin, SoldierExt, SoldierMaterial};
+use crate::soldier_model::{Doing, ModelMaterial, Motion, SoldierModelPlugin, SoldierModels, Weapon, LEVELS};
 use crate::terrain_tex::{grass_color, kind_color};
+use crate::tuning::{LodCounts, RenderTuning, Soldiers};
 use bevy::anti_alias::smaa::{Smaa, SmaaPreset};
 use bevy::asset::RenderAssetUsages;
+use bevy::camera::primitives::Aabb;
+use bevy::camera::visibility::NoAutoAabb;
 use bevy::camera::{Exposure, Hdr};
+use bevy::core_pipeline::prepass::{DepthPrepass, NormalPrepass};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
-use bevy::light::atmosphere::ScatteringMedium;
-use bevy::light::{Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfigBuilder, NotShadowCaster, ShadowFilteringMethod};
+use bevy::light::atmosphere::{Falloff, PhaseFunction, ScatteringMedium, ScatteringTerm};
+use bevy::light::{
+    Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfig, CascadeShadowConfigBuilder, NotShadowCaster, ShadowFilteringMethod,
+};
 use bevy::mesh::MeshTag;
 use bevy::pbr::{AtmosphereSettings, ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel};
 use bevy::post_process::bloom::Bloom;
@@ -35,13 +43,39 @@ pub struct View3d;
 #[derive(Component)]
 struct Soldier3d {
     idx: usize,
-    lod: bool,
+    /// Level of detail, 0 the finest, and the mesh it stands for.
+    lod: usize,
+    mesh: SoldierMesh,
+    triangles: u32,
     look: Look,
+    /// His model, once it has loaded.
+    model: Option<Weapon>,
     gait: Gait,
+    motion: Motion,
 }
 
 /// Which soldier mesh an entity uses: side, kind and variant.
 type Look = (u8, Kind, usize);
+/// Stands for all of them.
+const ANY_LOOK: Look = (0, Kind::Spear, 0);
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum SoldierMesh {
+    /// Boxes, for those without a model.
+    Near,
+    Far,
+    /// From Blender, at one of its levels of detail.
+    Model(Weapon, usize),
+}
+
+fn mesh_for(model: Option<Weapon>, level: usize) -> SoldierMesh {
+    match model {
+        Some(weapon) => SoldierMesh::Model(weapon, level),
+        None if level <= 1 => SoldierMesh::Near,
+        None => SoldierMesh::Far,
+    }
+}
+
 #[derive(Component)]
 struct Banner3d(UnitId);
 #[derive(Component)]
@@ -60,8 +94,10 @@ struct RainDrop;
 #[derive(Resource, Default)]
 struct Scene3d {
     spawned: bool,
-    near: HashMap<Look, Handle<Mesh>>,
-    far: HashMap<Look, Handle<Mesh>>,
+    /// Whether soldiers wear their models.
+    modelled: bool,
+    /// Soldier meshes and their triangle counts.
+    soldiers: HashMap<(SoldierMesh, Look), (Handle<Mesh>, u32)>,
     proj_pool: usize,
     arrow_mesh: Handle<Mesh>,
     bullet_mesh: Handle<Mesh>,
@@ -74,21 +110,36 @@ struct Scene3d {
     dust_timer: f32,
 }
 
-/// Beyond this many metres soldiers use the simpler mesh.
-const LOD_DIST: f32 = 80.0;
-
 impl Plugin for Render3dPlugin {
     fn build(&self, app: &mut App) {
         let in_3d = in_state(AppState::Battle).and_then(in_state(ViewMode::ThreeD));
-        app.add_plugins((GroundPlugin, SoldierAnimPlugin, SmokePlugin, crate::sky_light::SkyLightPlugin))
+        app.add_plugins((GroundPlugin, GrassPlugin, SoldierAnimPlugin, SoldierModelPlugin, SmokePlugin, crate::sky_light::SkyLightPlugin))
             .init_resource::<Scene3d>()
+            .init_resource::<RenderTuning>()
+            .init_resource::<LodCounts>()
             .add_systems(OnExit(ViewMode::ThreeD), despawn_3d)
             .add_systems(OnExit(AppState::Battle), despawn_3d)
             .add_systems(Update, spawn_scene.run_if(in_3d.clone()))
             .add_systems(Update, (camera_3d, cursor_3d).chain().in_set(CursorSet).run_if(in_3d.clone()))
             .add_systems(
                 Update,
-                (sync_soldiers, sync_banners, sync_projectiles, puffs, rain, gizmos_3d).after(game_core::session::SimSet).run_if(in_3d),
+                (
+                    (
+                        apply_tuning,
+                        adopt_models,
+                        sync_soldiers.run_if(|t: Res<RenderTuning>| t.soldiers != Soldiers::Frozen),
+                        soldier_shadows,
+                    )
+                        .chain(),
+                    grass::follow_camera.after(CursorSet),
+                    sync_banners,
+                    sync_projectiles,
+                    puffs,
+                    rain,
+                    gizmos_3d,
+                )
+                    .after(game_core::session::SimSet)
+                    .run_if(in_3d),
             );
     }
 }
@@ -102,6 +153,7 @@ fn despawn_3d(mut commands: Commands, q: Query<Entity, With<View3d>>, mut scene:
         commands.entity(e).despawn();
     }
     scene.spawned = false;
+    scene.modelled = false;
     scene.proj_pool = 0;
 }
 
@@ -126,6 +178,19 @@ fn sky_color(b: &Battle) -> Color {
         Weather::Fog => base.lerp(Vec3::splat(0.75), 0.75),
     };
     Color::srgb(c.x, c.y, c.z)
+}
+
+/// Earth's atmosphere with a layer of haze near the ground. On its own the air
+/// only starts to show over tens of kilometres, and the view ends after five.
+fn hazy_air() -> ScatteringMedium {
+    let mut air = ScatteringMedium::earth(1024, 256);
+    air.terms.push(ScatteringTerm {
+        absorption: Vec3::ZERO,
+        scattering: Vec3::new(6.0e-5, 6.6e-5, 7.6e-5),
+        falloff: Falloff::Exponential { scale: 0.6 / 100.0 },
+        phase: PhaseFunction::Mie { asymmetry: 0.55 },
+    });
+    air.with_label("hazy_atmosphere")
 }
 
 /// Sun, sky and grading for a time of day and weather.
@@ -247,10 +312,29 @@ fn terrain_mesh(map: &MapDef, t: &Terrain) -> Mesh {
         .with_inserted_indices(Indices::U32(idx))
 }
 
-/// Land around the battlefield, so the view ends in a hazy horizon instead of
-/// at the map edge. Slightly darker than the map, to keep its border readable.
+/// Metres the land runs on past the map.
+const SURROUNDINGS: f32 = 5000.0;
+
+/// Height of the hills above the plain, `out` metres from the map's edge. They
+/// start well clear of it, and stay below the lowest path the camera can take.
+fn hill_height(noise: &ValueNoise, p: Vec2, out: f32) -> f32 {
+    let smooth = |a: f32, b: f32| {
+        let t = ((out - a) / (b - a)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    // Ridges: the creases of the noise, turned upwards and rounded off.
+    let crease = noise.fbm(p / 1500.0, 5) * 1.5;
+    let ridge = 1.0 - (crease * crease + 0.02).sqrt().min(1.0);
+    let bulk = (noise.fbm(p / 2600.0 + 40.0, 3) * 1.4 + 0.6).clamp(0.25, 1.0);
+    let foothills = (noise.fbm(p / 480.0 - 9.0, 4) + 0.22).max(0.0) * 70.0 * smooth(220.0, 900.0);
+    foothills + ridge * bulk * (40.0 * smooth(400.0, 1200.0) + 460.0 * smooth(900.0, 3800.0))
+}
+
+/// Land around the battlefield, so the view ends in hazy hills instead of at
+/// the map edge. Slightly darker than the map, to keep its border readable.
 fn surroundings_mesh(t: &Terrain) -> Mesh {
-    const REACH: f32 = 5000.0;
+    /// Rings of vertices around the map, ever further apart.
+    const RINGS: usize = 30;
     let (cols, rows) = (t.cols, t.rows);
     let edge: Vec<(usize, usize)> = (0..cols)
         .map(|x| (x, 0))
@@ -260,33 +344,38 @@ fn surroundings_mesh(t: &Terrain) -> Mesh {
         .collect();
     let level = edge.iter().map(|&(x, y)| t.vertex_h(x, y)).sum::<f32>() / edge.len() as f32;
     let mid = Vec2::new(t.width(), t.depth()) * 0.5;
+    let noise = ValueNoise::new(1603);
     let g = kind_color(TerrainKind::Grass);
-    let [r, g, b, _] = lin([g[0] * 0.88, g[1] * 0.88, g[2] * 0.88]);
-    // Alpha is the river distance: none out here.
-    let col = [r, g, b, 0.0];
-    let mut pos = Vec::with_capacity(edge.len() * 3);
-    // Three rings: the map edge, a gentle slope to the average level, the horizon.
+    let [r, g, b, _] = lin([g[0] * 0.92, g[1] * 0.92, g[2] * 0.92]);
+    let mut pos = Vec::with_capacity(edge.len() * RINGS);
+    let mut col = Vec::with_capacity(edge.len() * RINGS);
     for &(x, y) in &edge {
         let p = Vec2::new(x as f32 * t.cell, y as f32 * t.cell);
         let out = (p - mid).normalize();
-        for (dist, h) in [(0.0, t.vertex_h(x, y)), (250.0, level), (REACH, level)] {
+        for k in 0..RINGS {
+            let dist = SURROUNDINGS * (k as f32 / (RINGS - 1) as f32).powf(2.2);
             let q = p + out * dist;
-            pos.push([q.x, h, -q.y]);
+            // A gentle slope from the map's edge to the average level.
+            let plain = t.vertex_h(x, y).lerp(level, (dist / 250.0).min(1.0));
+            let hill = hill_height(&noise, q, dist);
+            pos.push([q.x, plain + hill, -q.y]);
+            // On the map alpha is the river distance. Out here there is none, and
+            // low values, which mean "far from it", tell the shader the height.
+            col.push([r, g, b, (hill / 300.0).min(1.0) * 0.3]);
         }
     }
-    let n = edge.len() as u32;
-    let mut idx = Vec::with_capacity(edge.len() * 12);
+    let (n, rings) = (edge.len() as u32, RINGS as u32);
+    let mut idx = Vec::with_capacity(edge.len() * RINGS * 6);
     for i in 0..n {
         let j = (i + 1) % n;
-        for k in 0..2 {
-            let (a, b, c, d) = (i * 3 + k, i * 3 + k + 1, j * 3 + k + 1, j * 3 + k);
+        for k in 0..rings - 1 {
+            let (a, b, c, d) = (i * rings + k, i * rings + k + 1, j * rings + k + 1, j * rings + k);
             idx.extend_from_slice(&[a, b, c, a, c, d]);
         }
     }
-    let count = pos.len();
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![col; count])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
         .with_inserted_indices(Indices::U32(idx))
         .with_computed_smooth_normals()
 }
@@ -408,7 +497,7 @@ fn spawn_scene(
     session: Res<BattleSession>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
-    mut grounds: ResMut<Assets<GroundMaterial>>,
+    (mut grounds, ground_textures, mut grasses): (ResMut<Assets<GroundMaterial>>, Res<GroundTextures>, ResMut<Assets<GrassMaterial>>),
     mut soldiers: ResMut<Assets<SoldierMaterial>>,
     mut smokes: ResMut<Assets<SmokeMaterial>>,
     mut images: ResMut<Assets<Image>>,
@@ -431,10 +520,8 @@ fn spawn_scene(
         Transform::from_translation(w3(t, rig.focus, 150.0)).looking_at(w3(t, rig.focus, 0.0) + Vec3::Z, Vec3::Y),
         // SSAO can't run with MSAA, so SMAA does the anti-aliasing.
         (Hdr, Msaa::Off, Smaa { preset: SmaaPreset::Medium }),
-        ScreenSpaceAmbientOcclusion { quality_level: ScreenSpaceAmbientOcclusionQualityLevel::Low, ..default() },
-        // Each halving of the glow is a separate pass, and passes cost more than
-        // the pixels in them, so start small.
-        Bloom { intensity: 0.08, max_mip_dimension: 128, ..Bloom::NATURAL },
+        ssao(RenderTuning::default().ssao),
+        bloom(RenderTuning::default().bloom),
         ShadowFilteringMethod::Hardware2x2,
         look.grading(),
         Exposure { ev100: look.ev100 },
@@ -459,7 +546,7 @@ fn spawn_scene(
             },
             AtmosphereEnvironmentMapLight { size: UVec2::splat(64), ..default() },
         ));
-        commands.spawn((Atmosphere::earth(media.add(ScatteringMedium::default())), View3d, ss.clone()));
+        commands.spawn((Atmosphere::earth(media.add(hazy_air())), View3d, ss.clone()));
     } else {
         let (start, end) = look.fog;
         cam.insert(DistanceFog { color: sky, falloff: FogFalloff::Linear { start, end }, ..default() });
@@ -467,15 +554,16 @@ fn spawn_scene(
     commands.insert_resource(GlobalAmbientLight { color: Color::srgb(0.75, 0.8, 1.0), brightness: look.ambient, ..default() });
     commands.spawn((
         DirectionalLight { illuminance: look.illuminance, color: look.sun_color, shadow_maps_enabled: true, ..default() },
-        CascadeShadowConfigBuilder { maximum_distance: 450.0, first_cascade_far_bound: 60.0, num_cascades: 3, ..default() }.build(),
+        shadow_cascades(RenderTuning::default().shadow_distance),
         Transform::default().looking_to(look.sun_dir, Vec3::Y),
         View3d,
         ss.clone(),
     ));
 
     let wetness = if b.setup.weather == Weather::Rain { 1.0 } else { 0.0 };
-    let ground = ground_material(&b.setup.map, t, wetness, &mut images);
+    let ground = ground_material(&b.setup.map, t, wetness, &ground_textures, &mut images);
     let noise = ground.extension.noise.clone();
+    grass::spawn_grass(&mut commands, t, &ground.extension, &mut meshes, &mut grasses, &mut images);
     let ground_mat = grounds.add(ground);
     commands.spawn((Mesh3d(meshes.add(terrain_mesh(&b.setup.map, t))), MeshMaterial3d(ground_mat.clone()), View3d, ss.clone()));
     commands.spawn((Mesh3d(meshes.add(surroundings_mesh(t))), MeshMaterial3d(ground_mat), NotShadowCaster, View3d, ss.clone()));
@@ -504,8 +592,11 @@ fn spawn_scene(
         let team = team_rgb(&session, side);
         for kind in [Kind::Spear, Kind::Sword, Kind::Polearm, Kind::Bow, Kind::Gun, Kind::CavSpear, Kind::CavBow, Kind::General] {
             for v in 0..VARIANTS {
-                scene.near.insert((side, kind, v), meshes.add(soldier_mesh(kind, team, v)));
-                scene.far.insert((side, kind, v), meshes.add(soldier_lod_mesh(kind, team, v)));
+                let look = (side, kind, v);
+                for (level, mesh) in [(SoldierMesh::Near, soldier_mesh(kind, team, v)), (SoldierMesh::Far, soldier_lod_mesh(kind, team, v))]
+                {
+                    add_soldier_mesh(&mut scene, &mut meshes, level, look, mesh);
+                }
             }
         }
     }
@@ -521,13 +612,23 @@ fn spawn_scene(
             kind
         };
         let look = (s.side, kind, (hash01(i as u32, 1) * VARIANTS as f32) as usize);
+        let (mesh, triangles) = scene.soldiers[&(SoldierMesh::Far, look)].clone();
         commands.spawn((
-            Mesh3d(scene.far[&look].clone()),
+            Mesh3d(mesh),
             MeshMaterial3d(soldier_mat.clone()),
             MeshTag::default(),
             // sync_soldiers only writes position and rotation, so the height stays.
             Transform::from_translation(w3(t, s.pos, 0.0)).with_scale(Vec3::splat(0.94 + 0.12 * hash01(i as u32, 2))),
-            Soldier3d { idx: i, lod: true, look, gait: Gait::new(hash01(i as u32, 4)) },
+            Soldier3d {
+                idx: i,
+                lod: 3,
+                mesh: SoldierMesh::Far,
+                triangles,
+                look,
+                model: None,
+                gait: Gait::new(hash01(i as u32, 4)),
+                motion: Motion::new(i as u32, s.side, look.2),
+            },
             View3d,
             ss.clone(),
         ));
@@ -706,6 +807,9 @@ fn sync_soldiers(
     scene: Res<Scene3d>,
     time: Res<Time>,
     cams: Query<&GlobalTransform, With<MainCam>>,
+    tuning: Res<RenderTuning>,
+    models: Res<SoldierModels>,
+    mut counts: ResMut<LodCounts>,
     mut q: Query<(&mut Soldier3d, &mut Transform, &mut Visibility, &mut Mesh3d, &mut MeshTag)>,
 ) {
     let b = &session.battle;
@@ -714,9 +818,13 @@ fn sync_soldiers(
     let dt = time.delta_secs();
     // The simulation's timers step at its tick rate; carry them between ticks.
     let since_tick = clock.alpha * DT;
+    *counts = LodCounts::default();
+    // Models move at the battle's pace, whatever its speed.
+    let battle_dt = if clock.paused { 0.0 } else { dt * clock.speed };
+    let strides = Weapon::ALL.map(|w| models.strides(w));
     for (mut s3, mut tf, mut vis, mut mesh, mut tag) in &mut q {
         let s = &b.soldiers[s3.idx];
-        if s.state == SoldierState::Escaped || (s.alive() && !session.unit_visible(s.unit)) {
+        if tuning.soldiers == Soldiers::Hidden || s.state == SoldierState::Escaped || (s.alive() && !session.unit_visible(s.unit)) {
             vis.set_if_neq(Visibility::Hidden);
             continue;
         }
@@ -732,31 +840,174 @@ fn sync_soldiers(
             rot *= Quat::from_rotation_y((hash01(s3.idx as u32, 3) - 0.5) * 0.24);
             // Jumps (spawning, coming back into view) are not steps.
             let moved = Vec2::new(tf.translation.x, tf.translation.z).distance(Vec2::new(pos.x, pos.z));
-            s3.gait.advance(if moved < 3.0 { moved } else { 0.0 }, s.vel.length(), mounted, dt);
-            tag.set_if_neq(s3.gait.tag(s.attack_anim - since_tick, s.fire_anim - since_tick, mounted));
-        } else if Fall::is_settled(&tag) {
+            let (moved, speed) = (if moved < 3.0 { moved } else { 0.0 }, s.vel.length());
+            let (attack, fire) = (s.attack_anim - since_tick, s.fire_anim - since_tick);
+            tag.set_if_neq(if let Some(weapon) = s3.model {
+                let u = &b.units[s.unit as usize];
+                let fighting = s.target.is_some() || u.in_melee;
+                let doing = Doing { moved, speed, attack, fire, reload: s.reload - since_tick, hp: s.hp, fighting };
+                s3.motion.advance(doing, strides[weapon as usize], battle_dt)
+            } else {
+                s3.gait.advance(moved, speed, mounted, dt);
+                s3.gait.tag(attack, fire, mounted)
+            });
+        } else if if s3.model.is_some() { Motion::is_settled(&tag) } else { Fall::is_settled(&tag) } {
             pos = tf.translation;
             rot = tf.rotation;
         } else {
             let age = b.tick.saturating_sub(s.died_at) as f32 * DT + since_tick;
-            let fall = Fall::new(s3.idx as u32, age, mounted);
-            tag.set_if_neq(fall.tag());
-            pos = w3(t, p, fall.lift());
             // Lie along the slope, not level with the horizon.
             let slope =
                 Vec3::new(t.height_at(p - Vec2::X) - t.height_at(p + Vec2::X), 2.0, t.height_at(p + Vec2::Y) - t.height_at(p - Vec2::Y));
-            rot = Quat::IDENTITY.slerp(Quat::from_rotation_arc(Vec3::Y, slope.normalize()), fall.tilt()) * rot * fall.rotation();
+            let slope = Quat::from_rotation_arc(Vec3::Y, slope.normalize());
+            let fall = Fall::new(s3.idx as u32, age, mounted);
+            if s3.model.is_some() {
+                // The clip does the falling.
+                let idx = s3.idx as u32;
+                tag.set_if_neq(s3.motion.die(idx, age, battle_dt));
+                pos = w3(t, p, 0.0);
+                rot = Quat::IDENTITY.slerp(slope, fall.tilt()) * rot * fall.turn();
+            } else {
+                tag.set_if_neq(fall.tag());
+                pos = w3(t, p, fall.lift());
+                rot = Quat::IDENTITY.slerp(slope, fall.tilt()) * rot * fall.rotation();
+            }
         }
         // Leave the standing and the fallen untouched: Bevy re-uploads whatever changes.
         let scale = tf.scale;
         tf.set_if_neq(Transform { translation: pos, rotation: rot, scale });
         // LOD swap with hysteresis.
         let d = cam.distance(pos);
-        let want_far = if s3.lod { d > LOD_DIST - 10.0 } else { d > LOD_DIST + 10.0 };
-        if want_far != s3.lod {
-            s3.lod = want_far;
-            let table = if want_far { &scene.far } else { &scene.near };
-            mesh.0 = table[&s3.look].clone();
+        s3.lod = tuning.lods.level(d, s3.lod);
+        let want = mesh_for(s3.model, s3.lod);
+        if want != s3.mesh {
+            s3.mesh = want;
+            // The model is the same for everyone with that weapon.
+            let look = if s3.model.is_some() { ANY_LOOK } else { s3.look };
+            (mesh.0, s3.triangles) = scene.soldiers[&(want, look)].clone();
+        }
+        counts.soldiers[s3.lod] += 1;
+        counts.triangles += s3.triangles as u64;
+    }
+}
+
+/// Dresses soldiers in their models once those have loaded. Until then, and if
+/// they are missing, everyone is made of boxes.
+fn adopt_models(
+    models: Res<SoldierModels>,
+    assets: Res<AssetServer>,
+    session: Res<BattleSession>,
+    mut scene: ResMut<Scene3d>,
+    meshes: Res<Assets<Mesh>>,
+    mut materials: ResMut<Assets<ModelMaterial>>,
+    mut commands: Commands,
+    mut q: Query<(Entity, &mut Soldier3d)>,
+) {
+    if scene.modelled || q.is_empty() || !models.ready(&assets) {
+        return;
+    }
+    scene.modelled = true;
+    let clans = [0, 1].map(|side| {
+        let [r, g, b] = team_rgb(&session, side);
+        Color::srgb(r, g, b).to_linear()
+    });
+    let mut dress = HashMap::new();
+    for weapon in Weapon::ALL {
+        for level in 0..LEVELS {
+            let handle = models.mesh(weapon, level).clone();
+            let triangles = meshes.get(&handle).map_or(0, triangles);
+            scene.soldiers.insert((SoldierMesh::Model(weapon, level), ANY_LOOK), (handle, triangles));
+        }
+        dress.extend(models.material(weapon, clans).map(|m| (weapon, materials.add(m))));
+    }
+    for (e, mut s) in &mut q {
+        s.model = Weapon::of(s.look.1);
+        let Some(material) = s.model.and_then(|w| dress.get(&w)) else { continue };
+        commands.entity(e).remove::<MeshMaterial3d<SoldierMaterial>>().insert((
+            MeshMaterial3d(material.clone()),
+            // The mesh's own bounds are those of the resting pose, with the
+            // weapon at the feet. A levelled spear reaches three metres ahead.
+            NoAutoAabb,
+            Aabb::from_min_max(Vec3::new(-1.5, -0.3, -3.6), Vec3::new(1.5, 4.4, 1.9)),
+        ));
+    }
+}
+
+fn triangles(mesh: &Mesh) -> u32 {
+    mesh.indices().map_or(0, |i| i.len() as u32 / 3)
+}
+
+fn add_soldier_mesh(scene: &mut Scene3d, meshes: &mut Assets<Mesh>, level: SoldierMesh, look: Look, mesh: Mesh) {
+    let triangles = triangles(&mesh);
+    scene.soldiers.insert((level, look), (meshes.add(mesh), triangles));
+}
+
+fn ssao(samples: u32) -> ScreenSpaceAmbientOcclusion {
+    let quality_level = ScreenSpaceAmbientOcclusionQualityLevel::Custom { slice_count: 1, samples_per_slice_side: samples };
+    ScreenSpaceAmbientOcclusion { quality_level, ..default() }
+}
+
+/// Each halving of the glow is a separate pass, and passes cost more than the
+/// pixels in them, so start small.
+fn bloom(size: u32) -> Bloom {
+    Bloom { intensity: 0.08, max_mip_dimension: size, ..Bloom::NATURAL }
+}
+
+fn shadow_cascades(distance: f32) -> CascadeShadowConfig {
+    CascadeShadowConfigBuilder { maximum_distance: distance, first_cascade_far_bound: 60.0, num_cascades: 3, ..default() }.build()
+}
+
+/// Applies `RenderTuning` when `--render-bench` changes it. The scene is
+/// spawned with the defaults.
+fn apply_tuning(
+    tuning: Res<RenderTuning>,
+    mut commands: Commands,
+    cams: Query<Entity, With<MainCam>>,
+    mut suns: Query<(&mut DirectionalLight, &mut CascadeShadowConfig)>,
+) {
+    if !tuning.is_changed() || tuning.is_added() {
+        return;
+    }
+    for cam in &cams {
+        let mut cam = commands.entity(cam);
+        if tuning.ssao > 0 {
+            cam.insert(ssao(tuning.ssao));
+        } else {
+            // Only SSAO needs the prepasses.
+            cam.remove::<(ScreenSpaceAmbientOcclusion, DepthPrepass, NormalPrepass)>();
+        }
+        if tuning.bloom > 0 {
+            cam.insert(bloom(tuning.bloom));
+        } else {
+            cam.remove::<Bloom>();
+        }
+    }
+    for (mut sun, mut cascades) in &mut suns {
+        sun.shadow_maps_enabled = tuning.shadow_distance > 0.0;
+        if tuning.shadow_distance > 0.0 {
+            *cascades = shadow_cascades(tuning.shadow_distance);
+        }
+    }
+}
+
+/// Stops soldiers beyond `RenderTuning::soldier_shadows` casting shadows.
+fn soldier_shadows(
+    tuning: Res<RenderTuning>,
+    mut commands: Commands,
+    cams: Query<&GlobalTransform, With<MainCam>>,
+    q: Query<(Entity, &Transform, Has<NotShadowCaster>), With<Soldier3d>>,
+) {
+    let reach = tuning.soldier_shadows;
+    if reach == f32::INFINITY && !tuning.is_changed() {
+        return;
+    }
+    let cam = cams.single().map(|g| g.translation()).unwrap_or(Vec3::ZERO);
+    for (e, tf, off) in &q {
+        let d = tf.translation.distance(cam);
+        if !off && d > reach * 1.05 {
+            commands.entity(e).insert(NotShadowCaster);
+        } else if off && d <= reach {
+            commands.entity(e).remove::<NotShadowCaster>();
         }
     }
 }

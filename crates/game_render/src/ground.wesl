@@ -2,17 +2,8 @@
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     pbr_fragment::pbr_input_from_standard_material,
-    pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
 };
-
-// The sky's diffuse light. Bevy declares these same bindings, but only under
-// ENVIRONMENT_MAP, which ground.rs turns off.
-@if(GROUND_SKY_LIGHT)
-import bevy_pbr::render::mesh_view_bindings::{light_probes, view};
-@if(GROUND_SKY_LIGHT)
-@group(1) @binding(0) var sky_diffuse: texture_cube<f32>;
-@if(GROUND_SKY_LIGHT)
-@group(1) @binding(2) var sky_sampler: sampler;
+import package::matte_light::matte_light;
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> params: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var masks: texture_2d<f32>;
@@ -20,21 +11,70 @@ import bevy_pbr::render::mesh_view_bindings::{light_probes, view};
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var noise: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var noise_sampler: sampler;
 
+@group(constants::MATERIAL_BIND_GROUP) @binding(105) var layer_colors: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(106) var layer_normals: texture_2d_array<f32>;
+
+// Layers of the scanned materials, in the order of tools/textures/build_ground.py.
+const GRASS = 0;
+const DRY_GRASS = 1;
+const EARTH = 2;
+const MUD = 3;
+const LITTER = 4;
+const STONES = 5;
+
 // Linear colours.
-const STRAW = vec3(0.34, 0.29, 0.10);
-const EARTH = vec3(0.17, 0.115, 0.050);
-const ROAD = vec3(0.36, 0.26, 0.155);
-const STONE = vec3(0.27, 0.25, 0.21);
-const LITTER = vec3(0.095, 0.098, 0.038);
-const MUD = vec3(0.105, 0.075, 0.042);
-const RICE = vec3(0.13, 0.27, 0.045);
+const ROAD = vec3(1.55, 1.50, 1.45); // relative to EARTH
+const RICE = vec3(0.115, 0.185, 0.042);
 const PADDY_WATER = vec3(0.045, 0.060, 0.050);
+const CANOPY = vec3(0.030, 0.052, 0.020);
+// What `grass_color` in terrain_tex.rs gives for level ground.
+const PLAIN_GRASS = vec3(0.147, 0.264, 0.064);
 
 // Size of one paddy plot in metres.
 const PLOT = vec2(24.0, 15.0);
 
 fn hash(p: vec2<f32>) -> f32 {
     return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.547);
+}
+
+/// The ground so far, and what gets laid over it.
+struct Ground {
+    color: vec3<f32>,
+    slope: vec2<f32>,
+}
+
+/// Map position with its screen derivatives: branches can't compute their own.
+struct Place {
+    p: vec2<f32>,
+    dx: vec2<f32>,
+    dy: vec2<f32>,
+    /// Metres per pixel.
+    texel: f32,
+}
+
+/// Colour and height of a layer whose image spans `size` metres.
+fn layer_color(at: Place, layer: i32, size: f32) -> vec4<f32> {
+    return textureSampleGrad(layer_colors, noise_sampler, at.p / size, layer, at.dx / size, at.dy / size);
+}
+
+/// Slope (east, north) of a layer; none once it is too fine to see.
+fn layer_slope(at: Place, layer: i32, size: f32) -> vec2<f32> {
+    if at.texel > 0.12 {
+        return vec2(0.0);
+    }
+    let n = textureSampleGrad(layer_normals, noise_sampler, at.p / size, layer, at.dx / size, at.dy / size).rg * 2.0 - 1.0;
+    return n * (1.0 - smoothstep(0.04, 0.12, at.texel));
+}
+
+/// Lays a material over the ground. It shows first where it stands highest,
+/// so the edge follows its stones and tufts instead of fading.
+fn cover(under: Ground, at: Place, layer: i32, size: f32, tint: vec3<f32>, amount: f32) -> Ground {
+    if amount <= 0.003 {
+        return under;
+    }
+    let c = layer_color(at, layer, size);
+    let k = smoothstep(0.2, 0.8, amount * 2.0 - 1.0 + c.a);
+    return Ground(mix(under.color, c.rgb * tint, k), mix(under.slope, layer_slope(at, layer, size), k));
 }
 
 @fragment
@@ -61,31 +101,46 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let river_in = (in.color.a - 0.5) * 32.0;
     let blotch = (mid.a - 0.5) * 0.45 + (fine.r - 0.5) * 0.15;
 
-    // Grass: the vertex colour carries the large-scale tint.
-    let grass = pbr.material.base_color.rgb;
-    var color = grass * (0.62 + 0.55 * fine.r) * (0.84 + 0.32 * mid.r);
-    color = mix(color, STRAW * (0.7 + 0.5 * fine.r), 0.55 * smoothstep(0.50, 0.85, broad * 0.6 + mid.a * 0.4));
-    color = mix(color, color * vec3(0.62, 0.80, 0.70), 0.7 * smoothstep(0.55, 0.20, broad * 0.5 + mid.a * 0.5));
+    let at = Place(p, dpdx(p), dpdy(p), texel);
+
+    // Grass: the vertex colour carries the large-scale tint. A second, larger
+    // copy takes over in the distance, where the first one's repeats would show.
+    let tint = in.color.rgb / PLAIN_GRASS;
+    let near = layer_color(at, GRASS, 2.6);
+    let turned = Place(vec2(0.86 * p.x - 0.51 * p.y, 0.51 * p.x + 0.86 * p.y), vec2(0.86 * at.dx.x - 0.51 * at.dx.y, 0.51 * at.dx.x + 0.86 * at.dx.y), vec2(0.86 * at.dy.x - 0.51 * at.dy.y, 0.51 * at.dy.x + 0.86 * at.dy.y), texel);
+    let far = layer_color(turned, GRASS, 13.0);
+    let blade = mix(near.rgb, far.rgb, 0.35 + 0.35 * smoothstep(0.02, 0.15, texel));
+    var g = Ground(blade * tint * (0.72 + 0.56 * mid.r), layer_slope(at, GRASS, 2.6) * 0.6);
+    let dry = 0.80 * smoothstep(0.46, 0.74, broad * 0.6 + mid.a * 0.4);
+    g = cover(g, at, DRY_GRASS, 3.1, vec3(0.85), dry);
+    let lush = smoothstep(0.55, 0.20, broad * 0.5 + mid.a * 0.5);
+    g.color = mix(g.color, g.color * vec3(0.62, 0.78, 0.66), 0.7 * lush);
     var roughness = 0.95;
-    var bump = 0.9;
+    let grass = g.color;
 
     // Bare earth: worn spots, more of it where the slope is steep.
     let up = normalize(in.world_normal).y;
-    let steep = smoothstep(0.955, 0.89, up);
-    let worn = smoothstep(0.65, 0.77, mid.r * 0.35 + mid.a * 0.25 + broad * 0.4 + steep * 0.22 + (fine.r - 0.5) * 0.12);
-    color = mix(color, EARTH * (0.75 + 0.6 * fine.r), 0.8 * worn);
+    let steep = smoothstep(0.955, 0.89, up) * inside;
+    let worn = smoothstep(0.62, 0.77, mid.r * 0.35 + mid.a * 0.25 + broad * 0.4 + steep * 0.22 + (fine.r - 0.5) * 0.12);
+    g = cover(g, at, EARTH, 2.8, vec3(0.92), 0.85 * worn);
 
-    // Rough ground: earth, scrub and stones.
+    // Rough ground: earth and scrub full of stones.
     let rough = smoothstep(0.42, 0.58, m.b + blotch) * inside;
-    let scrub = mix(EARTH * (0.8 + 0.6 * mid.r), grass * 0.62, smoothstep(0.42, 0.62, mid.a + (fine.a - 0.5) * 0.5));
-    let stones = smoothstep(0.66, 0.74, fine.r + (mid.r - 0.5) * 0.3);
-    color = mix(color, mix(scrub * (0.7 + 0.5 * fine.r), STONE, stones), rough);
-    bump = mix(bump, 1.7, rough);
+    let scrub = smoothstep(0.42, 0.62, mid.a + (fine.a - 0.5) * 0.5);
+    g = cover(g, at, STONES, 4.0, vec3(0.75 + 0.5 * mid.r), rough * (1.0 - 0.55 * scrub));
 
     // Forest floor: leaf litter and moss.
     let forest = smoothstep(0.30, 0.62, m.g + blotch) * inside;
-    let floor_color = mix(LITTER, vec3(0.155, 0.098, 0.046), smoothstep(0.4, 0.7, mid.r)) * (0.6 + 0.8 * fine.r);
-    color = mix(color, floor_color, 0.9 * forest);
+    g = cover(g, at, LITTER, 3.4, mix(vec3(0.75), vec3(1.25, 1.05, 0.9), smoothstep(0.4, 0.7, mid.r)), forest);
+
+    // Beyond the map the hills are wooded, more so the higher they rise.
+    if outside > 60.0 {
+        let wild = (broad - 0.5) * 0.5 + (mid.a - 0.5) * 0.22 + (mid.r - 0.5) * 0.10;
+        let woods = smoothstep(0.02, 0.09, in.color.a * 1.6 + wild - 0.06);
+        g.color = mix(g.color, CANOPY * (0.55 + 0.9 * mid.r), woods * smoothstep(60.0, 260.0, outside));
+    }
+    var color = g.color;
+    var slope = g.slope;
 
     // Paddies: plots between earth banks, some flooded, some green with rice.
     let paddy = smoothstep(0.47, 0.53, m.a + (fine.r - 0.5) * 0.05) * inside;
@@ -101,28 +156,34 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let seen = 1.0 - smoothstep(0.10, 0.45, texel);
         let rice = growth * mix(1.0, 0.45 + 1.1 * rows * (0.6 + 0.8 * fine.r), seen);
         let field = mix(PADDY_WATER, RICE * (0.75 + 0.5 * mid.r), clamp(rice, 0.0, 1.0));
-        let bank_color = mix(EARTH, grass * 0.8, 0.55) * (0.7 + 0.6 * fine.r);
+        let bank_color = mix(layer_color(at, EARTH, 2.8).rgb, grass, 0.5);
         color = mix(color, mix(field, bank_color, bank), paddy);
         let open_water = (1.0 - bank) * (1.0 - clamp(rice, 0.0, 1.0)) * paddy;
         roughness = mix(roughness, 0.22, open_water);
-        bump *= 1.0 - open_water * 0.95;
+        slope *= 1.0 - paddy * mix(0.4, 0.97, open_water);
     }
 
     // Road: packed earth, two wheel ruts, a grassier crown and a worn verge.
     let verge = smoothstep(-1.6, 0.3, road_in);
     let road = smoothstep(-0.25, 0.35, road_in);
     let rut = smoothstep(0.6, 0.15, abs(road_in - ragged * 0.6 - 2.0));
-    var track = ROAD * (0.72 + 0.42 * fine.r) * (0.85 + 0.3 * mid.a);
-    track *= 1.0 - 0.42 * rut;
-    track = mix(track, color, 0.35 * smoothstep(2.8, 3.6, road_in) * smoothstep(0.4, 0.6, mid.r));
-    color = mix(color, mix(color, EARTH, 0.5), verge);
-    color = mix(color, track, road);
+    if verge > 0.0 {
+        let earth = layer_color(at, EARTH, 2.8);
+        var track = earth.rgb * ROAD * (0.85 + 0.3 * mid.a);
+        track *= 1.0 - 0.42 * rut;
+        track = mix(track, color, 0.45 * smoothstep(2.8, 3.6, road_in) * smoothstep(0.4, 0.6, mid.r));
+        color = mix(color, mix(color, earth.rgb, 0.6), verge);
+        color = mix(color, track, road);
+        slope = mix(slope, layer_slope(at, EARTH, 2.8) * 0.8, road);
+    }
     roughness = mix(roughness, 0.9, road);
-    bump = mix(bump, 0.6, road);
 
     // River bed and the damp bank beside it.
     let bed = smoothstep(-5.0, -1.5, river_in + ragged) * inside;
-    color = mix(color, mix(MUD, STONE * 0.7, stones * 0.8) * (0.7 + 0.6 * fine.r), bed);
+    let shore = cover(Ground(color, slope), at, MUD, 3.0, vec3(1.0), bed);
+    let pebbles = cover(shore, at, STONES, 4.0, vec3(0.7), bed * smoothstep(0.45, 0.65, mid.r));
+    color = pebbles.color;
+    slope = pebbles.slope;
     roughness = mix(roughness, 0.6, bed);
 
     // Rain darkens the ground, and leaves puddles where a road dips.
@@ -130,23 +191,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let puddle = wet * road * smoothstep(0.48, 0.38, mid.r * 0.6 + mid.a * 0.4 - rut * 0.10);
     color *= 1.0 - 0.32 * wet - 0.25 * puddle;
     roughness = mix(roughness * (1.0 - 0.25 * wet), 0.08, puddle);
-    bump *= 1.0 - puddle;
+    slope *= 1.0 - puddle;
 
     pbr.material.base_color = vec4(color, 1.0);
     pbr.material.perceptual_roughness = roughness;
-    // The noise holds map-space slopes; north is -Z in the world.
-    let slope = ((fine.gb - 0.5) * 1.6 + (mid.gb - 0.5) * 0.9) * bump;
-    pbr.N = normalize(pbr.N + vec3(-slope.x, 0.0, slope.y));
+    // Slopes are in map space; north is -Z in the world.
+    let swell = (mid.gb - 0.5) * 0.9 * (1.0 - paddy);
+    pbr.N = normalize(pbr.N + vec3(slope.x - swell.x, 0.0, swell.y - slope.y));
 
     var out: FragmentOutput;
-    out.color = apply_pbr_lighting(pbr);
-@if(GROUND_SKY_LIGHT)
-    if light_probes.view_cubemap_index >= 0 {
-        // Cube maps are left-handed.
-        let sky = textureSampleLevel(sky_diffuse, sky_sampler, pbr.N * vec3(1.0, 1.0, -1.0), 0.0).rgb;
-        let light = sky * light_probes.intensity_for_view * view.exposure;
-        out.color = vec4(out.color.rgb + color * light * pbr.diffuse_occlusion, out.color.a);
-    }
-    out.color = main_pass_post_lighting_processing(pbr, out.color);
+    out.color = matte_light(pbr);
     return out;
 }

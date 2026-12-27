@@ -195,8 +195,9 @@ const HORSE_HIP: f32 = 1.0;
 const STEEL: [f32; 3] = [0.7, 0.72, 0.75];
 /// Coat colours: bay, dark bay, chestnut, grey.
 const HORSES: [[f32; 3]; VARIANTS] = [[0.35, 0.22, 0.13], [0.17, 0.12, 0.09], [0.48, 0.27, 0.13], [0.58, 0.55, 0.5]];
-/// Armour brightness per variant, so ranks don't look cloned.
-const ARMOUR_SHADE: [f32; VARIANTS] = [0.7, 0.58, 0.8, 0.66];
+/// Lacquered armour: black, brown-black, russet iron, dark green-black. Both
+/// sides wear these; their colour is on flags, shoulder plates and cords.
+const LACQUER: [[f32; 3]; VARIANTS] = [[0.15, 0.14, 0.15], [0.21, 0.155, 0.13], [0.30, 0.17, 0.12], [0.16, 0.18, 0.165]];
 /// Number of looks per soldier kind.
 pub const VARIANTS: usize = 4;
 
@@ -225,7 +226,7 @@ fn soldier(kind: Kind, team: [f32; 3], variant: usize) -> MeshB {
     let mut m = MeshB::default();
     let horse = HORSES[variant % VARIANTS];
     let q = Quat::IDENTITY;
-    let armour = darker(team, ARMOUR_SHADE[variant % VARIANTS]);
+    let armour = LACQUER[variant % VARIANTS];
     let rider_y = if kind.mounted() { 1.05 } else { 0.0 };
     if kind.mounted() {
         // Horse.
@@ -244,7 +245,7 @@ fn soldier(kind: Kind, team: [f32; 3], variant: usize) -> MeshB {
         m.add_box(Vec3::new(0.0, 1.9, -1.2), Vec3::new(0.1, 0.12, 0.25), q, darker(horse, 0.9));
         m.add_box(Vec3::new(0.0, 1.35, 0.95), Vec3::new(0.05, 0.3, 0.05), Quat::from_rotation_x(-0.4), DARK);
         // Caparison in team colour.
-        m.add_box(Vec3::new(0.0, 1.3, 0.05), Vec3::new(0.3, 0.2, 0.5), q, armour);
+        m.add_box(Vec3::new(0.0, 1.3, 0.05), Vec3::new(0.3, 0.2, 0.5), q, darker(team, 0.7));
         // The rider's legs, astride.
         for side in [-1.0, 1.0] {
             m.add_limb(Vec3::new(0.12 * side, 1.86, 0.0), Vec3::new(0.36 * side, 1.5, -0.22), 0.09, DARK);
@@ -260,6 +261,9 @@ fn soldier(kind: Kind, team: [f32; 3], variant: usize) -> MeshB {
     let y = rider_y;
     // Torso (do armour), shoulders (sode), head, helmet.
     m.add_box(Vec3::new(0.0, y + 1.08, 0.0), Vec3::new(0.21, 0.28, 0.13), q, armour);
+    // Lacing: a cord round the waist and another across the chest.
+    m.add_box(Vec3::new(0.0, y + 0.90, 0.0), Vec3::new(0.218, 0.025, 0.138), q, darker(team, 0.8));
+    m.add_box(Vec3::new(0.0, y + 1.20, 0.0), Vec3::new(0.218, 0.015, 0.138), q, darker(team, 0.8));
     m.add_box(Vec3::new(-0.27, y + 1.22, 0.0), Vec3::new(0.07, 0.12, 0.12), q, team);
     m.add_box(Vec3::new(0.27, y + 1.22, 0.0), Vec3::new(0.07, 0.12, 0.12), q, team);
     m.add_box(Vec3::new(0.0, y + 1.47, 0.0), Vec3::new(0.1, 0.11, 0.1), q, SKIN);
@@ -317,7 +321,7 @@ pub fn soldier_lod_mesh(kind: Kind, team: [f32; 3], variant: usize) -> Mesh {
 fn soldier_lod(kind: Kind, team: [f32; 3], variant: usize) -> MeshB {
     let mut m = MeshB::default();
     let q = Quat::IDENTITY;
-    let armour = darker(team, ARMOUR_SHADE[variant % VARIANTS]);
+    let armour = LACQUER[variant % VARIANTS];
     let horse = HORSES[variant % VARIANTS];
     let y = if kind.mounted() {
         m.add_box(Vec3::new(0.0, 1.25, 0.0), Vec3::new(0.28, 0.32, 0.85), q, horse);
@@ -337,9 +341,9 @@ fn soldier_lod(kind: Kind, team: [f32; 3], variant: usize) -> MeshB {
         m.part(Part::RightLeg, HIP);
         0.0
     };
-    // Torso and shoulders in one, slightly brighter than the near armour
-    // because there are no team-coloured shoulder plates here.
-    m.add_box(Vec3::new(0.0, y + 1.1, 0.0), Vec3::new(0.28, 0.27, 0.13), q, darker(armour, 1.2));
+    // Torso, and both shoulder plates in one.
+    m.add_box(Vec3::new(0.0, y + 0.96, 0.0), Vec3::new(0.22, 0.16, 0.13), q, armour);
+    m.add_box(Vec3::new(0.0, y + 1.22, 0.0), Vec3::new(0.32, 0.12, 0.13), q, darker(team, 0.8));
     m.add_box(Vec3::new(0.0, y + 1.47, 0.0), Vec3::new(0.1, 0.11, 0.1), q, SKIN);
     if is_samurai(kind) {
         m.add_box(Vec3::new(0.0, y + 1.61, 0.0), Vec3::new(0.15, 0.07, 0.15), q, DARK);
@@ -387,27 +391,27 @@ pub fn tree(m: &mut MeshB, kind: Tree, base: Vec3, scale: f32, hue: f32) {
     let turn = Quat::from_rotation_y(hue * std::f32::consts::TAU);
     match kind {
         Tree::Cedar => {
-            let green = [0.11 + hue * 0.05, 0.25 + hue * 0.07, 0.12];
+            let green = [0.13 + hue * 0.05, 0.20 + hue * 0.05, 0.11];
             m.add_cylinder(base, 0.22 * s, 2.5 * s, 5, WOOD);
             m.add_cone(up(1.6), 1.9 * s, 3.6 * s, 7, darker(green, 0.85));
             m.add_cone(up(3.4), 1.5 * s, 3.2 * s, 7, green);
             m.add_cone(up(5.2), 1.0 * s, 2.8 * s, 7, darker(green, 1.15));
         }
         Tree::Pine => {
-            let green = [0.16 + hue * 0.05, 0.3 + hue * 0.06, 0.15];
+            let green = [0.17 + hue * 0.05, 0.245 + hue * 0.05, 0.13];
             m.add_cylinder(base, 0.2 * s, 4.2 * s, 5, [0.36, 0.23, 0.15]);
             for (h, out, r) in [(2.7, 0.9, 1.3), (3.5, -0.7, 1.4), (4.4, 0.15, 1.6)] {
                 m.add_blob(up(h) + turn * Vec3::X * out * s, Vec3::new(r, 0.42, r) * s, 7, darker(green, 0.7 + h * 0.09));
             }
         }
         Tree::Broadleaf => {
-            let green = [0.19 + hue * 0.09, 0.34 + hue * 0.05, 0.13];
+            let green = [0.23 + hue * 0.09, 0.29 + hue * 0.05, 0.13];
             m.add_cylinder(base, 0.24 * s, 2.4 * s, 5, WOOD);
             m.add_blob(up(3.3), Vec3::new(1.9, 1.5, 1.9) * s, 7, darker(green, 0.9));
             m.add_blob(up(4.3) + turn * Vec3::X * 0.6 * s, Vec3::new(1.3, 1.1, 1.3) * s, 6, darker(green, 1.1));
         }
         Tree::Bush => {
-            let green = [0.2 + hue * 0.1, 0.33 + hue * 0.05, 0.13];
+            let green = [0.23 + hue * 0.1, 0.29 + hue * 0.05, 0.14];
             m.add_blob(up(0.35), Vec3::new(0.9, 0.6, 0.75) * s, 6, green);
         }
     }

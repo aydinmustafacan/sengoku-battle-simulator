@@ -7,6 +7,7 @@
 //!              [--focus X,Y] [--dist M] [--pitch R]   fixed camera, in sim metres
 //!              [--offscreen WxH]   render to an image; works with the screen locked
 //!              [--melee]   with --quick --spectate: armies start face to face and attack
+//!              [--render-bench profile|lods|gate]   see render_bench.rs
 //!              [--fps]   vsync off; print the mean frame time before the screenshot
 use ai::{Difficulty, Personality};
 use bevy::camera::RenderTarget;
@@ -159,7 +160,10 @@ fn screenshot(
     clock: Option<ResMut<SimClock>>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let Some(path) = cli.get("--screenshot").map(String::from) else { return };
+    let path = cli.get("--screenshot").map(String::from);
+    if path.is_none() && !cli.has("--render-bench") {
+        return;
+    }
     let (Some(mut session), Some(mut clock)) = (session, clock) else { return };
     if run.timer == 0.0 {
         if let Some(sp) = cli.get("--speed").and_then(|s| s.parse().ok()) {
@@ -178,6 +182,7 @@ fn screenshot(
         attack_nearest(&mut session.battle);
     }
     run.timer += time.delta_secs();
+    let Some(path) = path else { return };
     let after: f32 = cli.get("--after").and_then(|s| s.parse().ok()).unwrap_or(5.0);
     // Skip the first half: pipelines are still compiling.
     if !run.shot_taken && run.timer > after * 0.5 {
