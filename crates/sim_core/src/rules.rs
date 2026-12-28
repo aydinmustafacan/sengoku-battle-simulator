@@ -20,6 +20,8 @@ pub struct CombatRules {
     pub melee_morale: f32,
     /// What a charge on horseback does: the impact, the blows after it and the fright.
     pub cavalry_charge: f32,
+    /// How far a charge on horseback throws the men it hits.
+    pub cavalry_shove: f32,
     /// Morale lost to being attacked in the flank or the rear.
     pub flank_morale: f32,
     /// How long a unit that fled needs to rally.
@@ -38,6 +40,7 @@ impl Default for CombatRules {
             melee_lethality: 1.0,
             melee_morale: 1.0,
             cavalry_charge: 1.0,
+            cavalry_shove: 1.0,
             flank_morale: 1.0,
             rally_time: 1.0,
             steady_fire: 0.0,
@@ -46,7 +49,7 @@ impl Default for CombatRules {
 }
 
 impl CombatRules {
-    fn fields(&mut self) -> [(&'static str, &mut f32); 9] {
+    fn fields(&mut self) -> [(&'static str, &mut f32); 10] {
         [
             ("missile_lethality", &mut self.missile_lethality),
             ("arrow_lethality", &mut self.arrow_lethality),
@@ -54,6 +57,7 @@ impl CombatRules {
             ("melee_lethality", &mut self.melee_lethality),
             ("melee_morale", &mut self.melee_morale),
             ("cavalry_charge", &mut self.cavalry_charge),
+            ("cavalry_shove", &mut self.cavalry_shove),
             ("flank_morale", &mut self.flank_morale),
             ("rally_time", &mut self.rally_time),
             ("steady_fire", &mut self.steady_fire),

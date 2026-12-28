@@ -59,6 +59,7 @@ export interface CombatRules {
   melee_lethality: number;
   melee_morale: number;
   cavalry_charge: number;
+  cavalry_shove: number;
   flank_morale: number;
   rally_time: number;
   steady_fire: number;
