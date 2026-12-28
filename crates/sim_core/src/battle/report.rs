@@ -17,6 +17,18 @@ pub enum BattleEvent {
     Shattered { unit: UnitId },
     GeneralKilled { side: u8 },
     RallyCry { unit: UnitId },
+    /// A siege engine shot, and what it threw came down.
+    EngineFired { pos: Vec2, unit: UnitId },
+    EngineHit { pos: Vec2, piece: Option<u16> },
+    /// Men are ramming a gate or hacking at a barricade.
+    Rammed { pos: Vec2 },
+    /// A piece of the castle fell, by fire or by force.
+    PieceFell { piece: u16, burnt: bool },
+    GateTaken { piece: u16, side: u8 },
+    LadderRaised { pos: Vec2 },
+    LadderFell { pos: Vec2 },
+    /// A man lost his hold on a wall.
+    Fell { pos: Vec2, height: f32 },
     BattleEnded { winner: Option<u8> },
 }
 

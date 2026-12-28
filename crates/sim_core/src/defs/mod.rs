@@ -3,4 +3,4 @@ mod rules;
 mod units;
 
 pub use rules::CombatRules;
-pub use units::{DefLibrary, MissileDef, MissileKind, UnitClass, UnitDef, BUILTIN_UNITS};
+pub use units::{DefLibrary, EngineDef, EngineKind, MissileDef, MissileKind, UnitClass, UnitDef, BUILTIN_UNITS};

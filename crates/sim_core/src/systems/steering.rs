@@ -3,7 +3,7 @@ use super::fatigue::{base_speed, can_run};
 use crate::army::*;
 use crate::battle::Battle;
 use crate::math::*;
-use crate::world::{find_path, Terrain, Work};
+use crate::world::{find_path, Flow, Step, Terrain, Walker, Work};
 use crate::DT;
 use rayon::prelude::*;
 
@@ -13,6 +13,9 @@ impl Battle {
     pub(crate) fn update_detours(&mut self) {
         /// Closer than this, men are only dressing their ranks.
         const FAR: f32 = 5.0;
+        if self.terrain.castle.is_some() {
+            return self.update_flows();
+        }
         for ui in 0..self.units.len() {
             let u = &self.units[ui];
             let def = &self.defs.defs[u.def];
@@ -27,7 +30,44 @@ impl Battle {
                     }
                 }
             }
-            self.units[ui].detour = worst.map(|(_, from, to)| find_path(&self.terrain, from, to, cavalry)).unwrap_or_default();
+            self.units[ui].detour = worst.map(|(_, from, to)| find_path(&self.terrain, from, to, Walker { side: self.units[ui].side, foot: !cavalry })).unwrap_or_default();
+        }
+    }
+
+    /// In a castle a [`Flow`] leads every man of a company, wherever he is.
+    fn update_flows(&mut self) {
+        let Some(castle) = &self.terrain.castle else { return };
+        let flows: Vec<Option<Option<Flow>>> = (0..self.units.len())
+            .into_par_iter()
+            .map(|ui| {
+                let u = &self.units[ui];
+                let (min, max) = castle.area.metres();
+                let reach = u.radius + 10.0;
+                let near = |p: Vec2| p.cmpgt(min - reach).all() && p.cmplt(max + reach).all();
+                if u.alive == 0 || !near(u.centroid) && !near(u.anchor) {
+                    return Some(None);
+                }
+                let goal = match u.order {
+                    _ if u.is_routing() => {
+                        // The last point lies outside the map.
+                        let n = u.path.len();
+                        if n >= 2 { u.path[n - 2] } else { u.path.last().copied().unwrap_or(u.anchor) }
+                    }
+                    Order::Attack { target, .. } if u.engage => self.units[target as usize].centroid,
+                    _ => u.anchor,
+                };
+                let cell = self.terrain.cell_of(self.terrain.clamp_inside(goal))?;
+                let same = |f: &Flow| f.version == castle.version && f.goal == cell;
+                if u.flow.as_ref().is_some_and(same) {
+                    return None;
+                }
+                Some(Flow::new(&self.terrain, goal, self.walker(ui)))
+            })
+            .collect();
+        for (u, flow) in self.units.iter_mut().zip(flows) {
+            if let Some(flow) = flow {
+                u.flow = flow;
+            }
         }
     }
 
@@ -39,6 +79,7 @@ impl Battle {
         let defs = &self.defs.defs;
         let terrain = &self.terrain;
         let grid = &self.grid;
+        let tick = self.tick;
         let widest = units.iter().map(|u| defs[u.def].radius).fold(0.0, f32::max);
 
         let results: Vec<Option<(Vec2, Vec2, Vec2, f32)>> = (0..soldiers.len())
@@ -53,6 +94,7 @@ impl Battle {
                 let def = &defs[u.def];
                 let cav = def.class.is_cavalry();
                 let routing = u.is_routing();
+                let walker = Walker { side: s.side, foot: def.on_foot() };
                 let run = u.run || routing;
                 let unit_speed = base_speed(def, run, u.fatigue);
                 let mut desired = s.pos;
@@ -84,6 +126,14 @@ impl Battle {
                 } else {
                     let off = slot_offset(s.slot, u.files, u.alive, def);
                     desired = u.anchor + local_to_world(off, u.facing);
+                    if terrain.castle.is_some() {
+                        // Places beyond a wall or a gate are taken on this side of it.
+                        let climbing = terrain.climbed(u.anchor).is_some();
+                        let place = terrain.straight_way(u.anchor, desired, walker, climbing, tick);
+                        if place != desired {
+                            desired = place + s.loose_offset * 0.8;
+                        }
+                    }
                     slot_err = desired.distance(s.pos);
                     if !u.detour.is_empty() && slot_err > 1.5 && cut_off(terrain, s.pos, desired, cav) {
                         // As far along the way round as he can walk straight to.
@@ -96,7 +146,37 @@ impl Battle {
                     }
                 }
 
-                desired = way_round(terrain, s.pos, desired, cav, i);
+                // On a wall's face, and whether his way leads up or down one.
+                let on_face = terrain.climbing_speed(s.pos, tick);
+                let mut climbs = on_face.is_some();
+                if terrain.castle.is_some() {
+                    let blocked = s.target.is_none() && terrain.straight_way(s.pos, desired, walker, false, tick) != desired;
+                    if on_face.is_some() || blocked {
+                        match u.flow.as_ref().and_then(|f| f.next(terrain, s.pos, walker)) {
+                            Some(((x, y), climb)) => {
+                                climbs |= climb;
+                                let spread = if climb { 0.9 } else { 1.3 };
+                                desired = terrain.cell_center(x, y) + s.loose_offset * spread;
+                            }
+                            None if on_face.is_some() => desired = terrain.foot_below(s.pos) - terrain.slope_of_cell(s.pos).normalize_or_zero(),
+                            None => {}
+                        }
+                    }
+                }
+                let stuck = terrain.castle.is_some() && terrain.step_at(s.pos, walker, tick) == Step::Shut;
+                let can_enter = |p: Vec2| {
+                    if terrain.castle.is_none() {
+                        return terrain.can_enter(p, cav);
+                    }
+                    match terrain.step_at(p, walker, tick) {
+                        Step::Open => true,
+                        Step::Climb => climbs,
+                        // A gate that closed on him, or a tower on fire: out.
+                        Step::Shut => stuck && !matches!(terrain.work_at(p), Work::House | Work::Keep | Work::Face),
+                    }
+                };
+
+                desired = way_round(terrain, s.pos, desired, can_enter, i);
                 let to = desired - s.pos;
                 let dist = to.length();
                 let dir = safe_norm(to, s.facing);
@@ -107,11 +187,19 @@ impl Battle {
                     (max_speed * (kind_f * terrain.slope_factor(s.pos, dir))).min(dist * 2.5)
                 };
                 let mut v_des = dir * speed;
+                if let Some(most) = on_face {
+                    v_des = v_des.clamp_length_max(most);
+                    face_to = Some(terrain.slope_of_cell(s.pos).normalize_or(s.facing));
+                }
                 if s.stun > 0.0 {
                     v_des = Vec2::ZERO;
                 }
                 let accel = if cav { 2.0 } else { 5.0 };
                 let mut vel = s.vel + (v_des - s.vel) * (accel * DT).min(1.0);
+
+                if let Some(most) = on_face {
+                    vel = vel.clamp_length_max(most * 1.3);
+                }
 
                 // Separation (position-based).
                 let mut corr = Vec2::ZERO;
@@ -146,18 +234,22 @@ impl Battle {
                 if corr_len > 0.6 {
                     corr *= 0.6 / corr_len;
                 }
+                if on_face.is_some() {
+                    // Pushing gets nobody up a wall.
+                    corr = corr.clamp_length_max(0.04);
+                }
 
                 let mut new_pos = s.pos + vel * DT + corr;
                 if routing {
                     // Routers may leave the map; elsewhere avoid deep water.
-                    if terrain.in_bounds(new_pos) && !terrain.can_enter(new_pos, cav) {
-                        new_pos = slide(terrain, s.pos, new_pos, cav);
+                    if terrain.in_bounds(new_pos) && !can_enter(new_pos) {
+                        new_pos = slide(s.pos, new_pos, can_enter);
                         vel *= 0.5;
                     }
                 } else {
                     new_pos = terrain.clamp_inside(new_pos);
-                    if !terrain.can_enter(new_pos, cav) {
-                        new_pos = slide(terrain, s.pos, new_pos, cav);
+                    if !can_enter(new_pos) {
+                        new_pos = slide(s.pos, new_pos, can_enter);
                         vel *= 0.5;
                     }
                 }
@@ -201,7 +293,7 @@ fn cut_off(t: &Terrain, from: Vec2, to: Vec2, cavalry: bool) -> bool {
 
 /// Where a man heads who wants to get to `to`: aside, if a building is right
 /// in front of him. Men differ in which side they try first.
-fn way_round(t: &Terrain, from: Vec2, to: Vec2, cavalry: bool, idx: usize) -> Vec2 {
+fn way_round(t: &Terrain, from: Vec2, to: Vec2, can_enter: impl Fn(Vec2) -> bool, idx: usize) -> Vec2 {
     /// How far he looks ahead.
     const AHEAD: f32 = 8.0;
     let way = to - from;
@@ -212,7 +304,7 @@ fn way_round(t: &Terrain, from: Vec2, to: Vec2, cavalry: bool, idx: usize) -> Ve
     let ahead = way.normalize() * reach;
     let steps = reach.ceil() as usize;
     // Off the map is fine: those who flee are going there.
-    let open = |v: Vec2| (1..=steps).map(|k| from + v * (k as f32 / steps as f32)).all(|p| !t.in_bounds(p) || t.can_enter(p, cavalry));
+    let open = |v: Vec2| (1..=steps).map(|k| from + v * (k as f32 / steps as f32)).all(|p| !t.in_bounds(p) || can_enter(p));
     if open(ahead) {
         return to;
     }
@@ -221,13 +313,13 @@ fn way_round(t: &Terrain, from: Vec2, to: Vec2, cavalry: bool, idx: usize) -> Ve
     turns.map(|a| Vec2::from_angle(a).rotate(ahead)).find(|&v| open(v)).map_or(to, |v| from + v)
 }
 
-fn slide(t: &Terrain, from: Vec2, to: Vec2, cavalry: bool) -> Vec2 {
+fn slide(from: Vec2, to: Vec2, can_enter: impl Fn(Vec2) -> bool) -> Vec2 {
     let a = Vec2::new(to.x, from.y);
-    if t.can_enter(a, cavalry) {
+    if can_enter(a) {
         return a;
     }
     let b = Vec2::new(from.x, to.y);
-    if t.can_enter(b, cavalry) {
+    if can_enter(b) {
         return b;
     }
     from

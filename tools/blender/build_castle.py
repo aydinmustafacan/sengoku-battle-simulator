@@ -30,7 +30,7 @@ def pieces():
 (
     cell: {CELL},
     // What walls can be high.
-    heights: [{", ".join(map(str, HEIGHTS))}],
+    heights: ({", ".join(map(str, HEIGHTS))}),
     // Cells a gate is wide, and how far its ramp runs out per metre of height.
     gate_cells: {GATE_CELLS},
     ramp_run: {RAMP_RUN},
@@ -39,7 +39,7 @@ def pieces():
     gatehouse: 9.0,
     tower: 10.0,
     // By the keep's shape: three storeys, then five.
-    keeps: [{keeps}],
+    keeps: ({keeps}),
     keep_cells: 5,
     tower_cells: 2,
 )

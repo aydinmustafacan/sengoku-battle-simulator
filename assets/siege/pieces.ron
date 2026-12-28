@@ -3,7 +3,7 @@
 (
     cell: 4.0,
     // What walls can be high.
-    heights: [4.0, 8.0, 12.0],
+    heights: (4.0, 8.0, 12.0),
     // Cells a gate is wide, and how far its ramp runs out per metre of height.
     gate_cells: 2,
     ramp_run: 2.0,
@@ -12,7 +12,7 @@
     gatehouse: 9.0,
     tower: 10.0,
     // By the keep's shape: three storeys, then five.
-    keeps: [19.6, 29.1],
+    keeps: (19.6, 29.1),
     keep_cells: 5,
     tower_cells: 2,
 )

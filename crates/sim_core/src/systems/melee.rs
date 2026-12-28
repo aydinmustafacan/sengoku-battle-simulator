@@ -156,6 +156,25 @@ impl Battle {
         let (def, foe_def) = (&self.defs.defs[u.def], &self.defs.defs[self.units[b.unit as usize].def]);
         let in_reach = a.pos.distance(b.pos) <= def.radius + foe_def.radius + def.reach * 0.5 + 0.5;
         let climbs = u.engage && !def.class.is_cavalry();
+        if let Some(castle) = &self.terrain.castle {
+            // One stands above the other, or a shut gate is between them.
+            const REACH_UP: f32 = 2.2;
+            let height = |p: Vec2| self.terrain.height_at(p);
+            if (height(a.pos) - height(b.pos)).abs() > REACH_UP + a.pos.distance(b.pos) * 0.5 {
+                return false;
+            }
+            let shut = |p: Vec2| {
+                let gate = self.terrain.work_at(p) == Work::Gate;
+                gate && self.terrain.piece_at(p).is_some_and(|i| {
+                    let g = &castle.pieces[i as usize];
+                    g.stands() && g.open_until <= self.tick
+                })
+            };
+            let n = a.pos.distance(b.pos).ceil().max(1.0) as usize;
+            if (0..=n).map(|i| a.pos.lerp(b.pos, i as f32 / n as f32)).any(|p| shut(p) || self.terrain.work_at(p) == Work::Keep) {
+                return false;
+            }
+        }
         !self.terrain.between(a.pos, b.pos, Work::House) && (in_reach || climbs || !self.terrain.between(a.pos, b.pos, Work::Palisade))
     }
 
@@ -231,6 +250,13 @@ impl Battle {
             atk += adef.bonus_vs_cavalry;
         }
         let mut def = tdef.melee_defence * fatigue_combat(t_unit.fatigue) * self.terrain.defence_factor(t.pos);
+        if self.terrain.castle.is_some() && self.terrain.climbed(a.pos).is_some() {
+            // One hand for the wall, one for the sword; those above hold the parapet.
+            atk -= 15.0;
+            if matches!(self.terrain.work_at(t.pos), Work::Rampart | Work::Tower) {
+                def *= 1.0 + 0.35 * self.parapet_at(t.pos);
+            }
+        }
         let to_attacker = safe_norm(a.pos - t.pos, Vec2::X);
         let cosang = t.facing.dot(to_attacker);
         if t.target.is_some_and(|x| x as usize != ai) || t.target.is_none() {

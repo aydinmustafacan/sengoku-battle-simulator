@@ -20,15 +20,18 @@ pub mod replay;
 pub use world::mapgen;
 
 // The public surface, listed explicitly so that additions are deliberate.
-pub use army::{formation_depth, MoraleState, Order, Pace, Soldier, SoldierId, SoldierState, Unit, UnitId};
+pub use army::{formation_depth, Engine, Fall, MoraleState, Order, Pace, Soldier, SoldierId, SoldierState, Unit, UnitId};
 pub use battle::{Battle, BattleEvent, BattleResult, Phase, Sighting, UnitResult};
-pub use defs::{CombatRules, DefLibrary, MissileDef, MissileKind, UnitClass, UnitDef, BUILTIN_UNITS};
+pub use defs::{CombatRules, DefLibrary, EngineDef, EngineKind, MissileDef, MissileKind, UnitClass, UnitDef, BUILTIN_UNITS};
 pub use math::{Vec2, Vec3};
 pub use orders::{Command, CommandError, LoggedCommand, StatReload};
 pub use setup::{army_budget, max_units, ArmySetup, BattleSetup, ScenarioDef, ATTACKER_MORE, TIME_LIMIT_S};
 pub use systems::fatigue::fatigue_combat;
 pub use systems::melee::armour_factor;
+pub use systems::engines::{engine_place, Shot};
 pub use systems::missiles::Projectile;
+pub use systems::siege::HOLD_S;
+pub use world::{Castle, Ladder, Piece, PieceKind, Post, Rect, Step, Storey, Walker};
 pub use world::{MapDef, Season, Terrain, TerrainKind, TimeOfDay, Weather, Work};
 
 /// Simulation ticks per second.

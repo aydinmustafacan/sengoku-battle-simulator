@@ -3,7 +3,7 @@ use super::fatigue::base_speed;
 use crate::army::*;
 use crate::battle::Battle;
 use crate::math::*;
-use crate::world::{find_path, path_length, TerrainKind, Work};
+use crate::world::{find_path, path_length, TerrainKind, Walker, Work};
 use crate::DT;
 
 impl Battle {
@@ -12,9 +12,9 @@ impl Battle {
     pub(crate) fn plan_move(&mut self, ui: usize) {
         let Order::Move { dest, facing, .. } = self.units[ui].order.clone() else { return };
         let def = &self.defs.defs[self.units[ui].def];
-        let cav = def.class.is_cavalry();
         let start = self.units[ui].centroid;
-        let path = find_path(&self.terrain, start, dest, cav);
+        let path = find_path(&self.terrain, start, dest, self.walker(ui));
+        self.units[ui].path_version = self.castle_version();
         let len = path_length(start, &path);
         let u = &mut self.units[ui];
         let front = u.files as f32 * def.spacing_x;
@@ -46,6 +46,20 @@ impl Battle {
         self.units[ui].path_goal = dest;
     }
 
+    pub(crate) fn walker(&self, ui: usize) -> Walker {
+        let u = &self.units[ui];
+        Walker { side: u.side, foot: self.defs.defs[u.def].on_foot() }
+    }
+
+    pub(crate) fn castle_version(&self) -> u32 {
+        self.terrain.castle.as_ref().map_or(0, |c| c.version)
+    }
+
+    /// Whether men on foot could go straight from here to there.
+    fn open_way(&self, ui: usize, from: Vec2, to: Vec2) -> bool {
+        self.terrain.castle.is_none() || self.terrain.straight_way(from, to, self.walker(ui), false, self.tick) == to
+    }
+
     fn advance_anchor(&mut self, ui: usize, run: bool) -> bool {
         let def = &self.defs.defs[self.units[ui].def];
         let u = &self.units[ui];
@@ -67,6 +81,9 @@ impl Battle {
         let mut speed = base_speed(def, run, u.fatigue) * ground * self.terrain.slope_factor(u.anchor, dir);
         if u.cohesion_err > 2.5 {
             speed *= (2.5 / u.cohesion_err).clamp(0.25, 1.0);
+        }
+        if let Some(climbing) = self.terrain.climbing_speed(u.anchor, self.tick) {
+            speed = speed.min(climbing);
         }
         let half_w = (u.files as f32 * def.spacing_x * 0.5).max(1.0);
         let turn_rate = (base_speed(def, run, u.fatigue) * 1.3 / half_w).clamp(0.05, 1.5);
@@ -109,8 +126,17 @@ impl Battle {
             if self.units[ui].order == Order::Idle && !self.units[ui].queue.is_empty() {
                 self.next_order(ui);
             }
+            if self.units[ui].marching && self.units[ui].path_version != self.castle_version() {
+                // A gate or a breach has opened, or a way is shut.
+                let u = &self.units[ui];
+                let path = find_path(&self.terrain, u.anchor, u.path_goal, self.walker(ui));
+                let version = self.castle_version();
+                let u = &mut self.units[ui];
+                (u.path, u.path_version) = (path, version);
+            }
             let order = self.units[ui].order.clone();
             match order {
+                Order::Assault { piece, run } => self.advance_assault(ui, piece, run),
                 Order::Idle | Order::Flee => {
                     let u = &mut self.units[ui];
                     u.marching = false;
@@ -175,7 +201,9 @@ impl Battle {
                             let goal = tpos + safe_norm(u.centroid - tpos, u.facing) * range * 0.8;
                             self.approach(ui, goal, run);
                         }
-                    } else if gap > 25.0 || !seen || class.is_cavalry() && self.terrain.between(u.centroid, tpos, Work::Palisade) {
+                    } else if gap > 25.0 || !seen || class.is_cavalry() && self.terrain.between(u.centroid, tpos, Work::Palisade)
+                        || !self.open_way(ui, u.centroid, tpos)
+                    {
                         self.units[ui].engage = false;
                         self.approach(ui, tpos, run);
                     } else {
@@ -201,16 +229,15 @@ impl Battle {
     }
 
     /// March toward a moving goal, re-pathing periodically.
-    fn approach(&mut self, ui: usize, goal: Vec2, run: bool) {
+    pub(super) fn approach(&mut self, ui: usize, goal: Vec2, run: bool) {
         let need = {
             let u = &self.units[ui];
             !u.marching || u.repath_timer <= 0.0 || u.path_goal.distance(goal) > 8.0
         };
         if need {
-            let def = &self.defs.defs[self.units[ui].def];
-            let cav = def.class.is_cavalry();
             let start = self.units[ui].anchor;
-            let path = find_path(&self.terrain, start, goal, cav);
+            let path = find_path(&self.terrain, start, goal, self.walker(ui));
+            self.units[ui].path_version = self.castle_version();
             let u = &mut self.units[ui];
             if !u.marching {
                 let dir = safe_norm(path[0] - u.centroid, u.facing);
@@ -225,7 +252,7 @@ impl Battle {
             u.path = path;
             u.marching = true;
             u.path_goal = goal;
-            u.repath_timer = 1.0;
+            u.repath_timer = if self.terrain.castle.is_some() { 3.0 } else { 1.0 };
         }
         if self.advance_anchor(ui, run) {
             self.units[ui].marching = false;
@@ -258,8 +285,7 @@ impl Battle {
             let u = &self.units[ui];
             let inside_y = if side == 0 { 2.0 } else { depth - 2.0 };
             let goal = Vec2::new(u.centroid.x, inside_y);
-            let def = &self.defs.defs[u.def];
-            let mut path = find_path(&self.terrain, u.anchor, goal, def.class.is_cavalry());
+            let mut path = find_path(&self.terrain, u.anchor, goal, self.walker(ui));
             path.push(Vec2::new(goal.x, edge_y));
             let u = &mut self.units[ui];
             u.path = path;

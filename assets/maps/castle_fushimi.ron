@@ -1,0 +1,37 @@
+(
+    name: "Fushimi Castle",
+    description: "Three storeys of stone above the Uji river, with a great keep. Every gate lies out of line with the one before, and the ground between them is swept from the walls above.",
+    width: 1000.0, depth: 1000.0, seed: 52, season: Summer,
+    base_height: 12.0, noise_amp: 4.0, noise_scale: 240.0,
+    hills: [
+        (x: 500.0, y: 820.0, radius: 330.0, height: 8.0),
+        (x: 200.0, y: 420.0, radius: 130.0, height: 10.0),
+    ],
+    forests: [
+        (x: 230.0, y: 760.0, radius: 70.0),
+        (x: 800.0, y: 720.0, radius: 75.0),
+        (x: 780.0, y: 180.0, radius: 60.0),
+    ],
+    paddies: [(x: 580.0, y: 300.0, w: 150.0, h: 110.0), (x: 280.0, y: 220.0, w: 110.0, h: 90.0)],
+    rivers: [(points: [(0.0, 60.0), (250.0, 140.0), (420.0, 60.0), (600.0, 0.0)], width: 26.0)],
+    roads: [
+        (points: [(700.0, 0.0), (560.0, 220.0), (500.0, 460.0), (500.0, 684.0)], width: 8.0),
+        (points: [(500.0, 460.0), (240.0, 560.0), (0.0, 600.0)], width: 6.0),
+    ],
+    houses: [
+        (x: 556.0, y: 470.0, facing: West), (x: 440.0, y: 420.0, facing: East), (x: 452.0, y: 390.0, facing: South),
+        (x: 590.0, y: 250.0, facing: South), (x: 330.0, y: 540.0, facing: South),
+    ],
+    castle: Some((
+        name: "Fushimi Castle",
+        tiers: [
+            (x: 372.0, y: 700.0, w: 256.0, h: 200.0, wall: 8.0,
+             gates: [(side: South, at: 500.0), (side: North, at: 440.0)], towers: [SouthWest, SouthEast, NorthEast, NorthWest]),
+            (x: 408.0, y: 752.0, w: 184.0, h: 116.0, wall: 8.0,
+             gates: [(side: South, at: 460.0), (side: North, at: 540.0)], towers: [SouthWest, SouthEast]),
+            (x: 448.0, y: 792.0, w: 108.0, h: 60.0, wall: 4.0, gates: [(side: South, at: 532.0)], towers: [SouthWest]),
+        ],
+        keep: (x: 482.0, y: 830.0, storeys: 5),
+        barricades: [[(480.0, 730.0), (520.0, 730.0)], [(436.0, 782.0), (476.0, 782.0)]],
+    )),
+)

@@ -17,10 +17,12 @@ pub struct Projectile {
     pub ap: f32,
     pub unit: UnitId,
     pub ttl: f32,
+    /// It carries fire, for something that burns.
+    pub lit: bool,
 }
 
 /// Seconds after which a missile is given up.
-const FLIGHT: f32 = 10.0;
+pub(super) const FLIGHT: f32 = 10.0;
 /// Share of the low missiles that a palisade stops.
 const PALISADE_STOPS: f32 = 0.5;
 
@@ -44,7 +46,7 @@ pub fn launch_velocity(from: Vec3, to: Vec3, speed: f32, high: bool) -> Option<V
     Some((dir * ang.cos() * speed).extend(ang.sin() * speed))
 }
 
-fn gauss(rng: &mut impl RngExt) -> f32 {
+pub(super) fn gauss(rng: &mut impl RngExt) -> f32 {
     (rng.random::<f32>() + rng.random::<f32>() + rng.random::<f32>() + rng.random::<f32>() - 2.0) * 1.22
 }
 
@@ -109,10 +111,16 @@ impl Battle {
         let d = from.distance(to);
         let n = (d / 4.0) as usize;
         let mut count = 0;
+        let level = self.terrain.castle.is_some().then(|| (self.terrain.height_at(from) + 1.6, self.terrain.height_at(to) + 1.0));
         for k in 2..n.saturating_sub(1) {
             let p = from.lerp(to, k as f32 / n as f32);
+            let line = level.map(|(a, b)| a + (b - a) * k as f32 / n as f32);
             self.grid.query(p, 2.0, |j, _| {
                 let s = &self.soldiers[j as usize];
+                // From a wall one shoots over those below.
+                if line.is_some_and(|z| (self.terrain.height_at(s.pos) + 1.0 - z).abs() > 2.0) {
+                    return;
+                }
                 if s.side == u.side && s.unit != u.id && s.alive() && s.pos.distance(p) < 2.0 {
                     count += 1;
                 }
@@ -210,6 +218,7 @@ impl Battle {
                     ap: m.ap_damage,
                     unit: ui as UnitId,
                     ttl: FLIGHT,
+                    lit: false,
                 });
                 fired = true;
             }
@@ -236,6 +245,8 @@ impl Battle {
             let n = (len / 0.8).ceil().max(1.0) as usize;
             let mut done = false;
             let mut fenced = self.terrain.in_the_way(p0) == Work::Palisade;
+            let mut before = self.terrain.work_at(p0.truncate());
+            let from = p0;
             for k in 1..=n {
                 let q = p0 + seg * (k as f32 / n as f32);
                 let q2 = q.truncate();
@@ -248,6 +259,9 @@ impl Battle {
                     if p.kind == MissileKind::Bullet || self.rng.random::<f32>() < 0.05 {
                         self.events.push(BattleEvent::Impact { pos: q2, kind: p.kind });
                     }
+                    if p.lit {
+                        self.burning_arrow(q2);
+                    }
                     done = true;
                     break;
                 }
@@ -258,11 +272,19 @@ impl Battle {
                     // A company standing right behind a palisade shoots through its gaps.
                     let flown = (FLIGHT - p.ttl) * p.vel.truncate().length();
                     let stopped = match work {
-                        Work::House => true,
+                        Work::House | Work::Keep => true,
+                        Work::Gate => self.gate_stops(from.truncate(), q2),
                         Work::Palisade if !was_fenced && flown > 16.0 => self.rng.random::<f32>() < PALISADE_STOPS,
-                        _ => false,
+                        _ => {
+                            let here = self.terrain.work_at(q2);
+                            let over = std::mem::replace(&mut before, here) == Work::Face && matches!(here, Work::Rampart | Work::Tower);
+                            over && self.cover_stops(q, ground)
+                        }
                     };
                     if stopped {
+                        if p.lit {
+                            self.burning_arrow(q2);
+                        }
                         self.events.push(BattleEvent::Impact { pos: q2, kind: p.kind });
                         done = true;
                         break;

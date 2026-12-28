@@ -1,4 +1,6 @@
 //! Procedural map construction from a small declarative description.
+use super::castle::lay_out;
+pub use super::castle::{CastleDef, Corner, GateDef, KeepDef, Tier, CASTLE_CELL, GATE_HEIGHT, KEEP_HEIGHTS, PARAPET_HEIGHT, WALL_HEIGHTS};
 use super::terrain::{Deck, Terrain, TerrainKind, Work};
 use crate::math::{dist_to_polyline, Vec2};
 use crate::world::Season;
@@ -65,6 +67,30 @@ pub enum Facing {
     East,
     South,
     West,
+}
+
+impl Facing {
+    pub const ALL: [Facing; 4] = [Facing::North, Facing::East, Facing::South, Facing::West];
+    /// North is towards the second side's edge of the map.
+    pub fn dir(self) -> Vec2 {
+        match self {
+            Facing::North => Vec2::Y,
+            Facing::East => Vec2::X,
+            Facing::South => Vec2::NEG_Y,
+            Facing::West => Vec2::NEG_X,
+        }
+    }
+    /// Whether a wall that faces this way runs from west to east.
+    pub fn is_along_x(self) -> bool {
+        matches!(self, Facing::North | Facing::South)
+    }
+    pub(super) fn mirrored(self) -> Facing {
+        match self {
+            Facing::North => Facing::South,
+            Facing::South => Facing::North,
+            other => other,
+        }
+    }
 }
 
 /// A farmhouse of three cells by two.
@@ -135,6 +161,9 @@ pub struct MapDef {
     pub palisades: Vec<Vec<(f32, f32)>>,
     #[serde(default)]
     pub houses: Vec<House>,
+    /// Held by the side in whose half it stands, which deploys inside.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub castle: Option<CastleDef>,
     /// Depth of each side's deployment zone from its map edge.
     #[serde(default = "d_deploy")]
     pub deploy_depth: f32,
@@ -169,6 +198,7 @@ impl MapDef {
             bridges: vec![],
             palisades: vec![],
             houses: vec![],
+            castle: None,
             deploy_depth: 160.0,
             season: Season::default(),
         }
@@ -176,12 +206,43 @@ impl MapDef {
     /// Deployment rectangle (min, max) for a side. Side 0 deploys at the south
     /// edge (low y), side 1 at the north edge.
     pub fn deploy_zone(&self, side: u8) -> (Vec2, Vec2) {
+        if let Some(c) = self.castle.as_ref().filter(|_| self.castle_side() == Some(side)) {
+            return c.bounds();
+        }
         let m = 20.0;
         if side == 0 {
             (Vec2::new(m, m), Vec2::new(self.width - m, m + self.deploy_depth))
         } else {
             (Vec2::new(m, self.depth - m - self.deploy_depth), Vec2::new(self.width - m, self.depth - m))
         }
+    }
+
+    /// Who holds the castle, if there is one.
+    pub fn castle_side(&self) -> Option<u8> {
+        self.castle.as_ref().map(|c| u8::from(c.centre().y > self.depth * 0.5))
+    }
+
+    /// The same map with north and south exchanged, so that the other side has
+    /// the castle.
+    pub fn mirrored(&self) -> MapDef {
+        let mut m = self.clone();
+        let flip = |y: &mut f32| *y = self.depth - *y;
+        m.hills.iter_mut().for_each(|h| flip(&mut h.y));
+        m.forests.iter_mut().chain(&mut m.rough).for_each(|a| flip(&mut a.y));
+        m.paddies.iter_mut().for_each(|r| r.y = self.depth - r.y - r.h);
+        let lines = m.ridges.iter_mut().map(|r| &mut r.points).chain(m.roads.iter_mut().map(|r| &mut r.points));
+        let lines = lines.chain(m.rivers.iter_mut().flat_map(|r| [&mut r.points, &mut r.fords])).chain(&mut m.palisades);
+        lines.flatten().for_each(|p| flip(&mut p.1));
+        for b in &mut m.bridges {
+            flip(&mut b.from.1);
+            flip(&mut b.to.1);
+        }
+        for h in &mut m.houses {
+            flip(&mut h.y);
+            h.facing = h.facing.mirrored();
+        }
+        m.castle = m.castle.map(|c| c.mirrored(self.depth));
+        m
     }
 
     pub fn build(&self) -> Terrain {
@@ -252,6 +313,37 @@ impl MapDef {
             }
         }
 
+        let castle = self.castle.as_ref().and_then(|def| match def.problem(self.width, self.depth, cell) {
+            None => Some(lay_out(def, cols, rows, cell, base_h(def.centre()))),
+            Some(problem) => {
+                eprintln!("{}: no castle: {problem}", self.name);
+                None
+            }
+        });
+        if let Some(l) = &castle {
+            // The land around rises or falls to the castle's ground.
+            const BLEND: f32 = 56.0;
+            let level = |x: usize, y: usize| l.heights[y * (cols + 1) + x].is_some();
+            let ends = (0..l.heights.len()).filter(|&i| l.heights[i].is_some()).map(|i| (i % (cols + 1), i / (cols + 1)));
+            let (lo, hi) = ends.fold(((cols, rows), (0, 0)), |(lo, hi), (x, y)| {
+                ((x.min(lo.0), y.min(lo.1)), (x.max(hi.0), y.max(hi.1)))
+            });
+            let (lo, hi) = (Vec2::new(lo.0 as f32, lo.1 as f32) * cell, Vec2::new(hi.0 as f32, hi.1 as f32) * cell);
+            for iy in 0..=rows {
+                for ix in 0..=cols {
+                    let i = iy * (cols + 1) + ix;
+                    if level(ix, iy) {
+                        heights[i] = l.heights[i].unwrap_or(l.ground);
+                        continue;
+                    }
+                    let p = Vec2::new(ix as f32, iy as f32) * cell;
+                    let away = (p.distance(p.clamp(lo, hi)) / BLEND).min(1.0);
+                    let much = 1.0 - away * away * (3.0 - 2.0 * away);
+                    heights[i] += (l.ground - heights[i]) * much;
+                }
+            }
+        }
+
         let mut kinds = vec![TerrainKind::Grass; cols * rows];
         let mut water = vec![0.0; cols * rows];
         for cy in 0..rows {
@@ -289,8 +381,26 @@ impl MapDef {
                 kinds[cy * cols + cx] = k;
             }
         }
-        let works = self.build_works(cols, rows, &mut kinds);
-        Terrain { cols, rows, cell, heights, kinds, water, works, decks }
+        let mut works = self.build_works(cols, rows, &mut kinds);
+        let castle = castle.map(|l| {
+            if works.is_empty() {
+                works = vec![Work::None; cols * rows];
+            }
+            // Nothing grows close to the walls, where it would give cover.
+            let cleared = l.castle.storeys[0].cells.grown(8);
+            for (x, y) in cleared.cells().filter(|&(x, y)| x < cols && y < rows) {
+                let k = &mut kinds[y * cols + x];
+                if matches!(k, TerrainKind::Forest | TerrainKind::Rough | TerrainKind::Paddy) {
+                    *k = TerrainKind::Grass;
+                }
+            }
+            for (i, work) in l.works {
+                works[i] = work;
+                kinds[i] = TerrainKind::Grass;
+            }
+            l.castle
+        });
+        Terrain { cols, rows, cell, heights, kinds, water, works, decks, castle }
     }
 
     /// Puts up what people built. Bridges turn water into road.
