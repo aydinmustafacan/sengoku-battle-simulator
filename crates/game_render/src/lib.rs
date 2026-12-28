@@ -15,6 +15,7 @@ pub mod render2d;
 pub mod render3d;
 mod resolution;
 mod scenery;
+pub mod shafts;
 pub mod sky;
 pub mod sky_light;
 pub mod smoke;

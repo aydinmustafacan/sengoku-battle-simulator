@@ -5,6 +5,7 @@
 //! gives stair-stepped roads, so the shader works from a mask texture instead:
 //! exact distances for roads (from the map's polylines) and blurred cell
 //! coverage for the other areas.
+use crate::mist::Valley;
 use crate::palette::Palette;
 use crate::render3d::hash01;
 use crate::sky::Sky;
@@ -30,6 +31,7 @@ impl Plugin for GroundPlugin {
     fn build(&self, app: &mut App) {
         load_shader_library!(app, "matte_light.wesl");
         load_shader_library!(app, "contact.wesl");
+        load_shader_library!(app, "valley.wesl");
         embedded_asset!(app, "ground.wesl");
         app.add_plugins(MaterialPlugin::<GroundMaterial>::default()).init_resource::<GroundTextures>();
     }
@@ -81,6 +83,7 @@ pub struct GroundParams {
     canopy: Vec4,
     /// The sky at the horizon and overhead.
     skies: [Vec4; 2],
+    valley: Valley,
 }
 
 /// Loaded at startup, so that the first battle doesn't wait for them.
@@ -139,6 +142,7 @@ pub fn ground_material(
     land: &Land,
     palette: &Palette,
     sky: &Sky,
+    valley: Valley,
     wetness: f32,
     textures: &GroundTextures,
     wear: Handle<Image>,
@@ -157,6 +161,7 @@ pub fn ground_material(
                 rock: palette.rock.extend(palette.rice),
                 canopy: palette.canopy.extend(0.0),
                 skies: sky.reflected(),
+                valley,
             },
             lie: images.add(lie_image(map, land)),
             masks: images.add(mask_image(map, t)),
