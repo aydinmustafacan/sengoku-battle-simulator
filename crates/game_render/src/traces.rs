@@ -14,14 +14,14 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use game_core::session::{BattleSession, SimClock};
 use game_core::state::AppState;
-use sim_core::{Battle, BattleEvent, MissileKind, Terrain, TerrainKind, UnitId, Work};
+use sim_core::{Battle, BattleEvent, MissileKind, Terrain, TerrainKind, UnitClass, UnitId, Work};
 
 /// Seconds of battle between two looks at everybody's feet.
 const STEP: f32 = 0.4;
 /// Seconds between uploads of the map: it is a megabyte or two.
 const UPLOAD: f32 = 1.0;
 /// Most things lying about; then the oldest go.
-const RELICS: usize = 1400;
+const RELICS: usize = 1900;
 /// Metres from which they are too small to see.
 const REACH: f32 = 110.0;
 
@@ -31,6 +31,12 @@ enum Relic {
     Hat,
     Sword,
     Spear,
+    Gun,
+    Bow,
+    /// The banner a man wore on his back.
+    Flag,
+    /// Pieces of broken shafts.
+    Splinters,
 }
 
 #[derive(Resource, Default)]
@@ -143,9 +149,20 @@ impl Traces {
                 continue;
             }
             let relic = match hash01(id, 84) {
-                r if r < 0.16 => Relic::Hat,
-                r if r < 0.26 => Relic::Sword,
-                r if r < 0.36 => Relic::Spear,
+                r if r < 0.17 => Relic::Hat,
+                r if r < 0.25 => Relic::Sword,
+                r if r < 0.33 => Relic::Flag,
+                r if r < 0.39 => Relic::Splinters,
+                // What he fought with.
+                r if r < 0.66 => {
+                    let def = &b.defs.defs[b.units[s.unit as usize].def];
+                    match def.missile.as_ref().map(|m| m.kind) {
+                        Some(MissileKind::Bullet) => Relic::Gun,
+                        Some(MissileKind::Arrow) => Relic::Bow,
+                        None if def.class == UnitClass::SwordInfantry => Relic::Sword,
+                        None => Relic::Spear,
+                    }
+                }
                 _ => continue,
             };
             let at = s.pos + Vec2::from_angle(hash01(id, 85) * 6.3) * (1.0 + hash01(id, 86));
@@ -245,14 +262,15 @@ pub fn gather(
 
 #[derive(Resource)]
 pub struct RelicAssets {
-    meshes: [Handle<Mesh>; 4],
+    meshes: [Handle<Mesh>; 8],
     material: Handle<StandardMaterial>,
 }
 
 impl FromWorld for RelicAssets {
     fn from_world(world: &mut World) -> Self {
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
-        let meshes = [arrow_mesh(), hat_mesh(), sword_mesh(), spear_mesh()].map(|m| meshes.add(m));
+        let meshes = [arrow_mesh(), hat_mesh(), sword_mesh(), spear_mesh(), gun_mesh(), bow_mesh(), flag_mesh(), splinters_mesh()]
+            .map(|m| meshes.add(m));
         let material = world.resource_mut::<Assets<StandardMaterial>>().add(relic_material());
         RelicAssets { meshes, material }
     }
@@ -329,6 +347,54 @@ fn spear_mesh() -> Mesh {
     let mut m = MeshB::default();
     m.add_box(Vec3::ZERO, Vec3::new(0.016, 0.016, 0.95), Quat::IDENTITY, [0.30, 0.175, 0.11]);
     m.add_box(Vec3::Z * -1.08, Vec3::new(0.022, 0.006, 0.14), Quat::IDENTITY, STEEL);
+    m.build()
+}
+
+/// A matchlock on its side, the muzzle towards -z.
+fn gun_mesh() -> Mesh {
+    let mut m = MeshB::default();
+    let wood = [0.20, 0.10, 0.055];
+    m.add_box(Vec3::new(0.0, 0.0, 0.05), Vec3::new(0.020, 0.018, 0.42), Quat::IDENTITY, wood);
+    m.add_box(Vec3::new(0.018, 0.0, 0.52), Vec3::new(0.034, 0.018, 0.12), Quat::from_rotation_y(-0.16), wood);
+    m.add_box(Vec3::new(-0.026, 0.004, -0.10), Vec3::new(0.012, 0.012, 0.56), Quat::IDENTITY, [0.12, 0.12, 0.13]);
+    m.add_box(Vec3::new(-0.012, 0.022, 0.30), Vec3::new(0.022, 0.006, 0.06), Quat::IDENTITY, [0.45, 0.34, 0.13]);
+    m.build()
+}
+
+/// A longbow on its side, with its string broken.
+fn bow_mesh() -> Mesh {
+    let mut m = MeshB::default();
+    let at = |k: i32| {
+        let s = k as f32 / 6.0;
+        Vec3::new(0.26 * (1.0 - s * s) - if s.abs() > 0.8 { -0.03 } else { 0.0 }, 0.0, s * 1.08)
+    };
+    for k in -6..6 {
+        let (a, b) = (at(k), at(k + 1));
+        let turn = Quat::from_rotation_arc(Vec3::Z, (b - a).normalize());
+        m.add_box((a + b) * 0.5, Vec3::new(0.012, 0.009, a.distance(b) * 0.52), turn, if k.rem_euclid(3) == 0 { SHAFT } else { LACQUER });
+    }
+    m.add_box(Vec3::new(0.09, -0.01, -0.62), Vec3::new(0.002, 0.002, 0.46), Quat::from_rotation_y(0.22), FEATHER);
+    m.build()
+}
+
+/// A small banner on its pole, crumpled and trodden on.
+fn flag_mesh() -> Mesh {
+    let mut m = MeshB::default();
+    m.add_box(Vec3::ZERO, Vec3::new(0.011, 0.011, 0.72), Quat::IDENTITY, SHAFT);
+    for k in 0..7 {
+        let up = [0.0, 0.05, 0.015, 0.07, 0.03, 0.055, 0.0][k];
+        let tilt = Quat::from_rotation_x([0.5, -0.5, 0.6, -0.4, 0.3, -0.6, 0.4][k]);
+        let color = if k == 2 || k == 3 { [0.16, 0.12, 0.11] } else { [0.62, 0.57, 0.47] };
+        m.add_box(Vec3::new(0.17 + 0.01 * k as f32, up, -0.62 + 0.125 * k as f32), Vec3::new(0.155, 0.003, 0.068), tilt, color);
+    }
+    m.build()
+}
+
+fn splinters_mesh() -> Mesh {
+    let mut m = MeshB::default();
+    for (x, z, turn, half) in [(-0.35, 0.10, 0.4, 0.42), (0.20, -0.25, 1.9, 0.27), (0.42, 0.38, -0.7, 0.16), (-0.05, 0.55, 1.2, 0.09)] {
+        m.add_box(Vec3::new(x, 0.0, z), Vec3::new(0.016, 0.014, half), Quat::from_rotation_y(turn), [0.34, 0.21, 0.13]);
+    }
     m.build()
 }
 

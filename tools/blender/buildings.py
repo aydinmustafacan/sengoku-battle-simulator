@@ -94,6 +94,48 @@ def farmhouse(detail, seed):
     return m
 
 
+def ruin(detail, seed):
+    """What a fire leaves of a farmhouse: posts, a few beams, scorched stumps of
+    wall and the roof in a heap between them."""
+    m = Plant(detail, seed)
+    big = seed == 1
+    rng = np.random.default_rng(seed + 90)
+    w, d = (5.2, 3.3) if big else (3.9, 2.8)
+    m.block(vec(0, 0, 0.0), X * (w + 0.35), Y * (d + 0.35), Z * 0.32, "stone", shade=(0.5, 0.65))
+    # The walls, broken off at any height.
+    parts = m.pick(7, 5, 3, 2)
+    for a, b in (((1, 1), (-1, 1)), ((-1, -1), (1, -1)), ((1, -1), (1, 1)), ((-1, 1), (-1, -1))):
+        a, b = vec(a[0] * w, a[1] * d, 0), vec(b[0] * w, b[1] * d, 0)
+        tops = rng.uniform(0.2, 1.0) + rng.uniform(-0.25, 0.55, parts + 1).cumsum() * 0.8 % 1.5 + 0.32
+        for k in range(parts):
+            p, q = a + (b - a) * k / parts, a + (b - a) * (k + 1) / parts
+            face = [p + Z * 0.3, q + Z * 0.3, q + Z * tops[k + 1], p + Z * tops[k]]
+            uv = (k / parts, 0, (k + 1) / parts, 0.6)
+            m.panel(*face, "plaster", uv=uv, shade=(0.35, 0.20))
+            m.panel(*(face[i] for i in (1, 0, 3, 2)), "dark", uv=uv)
+    # The timber frame: some posts whole, some burnt short, one or two leaning.
+    posts = [(x, y) for x in np.linspace(-w, w, 4) for y in (-d, d)]
+    for k, (x, y) in enumerate(posts):
+        h = [3.0, 1.3, 2.7, 2.1, 3.1, 0.9, 2.5, 2.9][(k + 3 * seed) % 8]
+        lean = vec(rng.uniform(-0.10, 0.10), rng.uniform(-0.10, 0.10), 1.0)
+        m.block(vec(x, y, 0.3) + lean * h / 2, X * 0.10, Y * 0.10, lean * h / 2, "beam", shade=(0.45, 0.30))
+    beams = [(vec(-w * 0.5, -d, 2.75), vec(w * 0.36, 0, 0.10)), (vec(w * 0.55, d * 0.3, 1.5), vec(0.5, d * 0.75, 1.15)), (vec(-w * 0.45, 0.2, 1.35), vec(w * 0.45, 0.6, 0.85)), (vec(w * 0.1, -0.6, 1.2), vec(-0.7, 1.9, 0.75)), (vec(-w * 0.75, 0.9, 1.1), vec(0.35, -2.0, 0.65)), (vec(w * 0.72, -1.0, 0.95), vec(1.5, 0.9, 0.35))]
+    for c, half in beams[: m.pick(6, 6, 4, 3)]:
+        side = np.cross(half, Z)
+        side = side / np.linalg.norm(side)
+        up = np.cross(side, half)
+        m.block(c, side * 0.09, up / np.linalg.norm(up) * 0.10, half, "beam", shade=(0.35, 0.50), bottom=True)
+    # The thatch came down in the middle.
+    n = m.pick(18, 12, 8, 6)
+    m.core([(vec(0, 0, 0.30), w * 0.93, d * 0.93), (vec(0.2, 0.1, 0.85), w * 0.70, d * 0.72), (vec(0.3, 0, 1.25), w * 0.40, d * 0.42), (vec(0.2, 0, 1.45), 0.05, 0.05)], "thatch", n, SEEN_AND_SHADOW, 0, 0.45, rough=0.22, leaf=0)
+    if m.detail < 2:
+        for _ in range(m.pick(16, 7)):
+            a, r = rng.uniform(0, 2 * math.pi), rng.uniform(1.02, 1.5)
+            c, t = vec(math.cos(a) * w * r, math.sin(a) * (d + 1) * r, 0.06), rng.uniform(0, math.pi)
+            m.block(c, vec(math.cos(t), math.sin(t), 0.05) * rng.uniform(0.25, 0.9), vec(-math.sin(t), math.cos(t), 0) * 0.06, Z * 0.06, "beam", shade=(0.3, 0.45))
+    return m
+
+
 def shrine(detail, seed):
     """A small hokora on a stone platform, its beams painted vermilion."""
     m = Plant(detail, seed)
@@ -674,7 +716,7 @@ def temple(detail, seed):
 
 # Continues PLANTS in nature.py.
 BUILDINGS = {
-    "farmhouse": (farmhouse, 2), "shrine": (shrine, 1), "torii": (torii, 1), "fence": (fence, 2), "curtain": (curtain, 2),
+    "farmhouse": (farmhouse, 2), "ruin": (ruin, 2), "shrine": (shrine, 1), "torii": (torii, 1), "fence": (fence, 2), "curtain": (curtain, 2),
     "lantern": (lantern, 1), "campfire": (campfire, 1), "stack": (stack, 1),
     "palisade": (palisade, 3), "bridge": (bridge, 2), "pier": (pier, 1),
     "wall": (earth_wall, 1), "storehouse": (storehouse, 1), "well": (well, 1), "cart": (cart, 1), "garden": (garden, 2),

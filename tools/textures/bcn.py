@@ -112,6 +112,15 @@ def _descriptor(fmt):
     return struct.pack("<I", len(dfd) + 4) + dfd, size
 
 
+def _pack(data):
+    """Compressed with Zstandard, if there is a module for it. Blender has one."""
+    try:
+        import zstandard
+    except ImportError:
+        return None
+    return zstandard.ZstdCompressor(level=19).compress(data)
+
+
 def ktx2(path, fmt, size, levels, layers):
     """`size`: side, or (width, height). `levels`: the bytes of each mip, largest
     first, layers one after another."""
@@ -120,12 +129,16 @@ def ktx2(path, fmt, size, levels, layers):
     dfd_at = 80 + 24 * len(levels)
     at = -(-(dfd_at + len(dfd)) // 16) * 16
     index, body = [None] * len(levels), b""
+    packed = [_pack(level) for level in levels]
+    # Noise hardly gets smaller, and would only take longer to load.
+    zstd = None not in packed and sum(map(len, packed)) < 0.8 * sum(map(len, levels))
     for k in reversed(range(len(levels))):  # smallest first
-        body = body.ljust(-(-len(body) // block) * block, b"\0")
-        index[k] = struct.pack("<QQQ", at + len(body), len(levels[k]), len(levels[k]))
-        body += levels[k]
+        data = packed[k] if zstd else levels[k]
+        body = body if zstd else body.ljust(-(-len(body) // block) * block, b"\0")
+        index[k] = struct.pack("<QQQ", at + len(body), len(data), len(levels[k]))
+        body += data
     type_size = {RGBA16_FLOAT: 2}.get(fmt, 1)
-    head = b"\xabKTX 20\xbb\r\n\x1a\n" + struct.pack("<9I", fmt, type_size, width, height, 0, layers if layers > 1 else 0, 1, len(levels), 0)
+    head = b"\xabKTX 20\xbb\r\n\x1a\n" + struct.pack("<9I", fmt, type_size, width, height, 0, layers if layers > 1 else 0, 1, len(levels), 2 if zstd else 0)
     head += struct.pack("<4I2Q", dfd_at, len(dfd), 0, 0, 0, 0) + b"".join(index) + dfd
     with open(path, "wb") as f:
         f.write(head.ljust(at, b"\0") + body)

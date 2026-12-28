@@ -2,6 +2,7 @@
 //! instanced soldiers with LOD and animation, projectiles, weather and
 //! time-of-day lighting. Banners, smoke, traces and so on have their own files.
 use crate::banner::{self, BannerMaterial, BannerPlugin};
+use crate::burning;
 use crate::contact::{self, ContactMap};
 use crate::effects::{self, Effects};
 use crate::grass::{self, GrassMaterial, GrassPlugin};
@@ -149,8 +150,9 @@ impl Plugin for Render3dPlugin {
         .init_resource::<Traces>()
         .init_resource::<Effects>()
         .init_resource::<RelicAssets>()
+        .init_resource::<burning::Blazes>()
         .init_resource::<ContactMap>()
-        .add_systems(Update, traces::gather.after(game_core::session::SimSet).run_if(in_state(AppState::Battle)))
+        .add_systems(Update, (traces::gather, burning::spread).after(game_core::session::SimSet).run_if(in_state(AppState::Battle)))
         .add_systems(Startup, cluster_on_cpu)
         .add_systems(PreUpdate, follow_choice)
         .add_systems(OnExit(ViewMode::ThreeD), despawn_3d)
@@ -171,10 +173,10 @@ impl Plugin for Render3dPlugin {
                 )
                     .chain(),
                 grass::follow_camera.after(CursorSet),
-                (nature::plant_models, nature::plant_levels.after(CursorSet), nature::break_fences).chain(),
+                (nature::plant_models, nature::plant_levels.after(CursorSet), nature::break_fences, burning::show).chain(),
                 (banner::sync_banners.after(CursorSet), effects::move_lamps).chain(),
                 sync_projectiles,
-                (effects::spawn_puffs, effects::move_puffs).chain(),
+                (effects::spawn_puffs, effects::burn_houses, effects::move_puffs).chain(),
                 contact::draw.after(CursorSet),
                 traces::show.after(traces::gather),
                 gizmos_3d.run_if(commanding),
@@ -259,8 +261,10 @@ struct Lighting {
     ev100: f32,
     temperature: f32,
     saturation: f32,
-    /// In shadows, midtones and highlights.
-    contrast: [f32; 3],
+    /// In the midtones, and in shadows and highlights. Those two must be alike:
+    /// between shadows and midtones Bevy mixes in the highlights by mistake,
+    /// which would draw a line around everything dark.
+    contrast: [f32; 2],
 }
 
 impl Lighting {
@@ -320,21 +324,21 @@ impl Lighting {
             // It pivots on mid-grey, so in the shadows it would crush woods and dim
             // scenes to black.
             contrast: match time {
-                TimeOfDay::Day if clear => [1.04, 1.15, 1.10],
-                TimeOfDay::Day => [1.0, 1.10, 1.06],
-                TimeOfDay::Dusk if clear => [1.0, 1.14, 1.08],
-                _ => [1.0, 1.08, 1.0],
+                TimeOfDay::Day if clear => [1.15, 1.04],
+                TimeOfDay::Day => [1.10, 1.01],
+                TimeOfDay::Dusk if clear => [1.14, 1.01],
+                _ => [1.08, 1.0],
             },
         }
     }
 
     fn grading(&self) -> ColorGrading {
-        let [shadows, midtones, highlights] = self.contrast.map(|contrast| ColorGradingSection { contrast, ..default() });
+        let [midtones, ends] = self.contrast.map(|contrast| ColorGradingSection { contrast, ..default() });
         ColorGrading {
             global: ColorGradingGlobal { temperature: self.temperature, post_saturation: self.saturation, ..default() },
-            shadows,
+            shadows: ends,
             midtones,
-            highlights,
+            highlights: ends,
         }
     }
 }

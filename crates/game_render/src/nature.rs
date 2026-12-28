@@ -99,6 +99,8 @@ pub enum Plant {
     Grass,
     Flowers,
     Farmhouse,
+    /// What is left of one after a fire; as many shapes as there are houses.
+    Ruin,
     Shrine,
     Torii,
     Fence,
@@ -137,12 +139,12 @@ pub enum Plant {
 }
 
 impl Plant {
-    pub const ALL: [Plant; 37] = {
+    pub const ALL: [Plant; 38] = {
         use Plant::*;
         [
-            Cedar, Pine, Broadleaf, Bush, Reeds, Rock, Cherry, Bamboo, Fern, Sapling, Log, Stump, Grass, Flowers, Farmhouse, Shrine, Torii,
-            Fence, Curtain, Lantern, Campfire, Stack, Palisade, Bridge, Pier, Crag, Maple, Bare, Wall, Storehouse, Well, Cart, Garden,
-            Command, Nobori, Castle, Temple,
+            Cedar, Pine, Broadleaf, Bush, Reeds, Rock, Cherry, Bamboo, Fern, Sapling, Log, Stump, Grass, Flowers, Farmhouse, Ruin, Shrine,
+            Torii, Fence, Curtain, Lantern, Campfire, Stack, Palisade, Bridge, Pier, Crag, Maple, Bare, Wall, Storehouse, Well, Cart,
+            Garden, Command, Nobori, Castle, Temple,
         ]
     };
 
@@ -163,6 +165,7 @@ impl Plant {
             "grass",
             "flowers",
             "farmhouse",
+            "ruin",
             "shrine",
             "torii",
             "fence",
@@ -192,7 +195,7 @@ impl Plant {
     pub fn shapes(self) -> usize {
         match self {
             Plant::Rock | Plant::Cedar | Plant::Pine | Plant::Broadleaf | Plant::Crag | Plant::Bare => 3,
-            Plant::Cherry | Plant::Maple | Plant::Sapling | Plant::Farmhouse | Plant::Curtain | Plant::Bridge => 2,
+            Plant::Cherry | Plant::Maple | Plant::Sapling | Plant::Farmhouse | Plant::Ruin | Plant::Curtain | Plant::Bridge => 2,
             // The last one is broken.
             Plant::Fence | Plant::Garden | Plant::Nobori => 2,
             Plant::Palisade => 3,
@@ -249,6 +252,10 @@ impl FromWorld for NatureModels {
 }
 
 impl NatureModels {
+    pub(crate) fn mesh(&self, p: &Planted) -> Handle<Mesh> {
+        self.meshes[p.plant as usize][p.shape][p.level].clone()
+    }
+
     fn ready(&self, assets: &AssetServer) -> bool {
         let loaded = |id| matches!(assets.load_state(id), LoadState::Loaded);
         loaded(self.atlas.id().untyped()) && self.meshes.iter().flatten().flatten().all(|m| loaded(m.id().untyped()))
@@ -493,11 +500,11 @@ fn works(map: &MapDef, t: &Terrain) -> Vec<Growth> {
 /// A plant in the scene.
 #[derive(Component)]
 pub(crate) struct Planted {
-    plant: Plant,
-    shape: usize,
+    pub plant: Plant,
+    pub shape: usize,
     level: usize,
     /// Around the map, where the camera may back into it.
-    outside: bool,
+    pub outside: bool,
 }
 
 /// Trees of boxes, until the models have loaded.
@@ -693,6 +700,11 @@ fn in_season(season: Season, g: Growth) -> Option<Growth> {
 }
 
 /// Cloth in a clan's colour, in the same format as `tint`.
+/// Scorched, from 0 to 1. No colour at all is what tells the shader.
+pub(crate) fn burnt_tint(how: f32) -> MeshTag {
+    MeshTag::new(((how.clamp(0.0, 1.0) * 255.0) as u32) << 24)
+}
+
 fn clan_tint(c: [f32; 4]) -> u32 {
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u32;
     // The cloth itself is not quite white.

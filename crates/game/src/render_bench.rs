@@ -116,7 +116,8 @@ fn cases(which: &str) -> Vec<Case> {
             ("culling on both sides", RenderTuning { gpu_culling: false, ..base() }),
             ("no anti-aliasing", RenderTuning { anti_alias: AntiAlias::None, ..base() }),
             ("FXAA", RenderTuning { anti_alias: AntiAlias::Fxaa, ..base() }),
-            ("MSAA", RenderTuning { anti_alias: AntiAlias::Msaa, ..base() }),
+            // Ambient occlusion doesn't work with it.
+            ("MSAA, no occlusion", RenderTuning { anti_alias: AntiAlias::Msaa, occlusion: false, ..base() }),
             ("no plants", RenderTuning { plants: false, ..base() }),
             ("no grass", RenderTuning { grass: false, ..base() }),
         ],
