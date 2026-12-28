@@ -106,7 +106,8 @@ def scene_setup():
     bpy.context.object.data.materials.append(ground)
 
 
-def render(out, objects):
+def render(out, objects, only=None):
+    """All pictures, or only the rows of poses named in `only`."""
     out.mkdir(parents=True, exist_ok=True)
     color, surface = atlas.paint()
     images = image("color", color, True), image("surface", surface, False)
@@ -125,12 +126,12 @@ def render(out, objects):
 
     foot = [m for m, (moves, _) in MODELS.items() if not moves.startswith("cav_")]
     horse = [m for m in MODELS if m not in foot]
-    for name, models, gap, far in (("foot", foot, 1.1, 9.5), ("horse", horse, 2.4, 11)):
+    for name, models, gap, far in () if only else (("foot", foot, 1.1, 9.5), ("horse", horse, 2.4, 11)):
         made = line([(m, 0, "stand", 0.2, i % 2) for i, m in enumerate(models)], gap)
         shot(out / f"{name}_front.png", (0, 0, 1.2), far, 0.12, 0.5, (2000, 900))
         shot(out / f"{name}_back.png", (0, 0, 1.2), far, 0.2, math.pi + 0.6, (2000, 900))
         clear(made)
-    for model in ("yari_samurai", "general"):
+    for model in () if only else ("yari_samurai", "general"):
         made = line([(model, lod, "guard", 0.0, 1) for lod in range(4)], 1.2 if model in foot else 2.4)
         shot(out / f"levels_{model}.png", (0, 0.3, 1.0), 8 if model in foot else 12, 0.15, 0.6, (1800, 900))
         clear(made)
@@ -141,12 +142,16 @@ def render(out, objects):
         seen.add(moves)
         wide = moves.startswith("cav_")
         rows = {"move": [("walk", t) for t in (0, 0.25, 0.5)] + [("run", t) for t in (0, 0.25, 0.5, 0.75)], "act": [("attack", t) for t in (0, 0.28, 0.4, 0.5)] + [("hit", 0.3)], "death": [(c, t) for c in ("death_back", "death_front") for t in (0.26, 0.5, 1.0)],
+                "death3": [(c, t) for c in ("death_flung", "death_spin", "death_slump") for t in (0.14, 0.36, 1.0)],
+                "defend": [("parry", 0.45), ("parry_b", 0.45), ("dodge", 0.5)] + [("knockdown", t) for t in (0.14, 0.32, 0.62, 0.80)],
                 "death2": [(c, t) for c in ("death_side", "death_knees") for t in (0.26, 0.55, 1.0)],
                 "act2": [(c, t) for c in ("attack_b", "attack_c") for t in (0.3, 0.5)] + [("parry", 0.4)],
                 "mood": [("rout", 0.1), ("rout", 0.45), ("cheer", 0.0), ("cheer", 0.25), ("fidget_a", 0.35), ("fidget_b", 0.3)]}
         if moves.removeprefix("cav_") in ("yumi", "teppo"):
             rows["shoot"] = [("shoot", t) for t in (0.0, 0.45)] + [("reload", t) for t in (0.05, 0.22, 0.42, 0.63, 0.85)]
         for row, items in rows.items():
+            if only and row not in only:
+                continue
             made = line([(model, 0, c, t, i % 2) for i, (c, t) in enumerate(items)], (3.4 if "death" in row else 2.6) if wide else 1.8 if "death" in row else 1.6)
             shot(out / f"{row}_{moves}.png", (0, 0, 1.0), 27 if wide else 16, 0.35 if "death" in row else 0.10, 0.5 if "death" in row else 0.95, (2000, 800))
             clear(made)

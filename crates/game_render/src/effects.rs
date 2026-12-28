@@ -137,6 +137,19 @@ pub fn spawn_puffs(
             count += 2;
         }
     }
+    // Horses that run into a line, or into its spears, throw up a cloud.
+    if !matches!(b.setup.weather, Weather::Rain) {
+        for e in &session.frame_events {
+            let BattleEvent::Charge { pos, .. } = *e else { continue };
+            for _ in 0..if count < MANY { 3 } else { 0 } {
+                let r = |salt| hash01(fx.count, salt) - 0.5;
+                let away = Vec3::new(r(11), 0.0, r(12));
+                let drift = away * 3.0 + Vec3::Y * 0.7;
+                fx.puff(&mut commands, w3(t, pos, 0.4) + away * 1.6, PuffKind::Dust, drift);
+                count += 1;
+            }
+        }
+    }
     fx.dust_timer -= time.delta_secs() * clock.speed.min(2.0);
     if fx.dust_timer > 0.0 || clock.paused || count > MANY {
         return;

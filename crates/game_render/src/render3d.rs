@@ -11,7 +11,7 @@ use crate::rain::{spawn_rain, RainMaterial, RainPlugin};
 use crate::sky::{Sky, SkyMaterial, SkyPlugin};
 use crate::smoke::{SmokeMaterial, SmokePlugin};
 use crate::soldier_anim::{Fall, Gait, SoldierAnimPlugin, SoldierExt, SoldierMaterial};
-use crate::soldier_model::{size_of, Doing, Figure, ModelMaterial, Motion, SoldierModelPlugin, SoldierModels, LEVELS};
+use crate::soldier_model::{size_of, Blows, Cause, Doing, Figure, ModelMaterial, Motion, SoldierModelPlugin, SoldierModels, LEVELS};
 use crate::terrain_tex::{grass_color, kind_color};
 use crate::traces::{self, RelicAssets, Traces};
 use crate::tuning::{AntiAlias, LodCounts, RenderTuning, Soldiers};
@@ -117,6 +117,7 @@ struct Scene3d {
     bullet_mat: Handle<StandardMaterial>,
     trail_mesh: Handle<Mesh>,
     trail_mat: Handle<StandardMaterial>,
+    blows: Blows,
     /// Units with something to cheer about, and until which tick.
     cheers: HashMap<UnitId, u64>,
 }
@@ -183,7 +184,16 @@ fn despawn_3d(mut commands: Commands, q: Query<Entity, With<View3d>>, mut scene:
     scene.modelled = false;
     scene.proj_pool = 0;
     scene.cheers.clear();
+    scene.blows = default();
     traces.leave_view();
+}
+
+/// How large a man is. The shader reads his number from the width, so only his
+/// height can vary on its own.
+fn build_of(idx: u32, mounted: bool) -> Vec3 {
+    let size = size_of(idx);
+    let tall = 1.0 + (hash01(idx, 21) - 0.5) * if mounted { 0.03 } else { 0.09 };
+    Vec3::new(size, size * tall, size)
 }
 
 /// Stable pseudo-random number in 0..1 for cosmetic variation. The renderer
@@ -420,7 +430,7 @@ fn team_rgb(session: &BattleSession, side: u8) -> [f32; 3] {
 /// interface, where it only has to stand out.
 pub(crate) fn dyed(color: [f32; 3]) -> [f32; 3] {
     let grey = color[0] * 0.2126 + color[1] * 0.7152 + color[2] * 0.0722;
-    color.map(|c| (c + (grey - c) * 0.26) * 0.95)
+    color.map(|c| (c + (grey - c) * 0.16) * 0.95)
 }
 
 fn spawn_scene(
@@ -536,7 +546,7 @@ fn spawn_scene(
             MeshMaterial3d(soldier_mat.clone()),
             MeshTag::default(),
             // sync_soldiers only writes position and rotation, so the height stays.
-            Transform::from_translation(w3(t, s.pos, 0.0)).with_scale(Vec3::splat(size_of(i as u32))),
+            Transform::from_translation(w3(t, s.pos, 0.0)).with_scale(build_of(i as u32, kind.mounted())),
             Soldier3d {
                 idx: i,
                 lod: 3,
@@ -736,6 +746,7 @@ fn sync_soldiers(
     // Models move at the battle's pace, whatever its speed.
     let battle_dt = if clock.paused { 0.0 } else { dt * clock.speed };
     let strides = Figure::ALL.map(|f| models.strides(f));
+    scene.blows.follow(b);
     note_cheers(&session, &mut scene.cheers);
     for (mut s3, mut tf, mut vis, mut mesh, mut tag) in &mut q {
         let s = &b.soldiers[s3.idx];
@@ -760,7 +771,6 @@ fn sync_soldiers(
             tag.set_if_neq(if s3.modelled {
                 let u = &b.units[s.unit as usize];
                 let fighting = s.target.is_some() || u.in_melee;
-                let foe = s.target.map(|f| &b.soldiers[f as usize]);
                 let doing = Doing {
                     moved,
                     speed,
@@ -769,7 +779,9 @@ fn sync_soldiers(
                     reload: s.reload - since_tick,
                     hp: s.hp,
                     fighting,
-                    threatened: foe.is_some_and(|f| f.alive() && f.attack_anim > 0.0 && f.target == Some(s3.idx as SoldierId)),
+                    swing: scene.blows.swing(s3.idx),
+                    struck: scene.blows.at(b, s3.idx, since_tick),
+                    stun: s.stun - since_tick,
                     routing: u.is_routing(),
                     cheering: scene.cheers.get(&s.unit).is_some_and(|&until| b.tick < until),
                     now: b.time_s(),
@@ -792,8 +804,13 @@ fn sync_soldiers(
             let fall = Fall::new(s3.idx as u32, age, mounted);
             if s3.modelled {
                 // The clip does the falling.
-                let idx = s3.idx as u32;
-                tag.set_if_neq(s3.motion.die(idx, age, battle_dt));
+                let struck = scene.blows.at(b, s3.idx, since_tick);
+                let cause = match () {
+                    _ if s.stun > 0.6 => Cause::Charge,
+                    _ if struck.is_some() || b.units[s.unit as usize].in_melee => Cause::Blow,
+                    _ => Cause::Shot,
+                };
+                tag.set_if_neq(s3.motion.die(cause, struck, age, battle_dt));
                 pos = w3(t, p, 0.0);
                 rot = Quat::IDENTITY.slerp(slope, fall.tilt()) * rot * fall.turn();
             } else {

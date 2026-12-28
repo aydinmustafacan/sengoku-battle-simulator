@@ -1,6 +1,6 @@
 """Builds soldiers and horses: models, textures and animation.
 
-    blender -b --factory-startup -P tools/blender/build.py [-- --preview DIR]
+    blender -b --factory-startup -P tools/blender/build.py [-- --preview DIR [--only defend,death3]]
 
 Writes assets/models/<model>_<level>.glb, assets/textures/soldiers_*
 and assets/models/soldiers.ron. With --preview it also renders the models in
@@ -169,7 +169,7 @@ def main():
     if "--preview" in args:
         import preview
 
-        preview.render(Path(args[args.index("--preview") + 1]), objects)
+        preview.render(Path(args[args.index("--preview") + 1]), objects, args[args.index("--only") + 1].split(",") if "--only" in args else None)
 
 
 main()
