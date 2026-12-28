@@ -34,7 +34,9 @@ Requires Rust 1.97+ (uses Bevy 0.20).
 | Ctrl+1..9, 1..9, Ctrl+A | Set group, select group, select all |
 | WASD / arrows, wheel | Pan, zoom |
 | Q/E, Z/X, middle-drag | Rotate and tilt (3D) |
-| Space, + / - | Pause (orders still allowed), game speed |
+| Ctrl + right-click / right-drag | Queue the order: carried out after those before it (Cmd works too) |
+| Hold Space | Show where all your units are headed, with their queued orders |
+| B, + / - | Pause (orders still allowed), game speed |
 | Tab | Switch 2D ⇄ 3D |
 | P | Photo mode (see below) |
 | ` (backquote) | AI debug window |

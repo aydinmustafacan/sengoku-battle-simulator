@@ -75,7 +75,7 @@ pub fn draw(
         if !near(s.pos) || s.state == SoldierState::Escaped || (s.alive() && !session.unit_visible(s.unit)) {
             continue;
         }
-        let p = clock.soldier_pos(b, i);
+        let p = if s.alive() { clock.soldier_pos(b, i) } else { s.pos + s.thrown };
         let at = Vec2::new(p.x, -p.y);
         let along = Vec2::new(s.facing.x, -s.facing.y);
         let class = b.defs.defs[b.units[s.unit as usize].def].class;

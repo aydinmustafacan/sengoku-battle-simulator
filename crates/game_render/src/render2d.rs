@@ -6,6 +6,7 @@ use bevy::window::PrimaryWindow;
 use bevy_egui::input::EguiWantsInput;
 use game_core::camera::*;
 use game_core::input::{CursorSet, CursorWorld, DragState, ScriptCursor};
+use game_core::plans::{self, Mark};
 use game_core::session::*;
 use game_core::state::*;
 use sim_core::*;
@@ -242,6 +243,7 @@ fn sync_soldiers(
                 color = color.mix(&Color::srgb(1.0, 0.9, 0.5), 0.6);
             }
         } else {
+            pos = s.body(b.tick.saturating_sub(s.died_at) as f32 * DT + clock.alpha * DT).0;
             tf.translation = pos.extend(1.0);
             color = color.mix(&Color::srgb(0.2, 0.15, 0.1), 0.65);
         }
@@ -385,7 +387,7 @@ fn unit_rect(b: &Battle, u: &Unit) -> (Vec2, Vec2, f32) {
     (c, Vec2::new(w, depth), angle)
 }
 
-fn gizmos_2d(mut g: Gizmos, session: Res<BattleSession>, selection: Res<Selection>, drag: Res<DragState>) {
+fn gizmos_2d(mut g: Gizmos, session: Res<BattleSession>, selection: Res<Selection>, drag: Res<DragState>, keys: Res<ButtonInput<KeyCode>>) {
     let b = &session.battle;
     let rot = |a: f32| Rot2::radians(a);
     if b.phase == Phase::Deployment {
@@ -413,31 +415,21 @@ fn gizmos_2d(mut g: Gizmos, session: Res<BattleSession>, selection: Res<Selectio
         }
         let (c, size, a) = unit_rect(b, u);
         g.rect_2d(Isometry2d::new(c, rot(a)), size, Color::srgb(1.0, 0.9, 0.3));
-        match &u.order {
-            Order::Move { dest, facing, .. } => {
-                let def = &b.defs.defs[u.def];
-                let depth = formation_depth(u.files, u.alive, def);
-                let w = u.files as f32 * def.spacing_x;
-                let fa = facing.y.atan2(facing.x) - std::f32::consts::FRAC_PI_2;
-                let dc = *dest - *facing * depth * 0.5;
-                let mut prev = u.centroid;
-                for &p in &u.path {
-                    g.line_2d(prev, p, Color::srgba(0.4, 1.0, 0.4, 0.6));
-                    prev = p;
-                }
-                g.rect_2d(Isometry2d::new(dc, rot(fa)), Vec2::new(w, depth.max(1.0)), Color::srgba(0.4, 1.0, 0.4, 0.6));
-                g.line_2d(*dest, *dest + *facing * 6.0, Color::srgba(0.4, 1.0, 0.4, 0.8));
-            }
-            Order::Attack { target, .. } => {
-                let t = &b.units[*target as usize];
-                g.line_2d(u.centroid, t.centroid, Color::srgba(1.0, 0.25, 0.2, 0.8));
-                g.circle_2d(Isometry2d::from_translation(t.centroid), t.radius + 2.0, Color::srgba(1.0, 0.25, 0.2, 0.8));
-            }
-            _ => {}
-        }
         if let Some(mt) = u.missile_target {
             let t = &b.units[mt as usize];
             g.line_2d(u.centroid, t.centroid, Color::srgba(1.0, 0.8, 0.2, 0.4));
+        }
+    }
+    for (mark, col) in plans::marks(&session, &selection, &keys) {
+        match mark {
+            Mark::Line(a, b) => g.line_2d(a, b, col),
+            Mark::Place(c, size, facing) => {
+                let a = facing.y.atan2(facing.x) - std::f32::consts::FRAC_PI_2;
+                g.rect_2d(Isometry2d::new(c, rot(a)), size, col)
+            }
+            Mark::Circle(c, r) => {
+                g.circle_2d(Isometry2d::from_translation(c), r, col);
+            }
         }
     }
     for p in &drag.preview {

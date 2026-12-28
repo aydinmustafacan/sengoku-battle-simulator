@@ -510,6 +510,8 @@ pub enum Cause {
     Blow,
     /// A horse at the gallop, or a man at a run.
     Charge,
+    /// The same, so hard that his body flies.
+    Thrown,
     Shot,
 }
 
@@ -676,10 +678,13 @@ impl Motion {
             let ways: &[(f32, Clip)] = match cause {
                 Cause::Blow => &[(0.20, DeathBack), (0.40, DeathFront), (0.60, DeathSide), (0.82, DeathKnees), (1.0, DeathSlump)],
                 Cause::Charge => &[(0.65, DeathFlung), (0.85, DeathBack), (1.0, DeathSide)],
+                Cause::Thrown => &[(1.0, DeathFlung)],
                 Cause::Shot => &[(0.26, DeathSpin), (0.50, DeathSlump), (0.72, DeathBack), (0.86, DeathFront), (1.0, DeathSide)],
             };
             let roll = hash01(self.idx, 10);
             let way = ways.iter().find(|w| roll <= w.0).unwrap_or(&ways[0]).1;
+            // The horse is what killed him, whoever else strikes at him.
+            let struck = struck.filter(|_| cause != Cause::Thrown);
             (way, struck.map_or(0.0, |b| (age + b.left - (ATTACK_TIME - LANDS)).max(0.0)))
         });
         let pace = if clip == Clip::DeathFlung { 1.0 } else { 1.1 + 0.4 * hash01(self.idx, 9) };

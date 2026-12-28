@@ -92,6 +92,7 @@ impl Battle {
                 attack_anim: 0.0,
                 fire_anim: 0.0,
                 died_at: 0,
+                thrown: Vec2::ZERO,
                 is_general,
                 loose_offset: jitter,
             });
@@ -111,6 +112,7 @@ impl Battle {
             anchor: Vec2::ZERO,
             facing,
             order: Order::Idle,
+            queue: Vec::new(),
             path: Vec::new(),
             marching: false,
             run: false,

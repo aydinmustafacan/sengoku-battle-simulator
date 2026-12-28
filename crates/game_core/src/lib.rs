@@ -6,6 +6,7 @@ pub mod camera;
 pub mod feedback;
 pub mod graphics;
 pub mod input;
+pub mod plans;
 pub mod relief;
 pub mod session;
 pub mod state;

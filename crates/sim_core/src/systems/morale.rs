@@ -141,6 +141,7 @@ impl Battle {
                         u.rout_time = 0.0;
                         u.rally_progress = 0.0;
                         u.order = Order::Flee;
+                        u.queue.clear();
                         u.path.clear();
                         u.engage = false;
                         u.missile_target = None;

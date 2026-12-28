@@ -142,6 +142,8 @@ pub enum Cond {
     Facing(UnitRef, f32, f32, f32),
     FilesBetween(UnitRef, u32, u32),
     Running(UnitRef, bool),
+    /// This many orders wait for the unit to finish its present one.
+    Queued(UnitRef, usize),
     FireAtWill(UnitRef, bool),
     /// Soldiers still fighting in the unit, inclusive.
     AliveBetween(UnitRef, u32, u32),
@@ -766,6 +768,10 @@ impl Io<'_, '_> {
                     _ => u.run,
                 };
                 ok(run == *v, format!("{} run = {run}", u.name))
+            }
+            Cond::Queued(r, n) => {
+                let u = unit(r)?;
+                ok(u.queue.len() == *n, format!("{} has {} orders queued", u.name, u.queue.len()))
             }
             Cond::FireAtWill(r, v) => {
                 let u = unit(r)?;

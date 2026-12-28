@@ -12,6 +12,9 @@ pub fn armour_factor(armour: f32) -> f32 {
     100.0 / (100.0 + armour * 1.5)
 }
 
+/// Speed in m/s at which a rider's blow, following his charge, throws a dead man.
+const RIDDEN_DOWN: f32 = 7.0;
+
 impl Battle {
     pub(crate) fn update_melee(&mut self) {
         let n = self.soldiers.len();
@@ -259,8 +262,15 @@ impl Battle {
                 dmg *= 1.25;
             }
             let pos = t.pos;
+            // Cut down by a rider while still reeling from the charge, he is
+            // carried along by it, though not as far as by the impact itself.
+            let ridden_down = self.defs.defs[self.units[au].def].class.is_cavalry() && a.charge_window > 0.0 && t.stun > 0.0;
             self.soldiers[ti].hp -= dmg;
             if self.soldiers[ti].hp <= 0.0 {
+                let v = &mut self.soldiers[ti].vel;
+                if ridden_down && v.length() < RIDDEN_DOWN {
+                    *v = -to_attacker * RIDDEN_DOWN;
+                }
                 self.kill(ti as SoldierId, Some(au as UnitId));
             }
             if self.rng.random::<f32>() < 0.05 {
@@ -275,14 +285,14 @@ mod tests {
     use super::*;
     use crate::*;
 
-    /// How many metres a samurai slides when one of `attacker` runs into him.
-    fn thrown(attacker: &str, cavalry_shove: f32) -> f32 {
+    /// One unit against another on a bare field, the battle begun.
+    fn duel(attacker: &str, defender: &str) -> Battle {
         let army = |unit: &str| ArmySetup { name: "Test".into(), color: [1.0; 3], units: vec![unit.into()], no_general: true };
         let mut map = mapgen::MapDef::test_field();
         (map.hills, map.forests, map.noise_amp) = (vec![], vec![], 0.0);
         let setup = BattleSetup {
             map,
-            armies: [army(attacker), army("katana_samurai")],
+            armies: [army(attacker), army(defender)],
             seed: 1,
             weather: Weather::Clear,
             time_of_day: TimeOfDay::Day,
@@ -290,8 +300,14 @@ mod tests {
             attacker: None,
         };
         let mut b = Battle::new(setup, DefLibrary::builtin());
-        b.defs.rules.cavalry_shove = cavalry_shove;
         b.issue(0, Command::StartBattle).unwrap();
+        b
+    }
+
+    /// How many metres a samurai slides when one of `attacker` runs into him.
+    fn thrown(attacker: &str, cavalry_shove: f32) -> f32 {
+        let mut b = duel(attacker, "katana_samurai");
+        b.defs.rules.cavalry_shove = cavalry_shove;
         // Alone in the field, so that nobody stands in his way.
         let target = b.soldiers.iter().position(|s| s.unit == 1).unwrap();
         let from = Vec2::new(400.0, 400.0);
@@ -301,6 +317,34 @@ mod tests {
         b.run_ticks(20);
         assert!(b.soldiers[target].stun > 0.0, "he walks again");
         b.soldiers[target].pos.distance(from)
+    }
+
+    /// A unit of `attacker` charges archers from behind for `seconds`.
+    fn charged(attacker: &str, seconds: u64) -> Battle {
+        let mut b = duel(attacker, "yumi_ashigaru");
+        b.teleport_unit(1, Vec2::new(400.0, 400.0), Vec2::Y);
+        b.teleport_unit(0, Vec2::new(400.0, 330.0), Vec2::Y);
+        b.issue(0, Command::Attack { unit: 0, target: 1, run: true }).unwrap();
+        b.run_ticks(20 * seconds);
+        b
+    }
+
+    #[test]
+    fn a_cavalry_charge_throws_the_dead_and_men_on_foot_do_not() {
+        let b = charged("yari_cavalry", 12);
+        let dead: Vec<&Soldier> = b.soldiers.iter().filter(|s| s.side == 1 && s.state == SoldierState::Dead).collect();
+        let flown = dead.iter().filter(|s| s.thrown.length() > 1.5).count();
+        assert!(dead.len() >= 5 && flown * 2 > dead.len(), "{flown} of {} flew", dead.len());
+        for s in dead {
+            assert!(s.thrown.length() <= 7.01 && b.terrain.can_enter(s.pos + s.thrown, false));
+            assert_eq!(s.body(0.0), (s.pos, 0.0));
+            let (at, height) = s.body(5.0);
+            assert!(at.distance(s.pos + s.thrown) < 0.01 && height == 0.0);
+            assert!(s.thrown == Vec2::ZERO || s.body(0.25).1 > 0.3, "he stays on the ground");
+        }
+        let b = charged("katana_samurai", 40);
+        assert!(b.units[1].alive < b.units[1].initial, "nobody died, so this test proves nothing");
+        assert!(b.soldiers.iter().all(|s| s.thrown == Vec2::ZERO));
     }
 
     #[test]

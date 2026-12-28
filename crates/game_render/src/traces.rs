@@ -135,7 +135,8 @@ impl Traces {
             }
             self.fallen[i] = true;
             let id = i as u32;
-            let middle = s.pos + Vec2::from_angle(hash01(id, 82) * 6.3) * 0.5;
+            let lies = s.pos + s.thrown;
+            let middle = lies + Vec2::from_angle(hash01(id, 82) * 6.3) * 0.5;
             for y in -2..=2 {
                 for x in -2..=2 {
                     let off = Vec2::new(x as f32, y as f32);
@@ -145,7 +146,7 @@ impl Traces {
                     }
                 }
             }
-            if matches!(b.terrain.kind_at(s.pos), TerrainKind::DeepWater | TerrainKind::ShallowWater) {
+            if matches!(b.terrain.kind_at(lies), TerrainKind::DeepWater | TerrainKind::ShallowWater) {
                 continue;
             }
             let relic = match hash01(id, 84) {
@@ -165,7 +166,7 @@ impl Traces {
                 }
                 _ => continue,
             };
-            let at = s.pos + Vec2::from_angle(hash01(id, 85) * 6.3) * (1.0 + hash01(id, 86));
+            let at = lies + Vec2::from_angle(hash01(id, 85) * 6.3) * (1.0 + hash01(id, 86));
             let slope = t.gradient_at(at);
             let lie = Quat::from_rotation_arc(Vec3::Y, Vec3::new(-slope.x, 1.0, slope.y).normalize());
             let turn = Quat::from_rotation_y(hash01(id, 87) * std::f32::consts::TAU);

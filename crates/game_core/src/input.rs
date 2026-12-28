@@ -97,11 +97,44 @@ fn update_hover(cursor: Res<CursorWorld>, session: Res<BattleSession>, clock: Re
     selection.hovered = cursor.pos.and_then(|p| unit_at(&session, &clock, p));
 }
 
+/// Where a unit stands when it gets to its next order.
+struct Stand {
+    centre: Vec2,
+    anchor: Vec2,
+    facing: Vec2,
+}
+
+/// Now, or if the order is queued, once the unit is done with those before it.
+fn stand(session: &BattleSession, unit: UnitId, queued: bool) -> Stand {
+    let u = &session.battle.units[unit as usize];
+    let mut stand = Stand { centre: u.centroid, anchor: u.anchor, facing: u.facing };
+    if queued {
+        for step in session.battle.plan_of(unit) {
+            let (at, facing) = match step {
+                Command::Move { dest, facing, .. } => (Some(dest), facing),
+                Command::Attack { target, .. } => (session.seen_at(target), None),
+                _ => continue,
+            };
+            let Some(at) = at else { continue };
+            let facing = facing.unwrap_or(safe_norm(at - stand.centre, stand.facing));
+            stand = Stand { centre: at, anchor: at, facing };
+        }
+    }
+    stand
+}
+
+/// Ctrl, or Cmd on a Mac.
+fn ctrl_held(keys: &ButtonInput<KeyCode>) -> bool {
+    keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight, KeyCode::SuperLeft, KeyCode::SuperRight])
+}
+
 /// Units spread along a dragged line: frontage shared by soldier count,
 /// facing perpendicular to the line, away from where they stand now.
-pub fn line_placements(b_: &Battle, units: &[UnitId], a: Vec2, b: Vec2) -> Vec<Placement> {
+fn line_placements(session: &BattleSession, units: &[UnitId], a: Vec2, b: Vec2, queued: bool) -> Vec<Placement> {
+    let b_ = &session.battle;
+    let stands_at = |u: UnitId| stand(session, u, queued).centre;
     let along = safe_norm(b - a, Vec2::X);
-    let centre = units.iter().map(|&u| b_.units[u as usize].centroid).sum::<Vec2>() / units.len().max(1) as f32;
+    let centre = units.iter().map(|&u| stands_at(u)).sum::<Vec2>() / units.len().max(1) as f32;
     let mid = (a + b) * 0.5;
     let mut fwd = Vec2::new(-along.y, along.x);
     if fwd.dot(mid - centre) < 0.0 && centre.distance(mid) > 5.0 {
@@ -111,8 +144,8 @@ pub fn line_placements(b_: &Battle, units: &[UnitId], a: Vec2, b: Vec2) -> Vec<P
     let right = right_of(fwd);
     let mut sorted: Vec<UnitId> = units.to_vec();
     sorted.sort_by(|x, y| {
-        let px = b_.units[*x as usize].centroid.dot(right);
-        let py = b_.units[*y as usize].centroid.dot(right);
+        let px = stands_at(*x).dot(right);
+        let py = stands_at(*y).dot(right);
         px.partial_cmp(&py).unwrap()
     });
     let length = a.distance(b);
@@ -137,26 +170,21 @@ pub fn line_placements(b_: &Battle, units: &[UnitId], a: Vec2, b: Vec2) -> Vec<P
 }
 
 /// Moves a group keeping its relative layout.
-pub fn group_placements(b: &Battle, units: &[UnitId], dest: Vec2) -> Vec<Placement> {
-    if units.is_empty() {
-        return vec![];
-    }
-    let centre = units.iter().map(|&u| b.units[u as usize].anchor).sum::<Vec2>() / units.len() as f32;
-    let facing = if units.len() == 1 {
-        safe_norm(dest - b.units[units[0] as usize].centroid, b.units[units[0] as usize].facing)
-    } else {
-        safe_norm(dest - centre, b.units[units[0] as usize].facing)
-    };
+fn group_placements(session: &BattleSession, units: &[UnitId], dest: Vec2, queued: bool) -> Vec<Placement> {
+    let stands: Vec<Stand> = units.iter().map(|&u| stand(session, u, queued)).collect();
+    let Some(first) = stands.first() else { return vec![] };
+    let centre = stands.iter().map(|s| s.anchor).sum::<Vec2>() / units.len() as f32;
+    let facing = if units.len() == 1 { safe_norm(dest - first.centre, first.facing) } else { safe_norm(dest - centre, first.facing) };
     // Rotate the group's layout to the new facing.
-    let old_f = b.units[units[0] as usize].facing;
+    let old_f = first.facing;
     units
         .iter()
-        .map(|&u| {
-            let unit = &b.units[u as usize];
-            let off = unit.anchor - centre;
+        .zip(&stands)
+        .map(|(&u, stand)| {
+            let off = stand.anchor - centre;
             let local = sim_core::math::world_to_local(off, old_f);
             let d = dest + local_to_world(local, facing);
-            Placement { unit: u, dest: d, facing, files: unit.files }
+            Placement { unit: u, dest: d, facing, files: session.battle.units[u as usize].files }
         })
         .collect()
 }
@@ -251,10 +279,12 @@ fn mouse_orders(
     if mouse.just_pressed(MouseButton::Right) && !over_ui && !ordered.is_empty() {
         drag.right_start = Some((screen, world));
     }
+    // With Ctrl, after all they were told before.
+    let queued = ctrl_held(&keys);
     if let Some((s0, w0)) = drag.right_start {
         if mouse.pressed(MouseButton::Right) {
             drag.preview = if s0.distance(screen) > 8.0 && w0.distance(world) > 3.0 {
-                line_placements(&session.battle, &ordered, w0, world)
+                line_placements(&session, &ordered, w0, world, queued)
             } else {
                 vec![]
             };
@@ -266,7 +296,8 @@ fn mouse_orders(
             drag.last_right_click = now;
             drag.last_right_pos = screen;
             let run = double || drag.run_toggle || keys.pressed(KeyCode::AltLeft);
-            let move_to = |p: Placement, files| Command::Move { unit: p.unit, dest: p.dest, facing: Some(p.facing), files, run };
+            let when = |cmd| if queued { Command::Queue(Box::new(cmd)) } else { cmd };
+            let move_to = |p: Placement, files| when(Command::Move { unit: p.unit, dest: p.dest, facing: Some(p.facing), files, run });
             let answer = if !drag.preview.is_empty() {
                 drag.line_drag_used = true;
                 let line = std::mem::take(&mut drag.preview);
@@ -280,10 +311,10 @@ fn mouse_orders(
                 match target {
                     Some(target) => {
                         let done = if run { CommandFeedback::Charge } else { CommandFeedback::Attack };
-                        session.issue_all(ordered.iter().map(|&unit| Command::Attack { unit, target, run }), done)
+                        session.issue_all(ordered.iter().map(|&unit| when(Command::Attack { unit, target, run })), done)
                     }
                     None => {
-                        let places = group_placements(&session.battle, &ordered, world);
+                        let places = group_placements(&session, &ordered, world, queued);
                         session.issue_all(places.into_iter().map(|p| move_to(p, None)), CommandFeedback::Move)
                     }
                 }
@@ -318,7 +349,7 @@ fn hotkeys(
     if (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter)) && session.battle.phase == Phase::Deployment {
         session.issue(Command::StartBattle);
     }
-    if keys.just_pressed(KeyCode::Space) {
+    if keys.just_pressed(KeyCode::KeyB) {
         clock.paused = !clock.paused;
     }
     if keys.just_pressed(KeyCode::Equal) || keys.just_pressed(KeyCode::NumpadAdd) {
@@ -327,7 +358,7 @@ fn hotkeys(
     if keys.just_pressed(KeyCode::Minus) || keys.just_pressed(KeyCode::NumpadSubtract) {
         clock.speed = (clock.speed * 0.5).max(0.25);
     }
-    let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::SuperLeft) || keys.pressed(KeyCode::ControlRight);
+    let ctrl = ctrl_held(&keys);
     let digits = [
         KeyCode::Digit0,
         KeyCode::Digit1,

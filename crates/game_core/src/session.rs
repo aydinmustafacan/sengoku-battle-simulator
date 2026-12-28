@@ -64,6 +64,13 @@ impl BattleSession {
         let u = &self.battle.units[unit as usize];
         u.side == self.player || !self.fog_of_war || self.battle.visible[self.player as usize][unit as usize]
     }
+    /// Where the player sees this unit, or last saw it.
+    pub fn seen_at(&self, unit: UnitId) -> Option<Vec2> {
+        if self.unit_visible(unit) {
+            return Some(self.battle.units[unit as usize].centroid);
+        }
+        self.battle.last_seen[self.player as usize][unit as usize]
+    }
     pub fn push_log(&mut self, text: String, good: bool) {
         let time = self.battle.time_s();
         self.log.push(LogLine { time, text, good });
@@ -198,6 +205,26 @@ mod tests {
         assert_eq!(s.issue_all([], CommandFeedback::Attack), None);
         s.replay = true;
         assert_eq!(s.issue_all(orders(0..5), CommandFeedback::Attack), None);
+    }
+
+    #[test]
+    fn space_shows_the_way_of_the_whole_army() {
+        use crate::plans::{marks, Mark, SHOW_PLANS};
+        let mut s = session();
+        let (a, b) = (s.battle.units[0].centroid + Vec2::Y * 60.0, s.battle.units[0].centroid + Vec2::Y * 90.0);
+        let go = |unit, dest| Command::Move { unit, dest, facing: None, files: None, run: false };
+        s.issue_all([go(0, a), Command::Queue(Box::new(go(0, b))), go(1, a)], CommandFeedback::Move);
+        // The enemy's plans stay secret.
+        s.battle.issue(1, go(5, a)).unwrap();
+        s.battle.step();
+        let places = |s: &BattleSession, selected: &[UnitId], keys: &ButtonInput<KeyCode>| {
+            let selection = Selection { units: selected.to_vec(), ..default() };
+            marks(s, &selection, keys).iter().filter(|m| matches!(m.0, Mark::Place(..))).count()
+        };
+        let mut keys = ButtonInput::default();
+        assert_eq!([places(&s, &[], &keys), places(&s, &[0], &keys)], [0, 2]);
+        keys.press(SHOW_PLANS);
+        assert_eq!([places(&s, &[], &keys), places(&s, &[0], &keys)], [3, 3]);
     }
 
     #[test]

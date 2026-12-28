@@ -79,6 +79,7 @@ impl Battle {
         u.anchor = pos;
         u.facing = safe_norm(facing, u.facing);
         u.order = Order::Idle;
+        u.queue.clear();
         u.marching = false;
         u.path.clear();
         let def = &self.defs.defs[u.def];

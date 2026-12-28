@@ -8,7 +8,18 @@ use game_core::feedback::CommandFeedback;
 use game_core::session::{BattleSession, Selection};
 use game_core::state::morale_color;
 use game_core::symbols::Symbol;
-use sim_core::UnitId;
+use sim_core::{Pace, Unit, UnitId};
+
+/// What the unit's feet are doing, brighter the faster they go.
+fn pace_label(u: &Unit) -> (&'static str, egui::Color32) {
+    match u.pace() {
+        _ if u.is_routing() => ("Fleeing", egui::Color32::from_rgb(255, 140, 120)),
+        Pace::Running => ("Running", egui::Color32::from_rgb(255, 180, 80)),
+        Pace::Walking => ("Walking", egui::Color32::from_rgb(170, 230, 170)),
+        Pace::Standing if u.in_melee => ("Fighting", PARCHMENT),
+        Pace::Standing => ("Standing", egui::Color32::GRAY),
+    }
+}
 
 /// Returns what to confirm if the player clicked a card.
 pub(super) fn show(
@@ -69,9 +80,12 @@ pub(super) fn show(
                                     if u.alive == 0 {
                                         ui.add(small("Destroyed".into()));
                                         ui.add(small(String::new()));
+                                        ui.add(small(String::new()));
                                         return;
                                     }
                                     ui.add(small(u.morale_state.label().into()));
+                                    let (pace, color) = pace_label(u);
+                                    ui.add(egui::Label::new(egui::RichText::new(pace).small().color(color)).truncate());
                                     let ammo = def.missile.as_ref().map(|m| {
                                         let total = (m.ammo * u.initial).max(1);
                                         format!(" | ammo {:.0}%", session.battle.unit_ammo(id as usize) as f32 / total as f32 * 100.0)
