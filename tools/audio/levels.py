@@ -60,6 +60,12 @@ TARGETS = {
     "Rattle": -29.0,
     "Run": -22.0,
     "Hooves": -19.0,
+    "Rowing": -26.0,
+    "HullCreak": -28.0,
+    "HullCrash": -19.0,
+    "Cannon": -16.5,
+    "Horoku": -18.0,
+    "WaterSplash": -24.0,
     "Feedback": -22.5,
     # Dry clicks have high peaks for how loud they are.
     "SelectMatchlocks": -26.0,

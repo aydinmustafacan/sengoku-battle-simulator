@@ -84,16 +84,24 @@ fn throngs(b: &Battle, heard: impl Fn(&Unit) -> bool, reach: f32) -> Vec<Throng>
     out
 }
 
-/// The loops for one throng. A scuffle and a great melee are different
+/// The roar of so many men fighting. A scuffle and a great melee are different
 /// recordings, and the one fades into the other as men join.
-fn voices(t: &Throng, heat: f32) -> [(Sound, f32); 2] {
-    let size = (t.men / 250.0).sqrt().clamp(0.35, 1.5);
-    if t.fleeing {
-        return [(Sound::Panic, size), (Sound::Panic, 0.0)];
-    }
-    let many = ramp(100.0, 400.0, t.men);
-    let fury = size * (0.55 + 0.45 * heat);
+pub fn roar(men: f32, heat: f32) -> [(Sound, f32); 2] {
+    let many = ramp(100.0, 400.0, men);
+    let fury = size(men) * (0.55 + 0.45 * heat);
     [(Sound::MeleeSmall, fury * (1.0 - many).sqrt()), (Sound::MeleeLarge, fury * many.sqrt())]
+}
+
+fn size(men: f32) -> f32 {
+    (men / 250.0).sqrt().clamp(0.35, 1.5)
+}
+
+/// The loops for one throng.
+fn voices(t: &Throng, heat: f32) -> [(Sound, f32); 2] {
+    if t.fleeing {
+        return [(Sound::Panic, size(t.men)), (Sound::Panic, 0.0)];
+    }
+    roar(t.men, heat)
 }
 
 pub(crate) fn play(

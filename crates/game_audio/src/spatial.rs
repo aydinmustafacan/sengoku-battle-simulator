@@ -112,7 +112,7 @@ impl Listener {
     }
 }
 
-pub(crate) fn follow_camera(mode: Res<State<ViewMode>>, cam: Res<Cam2d>, rig: Res<CamRig>, mut listener: ResMut<Listener>) {
+pub fn follow_camera(mode: Res<State<ViewMode>>, cam: Res<Cam2d>, rig: Res<CamRig>, mut listener: ResMut<Listener>) {
     *listener = match mode.get() {
         // The scale at which both views show about as much of the field.
         ViewMode::TwoD => Listener { focus: cam.center, right: Vec2::X, zoom: cam.scale * 900.0 },

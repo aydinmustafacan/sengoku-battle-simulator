@@ -5,7 +5,7 @@
 //! with distance and leaves out roads, water, paddies and worn earth.
 use crate::ground::{matte_light, GroundExt};
 use crate::palette::Palette;
-use crate::render3d::{hash01, View3d};
+use crate::stage::{hash01, View3d};
 use crate::tuning::RenderTuning;
 use bevy::asset::{embedded_asset, RenderAssetUsages};
 use bevy::camera::visibility::NoFrustumCulling;

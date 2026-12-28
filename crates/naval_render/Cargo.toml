@@ -1,0 +1,13 @@
+[package]
+name = "naval_render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+naval_core.workspace = true
+naval_session.workspace = true
+game_core.workspace = true
+game_render.workspace = true
+bevy.workspace = true
+bevy_egui.workspace = true

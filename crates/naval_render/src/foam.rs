@@ -1,0 +1,238 @@
+//! White water: wakes, the churn of oars and what splashes leave. Everything
+//! near the camera is dabbed onto a small map of the sea every frame, which the
+//! sea's shader breaks up into foam; like the shade under soldiers on land. It
+//! also says where the water must not show, inside open boats.
+use crate::ships::Afloat;
+use bevy::asset::RenderAssetUsages;
+use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
+use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use game_core::camera::MainCam;
+use game_core::session::SimClock;
+use naval_core::math::right_of;
+use naval_core::{Fate, DT, SINKING_S};
+use naval_session::NavalSession;
+
+/// Texels along a side, and metres they span. The map repeats over the sea, so
+/// a place always has the same texel. As in sea.wesl.
+const SIZE: usize = 1024;
+const TEXEL: f32 = 0.8;
+const SPAN: f32 = SIZE as f32 * TEXEL;
+/// Metres from the camera to the middle of the map.
+const AHEAD: f32 = 200.0;
+/// Seconds a wake lasts.
+const LIFE: f32 = 20.0;
+
+#[derive(Resource)]
+pub struct FoamMap(pub Handle<Image>);
+
+impl FromWorld for FoamMap {
+    fn from_world(world: &mut World) -> Self {
+        let extent = Extent3d { width: SIZE as u32, height: SIZE as u32, depth_or_array_layers: 1 };
+        let mut image =
+            Image::new(extent, TextureDimension::D2, vec![0; 2 * SIZE * SIZE], TextureFormat::Rg8Unorm, RenderAssetUsages::default());
+        image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+            address_mode_u: ImageAddressMode::Repeat,
+            address_mode_v: ImageAddressMode::Repeat,
+            ..ImageSamplerDescriptor::linear()
+        });
+        FoamMap(world.resource_mut::<Assets<Image>>().add(image))
+    }
+}
+
+/// Water stirred up somewhere, in the rules' axes.
+struct Stir {
+    at: Vec2,
+    /// Which way its two arms spread, and how far they are apart at first.
+    side: Vec2,
+    half: f32,
+    strength: f32,
+    age: f32,
+    life: f32,
+}
+
+#[derive(Resource, Default)]
+pub struct Foam {
+    stirs: Vec<Stir>,
+    /// Where each ship last left some.
+    last: Vec<Vec2>,
+    /// The battle's time when it was last looked at, in seconds.
+    time: f32,
+}
+
+impl Foam {
+    /// A splash as wide as `radius`.
+    pub fn splash(&mut self, at: Vec2, radius: f32) {
+        self.stirs.push(Stir { at, side: Vec2::ZERO, half: radius, strength: 0.6, age: 0.0, life: 3.0 + radius * 1.5 });
+    }
+}
+
+/// Lays down wakes behind the ships and lets old ones fade.
+pub fn stir(clock: Res<SimClock>, session: Res<NavalSession>, mut foam: ResMut<Foam>) {
+    // The battle's own time, whatever its speed.
+    let now = session.battle.time_s() + clock.alpha * DT;
+    let dt = (now - foam.time).max(0.0);
+    foam.time = now;
+    foam.stirs.retain_mut(|s| {
+        s.age += dt;
+        s.age < s.life
+    });
+    let ships = &session.battle.ships;
+    if foam.last.len() != ships.len() {
+        foam.last = ships.iter().map(|s| s.pos).collect();
+    }
+    for (i, s) in ships.iter().enumerate() {
+        let speed = s.velocity().length();
+        let at = session.ship_pose(s.id, &clock).0;
+        if s.afloat() && session.ship_visible(s.id) && foam.last[i].distance(at) > 2.0 {
+            foam.last[i] = at;
+            let deck = session.battle.deck_of(s.id);
+            let stern = at - s.facing * deck.length * 0.42;
+            let strength = (speed / 3.6).clamp(0.0, 1.0) * (0.55 + 0.45 * (deck.beam / 10.0).min(1.0));
+            foam.stirs.push(Stir { at: stern, side: right_of(s.facing), half: deck.beam * 0.5, strength, age: 0.0, life: LIFE });
+        }
+    }
+}
+
+/// Draws all of it onto the map.
+pub fn draw(
+    map: Res<FoamMap>,
+    foam: Res<Foam>,
+    session: Res<NavalSession>,
+    clock: Res<SimClock>,
+    ships: Query<&Afloat>,
+    cam: Single<&GlobalTransform, With<MainCam>>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    let Some(mut image) = images.get_mut(&map.0) else { return };
+    let Some(texels) = image.data.as_mut() else { return };
+    texels.fill(0);
+    let middle = (cam.translation() + cam.back() * -AHEAD).xz();
+    let near = |p: Vec2| (Vec2::new(p.x, -p.y) - middle).abs().max_element() < SPAN * 0.5 - 16.0;
+    let dab = |texels: &mut [u8], p: Vec2, radius: f32, strength: f32| {
+        if near(p) {
+            whiten(texels, Vec2::new(p.x, -p.y), radius, strength);
+        }
+    };
+    for s in &foam.stirs {
+        let left = 1.0 - s.age / s.life;
+        let strength = s.strength * left * left;
+        if strength < 0.02 {
+            continue;
+        }
+        if s.side == Vec2::ZERO {
+            dab(texels, s.at, s.half * (0.6 + 0.8 * (1.0 - left)), strength);
+            continue;
+        }
+        // Churned water in the middle, and two arms that run outwards.
+        dab(texels, s.at, s.half * 0.8 + 1.6 + s.age * 0.10, strength * 0.42 * left);
+        let out = s.half + 0.8 + s.age * 0.62;
+        for side in [-1.0, 1.0] {
+            dab(texels, s.at + s.side * side * out, 2.4 + s.age * 0.06, strength * 0.26);
+        }
+    }
+    for a in &ships {
+        let s = &session.battle.ships[a.ship as usize];
+        if !s.afloat() || !session.ship_visible(s.id) {
+            continue;
+        }
+        let (at, facing) = session.ship_pose(s.id, &clock);
+        let (deck, right) = (session.battle.deck_of(s.id), right_of(facing));
+        let speed = (s.velocity().length() / 3.6).min(1.0);
+        // How far under she is, from 0 to 1.
+        let under = match s.fate {
+            Fate::Sinking(since) => ((session.battle.tick.saturating_sub(since)) as f32 * DT / SINKING_S).min(1.0),
+            _ => 0.0,
+        };
+        let going_down = under > 0.0;
+        if deck.deck < 1.0 && !going_down && (Vec2::new(at.x, -at.y) - middle).length() < SPAN * 0.4 {
+            keep_dry(texels, at, facing, Vec2::new(deck.beam * 0.5 - 0.22, deck.length * 0.5 - 0.7));
+        }
+        // Along the hull, most at the bow.
+        let n = (deck.length / 1.6) as i32;
+        for k in 0..=n {
+            let t = k as f32 / n as f32 * 2.0 - 1.0;
+            let wide = deck.beam * 0.5 * (1.0 - t.abs().powi(4) * 0.8);
+            // The sea closes over a sinking hull from her sides.
+            let wide = wide * (1.0 - under);
+            let strength = if going_down { 0.45 * (1.0 - under) } else { 0.16 + speed * (0.22 + 0.5 * t.max(0.0).powi(2)) };
+            for side in [-1.0, 1.0] {
+                dab(texels, at + facing * t * deck.length * 0.5 + right * side * (wide + 0.3), 1.1, strength);
+            }
+        }
+        // Oars leave a row of rings each time they come out.
+        if s.stroke > 0.1 {
+            let pull = (a.phase * std::f32::consts::TAU).cos().max(0.0) * s.stroke;
+            let reach = deck.beam * 0.5 + if deck.beam < 4.0 { 1.5 } else { 2.6 };
+            let oars = (deck.oars / 2).min(12);
+            for k in 0..oars {
+                let along = (k as f32 + 0.5) / oars as f32 * 0.72 - 0.42;
+                for side in [-1.0, 1.0] {
+                    dab(texels, at + facing * along * deck.length + right * side * reach, 1.0, 0.42 * pull);
+                }
+            }
+        }
+    }
+}
+
+/// Whitens a round spot, most in its middle. Spots add up.
+fn whiten(map: &mut [u8], at: Vec2, radius: f32, strength: f32) {
+    let (c, r) = (at / TEXEL, (radius / TEXEL).max(1.0));
+    let (low, high) = ((c - r).floor().as_ivec2(), (c + r).ceil().as_ivec2());
+    for y in low.y..high.y {
+        for x in low.x..high.x {
+            let off = (Vec2::new(x as f32, y as f32) + 0.5 - c) / r;
+            let near = 1.0 - off.length_squared();
+            if near > 0.0 {
+                let wrap = |v: i32| v.rem_euclid(SIZE as i32) as usize;
+                let v = &mut map[2 * (wrap(y) * SIZE + wrap(x))];
+                *v = v.saturating_add((strength * near * 255.0) as u8);
+            }
+        }
+    }
+}
+
+/// Marks the inside of a hull, `half` as wide and long: above one half is dry.
+fn keep_dry(map: &mut [u8], at: Vec2, facing: Vec2, half: Vec2) {
+    let (c, reach) = (Vec2::new(at.x, -at.y) / TEXEL, half.y / TEXEL + 2.0);
+    let (low, high) = ((c - reach).floor().as_ivec2(), (c + reach).ceil().as_ivec2());
+    let right = right_of(facing);
+    for y in low.y..high.y {
+        for x in low.x..high.x {
+            let off = (Vec2::new(x as f32, y as f32) + 0.5) * TEXEL - Vec2::new(at.x, -at.y);
+            let off = Vec2::new(off.x, -off.y);
+            let along = off.dot(facing) / half.y;
+            // Hulls taper towards both ends.
+            let wide = half.x * (1.0 - along.abs().min(1.0).powi(4));
+            let inside = (wide - off.dot(right).abs()).min((1.0 - along.abs()) * half.y);
+            let dry = 0.5 + 0.5 * inside / TEXEL;
+            if dry > 0.0 {
+                let wrap = |v: i32| v.rem_euclid(SIZE as i32) as usize;
+                let v = &mut map[2 * (wrap(y) * SIZE + wrap(x)) + 1];
+                *v = (*v).max((dry.min(1.0) * 255.0) as u8);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn boats_stay_dry_inside_and_foam_adds_up() {
+        let mut map = vec![0; 2 * SIZE * SIZE];
+        let texel = |p: Vec2| {
+            let at = (Vec2::new(p.x, -p.y) / TEXEL).floor().as_ivec2();
+            2 * (at.y.rem_euclid(SIZE as i32) as usize * SIZE + at.x.rem_euclid(SIZE as i32) as usize)
+        };
+        let at = Vec2::new(100.0, 60.0);
+        keep_dry(&mut map, at, Vec2::X, Vec2::new(1.2, 6.0));
+        assert!(map[texel(at) + 1] > 128 && map[texel(at + Vec2::X * 4.0) + 1] > 128);
+        assert_eq!(map[texel(at + Vec2::Y * 4.0) + 1], 0);
+        whiten(&mut map, Vec2::new(at.x, -at.y), 3.0, 0.4);
+        let once = map[texel(at)];
+        whiten(&mut map, Vec2::new(at.x, -at.y), 3.0, 0.4);
+        assert!(once > 60 && map[texel(at)] > once);
+    }
+}

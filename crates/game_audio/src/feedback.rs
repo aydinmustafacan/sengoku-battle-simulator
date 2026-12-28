@@ -38,10 +38,10 @@ fn weight(f: &CommandFeedback) -> u8 {
 }
 
 /// The cue and the word for an action.
-fn answer(f: CommandFeedback, b: &Battle) -> (Sound, Option<Sound>) {
+fn answer(f: CommandFeedback, b: Option<&Battle>) -> (Sound, Option<Sound>) {
     match f {
         CommandFeedback::UnitSelected(id) => {
-            let def = b.def_of(id);
+            let Some(def) = b.map(|b| b.def_of(id)) else { return (Sound::SelectGroup, Some(Sound::AckSelect)) };
             let guns = def.missile.as_ref().is_some_and(|m| m.kind == MissileKind::Bullet);
             let cue = match def.class {
                 UnitClass::General => Sound::SelectGeneral,
@@ -67,13 +67,13 @@ fn answer(f: CommandFeedback, b: &Battle) -> (Sound, Option<Sound>) {
 pub(crate) fn confirm(
     time: Res<Time<Real>>,
     mut messages: MessageReader<CommandFeedback>,
-    session: Res<BattleSession>,
+    session: Option<Res<BattleSession>>,
     mut engine: ResMut<AudioEngine>,
     mut state: ResMut<Announcer>,
 ) {
     state.since_word += time.delta_secs();
     let Some(&f) = messages.read().max_by_key(|f| weight(f)) else { return };
-    let (cue, word) = answer(f, &session.battle);
+    let (cue, word) = answer(f, session.as_ref().map(|s| &s.battle));
     engine.play(Cue::new(cue));
     // Men asked again and again don't answer every time.
     let selected = weight(&f) == 0;

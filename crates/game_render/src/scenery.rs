@@ -2,7 +2,7 @@
 //! armies' camps, groves. The simulation knows nothing of any of it, so all of
 //! it stays outside the map, where nobody can go.
 use crate::nature::{Growth, Plant};
-use crate::render3d::hash01;
+use crate::stage::hash01;
 use bevy::prelude::*;
 use sim_core::mapgen::ValueNoise;
 use sim_core::math::dist_to_polyline;

@@ -11,7 +11,7 @@ it('describes every personality as the game does', () => {
 });
 
 it('knows how fast each difficulty reacts', () => {
-  const ticks = Number(rust('sim_core/src/lib.rs').match(/TICK_HZ: u32 = (\d+)/)![1]);
+  const ticks = Number(rust('sim_base/src/lib.rs').match(/TICK_HZ: u32 = (\d+)/)![1]);
   for (const [level, seconds] of Object.entries(REACTION))
     expect(rust('ai/src/config.rs')).toContain(`Difficulty::${level} => ${seconds * ticks},`);
 });

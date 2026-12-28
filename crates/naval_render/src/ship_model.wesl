@@ -1,0 +1,202 @@
+// Ships from Blender: rows their oars, hoists their sails, and shoots them to
+// pieces. See ship_model.rs, and tools/blender/ships.py for the vertices.
+import bevy_pbr::render::{mesh_functions, view_transformations::position_world_to_clip};
+
+@if(PREPASS_PIPELINE)
+import bevy_pbr::prepass::io::{Vertex, VertexOutput, decompress_vertex};
+@if(PREPASS_PIPELINE)
+import bevy_render::globals::Globals;
+@else
+import bevy_pbr::render::{
+    forward_io::{FragmentOutput, Vertex, VertexOutput, decompress_vertex},
+    mesh_view_bindings::{globals, view},
+    pbr_fragment::pbr_input_from_standard_material,
+    pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
+};
+@if(!PREPASS_PIPELINE)
+import game_render::matte_light::{lattice, shade_from, through_clouds};
+
+@if(PREPASS_PIPELINE)
+@group(0) @binding(1) var<uniform> globals: Globals;
+
+struct Params {
+    /// Linear colours of both sides.
+    clans: array<vec4<f32>, 2>,
+    /// x: how wet everything is, y: how hard it blows.
+    weather: vec4<f32>,
+}
+
+@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> params: Params;
+@if(!PREPASS_PIPELINE)
+@group(constants::MATERIAL_BIND_GROUP) @binding(101) var layers: texture_2d_array<f32>;
+@if(!PREPASS_PIPELINE)
+@group(constants::MATERIAL_BIND_GROUP) @binding(102) var layer_sampler: sampler;
+@if(!PREPASS_PIPELINE)
+@group(constants::MATERIAL_BIND_GROUP) @binding(103) var surfaces: texture_2d_array<f32>;
+
+// What a vertex belongs to, times 32, with its layer in the second UV.
+const OAR = 1;
+const SAIL = 2;
+const CLOTH = 3;
+
+// Layers, as in ship_paint.py.
+const HULL = 0;
+const TILES = 4;
+const LAYER_SAIL = 5;
+const BANNER = 6;
+const IRON = 7;
+
+struct State {
+    phase: f32,
+    stroke: f32,
+    sail: f32,
+    damage: f32,
+    burnt: f32,
+    side: u32,
+}
+
+fn state(tag: u32) -> State {
+    return State(
+        f32(tag & 255u) / 255.0,
+        f32((tag >> 8u) & 7u) / 7.0,
+        f32((tag >> 11u) & 63u) / 63.0,
+        f32((tag >> 17u) & 31u) / 31.0,
+        f32((tag >> 22u) & 31u) / 31.0,
+        (tag >> 27u) & 1u,
+    );
+}
+
+@vertex
+fn vertex(packed: Vertex) -> VertexOutput {
+    let i = packed.instance_index;
+    let v = decompress_vertex(packed, i);
+    let s = state(mesh_functions::get_tag(i));
+    var out: VertexOutput;
+@if(VERTEX_COLORS) {
+    // Shields, mast and flags go overboard one by one.
+    if v.color.g > 0.0 && s.damage >= v.color.g {
+        out.position = vec4(0.0, 0.0, -1.0, 1.0);
+        return out;
+    }
+}
+    let part = i32(v.uv_b.x + 0.5) / 32;
+    let lever = v.uv_b.y;
+    let world_from_local = mesh_functions::get_world_from_local(i);
+    let root = world_from_local[3].xz;
+    let own = dot(root, vec2(0.021, 0.037));
+    var p = v.position;
+    if part == OAR {
+        // Sculling: the blade sweeps to and fro and comes up a little between.
+        // At rest they trail along the ship's side.
+        let turn = s.phase * 6.2831853 + v.position.z * 0.05;
+        p.z += lever * (0.26 * sin(turn) * s.stroke + 0.30 * (1.0 - s.stroke));
+        p.y += lever * (0.09 * max(cos(turn), 0.0) - 0.03) * s.stroke;
+    } else if part == SAIL {
+        p.y -= lever * (1.0 - s.sail);
+        // It lies in folds on the yard until it is up.
+        p.z += (1.0 - s.sail) * 0.25 * sin(lever * 9.0);
+        p.z -= s.sail * 0.10 * sin(globals.time * 1.7 + p.x * 0.8 + lever * 0.6 + own) * min(lever, 2.0);
+    } else if part == CLOTH {
+        let gust = 0.35 + 0.65 * params.weather.y + 0.25 * sin(globals.time * 0.8 + own);
+        let flap = sin(globals.time * 6.0 - lever * 5.0 + p.y * 1.4 + own * 3.0) + 0.4 * sin(globals.time * 10.5 - lever * 9.0 + p.y * 3.0);
+        p.x += flap * lever * 0.17 * gust;
+        p.y -= lever * lever * 0.10;
+    }
+    out.world_position = mesh_functions::mesh_position_local_to_world(world_from_local, vec4(p, 1.0));
+    out.position = position_world_to_clip(out.world_position.xyz);
+@if(PREPASS_PIPELINE && UNCLIPPED_DEPTH_ORTHO_EMULATION) {
+    out.unclipped_depth = out.position.z;
+    out.position.z = min(out.position.z, 1.0);
+}
+@if(!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS)
+    out.world_normal = mesh_functions::mesh_normal_local_to_world(v.normal, i);
+    out.uv = v.uv;
+    // The fragment has no use for the lever, but for the height above the water.
+    out.uv_b = vec2(v.uv_b.x, v.position.y);
+@if(VERTEX_COLORS)
+    out.color = v.color;
+@if(VERTEX_OUTPUT_INSTANCE_INDEX)
+    out.instance_index = i;
+    return out;
+}
+
+/// Bends the normal by the texture's, without tangents in the mesh.
+@if(!PREPASS_PIPELINE)
+fn bump(n: vec3<f32>, position: vec3<f32>, uv: vec2<f32>, slope: vec2<f32>) -> vec3<f32> {
+    let dx = dpdx(position);
+    let dy = dpdy(position);
+    let du = dpdx(uv);
+    let dv = dpdy(uv);
+    let across = cross(dy, n);
+    let along = cross(n, dx);
+    let t = across * du.x + along * dv.x;
+    let b = across * du.y + along * dv.y;
+    let scale = max(dot(t, t), dot(b, b));
+    if scale <= 0.0 {
+        return n;
+    }
+    return normalize(n + (t * slope.x - b * slope.y) * inverseSqrt(scale));
+}
+
+@if(!PREPASS_PIPELINE)
+@fragment
+fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
+    let s = state(mesh_functions::get_tag(in.instance_index));
+    let kind = i32(in.uv_b.x + 0.5);
+    let layer = kind % 32;
+    let paint = textureSample(layers, layer_sampler, in.uv, layer);
+    let surface = textureSample(surfaces, layer_sampler, in.uv, layer);
+    let height = in.uv_b.y;
+    let at = in.world_position.xyz;
+    let open = in.color.r;
+
+    let dye = params.clans[s.side].rgb;
+    var color = mix(paint.rgb, paint.rgb * dye, paint.a);
+    var rough = clamp(surface.b, 0.089, 1.0);
+    var metal = surface.a;
+    // Old wood is not the same all over.
+    let blotch = lattice(vec2(at.x + at.y * 0.7, at.z - at.y * 0.4) * 0.45 + f32(layer) * 7.0);
+    let wood = layer != LAYER_SAIL && layer != BANNER;
+    color *= select(1.0, 0.78 + 0.44 * blotch, wood);
+    // Slime and weed below the water line, and salt just above it.
+    if layer == HULL || layer == IRON {
+        let slime = smoothstep(0.45, -0.05, height + 0.25 * (blotch - 0.5));
+        color = mix(color, vec3(0.030, 0.036, 0.018), 0.75 * slime);
+        color = mix(color, vec3(0.34, 0.34, 0.31), 0.16 * smoothstep(0.30, 0.55, height) * smoothstep(1.30, 0.60, height));
+        metal *= 1.0 - slime;
+    }
+    // Fire blackens her from above, in patches that grow together.
+    let soot = lattice(vec2(at.x * 0.6 + height * 0.5, at.z * 0.6 - height * 0.3)) * 0.65 + 0.35 * blotch;
+    let char_ = s.burnt * 1.25 > soot;
+    let burn = smoothstep(soot - 0.10, soot + 0.12, s.burnt * 1.2) * smoothstep(-0.2, 0.8, height);
+    color = mix(color, vec3(0.012, 0.011, 0.010), burn * 0.94);
+    metal *= 1.0 - 0.7 * burn;
+    let edge = burn * (1.0 - burn) * 4.0;
+    // Sails and flags burn away altogether.
+    if !wood && s.burnt > 0.12 && burn > 0.85 {
+        discard;
+    }
+    let wet = max(params.weather.x, smoothstep(1.0, 0.2, height) * 0.8 * f32(layer == HULL || layer == IRON));
+
+    var pbr = pbr_input_from_standard_material(in, is_front);
+    pbr.material.base_color = vec4(color * (0.58 + 0.42 * open) * (1.0 - 0.30 * wet), 1.0);
+    pbr.material.perceptual_roughness = mix(rough, 0.95, burn) * (1.0 - 0.38 * wet);
+    pbr.material.metallic = metal;
+    pbr.diffuse_occlusion *= open;
+    let polish = max(metal, smoothstep(0.55, 0.25, pbr.material.perceptual_roughness));
+    pbr.specular_occlusion *= open * mix(0.30, 1.0, polish);
+    pbr.N = bump(pbr.N, at, in.uv, (surface.rg - 0.5) * 2.0);
+    pbr.diffuse_occlusion *= shade_from(pbr.N);
+
+    var out: FragmentOutput;
+    let lit = apply_pbr_lighting(pbr);
+    let root = mesh_functions::get_world_from_local(in.instance_index)[3].xyz;
+    var light = lit.rgb * (0.25 + 0.75 * through_clouds(root));
+    // Light shines through sails and flags.
+    if !wood {
+        light += color * lit.rgb * 0.25;
+    }
+    light += vec3(3.2, 0.75, 0.08) * edge * s.burnt * smoothstep(0.35, 0.7, lattice(at.xz * 2.1 + globals.time * 0.7 + height)) * f32(char_);
+    out.color = main_pass_post_lighting_processing(pbr, vec4(light, 1.0));
+    return out;
+}

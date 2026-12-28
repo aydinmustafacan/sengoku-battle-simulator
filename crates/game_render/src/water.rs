@@ -1,6 +1,6 @@
 //! Rivers: the water's surface and its material.
-use crate::render3d::View3d;
 use crate::sky::Sky;
+use crate::stage::View3d;
 use bevy::asset::{embedded_asset, RenderAssetUsages};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshVertexBufferLayoutRef;

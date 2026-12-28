@@ -11,6 +11,9 @@ pub enum AppState {
     Menu,
     Battle,
     Results,
+    /// The same at sea. States of their own keep land and naval systems apart.
+    NavalBattle,
+    NavalResults,
 }
 
 #[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -18,6 +21,11 @@ pub enum ViewMode {
     #[default]
     TwoD,
     ThreeD,
+}
+
+/// Run condition: a battle is on, on land or at sea.
+pub fn in_battle(state: Res<State<AppState>>) -> bool {
+    matches!(state.get(), AppState::Battle | AppState::NavalBattle)
 }
 
 #[derive(Resource)]
@@ -55,6 +63,19 @@ pub fn saves_dir(kind: &str) -> PathBuf {
     let d = PathBuf::from(kind);
     let _ = std::fs::create_dir_all(&d);
     d
+}
+
+/// How the files of replays of battles at sea begin, which only that game reads.
+pub const NAVAL_REPLAY: &str = "naval_";
+
+/// Saved replays of battles at sea, or of those on land; the latest first.
+pub fn saved_replays(naval: bool) -> Vec<PathBuf> {
+    let files = std::fs::read_dir(saves_dir("replays")).into_iter().flatten().filter_map(|e| Some(e.ok()?.path()));
+    let named = |p: &PathBuf| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(NAVAL_REPLAY));
+    let mut v: Vec<PathBuf> = files.filter(|p| p.extension().is_some_and(|e| e == "ron") && named(p) == naval).collect();
+    v.sort();
+    v.reverse();
+    v
 }
 
 pub fn class_abbrev(c: UnitClass) -> &'static str {

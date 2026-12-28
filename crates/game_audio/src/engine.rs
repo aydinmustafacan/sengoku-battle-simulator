@@ -309,7 +309,7 @@ impl Decodable for Stream {
 
 /// Where the mix goes.
 #[derive(Resource)]
-pub(crate) enum Output {
+pub enum Output {
     /// `--mute`: no sounds are loaded or chosen at all.
     Off,
     /// The audio thread asks for the mix. If there is no device nobody does,
@@ -319,7 +319,7 @@ pub(crate) enum Output {
     Capture { file: hound::WavWriter<BufWriter<File>>, owed: f32, unsaved: usize },
 }
 
-pub(crate) fn is_on(output: Option<Res<Output>>) -> bool {
+pub fn is_on(output: Option<Res<Output>>) -> bool {
     output.is_some_and(|o| !matches!(*o, Output::Off))
 }
 

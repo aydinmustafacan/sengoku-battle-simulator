@@ -9,7 +9,7 @@ use game_core::state::saves_dir;
 const BEFORE: u8 = 2;
 const AFTER: u8 = 4;
 
-pub(crate) fn take_picture(mut photo: ResMut<PhotoMode>, mut commands: Commands) {
+pub fn take_picture(mut photo: ResMut<PhotoMode>, mut commands: Commands) {
     let Some(frame) = photo.shutter else { return };
     photo.shutter = (frame < AFTER).then_some(frame + 1);
     if frame != BEFORE {

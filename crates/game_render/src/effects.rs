@@ -2,14 +2,14 @@
 //! fires throw at night.
 use crate::banner::{Banner3d, LANTERN};
 use crate::burning::{Blazes, House};
-use crate::render3d::{hash01, w3, View3d};
+use crate::render3d::w3;
 use crate::smoke::{puff_tag, PuffKind, SmokeMaterial};
+use crate::stage::{hash01, View3d};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use game_core::camera::MainCam;
 use game_core::session::{BattleSession, SimClock};
-use game_core::state::AppState;
 use sim_core::{BattleEvent, MissileKind, TerrainKind, TimeOfDay, Weather};
 
 /// Most puffs in the air at once.
@@ -34,7 +34,7 @@ pub struct Flame;
 
 /// A camp fire or a burning house, for the light it gives; 1 for the former.
 #[derive(Component)]
-pub struct Fire(f32);
+pub struct Fire(pub f32);
 
 /// A part of a burning house: a flame of this size when it burns best, or
 /// the light of it all.
@@ -62,7 +62,7 @@ pub struct Effects {
     mesh: Handle<Mesh>,
     material: Handle<SmokeMaterial>,
     /// Puffs spawned so far, to vary their looks.
-    count: u32,
+    pub count: u32,
     dust_timer: f32,
     /// `fire_anim` of every soldier in the last frame.
     shots: Vec<f32>,
@@ -77,7 +77,7 @@ impl Effects {
 
     /// Three tongues of flame over a fire.
     pub fn spawn_fire(&self, commands: &mut Commands, at: Vec3, seed: u32) {
-        let scene = (View3d, DespawnOnExit(AppState::Battle));
+        let scene = View3d;
         commands.spawn((Transform::from_translation(at + Vec3::Y * 0.9), Fire(1.0), scene.clone()));
         for k in 0..3 {
             let r = |salt| hash01(seed * 3 + k, salt);
@@ -98,7 +98,7 @@ impl Effects {
     /// yet. `at` is where it stands; `big` is its second shape in `farmhouse`
     /// in buildings.py.
     pub fn spawn_house_fire(&self, commands: &mut Commands, at: &Transform, big: bool, house: usize) {
-        let scene = (View3d, DespawnOnExit(AppState::Battle));
+        let scene = View3d;
         let light = HouseFire { house, size: Vec2::ZERO, off: Vec3::ZERO, seat: 5.0, late: 0.0 };
         commands.spawn((Transform::from_translation(at.translation + Vec3::Y * 5.0), Fire(0.0), light, scene.clone()));
         // Half the length and depth of the roof, its eaves and its ridge.
@@ -127,7 +127,18 @@ impl Effects {
         }
     }
 
-    fn puff(&mut self, commands: &mut Commands, pos: Vec3, kind: PuffKind, drift: Vec3) {
+    /// A flame for whoever moves and turns it himself; `kind` is one of the two
+    /// that burn on.
+    pub fn flame(&self, seed: u8, kind: PuffKind) -> impl Bundle {
+        (Mesh3d(self.mesh.clone()), MeshMaterial3d(self.material.clone()), puff_tag(0.5, seed, kind), NotShadowCaster, View3d)
+    }
+
+    /// The light of a shot, for `move_lamps`.
+    pub fn flash(&mut self, at: Vec3) {
+        self.flashes.push((at, 0.0));
+    }
+
+    pub fn puff(&mut self, commands: &mut Commands, pos: Vec3, kind: PuffKind, drift: Vec3) {
         self.count = self.count.wrapping_add(1);
         let seed = (hash01(self.count, 5) * 256.0) as u8;
         let (life, size) = match kind {
@@ -151,7 +162,6 @@ impl Effects {
             Puff { kind, age: 0.0, life, size, seed, drift },
             NotShadowCaster,
             View3d,
-            DespawnOnExit(AppState::Battle),
         ));
     }
 }
@@ -385,7 +395,6 @@ pub fn spawn_lamps(commands: &mut Commands, time: TimeOfDay) {
             Transform::default(),
             Lamp(i),
             View3d,
-            DespawnOnExit(AppState::Battle),
         ));
     }
 }

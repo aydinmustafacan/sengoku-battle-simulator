@@ -3,7 +3,7 @@ use crate::uitarget::{track, UiExt};
 use bevy_egui::egui;
 use game_audio::AudioSettings;
 
-pub(crate) fn volumes(ui: &mut egui::Ui, settings: &mut AudioSettings) {
+pub fn volumes(ui: &mut egui::Ui, settings: &mut AudioSettings) {
     ui.tcheckbox(&mut settings.muted, "Mute all sound");
     let on = !settings.muted;
     egui::Grid::new("volumes").show(ui, |ui| {

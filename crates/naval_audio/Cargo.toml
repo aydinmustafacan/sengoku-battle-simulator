@@ -1,0 +1,12 @@
+[package]
+name = "naval_audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+naval_core.workspace = true
+naval_session.workspace = true
+game_core.workspace = true
+game_audio.workspace = true
+bevy.workspace = true

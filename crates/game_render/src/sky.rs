@@ -3,7 +3,7 @@
 //! In clear weather by day the atmosphere paints the sky and this only lays
 //! clouds over it. Otherwise it paints all of it, and the distance fog takes
 //! the colour of its horizon, so that the hills fade into the sky.
-use crate::render3d::View3d;
+use crate::stage::View3d;
 use bevy::asset::{embedded_asset, RenderAssetUsages};
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;
@@ -11,7 +11,6 @@ use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
-use game_core::state::AppState;
 use sim_core::{TimeOfDay, Weather};
 
 pub struct SkyPlugin;
@@ -166,7 +165,6 @@ impl Sky {
             Transform::default(),
             (NoFrustumCulling, NotShadowCaster),
             View3d,
-            DespawnOnExit(AppState::Battle),
         ));
     }
 }

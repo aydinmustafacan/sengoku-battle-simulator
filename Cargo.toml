@@ -1,6 +1,9 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/sim_base",
+    "crates/naval_core",
+    "crates/naval_ai",
     "crates/sim_core",
     "crates/ai",
     "crates/ai_baseline",
@@ -13,6 +16,10 @@ members = [
     "crates/game_audio",
     "crates/game_render",
     "crates/game_ui",
+    "crates/naval_session",
+    "crates/naval_render",
+    "crates/naval_audio",
+    "crates/naval_ui",
     "crates/game_devtools",
     "crates/game",
 ]
@@ -23,7 +30,10 @@ edition = "2021"
 license = "MIT"
 
 [workspace.dependencies]
+sim_base = { path = "crates/sim_base" }
 sim_core = { path = "crates/sim_core" }
+naval_core = { path = "crates/naval_core" }
+naval_ai = { path = "crates/naval_ai" }
 ai = { path = "crates/ai" }
 ai_baseline = { path = "crates/ai_baseline" }
 ai_baseline_v2 = { path = "crates/ai_baseline_v2" }
@@ -34,6 +44,10 @@ game_session = { path = "crates/game_session" }
 game_audio = { path = "crates/game_audio" }
 game_render = { path = "crates/game_render" }
 game_ui = { path = "crates/game_ui" }
+naval_session = { path = "crates/naval_session" }
+naval_render = { path = "crates/naval_render" }
+naval_audio = { path = "crates/naval_audio" }
+naval_ui = { path = "crates/naval_ui" }
 game_devtools = { path = "crates/game_devtools" }
 glam = { version = "0.33", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
@@ -80,7 +94,10 @@ debug = false
 
 [profile.ci.package]
 "*" = { opt-level = 0 }
+sim_base = { opt-level = 3 }
 sim_core = { opt-level = 3 }
+naval_core = { opt-level = 3 }
+naval_ai = { opt-level = 3 }
 ai = { opt-level = 3 }
 bitflags = { opt-level = 3 }
 chacha20 = { opt-level = 3 }

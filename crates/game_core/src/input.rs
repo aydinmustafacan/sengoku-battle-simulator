@@ -123,8 +123,22 @@ fn stand(session: &BattleSession, unit: UnitId, queued: bool) -> Stand {
     stand
 }
 
+/// The keys of the control groups.
+pub const DIGITS: [KeyCode; 10] = [
+    KeyCode::Digit0,
+    KeyCode::Digit1,
+    KeyCode::Digit2,
+    KeyCode::Digit3,
+    KeyCode::Digit4,
+    KeyCode::Digit5,
+    KeyCode::Digit6,
+    KeyCode::Digit7,
+    KeyCode::Digit8,
+    KeyCode::Digit9,
+];
+
 /// Ctrl, or Cmd on a Mac.
-fn ctrl_held(keys: &ButtonInput<KeyCode>) -> bool {
+pub fn ctrl_held(keys: &ButtonInput<KeyCode>) -> bool {
     keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight, KeyCode::SuperLeft, KeyCode::SuperRight])
 }
 
@@ -349,29 +363,9 @@ fn hotkeys(
     if (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter)) && session.battle.phase == Phase::Deployment {
         session.issue(Command::StartBattle);
     }
-    if keys.just_pressed(KeyCode::KeyB) {
-        clock.paused = !clock.paused;
-    }
-    if keys.just_pressed(KeyCode::Equal) || keys.just_pressed(KeyCode::NumpadAdd) {
-        clock.speed = (clock.speed * 2.0).min(8.0);
-    }
-    if keys.just_pressed(KeyCode::Minus) || keys.just_pressed(KeyCode::NumpadSubtract) {
-        clock.speed = (clock.speed * 0.5).max(0.25);
-    }
+    clock.keys(&keys);
     let ctrl = ctrl_held(&keys);
-    let digits = [
-        KeyCode::Digit0,
-        KeyCode::Digit1,
-        KeyCode::Digit2,
-        KeyCode::Digit3,
-        KeyCode::Digit4,
-        KeyCode::Digit5,
-        KeyCode::Digit6,
-        KeyCode::Digit7,
-        KeyCode::Digit8,
-        KeyCode::Digit9,
-    ];
-    for (i, k) in digits.iter().enumerate() {
+    for (i, k) in DIGITS.iter().enumerate() {
         if keys.just_pressed(*k) {
             if ctrl {
                 selection.groups[i] = selection.units.clone();

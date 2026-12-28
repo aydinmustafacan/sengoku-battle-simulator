@@ -153,9 +153,25 @@ pub struct SimClock {
 
 impl SimClock {
     pub fn new(battle: &Battle) -> Self {
-        let mut clock = SimClock { speed: 1.0, paused: false, acc: 0.0, alpha: 1.0, prev: Vec::new() };
+        let mut clock = SimClock::at_sea();
         clock.remember(battle);
         clock
+    }
+    /// One that remembers no soldiers: `naval_session` looks after its own.
+    pub fn at_sea() -> Self {
+        SimClock { speed: 1.0, paused: false, acc: 0.0, alpha: 1.0, prev: Vec::new() }
+    }
+    /// The keys that pause the battle and change its speed.
+    pub fn keys(&mut self, keys: &ButtonInput<KeyCode>) {
+        if keys.just_pressed(KeyCode::KeyB) {
+            self.paused = !self.paused;
+        }
+        if keys.just_pressed(KeyCode::Equal) || keys.just_pressed(KeyCode::NumpadAdd) {
+            self.speed = (self.speed * 2.0).min(8.0);
+        }
+        if keys.just_pressed(KeyCode::Minus) || keys.just_pressed(KeyCode::NumpadSubtract) {
+            self.speed = (self.speed * 0.5).max(0.25);
+        }
     }
     /// Note where the soldiers are; call before each tick.
     pub fn remember(&mut self, battle: &Battle) {
