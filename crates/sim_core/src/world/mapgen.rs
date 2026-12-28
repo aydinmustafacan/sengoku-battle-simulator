@@ -1,7 +1,7 @@
 //! Procedural map construction from a small declarative description.
+use super::terrain::{Deck, Terrain, TerrainKind, Work};
 use crate::math::{dist_to_polyline, Vec2};
-use crate::setup::Season;
-use crate::terrain::{Deck, Terrain, TerrainKind, Work};
+use crate::world::Season;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

@@ -2,8 +2,8 @@
 use crate::army::*;
 use crate::battle::{Battle, BattleEvent};
 use crate::math::*;
-use crate::movement::fatigue_combat;
-use crate::terrain::Work;
+use crate::systems::fatigue::fatigue_combat;
+use crate::world::Work;
 use crate::DT;
 use rand::RngExt;
 

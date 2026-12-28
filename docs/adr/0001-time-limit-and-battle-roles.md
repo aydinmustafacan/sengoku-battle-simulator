@@ -57,4 +57,4 @@ Who attacks:
   old rules, so they still match.
 - The AI has to play its role, and equal armies are no longer fair: see
   [record 2](0002-the-attacker-gets-a-bigger-army.md).
-- The rules are in `crates/sim_core/src/victory.rs`.
+- The rules are in `crates/sim_core/src/systems/victory.rs`.

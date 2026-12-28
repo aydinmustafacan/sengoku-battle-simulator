@@ -6,7 +6,7 @@ import { isCavalry, RULES, type Missile, type Unit } from './units';
 
 const clamp = (x: number, min: number, max: number) => Math.min(max, Math.max(min, x));
 
-// --- terrain.rs
+// --- world/terrain.rs
 
 export interface TerrainKind {
   id: string;
@@ -36,7 +36,7 @@ export const slopeSpeed = (rise: number): number => 1 - clamp(rise * 1.5, -0.1, 
 /** What the slope adds to melee attack; `rise` is positive when striking uphill. */
 export const slopeAttack = (rise: number): number => 0 - clamp(rise * 55, -15, 15);
 
-// --- setup.rs, visibility.rs
+// --- world/conditions.rs, systems/visibility.rs
 
 export const WEATHER = [
   { name: 'Clear', sight: 1, misfire: 0.02, accuracy: 1, fatigue: 1 },
@@ -52,7 +52,7 @@ export const TIMES_OF_DAY = [
 
 export const FOREST_SPOT_RANGE = 60;
 
-// --- movement.rs: fatigue goes from 0 (fresh) to 1 (spent)
+// --- systems/fatigue.rs: fatigue goes from 0 (fresh) to 1 (spent)
 
 export const fatigueSpeed = (f: number): number => 1 - 0.35 * (Math.max(f - 0.5, 0) / 0.5);
 export const fatigueCombat = (f: number): number => 1 - 0.3 * (Math.max(f - 0.4, 0) / 0.6);
@@ -78,7 +78,7 @@ export function fatigueRate(s: FatigueSituation): number {
   return rate > 0 ? (rate * s.terrainFactor * s.weatherFactor) / s.stamina : rate;
 }
 
-// --- combat.rs
+// --- systems/melee.rs
 
 /** Share of base weapon damage that gets through armour. */
 export const armourFactor = (armour: number): number => 100 / (100 + armour * 1.5);
@@ -100,7 +100,7 @@ export function secondsToFell(attacker: Unit, target: Unit): number {
   return (blows * attacker.attack_interval) / hitChance(attacker, target);
 }
 
-// --- missiles.rs
+// --- systems/missiles.rs
 
 /** How many arrows or bullets have to strike a man of this unit, on average, before he falls. */
 export function strikesToFell(missile: Missile, target: Unit): number {
@@ -110,7 +110,7 @@ export function strikesToFell(missile: Missile, target: Unit): number {
   return Math.ceil(target.hp / damage) / ((1 - deflected) * wounds);
 }
 
-// --- morale.rs
+// --- systems/morale.rs
 
 export const STEADY_THRESHOLD = 15;
 export const GENERAL_AURA = 70;

@@ -1,7 +1,7 @@
 //! Loading maps, scenarios and unit files from the assets folder.
 use crate::defs::{DefLibrary, BUILTIN_UNITS};
-use crate::mapgen::MapDef;
 use crate::setup::ScenarioDef;
+use crate::world::MapDef;
 use std::path::{Path, PathBuf};
 
 /// Finds the `assets` folder: next to the executable, in the working
