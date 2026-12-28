@@ -197,13 +197,17 @@ fn screenshot(
             let ms = run.measured * 1000.0 / run.frames.max(1) as f32;
             println!("frame time: {ms:.2} ms ({:.0} fps) over {} frames", 1000.0 / ms, run.frames);
         }
+        // An old picture must not pass for the new one, see below.
+        let _ = std::fs::remove_file(&path);
         let shot = match &run.offscreen {
             Some(image) => Screenshot::image(image.clone()),
             None => Screenshot::primary_window(),
         };
-        commands.spawn(shot).observe(save_to_disk(path));
+        commands.spawn(shot).observe(save_to_disk(path.clone()));
     }
-    if run.shot_taken && run.timer >= after + 2.0 {
+    // Quitting before the picture has arrived from the graphics card loses it.
+    let saved = || std::fs::metadata(&path).is_ok_and(|f| f.len() > 0);
+    if run.shot_taken && (run.timer >= after + 30.0 || run.timer >= after + 1.0 && saved()) {
         exit.write(AppExit::Success);
     }
 }

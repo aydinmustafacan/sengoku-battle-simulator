@@ -37,7 +37,7 @@ use bevy::render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection};
 use bevy::window::PrimaryWindow;
 use bevy_egui::input::EguiWantsInput;
 use game_core::camera::*;
-use game_core::graphics::Quality;
+use game_core::graphics::Graphics;
 use game_core::input::{CursorSet, CursorWorld, DragState, ScriptCursor};
 use game_core::session::*;
 use game_core::state::*;
@@ -219,7 +219,8 @@ struct Lighting {
     /// Gun smoke on the sunlit and shaded side. Final colours: smoke isn't lit
     /// by the scene, so it has to be told how dark it is.
     smoke: (Color, Color),
-    /// Flat ambient, on top of whatever the atmosphere supplies.
+    /// Light in the shade, from the sky and off the ground.
+    ambient_color: Color,
     ambient: f32,
     ev100: f32,
     temperature: f32,
@@ -232,14 +233,14 @@ impl Lighting {
         use bevy::light::light_consts::lux;
         let clear = weather == Weather::Clear;
         let atmosphere = clear && time != TimeOfDay::Night;
-        let bounce = if time == TimeOfDay::Dusk { 1000.0 } else { 7000.0 };
+        let shade = if time == TimeOfDay::Dusk { 3200.0 } else { 17000.0 };
         let (sun_color, illuminance, ambient) = match time {
-            // The atmosphere tints and dims raw sunlight itself, and lights the shade.
-            // It leaves out the light bouncing off the ground, so shade needs a little more.
-            _ if atmosphere => (Color::WHITE, lux::RAW_SUNLIGHT, bounce),
-            TimeOfDay::Day => (Color::srgb(1.0, 0.97, 0.9), 9000.0, 450.0),
-            TimeOfDay::Dusk => (Color::srgb(1.0, 0.65, 0.4), 3500.0, 250.0),
-            TimeOfDay::Night => (Color::srgb(0.6, 0.7, 1.0), 1100.0, 200.0),
+            // The atmosphere tints and dims raw sunlight itself. What it sends into
+            // the shade is next to nothing, so that has to come from here.
+            _ if atmosphere => (Color::WHITE, lux::RAW_SUNLIGHT, shade),
+            TimeOfDay::Day => (Color::srgb(1.0, 0.97, 0.9), 9000.0, 800.0),
+            TimeOfDay::Dusk => (Color::srgb(1.0, 0.65, 0.4), 3500.0, 420.0),
+            TimeOfDay::Night => (Color::srgb(0.6, 0.7, 1.0), 1100.0, 340.0),
         };
         Lighting {
             atmosphere,
@@ -254,6 +255,12 @@ impl Lighting {
                 (TimeOfDay::Night, _) => (Color::srgb(0.27, 0.31, 0.39), Color::srgb(0.13, 0.16, 0.22)),
             },
             sun_color,
+            ambient_color: match time {
+                // Blue from the sky, green and brown from the ground.
+                TimeOfDay::Day => Color::srgb(0.92, 0.95, 0.93),
+                TimeOfDay::Dusk => Color::srgb(0.82, 0.80, 1.0),
+                TimeOfDay::Night => Color::srgb(0.70, 0.80, 1.0),
+            },
             illuminance: if clear { illuminance } else { illuminance * 0.45 },
             ambient,
             ev100: match time {
@@ -267,7 +274,7 @@ impl Lighting {
             },
             saturation: if clear { 1.05 } else { 0.85 },
             // Contrast pivots on mid-grey, so it would crush dim scenes to black.
-            contrast: if atmosphere { 1.06 } else { 1.0 },
+            contrast: if atmosphere { 1.04 } else { 1.0 },
         }
     }
 
@@ -406,7 +413,14 @@ fn surroundings_mesh(t: &Terrain) -> Mesh {
 }
 
 fn team_rgb(session: &BattleSession, side: u8) -> [f32; 3] {
-    session.battle.setup.armies[side as usize].color
+    dyed(session.battle.setup.armies[side as usize].color)
+}
+
+/// A clan's colour as dyed cloth has it: less pure than on the map and in the
+/// interface, where it only has to stand out.
+pub(crate) fn dyed(color: [f32; 3]) -> [f32; 3] {
+    let grey = color[0] * 0.2126 + color[1] * 0.7152 + color[2] * 0.0722;
+    color.map(|c| (c + (grey - c) * 0.26) * 0.95)
 }
 
 fn spawn_scene(
@@ -465,7 +479,7 @@ fn spawn_scene(
     } else {
         cam.insert(sky.fog(b.setup.weather));
     }
-    commands.insert_resource(GlobalAmbientLight { color: Color::srgb(0.75, 0.8, 1.0), brightness: look.ambient, ..default() });
+    commands.insert_resource(GlobalAmbientLight { color: look.ambient_color, brightness: look.ambient, ..default() });
     commands.spawn((
         DirectionalLight { illuminance: look.illuminance, color: look.sun_color, shadow_maps_enabled: true, ..default() },
         shadow_cascades(&RenderTuning::default()),
@@ -916,23 +930,27 @@ fn apply_tuning(
     }
 }
 
-/// Bloom and ambient occlusion take 8 ms a frame at 1080p on an M1 Pro, so they
-/// are for those who ask for them. Everything carries its own shading without them.
+/// Adds and removes what the player chose under Graphics. Everything carries
+/// its own shading without them.
 fn apply_quality(
-    quality: Res<Quality>,
+    chosen: Res<Graphics>,
     tuning: Res<RenderTuning>,
     mut commands: Commands,
-    cams: Query<(Entity, Has<Bloom>), With<MainCam>>,
+    cams: Query<(Entity, Has<Bloom>, Has<ScreenSpaceAmbientOcclusion>), With<MainCam>>,
 ) {
-    let high = *quality == Quality::High || tuning.high;
-    for (cam, has) in &cams {
-        if high && !has {
-            commands.entity(cam).insert((
-                Bloom { intensity: 0.12, ..Bloom::NATURAL },
-                ScreenSpaceAmbientOcclusion { quality_level: ScreenSpaceAmbientOcclusionQualityLevel::Medium, radius: 0.9, ..default() },
-            ));
-        } else if !high && has {
-            commands.entity(cam).remove::<(Bloom, ScreenSpaceAmbientOcclusion, DepthPrepass, NormalPrepass)>();
+    let want = tuning.effects.unwrap_or(*chosen);
+    for (cam, bloom, occlusion) in &cams {
+        let mut cam = commands.entity(cam);
+        if want.bloom && !bloom {
+            cam.insert(Bloom { intensity: 0.12, ..Bloom::NATURAL });
+        } else if !want.bloom && bloom {
+            cam.remove::<Bloom>();
+        }
+        if want.occlusion && !occlusion {
+            let quality_level = ScreenSpaceAmbientOcclusionQualityLevel::Medium;
+            cam.insert(ScreenSpaceAmbientOcclusion { quality_level, radius: 0.9, ..default() });
+        } else if !want.occlusion && occlusion {
+            cam.remove::<(ScreenSpaceAmbientOcclusion, DepthPrepass, NormalPrepass)>();
         }
     }
 }

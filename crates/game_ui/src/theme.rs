@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use bevy_egui::egui::{self, Color32, CornerRadius, FontFamily, FontId, Stroke};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
-use game_core::graphics::Quality;
+use game_core::graphics::Graphics;
 use game_core::symbols::{self, Symbol};
 use std::sync::Arc;
 
@@ -119,14 +119,11 @@ pub fn icon(ui: &mut egui::Ui, icons: &Icons, symbol: Symbol, size: f32, color: 
     ui.painter().image(icons.0.id(), area, egui::Rect::from_min_size(corner, cell), color);
 }
 
-/// The graphics setting, for the main menu and the pause menu.
-pub fn graphics_setting(ui: &mut egui::Ui, quality: &mut ResMut<Quality>) {
-    let mut picked = **quality;
-    ui.horizontal(|ui| {
-        ui.label("Graphics:");
-        for q in Quality::ALL {
-            ui.tselectable_value(&mut picked, q, q.label()).on_hover_text(q.description());
-        }
-    });
-    quality.set_if_neq(picked);
+/// The graphics settings, for the main menu and the pause menu.
+pub fn graphics_settings(ui: &mut egui::Ui, graphics: &mut ResMut<Graphics>) {
+    let mut picked = **graphics;
+    ui.tcheckbox(&mut picked.bloom, "Bloom").on_hover_text("Glow around the sun, fires and polished iron.");
+    ui.tcheckbox(&mut picked.occlusion, "Ambient occlusion")
+        .on_hover_text("Soft shade in corners and under things. Needs a fast graphics card in large battles.");
+    graphics.set_if_neq(picked);
 }

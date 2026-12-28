@@ -17,7 +17,7 @@ use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
 use game_audio::AudioSettings;
 use game_core::camera::{Cam2d, CamRig, MapTexture};
 use game_core::feedback::CommandFeedback;
-use game_core::graphics::Quality;
+use game_core::graphics::Graphics;
 use game_core::input::DragState;
 use game_core::session::{BattleSession, Selection, SimClock, SimSet};
 use game_core::state::{AppState, ViewMode};
@@ -106,7 +106,7 @@ fn hud(
     mut next_app: ResMut<NextState<AppState>>,
     mut feedback: MessageWriter<CommandFeedback>,
     mut audio: ResMut<AudioSettings>,
-    mut quality: ResMut<Quality>,
+    mut graphics: ResMut<Graphics>,
     icons: Option<Res<Icons>>,
 ) {
     let map_tex = map.map(|m| contexts.add_image(bevy_egui::EguiTextureHandle::Weak(m.0.id())));
@@ -132,7 +132,7 @@ fn hud(
     if hs.confirm_retreat {
         dialogs::confirm_retreat(ctx, &mut session, &mut hs);
     }
-    if hs.pause_menu && dialogs::pause_menu(ctx, &mut clock, &mut hs, &mut audio, &mut quality) {
+    if hs.pause_menu && dialogs::pause_menu(ctx, &mut clock, &mut hs, &mut audio, &mut graphics) {
         next_app.set(AppState::Menu);
     }
 }

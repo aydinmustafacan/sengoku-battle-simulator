@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Takes pictures of the 3D view from fixed places, to compare before and after
+# a change to how the game looks.
+#
+#   tools/views.sh OUT [VIEW...]      # all views, or only these
+#
+# GAME: the binary (default: builds the dev one). BATTLE_ASSETS: other assets,
+# such as those of a worktree at the base commit. VIEWS_JOBS: how many at once.
+# The battle runs in real time, so soldiers stand a little differently each run.
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/.." && pwd)
+out=${1:?usage: tools/views.sh OUT [VIEW...]}
+shift
+mkdir -p "$out"
+if [ -z "${GAME:-}" ]; then
+    (cd "$repo" && cargo build --quiet -p game)
+    GAME=$repo/target/debug/battle-sim
+fi
+export BATTLE_ASSETS=${BATTLE_ASSETS:-$repo/assets}
+
+views() {
+    cat <<'LIST'
+forest      --map forest_hills --focus 500,440 --dist 45 --pitch 0.25 --after 5
+inwood      --map forest_hills --focus 500,470 --dist 14 --pitch 0.15 --after 5
+field       --map open_plains --focus 480,420 --dist 170 --pitch 0.45 --after 5
+meadow      --map open_plains --focus 600,330 --dist 22 --pitch 0.16 --after 5
+melee       --map open_plains --melee --focus 500,500 --dist 45 --pitch 0.35 --after 14
+close       --map open_plains --melee --follow --dist 9 --pitch 0.2 --after 14
+river       --map river_crossing --focus 520,475 --dist 60 --pitch 0.3 --after 5
+bridge      --map river_crossing --focus 640,500 --dist 45 --pitch 0.3 --yaw 0.7 --after 5
+paddies     --map river_crossing --focus 450,430 --dist 42 --pitch 0.25 --after 5
+nagashino   --map shitara_plain --focus 500,330 --dist 60 --pitch 0.25 --yaw 0.5 --after 5
+village     --map sekigahara --focus 560,520 --dist 70 --pitch 0.35 --after 5
+dusk        --map open_plains --melee --dusk --focus 500,500 --dist 50 --pitch 0.25 --after 12
+night       --map open_plains --melee --night --focus 500,500 --dist 45 --pitch 0.3 --after 12
+rain        --map open_plains --melee --weather rain --focus 500,500 --dist 45 --pitch 0.3 --after 12
+fog         --map forest_hills --weather fog --focus 500,440 --dist 45 --pitch 0.25 --after 5
+LIST
+}
+
+take() { # name flags...
+    local name=$1
+    shift
+    "$GAME" --quick --3d --spectate --mute --seed 7 --budget 9000 --offscreen 1600x900 "$@" ${VIEWS_FLAGS:-} \
+        --screenshot "$out/$name.png" >"$out/$name.log" 2>&1 </dev/null
+    [ -s "$out/$name.png" ] && rm "$out/$name.log" || echo "FAIL $name: see $out/$name.log"
+}
+
+running=0
+while read -r name flags; do
+    if [ $# -gt 0 ] && [[ " $* " != *" $name "* ]]; then continue; fi
+    rm -f "$out/$name.png"
+    # shellcheck disable=SC2086
+    take "$name" $flags &
+    running=$((running + 1))
+    [ $((running % ${VIEWS_JOBS:-4})) -ne 0 ] || wait
+done < <(views)
+wait
+echo "$out"

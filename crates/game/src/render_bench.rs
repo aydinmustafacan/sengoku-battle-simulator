@@ -14,6 +14,7 @@
 use bevy::prelude::*;
 use bevy::render::{Render, RenderApp, RenderSystems};
 use game_core::args::CliArgs;
+use game_core::graphics::Graphics;
 use game_core::session::{BattleSession, SimClock};
 use game_core::state::AppState;
 use game_render::tuning::{AntiAlias, LodCounts, LodPlan, RenderTuning, Soldiers};
@@ -97,8 +98,10 @@ impl Plugin for RenderBenchPlugin {
 }
 
 fn cases(which: &str) -> Vec<Case> {
-    let base = RenderTuning::default;
+    // Not what this player chose, so that results can be compared.
+    let base = || RenderTuning { effects: Some(Graphics::default()), ..default() };
     let lods = |lods| RenderTuning { lods, ..base() };
+    let effects = |bloom, occlusion| RenderTuning { effects: Some(Graphics { bloom, occlusion }), ..base() };
     let list = match which {
         "profile" => vec![
             ("as shipped", base()),
@@ -114,7 +117,13 @@ fn cases(which: &str) -> Vec<Case> {
             ("MSAA", RenderTuning { anti_alias: AntiAlias::Msaa, ..base() }),
             ("no plants", RenderTuning { plants: false, ..base() }),
             ("no grass", RenderTuning { grass: false, ..base() }),
-            ("high quality", RenderTuning { high: true, ..base() }),
+        ],
+        "effects" => vec![
+            ("as shipped", base()),
+            ("neither", effects(false, false)),
+            ("bloom", effects(true, false)),
+            ("ambient occlusion", effects(false, true)),
+            ("both", effects(true, true)),
         ],
         "gate" => vec![("as shipped", base())],
         "lods" => vec![
@@ -127,7 +136,7 @@ fn cases(which: &str) -> Vec<Case> {
             ("twice the distances", lods(LodPlan(LodPlan::GAME.0.map(|d| d * 2.0)))),
         ],
         other => {
-            eprintln!("--render-bench takes 'profile', 'lods' or 'gate', not '{other}'");
+            eprintln!("--render-bench takes 'profile', 'effects', 'lods' or 'gate', not '{other}'");
             std::process::exit(2);
         }
     };

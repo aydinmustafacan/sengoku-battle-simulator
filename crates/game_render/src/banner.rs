@@ -83,7 +83,7 @@ pub fn spawn_banners(
     images: &mut Assets<Image>,
 ) {
     let setup = &session.battle.setup;
-    let clans = [0, 1].map(|side| Vec4::from_array(lin(setup.armies[side].color)));
+    let clans = [0, 1].map(|side| Vec4::from_array(lin(crate::render3d::dyed(setup.armies[side].color))));
     let wind = if setup.weather == Weather::Fog { 0.55 } else { 1.0 };
     let material = materials.add(BannerMaterial {
         base: StandardMaterial { perceptual_roughness: 0.9, reflectance: 0.2, cull_mode: None, double_sided: true, ..default() },

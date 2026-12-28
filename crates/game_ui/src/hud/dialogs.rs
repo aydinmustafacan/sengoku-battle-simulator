@@ -5,7 +5,7 @@ use ai::AiCommander;
 use bevy::prelude::ResMut;
 use bevy_egui::egui;
 use game_audio::AudioSettings;
-use game_core::graphics::Quality;
+use game_core::graphics::Graphics;
 use game_core::session::{BattleSession, SimClock};
 use game_session::Commanders;
 
@@ -83,7 +83,7 @@ pub(super) fn pause_menu(
     clock: &mut SimClock,
     hs: &mut HudState,
     audio: &mut AudioSettings,
-    quality: &mut ResMut<Quality>,
+    graphics: &mut ResMut<Graphics>,
 ) -> bool {
     let mut quit = false;
     egui::Window::new("Paused").anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).collapsible(false).resizable(false).show(ctx, |ui| {
@@ -101,7 +101,7 @@ pub(super) fn pause_menu(
             ui.separator();
             crate::sound::volumes(ui, audio);
             ui.separator();
-            crate::theme::graphics_setting(ui, quality);
+            crate::theme::graphics_settings(ui, graphics);
             ui.separator();
             ui.label(
                 egui::RichText::new(

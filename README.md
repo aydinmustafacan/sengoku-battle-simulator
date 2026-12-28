@@ -206,12 +206,12 @@ cargo run --release -p game -- --quick --melee --budget 30000 --3d --spectate --
 
 ### Graphics
 
-The 3D view has two settings, in the main menu and the pause menu or with
-`--graphics standard|high`. **Standard** (the default) is made to draw 8,000
-soldiers at 60 frames a second on an M1 Pro. **High** adds bloom and ambient
-occlusion, which take about 8 ms more a frame there: a battle that size drops to
-50 frames a second. The choice is kept in
-`saves/graphics.txt`.
+As shipped, the 3D view is made to draw 8,000 soldiers at 60 frames a second on
+an M1 Pro. Two effects can be added in the main menu and the pause menu:
+**bloom** takes about 2 ms more a frame there, **ambient occlusion** about 5 ms,
+which is too much for a battle that size. `--graphics` takes `standard`,
+`bloom`, `occlusion` or `high` (both). The choice is kept in
+`saves/graphics.txt`. `tools/perf.sh effects` measures them.
 
 Farms, shrines and camps stand only outside the battlefield, so nothing you see
 there can block a soldier. Trampled ground, blood and lost weapons are for the
