@@ -13,3 +13,4 @@ newer record, not rewritten.
 - [7. The game mixes its own sound and hands Bevy one stream](0007-one-mixed-stream.md)
 - [8. Bridges, palisades and houses are a layer over the terrain](0008-works-are-a-layer-of-their-own.md)
 - [9. Sound has space, layers and many variations](0009-space-layers-and-variations.md)
+- [10. Battles at sea are a game of their own beside the land battles](0010-battles-at-sea-are-a-game-of-their-own.md)

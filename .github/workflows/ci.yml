@@ -72,7 +72,18 @@ jobs:
           # A failing check is no reason to build Bevy again next time.
           cache-on-failure: true
       - run: cargo test --locked --workspace --profile ci
+      # `cargo tree` runs on its own line, so that the step also fails if it does.
       - name: The renderers must not depend on the AI
-        run: "! cargo tree --locked -p game_render -e normal --prefix none | grep -E '^(ai|game_session) '"
-      - name: The simulation and headless tools must not depend on the engine or the audio
-        run: "! cargo tree --locked -p sim_core -p headless -e normal --prefix none | grep -E '^(bevy|game_audio|game_core) '"
+        run: |
+          tree=$(cargo tree --locked -p game_render -p naval_render -p naval_session -p naval_audio -e normal --prefix none)
+          ! grep -E '^(ai|naval_ai|game_session) ' <<< "$tree"
+      - name: The simulations and headless tools must not depend on the engine or the audio
+        run: |
+          tree=$(cargo tree --locked -p sim_core -p naval_core -p naval_ai -p headless -e normal --prefix none)
+          ! grep -E '^(bevy|game_audio|game_core) ' <<< "$tree"
+      - name: Land and sea must not depend on each other
+        run: |
+          sea=$(cargo tree --locked -p naval_core -p naval_ai -e normal --prefix none)
+          if grep -E '^(sim_core|ai) ' <<< "$sea"; then exit 1; fi
+          land=$(cargo tree --locked -p sim_core -p ai -p game_core -p game_render -p game_audio -p game_ui -e normal --prefix none)
+          ! grep -E '^naval_' <<< "$land"

@@ -26,7 +26,8 @@ realistic simulation we can get. We build it in **2D first, then 3D**, in Rust.
 **Non-goals (for now)**
 - Campaign map, diplomacy, economy, army recruitment between battles.
 - Multiplayer (we keep the sim deterministic so it stays possible later).
-- Naval battles and sieges (sieges are a possible late extension).
+- Sieges (a possible late extension). Naval battles were on this list too, but exist now: see
+  [ADR 10](docs/adr/0010-battles-at-sea-are-a-game-of-their-own.md).
 
 ---
 
@@ -334,7 +335,7 @@ All phases 0–7 have a first implementation. See README.md for how to run.
 | 4 AI | Done | Three layers, fog of war, difficulty levels. Measured: Normal vs Normal 13/14 decisive; Hard beats Easy ~65% with mirrored armies. |
 | 5 Complete 2D game | Done | Menus, deployment, HUD, minimap, replays (verified bit-exact), save/load setups, 7 maps, unit-stat hot reload. Sim: 6,280 soldiers at 0.63 ms/tick. |
 | 6 3D | Done | Terrain mesh, forests, water, low-poly soldiers with distance LOD, procedural animation, banners, shadows, RTS camera, 3D picking, Tab toggle. |
-| 7 Polish | Partly | Done: weather and time of day, smoke, dust, rain, positional audio with crowds, reverb and layered music (`game_audio`), tutorial, 3 historical scenarios. Not done: more AI plans, sieges/naval. |
+| 7 Polish | Partly | Done: weather and time of day, smoke, dust, rain, positional audio with crowds, reverb and layered music (`game_audio`), tutorial, 3 historical scenarios. Not done: more AI plans, sieges. |
 | 8 Atmosphere | Done | Unit banners with crests, clouds, stars, exponential fog, rain, lanterns and camp fires, trampled and bloody ground, dropped weapons, smoke per gunner, 19 animation clips, farms and shrines around the map, bloom and ambient occlusion as an option, restyled interface. Not done: buildings, bridges or palisades *on* the battlefield, which would need rules in `sim_core`. |
 | 9 Landmarks and looks | Done | Bridges, palisades and villages with rules of their own (ADR 8). Trees built from small boughs, undergrowth, tall grass and flowers, river banks, rice in rows. Defences that meet the blow, knockdowns, deaths by cause, dirt and faded cloth; 25 animation clips. Portraits on the unit cards, a flight over the field, photo mode. 8,000 soldiers stay under 16.6 ms a frame on an M1 Pro (`tools/perf.sh gate`). |
 | 10 Room for more | Done | Timed at the size of a Retina window, which `--offscreen` had claimed without doing it, and at the landmarks too: 11 to 13 ms a frame at 3200x1800 with bloom, now on by default. Cheaper light and textures for the ground, culling only on the graphics card, distant soldiers moved every other frame. |
