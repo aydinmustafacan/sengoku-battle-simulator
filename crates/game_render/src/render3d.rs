@@ -6,6 +6,7 @@ use crate::effects::{self, Effects};
 use crate::grass::{self, GrassMaterial, GrassPlugin};
 use crate::ground::{ground_material, river_alpha, GroundMaterial, GroundPlugin, GroundTextures};
 use crate::meshes::*;
+use crate::mist::{self, MistMaterial, MistPlugin};
 use crate::nature::{self, NaturePlugin};
 use crate::palette::Palette;
 use crate::rain::{spawn_rain, RainMaterial, RainPlugin};
@@ -96,6 +97,7 @@ struct LandAssets<'w> {
     grasses: ResMut<'w, Assets<GrassMaterial>>,
     waters: ResMut<'w, Assets<WaterMaterial>>,
     skies: ResMut<'w, Assets<SkyMaterial>>,
+    mists: ResMut<'w, Assets<MistMaterial>>,
     rains: ResMut<'w, Assets<RainMaterial>>,
     banners: ResMut<'w, Assets<BannerMaterial>>,
     smokes: ResMut<'w, Assets<SmokeMaterial>>,
@@ -135,7 +137,7 @@ impl Plugin for Render3dPlugin {
             SoldierAnimPlugin,
             SoldierModelPlugin,
             SmokePlugin,
-            (BannerPlugin, SkyPlugin, RainPlugin),
+            (BannerPlugin, SkyPlugin, RainPlugin, MistPlugin),
             crate::sky_light::SkyLightPlugin,
         ))
         .init_resource::<Scene3d>()
@@ -221,11 +223,13 @@ pub(crate) fn hash01(i: u32, salt: u32) -> f32 {
 
 /// Earth's atmosphere with a layer of haze near the ground. On its own the air
 /// only starts to show over tens of kilometres, and the view ends after five.
-fn hazy_air() -> ScatteringMedium {
+fn hazy_air(time: TimeOfDay) -> ScatteringMedium {
+    // Evening air is heavy, and glows around a low sun.
+    let thick = if time == TimeOfDay::Dusk { 1.7 } else { 1.0 };
     let mut air = ScatteringMedium::earth(1024, 256);
     air.terms.push(ScatteringTerm {
         absorption: Vec3::ZERO,
-        scattering: Vec3::new(6.0e-5, 6.6e-5, 7.6e-5),
+        scattering: Vec3::new(6.0e-5, 6.6e-5, 7.6e-5) * thick,
         falloff: Falloff::Exponential { scale: 0.6 / 100.0 },
         phase: PhaseFunction::Mie { asymmetry: 0.55 },
     });
@@ -503,7 +507,7 @@ fn spawn_scene(
             },
             AtmosphereEnvironmentMapLight { size: UVec2::splat(64), ..default() },
         ));
-        commands.spawn((Atmosphere::earth(media.add(hazy_air())), View3d, ss.clone()));
+        commands.spawn((Atmosphere::earth(media.add(hazy_air(b.setup.time_of_day))), View3d, ss.clone()));
     } else {
         cam.insert(sky.fog(b.setup.weather));
     }
@@ -522,6 +526,7 @@ fn spawn_scene(
         &b.setup.map,
         &session.land,
         &palette,
+        &sky,
         wetness,
         &land.ground_textures,
         land.traces.image(b, &mut images),
@@ -534,7 +539,8 @@ fn spawn_scene(
     let ground_mat = land.grounds.add(ground);
     commands.spawn((Mesh3d(meshes.add(terrain_mesh(&b.setup.map, t, &b.terrain))), MeshMaterial3d(ground_mat.clone()), View3d, ss.clone()));
     commands.spawn((Mesh3d(meshes.add(surroundings_mesh(t))), MeshMaterial3d(ground_mat), NotShadowCaster, View3d, ss.clone()));
-    spawn_water(&mut commands, &b.setup.map, t, wetness, &noise, &mut meshes, &mut land.waters);
+    spawn_water(&mut commands, &b.setup.map, t, &sky, wetness, &noise, &mut meshes, &mut land.waters);
+    mist::spawn_mist(&mut commands, &b.setup, t, &sky, &noise, &mut meshes, &mut land.mists);
     nature::spawn_box_trees(&mut commands, &b.setup.map, t, &mut meshes, &mut mats);
 
     // Soldiers.
@@ -931,6 +937,7 @@ fn adopt_models(
         let [r, g, b] = team_rgb(&session, side);
         Color::srgb(r, g, b).to_linear()
     });
+    let wetness = if session.battle.setup.weather == Weather::Rain { 1.0 } else { 0.0 };
     let mut dress = HashMap::new();
     for figure in Figure::ALL {
         for level in 0..LEVELS {
@@ -938,7 +945,7 @@ fn adopt_models(
             let triangles = meshes.get(&handle).map_or(0, triangles);
             scene.soldiers.insert((SoldierMesh::Model(figure, level), ANY_LOOK), (handle, triangles));
         }
-        dress.extend(models.material(figure, clans).map(|m| (figure, materials.add(m))));
+        dress.extend(models.material(figure, clans, wetness).map(|m| (figure, materials.add(m))));
     }
     for (e, mut s) in &mut q {
         let Some(material) = dress.get(&s.figure) else { continue };

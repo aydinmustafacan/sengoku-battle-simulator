@@ -53,7 +53,8 @@ pub struct ModelExt {
 #[derive(ShaderType, Clone, Debug)]
 struct ModelParams {
     clans: [Vec4; 2],
-    /// x: which headgear the model has to choose from, see `Figure::wardrobe`.
+    /// x: which headgear the model has to choose from, see `Figure::wardrobe`;
+    /// y: how wet everybody is.
     look: Vec4,
     clips: [Vec4; Clip::COUNT],
 }
@@ -331,8 +332,9 @@ impl SoldierModels {
         &self.meshes[figure as usize][level]
     }
 
-    /// The material of everyone with this model, for armies in these colours.
-    pub fn material(&self, figure: Figure, clans: [LinearRgba; 2]) -> Option<ModelMaterial> {
+    /// The material of everyone with this model, for armies in these colours,
+    /// `wetness` 1 in the rain.
+    pub fn material(&self, figure: Figure, clans: [LinearRgba; 2], wetness: f32) -> Option<ModelMaterial> {
         let clips = &self.table.as_ref()?.clips[figure.name()];
         let row = |clip: Clip| {
             let c = &clips[clip as usize];
@@ -341,7 +343,11 @@ impl SoldierModels {
         Some(ModelMaterial {
             base: StandardMaterial::default(),
             extension: ModelExt {
-                params: ModelParams { clans: clans.map(|c| c.to_vec4()), look: Vec4::X * figure.wardrobe(), clips: Clip::ALL.map(row) },
+                params: ModelParams {
+                    clans: clans.map(|c| c.to_vec4()),
+                    look: Vec4::new(figure.wardrobe(), wetness, 0.0, 0.0),
+                    clips: Clip::ALL.map(row),
+                },
                 animation: self.animation.clone(),
                 color: self.color.clone(),
                 surface: self.surface.clone(),

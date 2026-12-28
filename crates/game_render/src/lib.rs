@@ -4,6 +4,7 @@ pub mod effects;
 mod grass;
 pub mod ground;
 pub mod meshes;
+pub mod mist;
 pub mod nature;
 pub mod palette;
 mod photo;

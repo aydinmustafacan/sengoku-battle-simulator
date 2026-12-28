@@ -7,6 +7,7 @@
 //! coverage for the other areas.
 use crate::palette::Palette;
 use crate::render3d::hash01;
+use crate::sky::Sky;
 use bevy::asset::{embedded_asset, RenderAssetUsages};
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::mesh::MeshVertexBufferLayoutRef;
@@ -73,6 +74,8 @@ pub struct GroundParams {
     earth: Vec4,
     rock: Vec4,
     canopy: Vec4,
+    /// The sky at the horizon and overhead.
+    skies: [Vec4; 2],
 }
 
 /// Loaded at startup, so that the first battle doesn't wait for them.
@@ -130,6 +133,7 @@ pub fn ground_material(
     map: &MapDef,
     land: &Land,
     palette: &Palette,
+    sky: &Sky,
     wetness: f32,
     textures: &GroundTextures,
     wear: Handle<Image>,
@@ -146,6 +150,7 @@ pub fn ground_material(
                 earth: palette.earth.extend(0.0),
                 rock: palette.rock.extend(0.0),
                 canopy: palette.canopy.extend(0.0),
+                skies: sky.reflected(),
             },
             lie: images.add(lie_image(map, land)),
             masks: images.add(mask_image(map, t)),

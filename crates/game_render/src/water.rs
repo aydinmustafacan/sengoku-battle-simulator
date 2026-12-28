@@ -1,11 +1,12 @@
 //! Rivers: the water's surface and its material.
 use crate::render3d::View3d;
+use crate::sky::Sky;
 use bevy::asset::{embedded_asset, RenderAssetUsages};
 use bevy::light::NotShadowCaster;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
-use bevy::render::render_resource::AsBindGroup;
+use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
 use game_core::state::AppState;
 use sim_core::{MapDef, Terrain, TerrainKind};
@@ -27,9 +28,17 @@ pub struct WaterExt {
     #[texture(100)]
     #[sampler(101)]
     noise: Handle<Image>,
-    /// x: how hard it rains, 0..1.
     #[uniform(102)]
+    params: WaterParams,
+}
+
+#[derive(ShaderType, Clone, Debug)]
+struct WaterParams {
+    /// x: how hard it rains, 0..1.
     params: Vec4,
+    /// What it mirrors: the sky at the horizon and overhead, and woods.
+    skies: [Vec4; 2],
+    woods: Vec4,
 }
 
 impl MaterialExtension for WaterExt {
@@ -42,15 +51,20 @@ pub fn spawn_water(
     commands: &mut Commands,
     map: &MapDef,
     t: &Terrain,
+    sky: &Sky,
     rain: f32,
     noise: &Handle<Image>,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<WaterMaterial>,
 ) {
     let Some(mesh) = water_mesh(map, t) else { return };
+    let skies = sky.reflected();
+    // Trees on a bank are as dark against their sky as these.
+    let woods = skies[0] * Vec4::new(0.16, 0.21, 0.15, 1.0);
+    let params = WaterParams { params: Vec4::X * rain, skies, woods };
     let material = materials.add(WaterMaterial {
-        base: StandardMaterial { reflectance: 0.5, alpha_mode: AlphaMode::Blend, ..default() },
-        extension: WaterExt { noise: noise.clone(), params: Vec4::new(rain, 0.0, 0.0, 0.0) },
+        base: StandardMaterial { reflectance: 0.5, alpha_mode: AlphaMode::Blend, depth_bias: -2.0e5, ..default() },
+        extension: WaterExt { noise: noise.clone(), params },
     });
     let scene = (NotShadowCaster, View3d, DespawnOnExit(AppState::Battle));
     commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(material), scene));

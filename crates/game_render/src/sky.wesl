@@ -48,29 +48,80 @@ fn cloud_noise(p: vec2<f32>) -> f32 {
     return a * 0.50 + b * 0.32 + c * 0.18;
 }
 
+/// How dense a heaped cloud is at a place on the sheet, `high` of the way from
+/// its flat base to its top. Alpha of the noise gives its body, red its billows.
+fn heap(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, high: f32, edge: f32) -> f32 {
+    let drift = globals.time * vec2(0.0011, 0.0005);
+    let a = textureSampleGrad(noise, noise_sampler, p * 0.062 + drift, dx * 0.062, dy * 0.062).a;
+    let b = textureSampleGrad(noise, noise_sampler, p.yx * 0.15 - drift * 1.2 + 0.37, dx.yx * 0.15, dy.yx * 0.15).a;
+    let c = textureSampleGrad(noise, noise_sampler, p * 0.21 + drift * 1.6 + 0.71, dx * 0.21, dy * 0.21).r;
+    return a * 0.58 + b * 0.42 + (c - 0.5) * (0.10 + 0.10 * high) - edge - 0.16 * high * high;
+}
+
+/// Clouds with a dark base and bright tops: a few slices through a layer,
+/// nearest first. Colour, multiplied by the alpha beside it.
+fn heaps(dir: vec3<f32>, up: f32, glow: f32) -> vec4<f32> {
+    const SLICES = 6;
+    let sheet = dir.xz / (up + 0.09);
+    let dx = dpdx(sheet);
+    let dy = dpdy(sheet);
+    let edge = 0.78 - 0.50 * sky.amounts.x;
+    // The slices start at another height in every pixel, or their edges show.
+    let jitter = fract(52.9829189 * fract(dot(dir.xz + dir.y, vec2(711.056, 583.715))));
+    var color = vec3(0.0);
+    var clear = 1.0;
+    for (var k = 0; k < SLICES; k += 1) {
+        let high = (f32(k) + 0.8 * jitter) / f32(SLICES);
+        let at = sheet * (1.45 + 0.15 * high);
+        let much = heap(at, dx * 1.45, dy * 1.45, high, edge);
+        if much <= 0.0 {
+            continue;
+        }
+        // The thinner it is on the way to the sun, the brighter.
+        let ahead = heap(at + sky.light.xz * 0.16, dx * 1.45, dy * 1.45, high, edge);
+        let light = clamp(0.30 + 0.62 * high + (much - ahead) * 3.4 - much * 0.55 + 0.20 * (1.0 - sky.light.y), 0.0, 1.0);
+        let dense = min(smoothstep(0.0, 0.085, much) * 0.62, 1.0);
+        // A silver lining: thin edges in front of the sun.
+        let lining = glow * (1.0 - smoothstep(0.0, 0.09, much));
+        color += clear * dense * mix(sky.shade.rgb, sky.lit.rgb, light) * (1.0 + 0.35 * glow + 0.9 * lining);
+        clear *= 1.0 - dense;
+        if clear < 0.03 {
+            break;
+        }
+    }
+    return vec4(color, 1.0 - clear);
+}
+
 @fragment
 fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let dir = normalize(in.at - view.world_position.xyz);
     let up = max(dir.y, 0.0);
-    // Clouds lie on a sheet overhead, so they crowd together at the horizon.
-    let sheet = dir.xz / (up + 0.10) * 1.5;
-    let n = cloud_noise(sheet);
-    let towards = cloud_noise(sheet + sky.light.xz * 0.22);
     let overlay = sky.amounts.z;
-    let overcast = step(0.99, sky.amounts.x);
-
-    let edge = 0.72 - 0.50 * sky.amounts.x;
-    let thick = max(smoothstep(edge, edge + 0.20, n), overcast);
-    // Bright where they thin out towards the light, dark underneath.
-    let light = clamp(0.55 + (n - towards) * 3.2 - (n - edge) * 0.55 * (1.0 - overcast) + (n - 0.5) * 0.9 * overcast, 0.0, 1.0);
-    let glow = pow(max(dot(dir, sky.light.xyz), 0.0), 8.0) * (1.0 - overcast);
-    let cloud = mix(sky.shade.rgb, sky.lit.rgb, light) * (1.0 + 0.5 * glow);
-
+    let toward = max(dot(dir, sky.light.xyz), 0.0);
     // Far clouds sink into the haze.
-    let high = smoothstep(0.0, 0.13, up);
-    var alpha = thick * high * mix(0.86, 1.0, overcast);
+    let high = smoothstep(0.0, 0.10, up);
+    var cloud: vec3<f32>;
+    var alpha: f32;
+    if sky.amounts.x > 0.99 {
+        // Overcast: one sheet, that crowds together at the horizon, with
+        // darker rags of cloud under it.
+        let sheet = dir.xz / (up + 0.10) * 1.5;
+        let n = cloud_noise(sheet);
+        let towards = cloud_noise(sheet + sky.light.xz * 0.22);
+        let rags = smoothstep(0.50, 0.72, cloud_noise(sheet.yx * 0.62 + 5.0 + globals.time * 0.0012));
+        let light = clamp(0.55 + (n - towards) * 3.2 + (n - 0.5) * 0.9 - 0.35 * rags, 0.0, 1.0);
+        cloud = mix(sky.shade.rgb, sky.lit.rgb, light);
+        alpha = high;
+    } else {
+        let seen = heaps(dir, up, pow(toward, 8.0));
+        cloud = seen.rgb / max(seen.a, 1e-3);
+        alpha = seen.a * high * 0.96;
+    }
     if overlay > 0.5 {
-        return vec4(cloud, alpha * 0.92);
+        // Low, the sun lights up the air around it.
+        let low = 1.0 - smoothstep(0.15, 0.55, sky.light.y);
+        let haze = low * (0.30 * pow(toward, 5.0) + 0.35 * pow(toward, 40.0)) * smoothstep(0.35, 0.0, up);
+        return vec4(mix(cloud, sky.lit.rgb * 1.25, haze), max(alpha, haze));
     }
 
     var color = mix(sky.horizon.rgb, sky.zenith.rgb, pow(up, 0.55));

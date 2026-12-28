@@ -75,6 +75,14 @@ impl Material for SkyMaterial {
     }
 }
 
+/// Only the sky right around a low sun is as red as its horizon is painted;
+/// mist and water take their light from all of it.
+fn muted(c: Vec3) -> Vec3 {
+    let red = ((c.x - c.z) / c.x.max(1e-4)).clamp(0.0, 1.0);
+    let grey = Vec3::new(0.95, 0.92, 1.0) * c.dot(Vec3::new(0.21, 0.72, 0.07));
+    c.lerp(grey, 0.75 * red) * (1.0 - 0.3 * red)
+}
+
 /// Colours of the sky for a time of day and weather.
 pub struct Sky {
     /// Also the colour of the distance.
@@ -101,12 +109,22 @@ impl Sky {
             (TimeOfDay::Night, Weather::Fog) => (c(0.19, 0.22, 0.28), c(0.12, 0.14, 0.20), c(0.22, 0.25, 0.31), c(0.13, 0.15, 0.20)),
         };
         let cover = match (weather, time) {
-            (Weather::Clear, TimeOfDay::Night) => 0.34,
-            (Weather::Clear, _) => 0.54,
+            (Weather::Clear, TimeOfDay::Night) => 0.60,
+            (Weather::Clear, _) => 0.76,
             _ => 1.0,
         };
         let stars = if time == TimeOfDay::Night && weather == Weather::Clear { 1.0 } else { 0.0 };
         Sky { horizon, zenith, lit, shade, cover, stars }
+    }
+
+    /// What mist and still water show of it, as linear colours.
+    pub fn mist(&self) -> Vec3 {
+        let [a, b] = [self.horizon, self.lit].map(|c| c.to_linear().to_vec3());
+        muted(a.lerp(b, 0.35))
+    }
+
+    pub fn reflected(&self) -> [Vec4; 2] {
+        [self.horizon, self.zenith].map(|c| muted(c.to_linear().to_vec3()).extend(1.0))
     }
 
     /// Fog that thins out gradually: what is far never quite disappears.

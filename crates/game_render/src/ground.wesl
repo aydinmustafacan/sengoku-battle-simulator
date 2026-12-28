@@ -16,6 +16,8 @@ struct Land {
     earth: vec4<f32>,
     rock: vec4<f32>,
     canopy: vec4<f32>,
+    /// The sky at the horizon and overhead, as wet ground reflects it.
+    skies: array<vec4<f32>, 2>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> land: Land;
@@ -303,7 +305,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // Rain darkens the ground, and leaves puddles where a road dips.
     let wet = land.size.z;
-    let puddle = wet * road * smoothstep(0.48, 0.38, mid.r * 0.6 + mid.a * 0.4 - rut * 0.10);
+    // Also where feet have churned it up, and in the hollows of meadows.
+    let dip = mid.r * 0.6 + mid.a * 0.4;
+    let sodden = smoothstep(0.52, 0.30, lie.a) * inside * (1.0 - paddy) * (1.0 - bed);
+    let pool = max(sodden * smoothstep(0.40, 0.33, dip + (fine.r - 0.5) * 0.06), smoothstep(0.35, 0.8, trodden) * smoothstep(0.50, 0.42, dip + (fine.r - 0.5) * 0.10));
+    let puddle = wet * max(road * smoothstep(0.48, 0.38, dip - rut * 0.10), pool * (1.0 - road));
     color *= 1.0 - 0.32 * wet - 0.25 * puddle;
     roughness = mix(roughness * (1.0 - 0.25 * wet), 0.08, puddle);
     slope *= 1.0 - puddle;
@@ -315,6 +321,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Slopes are in map space; north is -Z in the world.
     let swell = (mid.gb - 0.5) * 0.9 * (1.0 - paddy);
     pbr.N = normalize(pbr.N + vec3(slope.x - swell.x, 0.0, swell.y - slope.y));
+    if puddle > 0.0 && texel < 0.2 {
+        // Rings where drops fall.
+        let ring = textureSampleGrad(noise, noise_sampler, p / 0.8 + fract(globals.time * vec2(3.1, 5.7)), at.dx / 0.8, at.dy / 0.8).gb - 0.5;
+        pbr.N = normalize(mix(pbr.N, vec3(0.0, 1.0, 0.0), 0.9 * puddle) + vec3(ring.x, 0.0, ring.y) * 0.30 * puddle);
+    }
 
     var out: FragmentOutput;
     out.color = matte_light(pbr);
@@ -322,6 +333,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let mirror = max(open_water, puddle);
     if mirror > 0.0 {
         let glance = pow(1.0 - max(dot(pbr.N, pbr.V), 0.0), 3.0);
+        // In bad weather there is no map of the sky's light.
+        let across = reflect(-pbr.V, pbr.N).y;
+        out.color = vec4(mix(out.color.rgb, mix(land.skies[0].rgb, land.skies[1].rgb, sqrt(max(across, 0.0))), puddle * (0.10 + 0.75 * glance)), 1.0);
         out.color = vec4(out.color.rgb + sky_light(vec3(0.0, 1.0, 0.0)) * mirror * (0.04 + 0.5 * glance), 1.0);
     }
     return out;

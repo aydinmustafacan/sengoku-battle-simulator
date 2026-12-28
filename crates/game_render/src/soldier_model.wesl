@@ -17,7 +17,7 @@ import bevy_pbr::render::{
 };
 
 @if(!PREPASS_PIPELINE)
-import package::matte_light::shade_from;
+import package::matte_light::{shade_from, through_clouds};
 
 @if(PREPASS_PIPELINE)
 @group(0) @binding(1) var<uniform> globals: Globals;
@@ -26,7 +26,7 @@ struct Params {
     /// Linear colours of both sides.
     clans: array<vec4<f32>, 2>,
     /// x: which headgear there is to choose from: 0 hat or headband, 1 what a
-    /// samurai's helmet carries, 2 none.
+    /// samurai's helmet carries, 2 none. y: how wet everybody is.
     look: vec4<f32>,
     /// Per clip: first row in the animation, frames, whether it repeats, and
     /// for clips that run on their own their length in seconds, else 0.
@@ -253,7 +253,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     dirt *= select(1.0, 0.45, (tag & 31u) >= 18u);
     color = mix(color, vec3(0.135, 0.098, 0.060) * (0.8 + 0.5 * open), dirt);
     pbr.material.base_color = vec4(color, 1.0);
-    pbr.material.perceptual_roughness = mix(clamp(surface.b, 0.089, 1.0), 0.95, dirt);
+    // Soaked cloth is dark, and wet armour shines.
+    let wet = params.look.y;
+    pbr.material.base_color = vec4(color * (1.0 - 0.28 * wet), 1.0);
+    pbr.material.perceptual_roughness = mix(clamp(surface.b, 0.089, 1.0), 0.95, dirt) * (1.0 - 0.38 * wet);
     pbr.material.metallic = surface.a * (1.0 - dirt);
     pbr.diffuse_occlusion *= open;
     // The flat light in the shade would lay a grey veil over lacquer.
@@ -262,6 +265,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr.diffuse_occlusion *= shade_from(pbr.N);
 
     var out: FragmentOutput;
-    out.color = main_pass_post_lighting_processing(pbr, apply_pbr_lighting(pbr));
+    // Most of the light on him is the sun's.
+    let lit = apply_pbr_lighting(pbr);
+    let sun = 0.25 + 0.75 * through_clouds(world_from_local[3].xyz);
+    out.color = main_pass_post_lighting_processing(pbr, vec4(lit.rgb * sun, lit.a));
     return out;
 }
