@@ -15,6 +15,7 @@ game picks one at random: add the new file to the list.
 | `signals/` | a horagai call and a taiko strike | AI-generated |
 | `voices/` | the soldiers' answers, in Japanese | `tools/audio/build_voices.py`, a speech model |
 | `ambience/` | 20 s loops of places, weather and the battle from afar | `tools/audio/build_ambience.py`, synthesised |
+| `sea/` | waves, gulls, oars, creaking and colliding hulls, heavy guns, hōroku bombs and splashes, for battles at sea | `tools/audio/build_sea.py`, synthesised |
 | `music/` | pieces for each state of the battle, those of the battle in layers, and an accent for charges | `tools/audio/build_music.py`, composed for the game and played on CC0 instrument samples |
 
 Formats: 16-bit WAV or Ogg Vorbis, mono or stereo, any sample rate. Sounds that belong

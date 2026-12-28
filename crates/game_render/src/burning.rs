@@ -4,7 +4,7 @@
 //! did. The fires go on while either view is open, like the traces.
 use crate::effects::{Effects, HouseFire};
 use crate::nature::{burnt_tint, NatureModels, Plant, Planted};
-use crate::render3d::hash01;
+use crate::stage::hash01;
 use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use game_core::args::CliArgs;

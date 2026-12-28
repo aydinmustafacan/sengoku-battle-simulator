@@ -1,4 +1,4 @@
-# 10. Castles are ground, and their pieces stand on it
+# 11. Castles are ground, and their pieces stand on it
 
 Date: 2026-12-28. Status: accepted. Builds on [8](0008-works-are-a-layer-of-their-own.md).
 

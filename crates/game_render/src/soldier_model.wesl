@@ -31,7 +31,7 @@ struct Params {
     look: vec4<f32>,
     /// Per clip: first row in the animation, frames, whether it repeats, and
     /// for clips that run on their own their length in seconds, else 0.
-    clips: array<vec4<f32>, 28>,
+    clips: array<vec4<f32>, 31>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> params: Params;
@@ -54,7 +54,7 @@ struct Moment {
 }
 
 fn moment(clip: u32, time: f32) -> Moment {
-    let c = params.clips[min(clip, 24u)];
+    let c = params.clips[min(clip, 27u)];
     // Clips that run on their own use the time to be out of step.
     let at = select(time, fract(time + globals.time / max(c.w, 0.01)), c.w > 0.0);
     if c.z > 0.5 {
@@ -295,7 +295,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let splash = textureSample(surface_map, color_sampler, uv * 3.0).r - 0.5;
     var dirt = clamp(smoothstep(0.35 + 0.65 * grime, 0.0, height + splash * 0.25) * (0.45 + 0.45 * grime) + 0.10 * grime, 0.0, 0.85);
     // Whoever lies on the ground is all at its height, but not all muddy.
-    dirt *= select(1.0, 0.45, (tag & 31u) >= 18u);
+    dirt *= select(1.0, 0.45, (tag & 31u) >= 24u);
     color = mix(color, vec3(0.135, 0.098, 0.060) * (0.8 + 0.5 * open), dirt);
     pbr.material.base_color = vec4(color, 1.0);
     // Soaked cloth is dark, and wet armour shines.

@@ -14,6 +14,9 @@
 //! terrain, weather > ambience ─┤  (and the echo of the place)
 //! state of battle -> music ────┘
 //! ```
+//!
+//! For battles at sea, `naval_audio` takes the places of combat, crowd, movement
+//! and ambience, and plays through the same engine.
 pub mod ambience;
 pub mod assets;
 pub mod combat;
@@ -36,7 +39,7 @@ use bevy::audio::AddAudioSource;
 use bevy::prelude::*;
 use game_core::feedback::FenceBroken;
 use game_core::session::SimSet;
-use game_core::state::AppState;
+use game_core::state::{in_battle, AppState};
 
 /// Loads the sounds and plays them.
 pub struct GameAudioPlugin;
@@ -85,9 +88,8 @@ impl Plugin for DirectorPlugin {
                 Update,
                 (
                     spatial::follow_camera,
-                    (combat::play, siege::play, detail::handle, feedback::confirm, feedback::announce)
-                        .chain()
-                        .run_if(in_state(AppState::Battle)),
+                    (combat::play, siege::play, detail::handle, feedback::announce).chain().run_if(in_state(AppState::Battle)),
+                    feedback::confirm.run_if(in_battle),
                     detail::wander,
                     movement::play,
                     crowd::play,

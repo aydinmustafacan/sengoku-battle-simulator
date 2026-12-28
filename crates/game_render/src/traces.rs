@@ -5,7 +5,8 @@
 //! with a texel a metre, which the ground and grass shaders read.
 use crate::meshes::MeshB;
 use crate::nature::palisade_front;
-use crate::render3d::{hash01, w3, View3d};
+use crate::render3d::w3;
+use crate::stage::{hash01, View3d};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::VisibilityRange;
 use bevy::image::{ImageSampler, ImageSamplerDescriptor};

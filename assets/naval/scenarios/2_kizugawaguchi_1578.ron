@@ -1,0 +1,11 @@
+(
+    name: "Second Kizugawaguchi",
+    year: 1578,
+    description: "Two years later Kuki Yoshitaka is back at the river mouth with huge ships clad in iron and armed with heavy guns. You lead the Oda: hold the river against the Mōri fleet until their courage is gone.",
+    map: "river_mouth",
+    fleets: (
+        (name: "Oda", color: (0.88, 0.70, 0.14), ships: ["tekkosen", "tekkosen", "tekkosen", "sekibune", "sekibune", "sekibune"]),
+        (name: "Mōri", color: (0.80, 0.16, 0.12), ships: ["atakebune", "atakebune", "sekibune", "sekibune", "sekibune", "sekibune", "sekibune", "sekibune", "sekibune", "sekibune", "kobaya", "kobaya", "kobaya", "kobaya", "kobaya", "kobaya", "kobaya", "kobaya", "kobaya"]),
+    ),
+    weather: Clear, time_of_day: Day, time_limit_s: 900.0, attacker: 1, seed: 1578,
+)

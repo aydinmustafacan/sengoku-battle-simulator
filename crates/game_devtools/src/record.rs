@@ -33,6 +33,7 @@ use game_core::input::CursorWorld;
 use game_core::session::*;
 use game_core::state::*;
 use game_ui::uitarget;
+use naval_session::NavalSession;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -293,7 +294,7 @@ fn finish_recording(
     mut rec: ResMut<Recorder>,
     mut exit: MessageReader<AppExit>,
     state: Res<State<AppState>>,
-    session: Option<Res<BattleSession>>,
+    (session, fleets): (Option<Res<BattleSession>>, Option<Res<NavalSession>>),
 ) {
     if rec.finished || exit.read().next().is_none() {
         return;
@@ -306,15 +307,20 @@ fn finish_recording(
         AppState::Menu => "Menu",
         AppState::Battle => "Battle",
         AppState::Results => "Results",
+        AppState::NavalBattle => "NavalBattle",
+        AppState::NavalResults => "NavalResults",
     };
     let mut tail = Vec::new();
     if rec.sturdy.is_some() {
         tail.push(format!("Expect(Screen({screen})),"));
     } else {
         tail.push(format!("ExpectNow(Screen({screen})),"));
-        if let Some(session) = session {
-            tail.push(format!("ExpectNow(BattleTick({})),", session.battle.tick));
-            tail.push(format!("ExpectNow(BattleHash(\"{:016x}\")),", session.battle.state_hash()));
+        let at_sea = matches!(state.get(), AppState::NavalBattle | AppState::NavalResults) || session.is_none();
+        let land = session.map(|s| (s.battle.tick, s.battle.state_hash()));
+        let sea = fleets.filter(|_| at_sea).map(|s| (s.battle.tick, s.battle.state_hash()));
+        if let Some((tick, hash)) = sea.or(land) {
+            tail.push(format!("ExpectNow(BattleTick({tick})),"));
+            tail.push(format!("ExpectNow(BattleHash(\"{hash:016x}\")),"));
         }
     }
     rec.write(&tail);

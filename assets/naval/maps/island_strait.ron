@@ -1,0 +1,25 @@
+(
+    name: "Island strait",
+    description: "A strait of the Inland Sea. The tide runs hard between the islands and turns every five minutes: attack with it, not against it.",
+    width: 1600.0, depth: 1500.0, seed: 23, season: Spring,
+    wind: (-0.35, 0.15), swell: 0.18,
+    islands: [
+        (x: 560.0, y: 730.0, radius: 125.0, height: 52.0),
+        (x: 1130.0, y: 800.0, radius: 95.0, height: 40.0),
+        (x: 840.0, y: 1010.0, radius: 40.0, height: 18.0),
+        (x: 900.0, y: 500.0, radius: 34.0, height: 14.0),
+        (x: 140.0, y: 1060.0, radius: 100.0, height: 44.0),
+    ],
+    shores: [
+        (points: [(1660.0, 100.0), (1640.0, 640.0), (1680.0, 1400.0)], width: 300.0, height: 60.0),
+    ],
+    shoals: [
+        (x: 700.0, y: 900.0, radius: 60.0, depth: 1.1),
+        (x: 1010.0, y: 600.0, radius: 60.0, depth: 1.2),
+    ],
+    currents: [
+        (points: [(850.0, 100.0), (850.0, 760.0), (850.0, 1400.0)], width: 420.0, speed: 1.5),
+        (points: [(330.0, 100.0), (330.0, 760.0), (380.0, 1400.0)], width: 260.0, speed: 0.9),
+    ],
+    tide: 600.0,
+)

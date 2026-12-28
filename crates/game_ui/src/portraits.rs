@@ -95,7 +95,8 @@ mod tests {
 
     #[test]
     fn every_unit_has_its_own_portrait() {
-        let mut places: Vec<usize> = DefLibrary::builtin().defs.iter().map(place).collect();
+        // But for the crews of guns and mangonels, who look like gunners and archers.
+        let mut places: Vec<usize> = DefLibrary::builtin().defs.iter().filter(|d| d.engine.is_none()).map(place).collect();
         places.sort();
         assert_eq!(places, (0..COLUMNS * ROWS).collect::<Vec<_>>());
     }

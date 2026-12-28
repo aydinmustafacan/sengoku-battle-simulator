@@ -7,8 +7,8 @@
 //! coverage for the other areas.
 use crate::mist::Valley;
 use crate::palette::Palette;
-use crate::render3d::hash01;
 use crate::sky::Sky;
+use crate::stage::hash01;
 use bevy::asset::{embedded_asset, RenderAssetUsages};
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::mesh::MeshVertexBufferLayoutRef;
@@ -89,8 +89,8 @@ pub struct GroundParams {
 /// Loaded at startup, so that the first battle doesn't wait for them.
 #[derive(Resource)]
 pub struct GroundTextures {
-    colors: Handle<Image>,
-    normals: Handle<Image>,
+    pub colors: Handle<Image>,
+    pub normals: Handle<Image>,
 }
 
 impl FromWorld for GroundTextures {
@@ -127,7 +127,7 @@ impl MaterialExtension for GroundExt {
 }
 
 /// Swaps Bevy's sky lighting for the cheaper version in `matte_light.wesl`.
-pub(crate) fn matte_light(descriptor: &mut RenderPipelineDescriptor) {
+pub fn matte_light(descriptor: &mut RenderPipelineDescriptor) {
     if let Some(fragment) = &mut descriptor.fragment {
         for def in &mut fragment.shader_defs {
             if *def == "ENVIRONMENT_MAP".into() {
@@ -377,7 +377,7 @@ const NOISE_SIZE: usize = 256;
 
 /// Noise that repeats every `NOISE_SIZE` texels, with mipmaps so that detail
 /// fades out in the distance instead of shimmering.
-fn noise_image() -> Image {
+pub fn noise_image() -> Image {
     let n = NOISE_SIZE;
     let fbm = |x: usize, y: usize, base: usize, octaves: usize, salt: u32| {
         let (mut sum, mut total, mut amp) = (0.0, 0.0, 1.0);

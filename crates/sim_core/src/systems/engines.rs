@@ -1,5 +1,5 @@
 //! Siege engines: guns that break walls, mangonels that throw stones and fire.
-use super::missiles::{gauss, launch_velocity, FLIGHT};
+use super::missiles::FLIGHT;
 use crate::army::*;
 use crate::battle::{Battle, BattleEvent};
 use crate::defs::{EngineKind, UnitDef};
@@ -7,6 +7,7 @@ use crate::math::*;
 use crate::world::{PieceKind, Work};
 use crate::{DT, GRAVITY};
 use rand::RngExt;
+use sim_base::ballistics::{gauss, launch_velocity};
 
 /// A ball or a stone in the air.
 #[derive(Clone, Debug)]

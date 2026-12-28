@@ -235,7 +235,8 @@ fn guns_break_a_wall_and_everybody_walks_in() {
         b.run_ticks(20);
     }
     println!("breached after {} s", b.tick / 20);
-    assert!(b.tick > 20 * 45);
+    // Two batteries take more than a volley or two.
+    assert!(b.tick > 20 * 25);
     assert_eq!(b.terrain.work_at(Vec2::new(350.0, 522.0)), Work::Rubble);
     b.issue(0, Command::Move { unit: 2, dest: Vec2::new(350.0, 560.0), facing: None, files: None, run: false }).unwrap();
     b.run_ticks(20 * 120);

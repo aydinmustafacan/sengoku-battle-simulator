@@ -7,7 +7,7 @@
 //!
 //! Without the files the game falls back to the box soldiers in `meshes.rs`.
 use crate::meshes::Kind;
-use crate::render3d::hash01;
+use crate::stage::hash01;
 use bevy::asset::{embedded_asset, LoadState};
 use bevy::camera::primitives::Aabb;
 use bevy::gltf::GltfAssetLabel;
@@ -105,6 +105,11 @@ pub enum Clip {
     Haul,
     /// Down from a wall, arms and legs flying.
     Fall,
+    /// At an oar.
+    Row,
+    Swim,
+    /// Falling overboard.
+    Tumble,
     /// Everything from here on is a death.
     DeathBack,
     DeathFront,
@@ -117,12 +122,13 @@ pub enum Clip {
 }
 
 impl Clip {
-    const COUNT: usize = 28;
+    const COUNT: usize = 31;
     const ALL: [Clip; Clip::COUNT] = {
         use Clip::*;
         [
             Stand, Guard, Walk, Run, Attack, AttackB, AttackC, Parry, Hit, Shoot, Reload, Rout, Cheer, FidgetA, FidgetB, ParryB, Dodge,
-            Knockdown, Climb, Haul, Fall, DeathBack, DeathFront, DeathSide, DeathKnees, DeathFlung, DeathSpin, DeathSlump,
+            Knockdown, Climb, Haul, Fall, Row, Swim, Tumble, DeathBack, DeathFront, DeathSide, DeathKnees, DeathFlung, DeathSpin,
+            DeathSlump,
         ]
     };
 
@@ -149,6 +155,9 @@ impl Clip {
             "climb",
             "haul",
             "fall",
+            "row",
+            "swim",
+            "tumble",
             "death_back",
             "death_front",
             "death_side",
@@ -166,6 +175,8 @@ impl Clip {
             Clip::Stand => 4.2,
             Clip::Guard => 2.3,
             Clip::Cheer => 1.9,
+            Clip::Swim => 2.4,
+            Clip::Tumble => 0.7,
             _ => 0.0,
         }
     }
@@ -668,6 +679,18 @@ impl Motion {
             self.idle(d.now).unwrap_or((Clip::Stand, self.offset))
         };
         self.enter(clip, time, dt);
+        self.tag()
+    }
+
+    /// A rower at his oar, 0..1 through the stroke.
+    pub fn row(&mut self, stroke: f32, dt: f32) -> MeshTag {
+        self.enter(Clip::Row, stroke, dt);
+        self.tag()
+    }
+
+    /// Someone who went overboard: on his way down, or in the water.
+    pub fn overboard(&mut self, falling: bool, dt: f32) -> MeshTag {
+        self.enter(if falling { Clip::Tumble } else { Clip::Swim }, self.offset, dt);
         self.tag()
     }
 

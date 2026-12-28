@@ -97,10 +97,12 @@ export const UNIT_DEFAULTS = {
   engine: null,
 };
 
+const ENGINE_DEFAULTS = { min_range: 0 };
+
 const file = parseRon(source) as unknown as { rules: CombatRules; units: Partial<Unit>[] };
 
 export const RULES: CombatRules = file.rules;
-export const UNITS: Unit[] = file.units.map((unit) => ({ ...UNIT_DEFAULTS, ...unit, engine: unit.engine ? { ...{ min_range: 0 }, ...unit.engine } : null }) as Unit);
+export const UNITS: Unit[] = file.units.map((unit) => ({ ...UNIT_DEFAULTS, ...unit, engine: unit.engine ? { ...ENGINE_DEFAULTS, ...unit.engine } : null }) as Unit);
 
 export const CLASS_LABELS: Record<UnitClass, string> = {
   SpearInfantry: 'Spear infantry',

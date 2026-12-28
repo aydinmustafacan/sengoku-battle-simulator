@@ -15,8 +15,8 @@ mod world; // terrain, maps, pathfinding
 
 // Modules that are part of the public API and are used by path.
 pub mod content;
-pub mod math;
 pub mod replay;
+pub use sim_base::math;
 pub use world::mapgen;
 
 // The public surface, listed explicitly so that additions are deliberate.
@@ -34,10 +34,5 @@ pub use systems::siege::HOLD_S;
 pub use world::{Castle, Ladder, Piece, PieceKind, Post, Rect, Step, Storey, Walker};
 pub use world::{MapDef, Season, Terrain, TerrainKind, TimeOfDay, Weather, Work};
 
-/// Simulation ticks per second.
-pub const TICK_HZ: u32 = 20;
-/// Seconds per tick.
-pub const DT: f32 = 1.0 / TICK_HZ as f32;
-/// Ticks between "slow" updates (visibility, morale, AI-facing caches).
-pub const SLOW_TICKS: u64 = 10;
-pub const GRAVITY: f32 = 9.81;
+// What land and naval battles have in common.
+pub use sim_base::{DT, GRAVITY, SLOW_TICKS, TICK_HZ};

@@ -171,5 +171,5 @@ fn assets_stay_small_enough_for_git() {
             .sum()
     }
     let mb = size(&assets()) / 1_000_000;
-    assert!(mb < 100, "assets take {mb} MB");
+    assert!(mb < 110, "assets take {mb} MB");
 }

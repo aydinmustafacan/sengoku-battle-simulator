@@ -6,7 +6,7 @@
 //! the screen means the same to both. The camera of the interface, which covers
 //! the window anyway, lays the picture under the interface: that way it costs
 //! no pass of its own.
-use crate::render3d::View3d;
+use crate::stage::View3d;
 use crate::tuning::RenderTuning;
 use bevy::asset::embedded_asset;
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
@@ -19,17 +19,15 @@ use bevy::sprite_render::{Material2d, Material2dPlugin};
 use bevy_egui::PrimaryEguiContext;
 use game_core::camera::{MainCam, PhotoMode};
 use game_core::graphics::Resolution;
-use game_core::state::{AppState, ViewMode};
+use game_core::state::{in_battle, ViewMode};
 
 pub struct ResolutionPlugin;
 
 impl Plugin for ResolutionPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "enlarge.wesl");
-        app.add_plugins(Material2dPlugin::<Enlarge>::default()).add_systems(
-            PostUpdate,
-            fit.before(bevy::camera::CameraUpdateSystems).run_if(in_state(AppState::Battle).and_then(in_state(ViewMode::ThreeD))),
-        );
+        app.add_plugins(Material2dPlugin::<Enlarge>::default())
+            .add_systems(PostUpdate, fit.before(bevy::camera::CameraUpdateSystems).run_if(in_battle.and_then(in_state(ViewMode::ThreeD))));
     }
 }
 
@@ -100,7 +98,6 @@ fn fit(
                 MeshMaterial2d(materials.add(Enlarge { picture: picture.clone() })),
                 (NoFrustumCulling, layers.clone()),
                 View3d,
-                DespawnOnExit(AppState::Battle),
             ));
             picture
         });

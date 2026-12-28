@@ -12,6 +12,7 @@ blender -b --factory-startup -P tools/blender/build.py                      # wr
 blender -b --factory-startup -P tools/blender/build.py -- --preview /tmp/a  # and renders poses to /tmp/a
 blender -b --factory-startup -P tools/blender/build.py -- --close /tmp/a    # or heads and hands
 blender -b --factory-startup -P tools/blender/build.py -- --wiki            # only the wiki's pictures and textures, to assets/wiki
+blender -b --factory-startup -P tools/blender/build.py -- --motion          # only the animation
 blender -b --factory-startup -P tools/blender/build_nature.py               # the same for plants
 blender -b --factory-startup -P tools/blender/build_castle.py               # and for castles and siege engines
 blender -b --factory-startup -P tools/blender/build.py -- --motion          # only the soldiers' animation

@@ -222,6 +222,16 @@ sounds! {
     Rumble: Ambience, 1.4, ["ambience/rumble_loop_01.ogg"];
     Embers: Ambience, 0.9, ["ambience/embers_loop_01.ogg"];
 
+    // Battles at sea, played by naval_audio.
+    Waves: Ambience, 1.0, ["sea/waves_loop_01.ogg"];
+    Gulls: Ambience, 0.7, ["sea/gulls_loop_01.ogg"];
+    Rowing: Marching, 0.27, ["sea/rowing_loop_01.ogg"];
+    HullCreak: Detail, 0.3, ["sea/hull_creak_01.ogg", "sea/hull_creak_02.ogg", "sea/hull_creak_03.ogg", "sea/hull_creak_04.ogg"];
+    HullCrash: Handling, 0.47, ["sea/crash_01.ogg", "sea/crash_02.ogg", "sea/crash_03.ogg", "sea/crash_04.ogg"];
+    Cannon: Gunfire, 0.38, ["sea/cannon_01.ogg", "sea/cannon_02.ogg", "sea/cannon_03.ogg"];
+    Horoku: Gunfire, 0.43, ["sea/horoku_01.ogg", "sea/horoku_02.ogg", "sea/horoku_03.ogg", "sea/horoku_04.ogg"];
+    WaterSplash: Handling, 0.32, ["sea/splash_01.ogg", "sea/splash_02.ogg", "sea/splash_03.ogg", "sea/splash_04.ogg"];
+
     // Number for number, the layers of a mood make one piece; see music.rs.
     MusicMenu: Music, 1.0, ["music/menu_loop_01.ogg", "music/menu_loop_02.ogg"];
     MusicDeployment: Music, 1.0, ["music/deployment_loop_01.ogg", "music/deployment_loop_02.ogg"];

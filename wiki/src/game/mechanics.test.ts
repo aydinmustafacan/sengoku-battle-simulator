@@ -4,8 +4,8 @@ import * as m from './mechanics';
 import { formation, RULES, UNIT_DEFAULTS, UNITS, unitById } from './units';
 
 /** Rust source without line breaks and repeated spaces, so that rustfmt can't break a test. */
-const rust = (file: string) =>
-  readFileSync(new URL(`../../../crates/sim_core/src/${file}.rs`, import.meta.url), 'utf8').replace(/\s+/g, ' ');
+const rust = (file: string, crate = 'sim_core') =>
+  readFileSync(new URL(`../../../crates/${crate}/src/${file}.rs`, import.meta.url), 'utf8').replace(/\s+/g, ' ');
 
 function expectIn(file: string, snippets: string[]) {
   const source = rust(file);
@@ -55,7 +55,7 @@ describe('the wiki agrees with the Rust source', () => {
 
   it('about weather and sight', () => {
     const factor = (fn: string, kind: string, part = 0) => {
-      const source = rust('world/conditions').split(`fn ${fn}(`)[part + 1]!.split('} }')[0]!;
+      const source = rust('conditions', 'sim_base').split(`fn ${fn}(`)[part + 1]!.split('} }')[0]!;
       return Number((source.match(new RegExp(`::${kind} => ([\\d.]+)`)) ?? source.match(/ _ => ([\d.]+)/))![1]);
     };
     for (const w of m.WEATHER) {

@@ -1,0 +1,195 @@
+// The sea: swell and ripples, the sky in them, shallows, breakers on the shore
+// and the foam of ships. See sea.rs for the inputs.
+import bevy_pbr::render::{mesh_functions, view_transformations::position_world_to_clip};
+
+@if(PREPASS_PIPELINE)
+import bevy_pbr::prepass::io::{Vertex, VertexOutput, decompress_vertex};
+@if(PREPASS_PIPELINE)
+import bevy_render::globals::Globals;
+@else
+import bevy_pbr::render::{
+    forward_io::{FragmentOutput, Vertex, VertexOutput, decompress_vertex},
+    mesh_view_bindings::{globals, view},
+    pbr_fragment::pbr_input_from_standard_material,
+    pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
+};
+import package::waves::{Waves, swell};
+
+@if(PREPASS_PIPELINE)
+@group(0) @binding(1) var<uniform> globals: Globals;
+
+struct Sea {
+    waves: Waves,
+    /// The sky at the horizon and overhead.
+    skies: array<vec4<f32>, 2>,
+    /// Where the wind blows, how hard, and how hard it rains.
+    weather: vec4<f32>,
+    /// Corner and size of the chart.
+    chart: vec4<f32>,
+    /// x: how the tide runs, y: whether clouds hide the sun.
+    tide: vec4<f32>,
+}
+
+@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> sea: Sea;
+@if(!PREPASS_PIPELINE)
+@group(constants::MATERIAL_BIND_GROUP) @binding(101) var noise: texture_2d<f32>;
+@if(!PREPASS_PIPELINE)
+@group(constants::MATERIAL_BIND_GROUP) @binding(102) var noise_sampler: sampler;
+/// Depth, and the current at flood.
+@group(constants::MATERIAL_BIND_GROUP) @binding(103) var chart: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(104) var chart_sampler: sampler;
+@if(!PREPASS_PIPELINE)
+@group(constants::MATERIAL_BIND_GROUP) @binding(105) var foam_map: texture_2d<f32>;
+
+// As in foam.rs.
+const FOAM_SPAN = 819.2;
+
+fn chart_at(p: vec2<f32>) -> vec4<f32> {
+    return textureSampleLevel(chart, chart_sampler, (p - sea.chart.xy) / sea.chart.zw, 0.0);
+}
+
+@vertex
+fn vertex(packed: Vertex) -> VertexOutput {
+    let i = packed.instance_index;
+    let v = decompress_vertex(packed, i);
+    var p = mesh_functions::mesh_position_local_to_world(mesh_functions::get_world_from_local(i), vec4(v.position, 1.0));
+    // Where the vertices lie too far apart for waves, only the light shows them.
+    let near = 1.0 - smoothstep(300.0, 900.0, length(v.position.xz));
+    p.y = swell(sea.waves, p.xz, chart_at(p.xz).x, globals.time).x * near;
+    var out: VertexOutput;
+    out.world_position = p;
+    out.position = position_world_to_clip(p.xyz);
+@if(PREPASS_PIPELINE && UNCLIPPED_DEPTH_ORTHO_EMULATION) {
+    out.unclipped_depth = out.position.z;
+    out.position.z = min(out.position.z, 1.0);
+}
+@if(!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS)
+    out.world_normal = vec3(0.0, 1.0, 0.0);
+@if(VERTEX_UVS_A)
+    out.uv = v.uv;
+@if(VERTEX_OUTPUT_INSTANCE_INDEX)
+    out.instance_index = i;
+    return out;
+}
+
+/// Slope of the ripples in x and z, and their height in z. Two copies that
+/// start over in turn, so that a drift that changes from place to place never
+/// stretches the pattern.
+@if(!PREPASS_PIPELINE)
+fn ripples(p: vec2<f32>, drift: vec2<f32>, size: f32) -> vec3<f32> {
+    const TURN = 7.0;
+    let t = globals.time / TURN;
+    let a = fract(t);
+    let b = fract(t + 0.5);
+    let na = textureSample(noise, noise_sampler, (p - drift * a * TURN) / size).rgb;
+    let nb = textureSample(noise, noise_sampler, (p - drift * b * TURN) / size + 0.37).rgb;
+    let n = mix(na, nb, abs(a * 2.0 - 1.0));
+    return vec3(n.gb - 0.5, n.r);
+}
+
+/// What the surface mirrors: the sky with its clouds.
+@if(!PREPASS_PIPELINE)
+fn mirrored(dir: vec3<f32>) -> vec3<f32> {
+    let up = max(dir.y, 0.0);
+    let sky = mix(sea.skies[0].rgb, sea.skies[1].rgb, sqrt(up));
+    let clouds = textureSampleLevel(noise, noise_sampler, dir.xz / (up + 0.15) * 0.10 + globals.time * 0.0006, 1.0).a;
+    return sky * (0.86 + 0.32 * clouds);
+}
+
+@if(!PREPASS_PIPELINE)
+@fragment
+fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
+    let p = in.world_position.xz;
+    let eye = view.world_position.xyz;
+    let texel = fwidth(p.x) + fwidth(p.y);
+    let here = chart_at(p);
+    let blow = sea.weather.xy;
+    let hard = clamp(sea.weather.z, 0.0, 1.2);
+    let current = here.yz * sea.tide.x;
+    let running = length(current);
+
+    let wave = swell(sea.waves, p, here.x, globals.time);
+    let depth = here.x + wave.x * 0.6;
+
+    // ---- The shape of the surface.
+    let across = vec2(-blow.y, blow.x);
+    // Ripples lie across the wind: drawn out sideways.
+    let q = vec2(dot(p, blow), dot(p, across) * 0.55);
+    let drift = vec2(1.1 + 1.3 * hard, 0.15) + vec2(dot(current, blow), dot(current, across));
+    let near = 1.0 - smoothstep(0.06, 0.7, texel);
+    let middle = 1.0 - smoothstep(0.4, 4.0, texel);
+    let small = ripples(q, drift, 3.4);
+    let large = ripples(q.yx + 31.0, drift.yx * 1.3, 13.0);
+    let broad = ripples(q + 11.0, drift * 1.6, 47.0);
+    let r = small.xy * (0.22 + 0.30 * hard) * near + large.yx * (0.26 + 0.34 * hard) * middle + broad.xy * (0.16 + 0.22 * hard);
+    var slope = wave.yz * 1.25 + blow * r.x + across * r.y;
+    // Races where the tide runs hard, and rings of rain.
+    let race = smoothstep(0.5, 1.5, running);
+    slope += race * (ripples(p, current * 1.5, 7.0).xy) * 0.55 * middle;
+    let drops = textureSample(noise, noise_sampler, p / 0.9 + fract(globals.time * vec2(3.1, 5.7))).gb - 0.5;
+    slope += sea.weather.w * drops * 0.5 * near;
+
+    // ---- Foam: white horses, breakers, and what ships leave.
+    let lace = small.z * 0.55 + large.z * 0.45;
+    let patches = textureSample(noise, noise_sampler, (p - (blow * 1.4 + current) * globals.time) / 61.0).a;
+    let crest = wave.x * 0.9 + (large.z - 0.5) * 0.8 + (patches - 0.5) * 1.1;
+    let horses = smoothstep(0.62, 0.95, crest * 0.5 + hard * 0.62 + (lace - 0.5) * 0.5) * hard;
+    // Long lines that wind and current comb out of old foam, here and there.
+    let combed = select(blow, current / max(running, 1e-3), running > 0.35);
+    let side = dot(p, vec2(-combed.y, combed.x));
+    let along = dot(p, combed);
+    let bent = side + 5.0 * (patches - 0.5) + 2.5 * sin(along / 37.0);
+    let threads = textureSample(noise, noise_sampler, vec2(along / 210.0 - globals.time * 0.004, bent / 31.0)).a
+        * textureSample(noise, noise_sampler, vec2(along / 97.0 + 0.3, bent / 13.3 + 0.7)).r;
+    let streaks = smoothstep(0.34, 0.52, threads) * smoothstep(0.45, 0.75, patches) * smoothstep(0.35, 0.6, lace) * (0.02 + 0.14 * hard + 0.36 * race) * middle;
+    // Breakers run up the beach, one after the other.
+    let run = fract(globals.time * 0.11 + depth * 0.42 + patches * 0.8);
+    let shore = smoothstep(2.6, 0.2, depth);
+    let breaker = shore * (smoothstep(0.45, 0.95, run) * smoothstep(0.38, 0.62, lace) + smoothstep(0.55, 0.05, depth) * smoothstep(0.30, 0.52, lace));
+    let near_ships = textureSampleLevel(foam_map, noise_sampler, p / FOAM_SPAN, 0.0).rg;
+    let churned = near_ships.r;
+    // Only the stretch around the camera is up to date; as in foam.rs.
+    let middle_of_map = eye.xz - view.world_from_view[2].xz * 200.0;
+    let off = abs(p - middle_of_map) / (FOAM_SPAN * 0.5);
+    let known = 1.0 - smoothstep(0.80, 0.97, max(off.x, off.y));
+    // No water inside open boats, whatever the waves do.
+    if known > 0.5 && near_ships.g > 0.5 {
+        discard;
+    }
+    let wake = known * smoothstep(0.62, 0.98, churned * 1.15 + lace * 0.62 - 0.05);
+    let froth = known * churned * (0.10 + 0.22 * smoothstep(0.35, 0.7, lace));
+    let foam = clamp(horses * 0.7 + streaks + breaker * 0.85 + wake * 0.9 + froth, 0.0, 1.0);
+    // Under foam the ripples are gone.
+    slope *= 1.0 - 0.55 * clamp(wake + breaker, 0.0, 1.0);
+
+    // ---- Its colour: deep blue green, and over shallows the bottom.
+    let sun_side = 0.5 + 0.5 * dot(normalize(vec3(slope.x, 1.0, slope.y)).xz, blow);
+    let deep = mix(vec3(0.0065, 0.030, 0.038), vec3(0.012, 0.062, 0.062), clamp(0.35 + wave.x * 0.6 + sun_side * 0.2, 0.0, 1.0));
+    let sand = vec3(0.30, 0.25, 0.165) * (0.75 + 0.5 * textureSample(noise, noise_sampler, p / 23.0).a);
+    let through = exp(-max(depth, 0.0) * vec3(1.05, 0.40, 0.46));
+    let color = mix(deep, sand, through * smoothstep(9.0, 0.0, depth)) + vec3(0.02, 0.07, 0.06) * froth;
+
+    var pbr = pbr_input_from_standard_material(in, is_front);
+    pbr.N = normalize(vec3(-slope.x, 1.0, -slope.y));
+    pbr.material.base_color = vec4(mix(color, vec3(0.70, 0.74, 0.74), foam), 1.0);
+    // What is too small to see still scatters the light.
+    let blur = mix(0.36, 0.13, near) + 0.10 * hard + 0.42 * sea.tide.y;
+    pbr.material.perceptual_roughness = mix(blur, 0.85, foam);
+    pbr.diffuse_occlusion *= mix(0.65, 1.0, foam);
+    // Its reflections come from `mirrored`.
+    pbr.specular_occlusion = 0.0;
+    var out: FragmentOutput;
+    let lit = apply_pbr_lighting(pbr);
+    let away = eye - in.world_position.xyz;
+    let far = length(away);
+    let to_eye = away / far;
+    // Waves too far to see turn their near sides to the eye: the mirror never
+    // gets as full as that of a flat sea.
+    let tilt = 0.05 + 0.10 * hard + 0.06 * smoothstep(200.0, 2000.0, far);
+    let mirror = 0.02 + 0.98 * pow(1.0 - max(dot(pbr.N, to_eye), tilt), 5.0);
+    let back = reflect(-to_eye, normalize(mix(vec3(0.0, 1.0, 0.0), pbr.N, 0.6)));
+    let shine = clamp(mirror * 1.1, 0.0, 0.85) * (1.0 - foam);
+    var seen = mix(lit.rgb, mirrored(back), shine);
+    out.color = main_pass_post_lighting_processing(pbr, vec4(seen, 1.0));
+    return out;
+}

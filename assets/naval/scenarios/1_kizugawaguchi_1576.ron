@@ -1,0 +1,11 @@
+(
+    name: "First Kizugawaguchi",
+    year: 1576,
+    description: "The Hongan-ji in Ōsaka is starving, and Oda Nobunaga's ships bar the river. The Mōri and the Murakami pirates of the Inland Sea come with rice, light ships and hōroku. You lead the Mōri: burn the blockade and break through.",
+    map: "river_mouth",
+    fleets: (
+        (name: "Mōri", color: (0.80, 0.16, 0.12), ships: ["sekibune", "sekibune", "sekibune", "sekibune", "sekibune", "sekibune", "kobaya", "kobaya", "kobaya", "kobaya", "kobaya", "kobaya", "kobaya", "kobaya", "kobaya", "kobaya", "kobaya", "kobaya"]),
+        (name: "Oda", color: (0.88, 0.70, 0.14), ships: ["atakebune", "atakebune", "sekibune", "sekibune", "sekibune", "sekibune", "kobaya", "kobaya", "kobaya", "kobaya", "kobaya"]),
+    ),
+    weather: Clear, time_of_day: Day, time_limit_s: 900.0, attacker: 0, seed: 1576,
+)

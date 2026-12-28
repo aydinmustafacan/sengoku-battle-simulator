@@ -7,6 +7,7 @@ use crate::systems::melee::armour_factor;
 use crate::world::Work;
 use crate::{DT, GRAVITY};
 use rand::RngExt;
+use sim_base::ballistics::{gauss, launch_velocity};
 
 #[derive(Clone, Debug)]
 pub struct Projectile {
@@ -25,30 +26,6 @@ pub struct Projectile {
 pub(super) const FLIGHT: f32 = 10.0;
 /// Share of the low missiles that a palisade stops.
 const PALISADE_STOPS: f32 = 0.5;
-
-/// Launch velocity to hit `to` from `from` at `speed`; `high` picks the lofted arc.
-pub fn launch_velocity(from: Vec3, to: Vec3, speed: f32, high: bool) -> Option<Vec3> {
-    let d = to.truncate() - from.truncate();
-    let x = d.length();
-    if x < 0.5 {
-        return None;
-    }
-    let y = to.z - from.z;
-    let v2 = speed * speed;
-    let disc = v2 * v2 - GRAVITY * (GRAVITY * x * x + 2.0 * y * v2);
-    if disc < 0.0 {
-        return None;
-    }
-    let root = disc.sqrt();
-    let tan = if high { (v2 + root) / (GRAVITY * x) } else { (v2 - root) / (GRAVITY * x) };
-    let ang = tan.atan();
-    let dir = d / x;
-    Some((dir * ang.cos() * speed).extend(ang.sin() * speed))
-}
-
-pub(super) fn gauss(rng: &mut impl RngExt) -> f32 {
-    (rng.random::<f32>() + rng.random::<f32>() + rng.random::<f32>() + rng.random::<f32>() - 2.0) * 1.22
-}
 
 impl Battle {
     pub fn unit_ammo(&self, ui: usize) -> u32 {

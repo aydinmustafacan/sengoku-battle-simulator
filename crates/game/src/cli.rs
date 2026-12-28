@@ -14,6 +14,9 @@
 //!              [--mute]   no sound at all
 //!              [--audio-capture out.wav]   write the sound to a file instead of playing it
 //!              [--fps]   vsync off; print the mean frame time before the screenshot
+//!
+//! `--naval [--map STEM]` and `--naval-scenario STEM` start a battle at sea
+//! instead; season, weather, time, speed, view and screenshot flags are the same.
 use ai::{Difficulty, Personality};
 use bevy::camera::RenderTarget;
 use bevy::prelude::*;
@@ -24,6 +27,7 @@ use game_core::camera::{Cam2d, CamRig};
 use game_core::session::*;
 use game_core::state::*;
 use game_session::{quick_setup, scenario_generals, start_battle, StartArgs};
+use naval_session::NavalSession;
 use sim_core::Command;
 use sim_core::*;
 
@@ -52,6 +56,7 @@ impl Plugin for CliPlugin {
                 quick_start.run_if(in_state(AppState::Menu)),
                 screenshot,
                 follow.after(game_core::session::SimSet).run_if(in_state(AppState::Battle)),
+                follow_ships.after(game_core::session::SimSet).run_if(in_state(AppState::NavalBattle)),
             ),
         );
     }
@@ -168,7 +173,8 @@ fn screenshot(
     mut run: ResMut<CliRun>,
     time: Res<Time<Real>>,
     mut commands: Commands,
-    session: Option<ResMut<BattleSession>>,
+    mut land: Option<ResMut<BattleSession>>,
+    mut sea: Option<ResMut<NavalSession>>,
     clock: Option<ResMut<SimClock>>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -176,22 +182,29 @@ fn screenshot(
     if path.is_none() && !cli.has("--render-bench") {
         return;
     }
-    let (Some(mut session), Some(mut clock)) = (session, clock) else { return };
+    let Some(mut clock) = clock.filter(|_| land.is_some() || sea.is_some()) else { return };
     if run.timer == 0.0 {
         if let Some(sp) = cli.get("--speed").and_then(|s| s.parse().ok()) {
             clock.speed = sp;
         }
-        if session.battle.phase == Phase::Deployment && cli.has("--spectate") {
-            if cli.has("--melee") {
-                face_off(&mut session.battle);
+        if cli.has("--spectate") {
+            if let Some(b) = land.as_mut().map(|s| &mut s.battle).filter(|b| b.phase == Phase::Deployment) {
+                if cli.has("--melee") {
+                    face_off(b);
+                }
+                let _ = b.issue(0, Command::StartBattle);
             }
-            let _ = session.battle.issue(0, Command::StartBattle);
+            if let Some(s) = &mut sea {
+                let _ = s.battle.issue(0, naval_core::NavalCommand::StartBattle);
+            }
         }
     }
     // Every second, so the AIs' own plans don't pull the armies apart.
     if cli.has("--melee") && run.timer as u32 >= run.attack_orders {
         run.attack_orders += 1;
-        attack_nearest(&mut session.battle);
+        if let Some(s) = &mut land {
+            attack_nearest(&mut s.battle);
+        }
     }
     run.timer += time.delta_secs();
     let Some(path) = path else { return };
@@ -264,15 +277,7 @@ fn attack_nearest(b: &mut Battle) {
 
 /// `--follow`: keep the camera on the fighting (for demos and screenshots).
 fn follow(cli: Res<CliArgs>, session: Res<BattleSession>, mut cam2: ResMut<Cam2d>, mut rig: ResMut<CamRig>) {
-    // A fixed viewpoint makes screenshots and frame times comparable.
-    let fixed = cli.get("--focus").and_then(|s| {
-        let (x, y) = s.split_once(',')?;
-        Some(Vec2::new(x.parse().ok()?, y.parse().ok()?))
-    });
-    if let Some(p) = fixed {
-        rig.focus = p;
-        cam2.center = p;
-        view_args(&cli, &mut cam2, &mut rig);
+    if fixed_view(&cli, &mut cam2, &mut rig) {
         return;
     }
     let b = &session.battle;
@@ -294,15 +299,57 @@ fn follow(cli: Res<CliArgs>, session: Res<BattleSession>, mut cam2: ResMut<Cam2d
     } else {
         fighting
     };
+    keep_on(&pts, &cli, &mut cam2, &mut rig);
+}
+
+/// `--unit` and `--follow` at sea; ships go by type, name or number.
+fn follow_ships(cli: Res<CliArgs>, session: Res<NavalSession>, mut cam2: ResMut<Cam2d>, mut rig: ResMut<CamRig>) {
+    if fixed_view(&cli, &mut cam2, &mut rig) {
+        return;
+    }
+    let b = &session.battle;
+    if let Some(name) = cli.get("--unit").map(str::to_lowercase) {
+        let is_it = |s: &&naval_core::Ship| {
+            s.id.to_string() == name || s.name.to_lowercase().contains(&name) || b.def_of(s.id).id == name && s.in_the_fight()
+        };
+        if let Some(s) = b.ships.iter().find(is_it) {
+            (rig.focus, cam2.center) = (s.pos, s.pos);
+            view_args(&cli, &mut cam2, &mut rig);
+            return;
+        }
+    }
+    if !cli.has("--follow") {
+        return;
+    }
+    let of = |f: &dyn Fn(&naval_core::Ship) -> bool| b.ships.iter().filter(|s| s.in_the_fight() && f(s)).map(|s| s.pos).collect::<Vec<_>>();
+    let boarding = of(&|s| b.grappled(s.id));
+    keep_on(if boarding.is_empty() { of(&|_| true) } else { boarding }.as_slice(), &cli, &mut cam2, &mut rig);
+}
+
+/// A fixed viewpoint, `--focus`, makes screenshots and frame times comparable.
+fn fixed_view(cli: &CliArgs, cam2: &mut Cam2d, rig: &mut CamRig) -> bool {
+    let fixed = cli.get("--focus").and_then(|s| {
+        let (x, y) = s.split_once(',')?;
+        Some(Vec2::new(x.parse().ok()?, y.parse().ok()?))
+    });
+    if let Some(p) = fixed {
+        (rig.focus, cam2.center) = (p, p);
+        view_args(cli, cam2, rig);
+    }
+    fixed.is_some()
+}
+
+/// Moves the camera to the middle of these places.
+fn keep_on(pts: &[Vec2], cli: &CliArgs, cam2: &mut Cam2d, rig: &mut CamRig) {
     if pts.is_empty() {
         return;
     }
     let c = pts.iter().copied().sum::<Vec2>() / pts.len() as f32;
-    // The unit nearest the middle: the middle itself may be empty ground.
+    // The one nearest the middle: the middle itself may be empty ground.
     let target = pts.iter().copied().min_by(|a, b| a.distance_squared(c).total_cmp(&b.distance_squared(c))).unwrap_or(c);
     rig.focus = rig.focus.lerp(target, 0.05);
     cam2.center = cam2.center.lerp(target, 0.05);
-    view_args(&cli, &mut cam2, &mut rig);
+    view_args(cli, cam2, rig);
 }
 
 /// `--dist`, `--pitch`, `--yaw` (3D) and `--zoom` (2D).

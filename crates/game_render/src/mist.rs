@@ -1,8 +1,9 @@
 //! Mist in the low places: thin sheets that follow the valley floor, one above
 //! the other. Where the ground rises through a sheet it thins out, so no edge
 //! shows, and there is nothing at all where the land is high and dry.
-use crate::render3d::{plain_level, View3d};
+use crate::render3d::plain_level;
 use crate::sky::Sky;
+use crate::stage::View3d;
 use bevy::asset::{embedded_asset, RenderAssetUsages};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -87,6 +88,11 @@ pub struct Valley {
 }
 
 impl Valley {
+    /// No mist at all.
+    pub fn clear() -> Valley {
+        Valley { mist: Vec4::ZERO, glow: Vec4::ZERO, lie: Vec4::ONE }
+    }
+
     pub fn of(setup: &BattleSetup, t: &Terrain, sky: &Sky) -> Valley {
         let density = match (setup.weather, setup.time_of_day) {
             // The distance fog hides the hills already.

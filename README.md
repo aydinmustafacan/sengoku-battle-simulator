@@ -1,8 +1,8 @@
 # Sengoku Battle Simulator
 
 A real-time tactical battle simulator set in Sengoku-period Japan, written in Rust.
-Field battles only (no campaign). You command one army; an AI commands the other.
-Every soldier is simulated individually, and the same battle can be viewed as a
+Field battles and naval battles, without a campaign. You command one army or fleet; an AI commands
+the other. Every soldier is simulated individually, and the same battle can be viewed as a
 2D tactical map or in 3D (press **Tab**).
 
 ## Running
@@ -42,6 +42,19 @@ Requires Rust 1.97+ (uses Bevy 0.20).
 | ` (backquote) | AI debug window |
 | Esc | Pause menu |
 
+At sea most of it is the same, with ships for units. What differs:
+
+| Input | Action |
+|---|---|
+| Right-click water | Sail there (several ships keep their places) |
+| Right-drag | Form the fleet's present formation there |
+| Right-click enemy ship | Attack with missiles; **double** right-click or Alt = ram and board |
+| H / R / T | Halt / row hard / sail |
+| F / V | Fire at will / fire arrows |
+| C | Cut loose from a grappled ship |
+| L | Next formation |
+| G | The flagship's drum, which steadies the fleet |
+
 A battle that starts in 3D opens with a flight over the field; any key ends it.
 
 **Photo mode** (P) hides the HUD and stops the battle. The camera can go right up to a
@@ -65,7 +78,7 @@ it. Enter saves a picture to `pictures/`, Space lets the battle go on, P or Esc 
   up, gates are rammed, burnt or taken from within, and fire spreads through towers and keeps
   but leaves the stone. The attacker wins by routing the garrison or by holding the highest
   storey for 3 minutes. Right-click a piece of a castle to bombard, burn, ram or climb it, or to
-  man it if it is yours. See [ADR 10](docs/adr/0010-castles-are-ground.md).
+  man it if it is yours. See [ADR 11](docs/adr/0011-castles-are-ground.md).
 - **Melee**: hit chance from attack against defence, with modifiers for flank and
   rear attacks, slope, fatigue, wavering, stun and fighting more than one enemy.
   Armour reduces damage; armour-piercing damage ignores it.
@@ -95,6 +108,28 @@ it. Enter saves a picture to `pictures/`, Space lets the battle go on, P or Esc 
   [why 30](docs/adr/0006-thirty-minutes.md)). In custom battles the
   attacker may spend 10% more ([why](docs/adr/0005-slower-fights-and-weaker-missiles.md)),
   and 60% more before a castle.
+
+## Battles at sea
+
+**Naval Battle** in the menu: 1 to 20 ships a side, bought from a budget, on three maps, or one of the two
+battles of Kizugawaguchi (1576 and 1578). They have rules of their own
+([why](docs/adr/0010-battles-at-sea-are-a-game-of-their-own.md)); ships and rules stand in
+`assets/naval/ships.ron`.
+
+- **Ships**: *kobaya* (quick boats), *sekibune* (the workhorse), *atakebune* (a floating castle)
+  and the iron-clad *tekkōsen*. Each has a hull, a crew, tired or fresh rowers and a spirit, and takes
+  orders by herself.
+- **Sailing**: big ships gather speed and turn slowly. Wind helps or hinders sails, currents carry
+  everyone, and shoals stop ships that draw too much water.
+- **Shooting**: archers, matchlocks and, on the tekkōsen, heavy guns, each man for himself from where he stands
+  on deck. Shields along the side cover him. Swell spoils aim, and rain the matchlocks.
+- **Fire**: fire arrows and *hōroku* (clay bombs thrown from close by) set ships alight. Fire spreads,
+  the crew fights it, rain helps them, and iron hardly burns.
+- **Boarding**: ships that touch are tied together, and men climb across and fight on the decks. A ship
+  whose crew is gone is taken. High sides are hard to climb.
+- **Spirit**: losses, fire, boarders and the loss of the flagship break a crew, and she flees.
+
+The admiral of the other fleet has the same three difficulties as the general on land, and keeps to the fog of war.
 
 ## AI
 
@@ -150,20 +185,28 @@ crates/ai_baseline frozen copy of the AI, kept as a fixed benchmark opponent
 crates/ai_baseline_v2 the same from before plans were scored
 crates/ai_baseline_v3 the same from before Hard's tactical layer
 crates/ai_baseline_v4 the same with it; the current benchmark
+crates/sim_base   what the rules on land and at sea share: tick, vectors, noise, weather
+crates/naval_core pure-Rust deterministic simulation of battles at sea (knows nothing of sim_core)
+crates/naval_ai   enemy admiral + fleet composition
 crates/headless   AI-vs-AI batches, benchmark, replay verification, traces
 crates/game_core     Bevy resources for the battle, input, camera state, CLI args (no AI dependency)
 crates/game_session  starts battles and replays, steps the sim, lets the AI or a recording give orders
 crates/game_audio    everything heard: mixer and reverb, combat, crowds, marching, ambience, music (depends on game_core only)
 crates/game_render   2D and 3D renderers (depends on game_core only)
 crates/game_ui       egui menus, HUD (one module per panel), tutorial
+crates/naval_session  starts naval battles and replays, steps them, takes the player's orders
+crates/naval_render  sea, coast, ships, crews and the 2D chart (on game_render's stage; no AI dependency)
+crates/naval_audio   what a battle at sea sounds like, played through game_audio
+crates/naval_ui      the naval page of the menu, HUD, lessons, results
 crates/game_devtools input scripts and recording (optional, feature `devtools`)
 crates/game          the `battle-sim` binary: wires the plugins, CLI quick-start
 wiki              the wiki: a React site about the game's rules and the AI's results
 assets/audio      sounds, music and voices (tools/audio builds most of them)
 assets/fonts      the typeface of the titles
 assets/data       units.ron (hot-reloaded while the game runs)
+assets/naval      ships, their decks, sea maps and historical naval battles
 assets/maps       procedural map descriptions (hills, ridges, rivers, forests...)
-assets/models     soldiers, horses, plants and buildings at four levels of detail, written by tools/blender
+assets/models     soldiers, horses, plants, buildings and ships at four levels of detail, written by tools/blender
 assets/textures   ground (tools/textures), soldiers, their animation and foliage (tools/blender)
 assets/scenarios  tutorial and historical-inspired battles
 ```
@@ -213,7 +256,12 @@ cargo run --release -p headless -- duel-trace --a hard --b easy --seed 3 [--swap
 cargo run --release -p headless -- bench            # ~6,000 soldiers, ms per tick
 cargo run --release -p headless -- replay-check     # record a battle, replay it, compare state hashes
 cargo run --release -p headless -- trace --map open_plains --every 60
+cargo run --release -p headless -- naval --battles 40 --a hard --b normal [--map island_strait] [--budget 4000] [--mirror]   # fleets of the AI against each other
+cargo run --release -p headless -- naval --scenarios --battles 20   # who wins the historical battles at sea
+cargo run --release -p headless -- naval --check --battles 6        # record naval battles, replay them, compare state hashes
 cargo run --release -p game -- --quick --3d --spectate --follow   # watch AI vs AI
+cargo run --release -p game -- --naval --map island_strait --3d --spectate   # the same at sea
+cargo run --release -p game -- --naval-scenario 2_kizugawaguchi_1578 --3d    # a historical naval battle
 # Repeatable 3D screenshot and frame time; renders offscreen, so it works with the screen locked:
 cargo run --release -p game -- --quick --3d --spectate --mute --focus 400,150 --dist 110 --pitch 0.4 \
   --offscreen 3200x1800 --after 8 --fps --screenshot shot.png
@@ -251,6 +299,8 @@ windows are always drawn in full. `--graphics` takes a preset or words such as
 kept in `saves/graphics.txt`. `tools/perf.sh presets` and `tools/perf.sh
 effects` measure them.
 
+At sea, 40 ships with 1,760 fighting men take about 13 ms a frame at the same size on Medium.
+
 Every map has a **season**; a quick battle can choose another one in the menu, or
 with `--season spring|summer|autumn|winter`. It changes trees, ground, fields and
 what falls from the sky (rain is snow in winter), but no rules.
@@ -274,7 +324,7 @@ cargo run --release -p game_audio --example mix_bench   # what mixing the whole 
 python tools/audio/levels.py
 # Rebuild the sounds and the music, the first time after fetching 800 MB of recordings:
 python tools/audio/fetch_sources.py
-python tools/audio/build_ambience.py && python tools/audio/build_battle.py && python tools/audio/build_music.py
+python tools/audio/build_sea.py && python tools/audio/build_ambience.py && python tools/audio/build_battle.py && python tools/audio/build_music.py
 ```
 
 ### Scripted input (automated play-testing)
@@ -318,6 +368,8 @@ label, then checks the result:
 - `SetSpeed(20)` sets any game speed up to 48; `RunTicks(500)` simulates exactly
   that many ticks (20 per game second) as fast as possible. Neither is player
   input, so a `--record-script` recording doesn't contain them.
+- At sea, places and checks name ships: `Click(Right, Ship(SeenEnemy))`, `Expect(Ship(Own(0), Sail(true)))`.
+  See `crates/game_devtools/src/naval.rs`.
 - Failures name the script line and the latest `Log` heading.
 - Steps are sent as real window events before Bevy's input systems run, so
   the game and the egui UI handle them like a player's input.
@@ -338,7 +390,9 @@ results and replay (49 checks; it saves a replay into `replays/`);
 `tutorial.ron` plays the tutorial by its checklist and wins;
 `rout_and_rally.ron` has a unit break, flee, regroup and be rallied;
 `time_limit.ron` lets the clock run out;
-`siege_attack.ron` and `siege_defence.ron` give orders to those who storm and who hold a castle.
+`siege_attack.ron` and `siege_defence.ron` give orders to those who storm and who hold a castle;
+`naval.ron` covers the naval page of the menu and all controls at sea, and `kizugawaguchi.ron` has two AI
+fleets fight a historical battle.
 The others let two AI armies fight to a result: `fight.ron`, the four historical
 scenarios, and three more maps in rain, in fog and by night. The steps they share are
 in `assets/scripts/parts/`.

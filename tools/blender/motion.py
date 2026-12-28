@@ -36,6 +36,10 @@ CLIPS = [
     ("climb", 32, True),
     ("haul", 24, False),
     ("fall", 20, True),
+    # At sea: at an oar, afloat, and on the way down from a deck.
+    ("row", 32, True),
+    ("swim", 32, True),
+    ("tumble", 20, True),
     # The game knows by the order that everything from here on is a death.
     ("death_back", 32, False),
     ("death_front", 32, False),
@@ -246,6 +250,8 @@ def clip_pose(kind, clip, t):
         return dodging(staggered(level), t)
     if clip == "knockdown":
         return knocked_down(kind, staggered(level), t)
+    if clip in ("row", "swim", "tumble"):
+        return seafaring(clip, t)
     if clip in ("attack_b", "attack_c"):
         return other_attack(kind, clip, staggered(level), t)
     if clip == "attack":
@@ -452,6 +458,28 @@ def knocked_down(kind, g, t):
     knee = held(pose(g, hip=(0.02, -0.12, 0.50), hip_rot=(0.30, 0, 0), chest_rot=(0.18, 0, 0), head_rot=(-0.15, 0, 0), foot_r=(0.13, -0.42, 0.10), foot_r_rot=(-1.1, 0, -0.1), foot_l=(-0.13, 0.14, 0.085)), (x * 0.36, 0.22, 0.62), unit(flat_dir) + vec(0, 0, 0.3))
     knee = pose(knee, **{"free_" + other: vec(-x * 0.14, 0.20, 0.58)})
     return keys(t, (0, g), (0.14, struck), (0.28, down), (0.40, down), (0.62, sit), (0.80, knee), (1, g))
+
+
+def seafaring(clip, t):
+    """Without weapons: those are far below, under the deck or the water."""
+    tau = math.tau * t
+    s, c = math.sin(tau), math.cos(tau)
+    b = pose(base(), at=(0, 0, -1.6), dir=(0, 0, -1))
+    if clip == "row":
+        # He faces the ship's side and works the oar to and fro in front of him.
+        hands = vec(0.21 * s, 0.46 + 0.03 * c, 0.98 + 0.07 * c)
+        return pose(b, hip=(0.09 * s, 0.02, 0.84), hip_rot=(0.12, 0.07 * s, -0.12 * s), spine_rot=(0.08, 0.05 * s, -0.10 * s), chest_rot=(0.10, 0, -0.14 * s), head_rot=(-0.12, 0, 0.20 * s),
+                    foot_r=(0.24, -0.02, 0.085), foot_l=(-0.24, 0.02, 0.085), free_r=hands + vec(0.07, 0, 0), free_l=hands + vec(-0.07, 0.02, 0.02),
+                    elbow_r=(1, -0.5, -0.8), elbow_l=(-1, -0.5, -0.8), flag_rot=(0, 0.08 * s, 0))
+    if clip == "swim":
+        # The water is at the height of his feet when he stands: only the head,
+        # the shoulders and now and then an arm are out of it.
+        kick = 0.16 * s
+        return pose(b, hip=(0, -0.22, -0.52 + 0.04 * math.sin(2 * tau)), hip_rot=(0.62, 0.10 * s, 0), spine_rot=(0.10, 0, 0.08 * s), chest_rot=(0.02, 0, 0.16 * s), head_rot=(-0.75, 0, -0.18 * s),
+                    foot_r=(0.12, -0.72 + kick, -1.10), foot_l=(-0.12, -0.72 - kick, -1.10), foot_r_rot=(-1.0, 0, 0), foot_l_rot=(-1.0, 0, 0),
+                    free_r=(0.34, 0.30 + 0.30 * c, -0.10 + 0.26 * s), free_l=(-0.34, 0.30 - 0.30 * c, -0.10 - 0.26 * s), elbow_r=(1, -0.3, 0.3), elbow_l=(-1, -0.3, 0.3))
+    return pose(b, hip_rot=(0.30 + 0.12 * s, 0.10 * c, 0), chest_rot=(0.10, 0.10 * s, 0.20 * c), head_rot=(0.15, 0, 0), foot_r=(0.20, 0.22 + 0.16 * s, 0.26 + 0.08 * c), foot_l=(-0.20, -0.18 - 0.16 * s, 0.20 - 0.08 * c),
+                free_r=(0.62, 0.18 + 0.22 * c, 1.42 + 0.22 * s), free_l=(-0.62, 0.18 - 0.22 * c, 1.42 - 0.22 * s), elbow_r=(1, 0, -0.3), elbow_l=(-1, 0, -0.3))
 
 
 def fleeing(kind, march, t):
@@ -714,6 +742,8 @@ def paw(p, amounts):
 
 
 def riding(kind, clip, t):
+    if clip in ("row", "swim", "tumble"):
+        clip = "stand"  # No horse goes to sea.
     tau = math.tau * t
     rest, ready = lance(kind)
     if kind != "yumi":

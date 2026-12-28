@@ -25,6 +25,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("fights", "--n= --seed= --csv="),
     ("siege", "--battles= --seed= --map= --budget= --a= --b= --weather= --attacker-more= --trace --every="),
     ("scenarios", "--battles= --a= --b="),
+    ("naval", "--battles= --a= --b= --map= --budget= --seed= --weather= --fleet-a= --fleet-b= --mirror --scenarios --check"),
 ];
 
 /// Reports a mistake in the arguments and ends the program.

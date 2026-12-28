@@ -1,0 +1,25 @@
+// The battle of 1578 between two admirals, from deployment to the results.
+(
+    name: "second Kizugawaguchi",
+    launch: ["--naval-scenario", "2_kizugawaguchi_1578", "--spectate", "--3d"],
+    window: Some((1600, 900)),
+    steps: [
+        Require(Phase(Deployment)),
+        Expect(View(ThreeD)),
+        Screenshot("k1_deployed.png"),
+        Key("Enter"),
+        Require(Phase(Battle)),
+        SetSpeed(20),
+        WaitUntil(Ship(SeenEnemy, Exists), 60),
+        RunTicks(2400),
+        SetSpeed(1),
+        Focus(Ship(Own(0))),
+        Wait(1),
+        Screenshot("k2_fight.png"),
+        SetSpeed(40),
+        WaitUntil(Screen(NavalResults), 120),
+        Require(Phase(Ended)),
+        Expect(NoCommandErrors),
+        Screenshot("k3_results.png"),
+    ],
+)

@@ -5,6 +5,7 @@ use crate::script::{parse_key, ron_options, Cond, Point, Script, Step, UnitRef};
 use game_core::args::flag_problems;
 use game_core::session::MAX_TICKS_PER_FRAME;
 use game_core::state::Content;
+use naval_session::NavalContent;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use sim_core::{UnitClass, DT};
@@ -113,8 +114,15 @@ fn launch_problems(launch: &[String], content: &Content) -> Vec<String> {
     let mut out = flag_problems(launch);
     // The game falls back to another map or battle if these don't exist.
     let value = |flag: &str| launch.iter().position(|a| a == flag).and_then(|i| launch.get(i + 1));
-    if let Some(m) = value("--map").filter(|m| content.map(m).is_none()) {
+    let naval = launch.iter().any(|a| a == "--naval" || a == "--naval-scenario").then(NavalContent::load);
+    let known = |map: &str| naval.as_ref().map_or(content.map(map).is_some(), |n| n.map(map).is_some());
+    if let Some(m) = value("--map").filter(|m| !known(m)) {
         out.push(format!("no map '{m}'"));
+    }
+    if let (Some(s), Some(n)) = (value("--naval-scenario"), &naval) {
+        if !n.scenarios.iter().any(|(stem, _)| stem == s) {
+            out.push(format!("no naval scenario '{s}'"));
+        }
     }
     if let Some(s) = value("--scenario").filter(|s| !content.scenarios.iter().any(|(stem, _)| stem == *s)) {
         out.push(format!("no scenario '{s}'"));
@@ -178,7 +186,13 @@ fn step_problems(step: &Step, content: &Content) -> Vec<String> {
 fn point_unit(p: &Point) -> Option<&UnitRef> {
     match p {
         Point::At(r) | Point::Rel(r, ..) => Some(r),
-        Point::Screen(..) | Point::ScreenFrac(..) | Point::World(..) | Point::Ui(_) | Point::UiAt(..) => None,
+        Point::Screen(..)
+        | Point::ScreenFrac(..)
+        | Point::World(..)
+        | Point::Ui(_)
+        | Point::UiAt(..)
+        | Point::Ship(_)
+        | Point::OffShip(..) => None,
     }
 }
 
@@ -220,6 +234,7 @@ pub(crate) fn cond_units<'a>(c: &'a Cond, out: &mut Vec<&'a UnitRef>) {
         | Cond::UiEnabled(_)
         | Cond::UiSelected(..)
         | Cond::PiecesFallen(_)
+        | Cond::Ship(..)
         | Cond::BattleTick(_)
         | Cond::BattleHash(_) => {}
     }
@@ -447,6 +462,9 @@ mod tests {
         assert_problem(&launch(r#""--quick", "7""#), "unexpected '7'");
         assert_problem(&launch(r#""--quick", "--map", "open_plain""#), "no map 'open_plain'");
         assert_problem(&launch(r#""--scenario", "nope""#), "no scenario 'nope'");
+        assert_eq!(problems(&launch(r#""--naval", "--map", "open_bay""#)), Vec::<String>::new());
+        assert_problem(&launch(r#""--naval", "--map", "open_plains""#), "no map 'open_plains'");
+        assert_problem(&launch(r#""--naval-scenario", "nope""#), "no naval scenario 'nope'");
         assert_problem(&launch(r#""--quick", "--weather", "snow""#), "no weather 'snow'");
         assert_problem(&launch(r#""--quick", "--season", "monsoon""#), "no season 'monsoon'");
         assert_problem(&launch(r#""--script-out", "x""#), "only works on the command line");

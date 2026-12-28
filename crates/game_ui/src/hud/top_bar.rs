@@ -1,10 +1,9 @@
 //! Top bar: clock and speed, conditions, balance of power, view switch, menu.
-use super::{c32, HudState, View};
+use crate::common::{c32, speed_buttons, time_left, view_button, HudState, View};
 use crate::theme::{title, GOLD};
 use crate::uitarget::UiExt;
 use bevy_egui::egui;
 use game_core::session::{BattleSession, SimClock};
-use game_core::state::ViewMode;
 use sim_core::Command;
 use sim_core::Phase;
 use sim_core::TICK_HZ;
@@ -31,15 +30,7 @@ pub(super) fn show(
                     session.issue(Command::StartBattle);
                 }
             } else {
-                if ui.tselectable(clock.paused, "Pause").clicked() {
-                    clock.paused = !clock.paused;
-                }
-                for s in [0.5f32, 1.0, 2.0, 4.0] {
-                    if ui.tselectable(!clock.paused && (clock.speed - s).abs() < 0.01, format!("x{s}")).clicked() {
-                        clock.speed = s;
-                        clock.paused = false;
-                    }
-                }
+                speed_buttons(ui, clock);
             }
             ui.separator();
             let setup = &session.battle.setup;
@@ -68,13 +59,7 @@ pub(super) fn show(
             ui.add(egui::ProgressBar::new(frac).desired_width(160.0).fill(c32(session.side_color(player))));
             ui.label(role(1 - player));
             ui.separator();
-            let label = match view.mode.get() {
-                ViewMode::TwoD => "Switch to 3D (Tab)",
-                ViewMode::ThreeD => "Switch to 2D (Tab)",
-            };
-            if ui.tbutton(label).clicked() {
-                view.switch();
-            }
+            view_button(ui, view);
             if session.replay {
                 ui.tcheckbox(&mut session.fog_of_war, "Fog of war");
             }
@@ -100,21 +85,12 @@ pub(super) fn show(
 /// The time left, or the time since the start if there is no limit.
 fn show_clock(ui: &mut egui::Ui, session: &BattleSession) {
     let b = &session.battle;
-    let clock = |ticks: u64| {
-        let s = ticks / TICK_HZ as u64;
-        format!("{:02}:{:02}", s / 60, s % 60)
-    };
     let Some(left) = b.ticks_left() else {
-        ui.label(egui::RichText::new(clock(b.tick)).monospace().size(16.0));
+        let s = b.tick / TICK_HZ as u64;
+        ui.label(egui::RichText::new(format!("{:02}:{:02}", s / 60, s % 60)).monospace().size(16.0));
         return;
     };
-    let mut text = egui::RichText::new(format!("{} left", clock(left))).monospace().size(16.0);
-    if left <= 60 * TICK_HZ as u64 {
-        text = text.color(egui::Color32::from_rgb(230, 80, 60));
-    } else if left <= 300 * TICK_HZ as u64 {
-        text = text.color(egui::Color32::YELLOW);
-    }
-    let r = ui.label(text);
+    let r = time_left(ui, left / TICK_HZ as u64);
     if let Some(a) = b.setup.attacker {
         let (attacker, defender) = (&b.setup.armies[a as usize].name, &b.setup.armies[1 - a as usize].name);
         r.on_hover_text(if b.terrain.castle.is_some() {

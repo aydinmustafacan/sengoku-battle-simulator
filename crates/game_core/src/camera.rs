@@ -49,6 +49,8 @@ impl CamRig {
 pub struct Intro {
     /// Seconds since it began, while it lasts.
     pub time: Option<f32>,
+    /// Of the field.
+    middle: Vec2,
     /// Focus, yaw, pitch and distance at which it ends.
     end: (Vec2, f32, f32, f32),
 }
@@ -60,13 +62,20 @@ impl Intro {
         self.time.is_some()
     }
 
+    /// A flight that ends where the camera is now. Not for replays, nor when a
+    /// developer is in a hurry or a script plays.
+    pub fn over(size: Vec2, rig: &CamRig, replay: bool, cli: &CliArgs) -> Intro {
+        let wanted = !replay && !cli.has("--quick") && !cli.has("--input-script") || cli.has("--intro");
+        Intro { time: wanted.then_some(0.0), middle: size * 0.5, end: (rig.focus, rig.yaw, rig.pitch, rig.dist) }
+    }
+
     /// The camera `time` seconds in: low over the middle of the field, then up
     /// and back behind the player's army.
-    fn view(&self, middle: Vec2, time: f32) -> (Vec2, f32, f32, f32) {
+    fn view(&self, time: f32) -> (Vec2, f32, f32, f32) {
         let k = (time / Self::SECONDS).clamp(0.0, 1.0);
         let k = k * k * (3.0 - 2.0 * k);
         let (focus, yaw, pitch, dist) = self.end;
-        (middle.lerp(focus, k), yaw + 1.3 * (1.0 - k), pitch.lerp(0.16, (1.0 - k) * (1.0 - k)), dist.lerp(150.0, 1.0 - k))
+        (self.middle.lerp(focus, k), yaw + 1.3 * (1.0 - k), pitch.lerp(0.16, (1.0 - k) * (1.0 - k)), dist.lerp(150.0, 1.0 - k))
     }
 }
 
@@ -119,7 +128,7 @@ impl Plugin for CameraPlugin {
             .init_resource::<Intro>()
             .init_resource::<PhotoMode>()
             .add_systems(OnEnter(AppState::Battle), init_camera_focus)
-            .add_systems(Update, fly_in.before(CursorSet).run_if(in_state(AppState::Battle).and_then(|i: Res<Intro>| i.running())));
+            .add_systems(Update, fly_in.before(CursorSet).run_if(in_battle.and_then(|i: Res<Intro>| i.running())));
     }
 }
 
@@ -142,15 +151,13 @@ fn init_camera_focus(
     rig.dist = 220.0;
     rig.lift = 0.0;
     *photo = PhotoMode::default();
-    // Not for replays, nor when a developer is in a hurry or a script plays.
-    let wanted = !session.replay && !cli.has("--quick") && !cli.has("--input-script") || cli.has("--intro");
-    *intro = Intro { time: wanted.then_some(0.0), end: (rig.focus, rig.yaw, rig.pitch, rig.dist) };
+    let t = &session.battle.terrain;
+    *intro = Intro::over(Vec2::new(t.width(), t.depth()), &rig, session.replay, &cli);
 }
 
 fn fly_in(
     time: Res<Time>,
     mode: Res<State<ViewMode>>,
-    session: Res<BattleSession>,
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     mut intro: ResMut<Intro>,
@@ -167,8 +174,7 @@ fn fly_in(
     // A long frame, such as the first ones, must not skip half of it.
     let now = if skipped { Intro::SECONDS } else { (before + time.delta_secs().min(0.05)).min(Intro::SECONDS) };
     intro.time = Some(now);
-    let t = &session.battle.terrain;
-    (rig.focus, rig.yaw, rig.pitch, rig.dist) = intro.view(Vec2::new(t.width(), t.depth()) * 0.5, now);
+    (rig.focus, rig.yaw, rig.pitch, rig.dist) = intro.view(now);
 }
 
 #[cfg(test)]
@@ -178,13 +184,13 @@ mod tests {
     #[test]
     fn the_intro_ends_where_the_player_takes_over() {
         let end = (Vec2::new(500.0, 180.0), 0.0, 0.75, 220.0);
-        let intro = Intro { time: Some(0.0), end };
         let middle = Vec2::splat(500.0);
-        assert_eq!(intro.view(middle, Intro::SECONDS), end);
-        let mut last = intro.view(middle, 0.0);
+        let intro = Intro { time: Some(0.0), middle, end };
+        assert_eq!(intro.view(Intro::SECONDS), end);
+        let mut last = intro.view(0.0);
         assert_eq!(last.0, middle);
         for k in 1..=160 {
-            let v = intro.view(middle, k as f32 * 0.05);
+            let v = intro.view(k as f32 * 0.05);
             assert!(v.0.distance(last.0) < 4.0 && (v.1 - last.1).abs() < 0.02, "a jump at {k}");
             last = v;
         }

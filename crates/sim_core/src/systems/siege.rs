@@ -4,11 +4,12 @@ use crate::battle::{Battle, BattleEvent};
 use crate::defs::MissileKind;
 use crate::math::*;
 use crate::orders::Command;
-use crate::systems::missiles::{launch_velocity, Projectile, FLIGHT};
+use crate::systems::missiles::{Projectile, FLIGHT};
 use crate::world::mapgen::{Facing, PARAPET_HEIGHT};
 use crate::world::{Piece, PieceKind, Post, Weather, Work};
 use crate::{DT, SLOW_TICKS};
 use rand::RngExt;
+use sim_base::ballistics::launch_velocity;
 
 /// Seconds the attackers have to hold the highest storey to win.
 pub const HOLD_S: f32 = 180.0;

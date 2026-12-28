@@ -10,6 +10,8 @@
 //!   headless matchup [--ai v4:hard] [--seeds N] [--budget N]   # melee against missile armies
 //!   headless evaluate [--a hard] [--b v4:hard] [--seeds N] [--only NAME]
 //!   headless siege [--battles N] [--map STEM] [--budget B] [--trace]   # AIs around castles
+//!   headless naval [--battles N] [--a easy|normal|hard] [--b ...] [--map STEM] [--budget B]
+//!                  [--fleet-a kobaya,sekibune] [--fleet-b ...] [--mirror] [--scenarios] [--check]
 //!   headless scenarios [--battles N] [--a ...] [--b ...]
 //!
 //! `--rules missile_lethality=0.7,rally_time=2` plays by other combat rules than
@@ -30,6 +32,7 @@ mod fights;
 mod lab;
 mod learn;
 mod matchup;
+mod naval;
 mod regret;
 mod siege;
 mod stats;
@@ -520,6 +523,7 @@ fn main() {
             learn::learn(&learn::read(args.get("--data").unwrap_or("forks.csv")), fresh.as_deref(), args.get("--out"));
         }
         "fights" => fights::run(&defs, args.num("--n", 2000), args.num("--seed", 1), args.get("--csv")),
+        "naval" => naval::run(&args, weather()),
         "scenarios" => {
             // Who wins the historical battles, over many seeds.
             let n: u64 = args.num("--battles", 20);

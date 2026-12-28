@@ -5,8 +5,9 @@
 //! detail; this file only says which stand where.
 use crate::effects::{Effects, Fire, Flame};
 use crate::nature::{burnt_tint, Growth, NatureModels, Plant, Planted};
-use crate::render3d::{hash01, w3, View3d};
+use crate::render3d::w3;
 use crate::smoke::{puff_tag, PuffKind, SmokeMaterial};
+use crate::stage::{hash01, View3d};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshTag;
 use bevy::prelude::*;
