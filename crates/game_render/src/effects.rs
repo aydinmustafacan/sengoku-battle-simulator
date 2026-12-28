@@ -110,7 +110,7 @@ pub fn spawn_puffs(
     puffs: Query<(), With<Puff>>,
 ) {
     let b = &session.battle;
-    let t = &b.terrain;
+    let t = &session.land.shape;
     let mut count = puffs.iter().count();
     let volley = session.frame_events.iter().any(|e| matches!(e, BattleEvent::Fired { kind: MissileKind::Bullet, .. }));
     if fx.shots.len() != b.soldiers.len() {

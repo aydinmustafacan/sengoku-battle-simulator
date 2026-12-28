@@ -107,14 +107,16 @@ pub enum Plant {
     Bridge,
     /// What holds a bridge up.
     Pier,
+    /// Broken slabs of living rock, about five metres across.
+    Crag,
 }
 
 impl Plant {
-    pub const ALL: [Plant; 25] = {
+    pub const ALL: [Plant; 26] = {
         use Plant::*;
         [
             Cedar, Pine, Broadleaf, Bush, Reeds, Rock, Cherry, Bamboo, Fern, Sapling, Log, Stump, Grass, Flowers, Farmhouse, Shrine, Torii,
-            Fence, Curtain, Lantern, Campfire, Stack, Palisade, Bridge, Pier,
+            Fence, Curtain, Lantern, Campfire, Stack, Palisade, Bridge, Pier, Crag,
         ]
     };
 
@@ -145,13 +147,14 @@ impl Plant {
             "palisade",
             "bridge",
             "pier",
+            "crag",
         ][self as usize]
     }
 
     /// How many different ones there are.
     pub fn shapes(self) -> usize {
         match self {
-            Plant::Rock | Plant::Cedar | Plant::Pine | Plant::Broadleaf => 3,
+            Plant::Rock | Plant::Cedar | Plant::Pine | Plant::Broadleaf | Plant::Crag => 3,
             Plant::Cherry | Plant::Sapling | Plant::Farmhouse | Plant::Curtain | Plant::Palisade | Plant::Bridge => 2,
             _ => 1,
         }
@@ -258,7 +261,6 @@ fn growths(t: &Terrain) -> Vec<Growth> {
             let jitter = Vec2::new(hash01(id, 11) - 0.5, hash01(id, 12) - 0.5) * t.cell * 0.9;
             let at = t.cell_center(cx, cy) + jitter;
             let (roll, size) = (hash01(id, 10), hash01(id, 14));
-            let mut grow = |plant, scale| out.push(Growth::new(plant, at, id, scale));
             let planks = |dx: i32, dy: i32| {
                 let p = t.cell_center(cx, cy) + Vec2::new(dx as f32, dy as f32) * t.cell;
                 matches!(t.work_at(p), Work::Bridge { .. })
@@ -266,7 +268,22 @@ fn growths(t: &Terrain) -> Vec<Growth> {
             if t.work_cell(cx, cy) != Work::None || (-1..=1).any(|dy| (-1..=1).any(|dx| planks(dx, dy))) {
                 continue;
             }
-            match t.kind_cell(cx, cy) {
+            // Where a slope is too steep for soil the rock comes through.
+            let kind = t.kind_cell(cx, cy);
+            if matches!(kind, TerrainKind::Grass | TerrainKind::Rough | TerrainKind::Forest) {
+                let rise = |d: Vec2| t.height_at(t.clamp_inside(at + d)) - t.height_at(t.clamp_inside(at - d));
+                let steep = Vec2::new(rise(Vec2::X * 9.0), rise(Vec2::Y * 9.0)) / 18.0;
+                let broken = noise.noise(at / 30.0 + Vec2::new(17.0, 90.0));
+                let share =
+                    ((steep.length() - 0.24) * 1.3 + broken * 0.10).clamp(0.0, 0.16) + if kind == TerrainKind::Rough { 0.03 } else { 0.0 };
+                if hash01(id, 22) < share {
+                    // Low enough that nobody disappears behind one.
+                    out.push(Growth::new(Plant::Crag, at, id, 0.28 + 0.24 * size).facing(steep.normalize_or(Vec2::Y)));
+                    continue;
+                }
+            }
+            let mut grow = |plant, scale| out.push(Growth::new(plant, at, id, scale));
+            match kind {
                 TerrainKind::Forest => {
                     // Groves: each stretch of forest favours cedar or mixed wood.
                     let grove = noise.noise(at / 45.0) * 0.5 + 0.5;
@@ -468,7 +485,7 @@ pub(crate) fn plant_models(
     for e in &boxes {
         commands.entity(e).despawn();
     }
-    let t = &session.battle.terrain;
+    let t = &session.land.shape;
     let level = plain_level(t);
     let clans = [0, 1].map(|side| lin(session.battle.setup.armies[side].color));
     let material = materials.add(NatureMaterial {
@@ -490,7 +507,7 @@ pub(crate) fn plant_models(
         if g.plant == Plant::Campfire {
             effects.spawn_fire(&mut commands, at, g.seed);
         }
-        // Rocks lie as they fell.
+        // Rocks lie as they fell, and reach into the slope.
         let tilt = if g.plant == Plant::Rock { Quat::from_rotation_x((g.hue - 0.5) * 0.5) } else { Quat::IDENTITY };
         let detail = LEVELS - 1;
         let mut e = commands.spawn((

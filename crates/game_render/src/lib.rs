@@ -5,6 +5,7 @@ mod grass;
 pub mod ground;
 pub mod meshes;
 pub mod nature;
+pub mod palette;
 mod photo;
 pub mod rain;
 pub mod render2d;

@@ -122,6 +122,33 @@ impl Builder<'_> {
         }
     }
 
+    /// A few cliffs, where the hills around come close.
+    fn cliffs(&mut self) {
+        let r = |k: u32, salt| hash01(self.map.seed as u32 ^ k << 8, salt);
+        let spots: Vec<(Vec2, Vec2)> = (0..5u32)
+            .map(|k| {
+                // Around the map, but not behind the armies, where the camera starts.
+                let along = 0.15 + 0.70 * r(k, 140);
+                let west = k % 2 == 0;
+                let x = if west { -1.0 } else { 1.0 };
+                let out = 78.0 + 46.0 * r(k, 141);
+                (Vec2::new(if west { -out } else { self.size.x + out }, self.size.y * along), Vec2::new(-x, 0.3 * (r(k, 142) - 0.5)))
+            })
+            .collect();
+        for (k, (at, front)) in spots.into_iter().enumerate() {
+            let k = k as u32;
+            let aside = front.perp();
+            for j in 0..5u32 {
+                let q = r(k * 8 + j, 143);
+                let p = at + aside * ((j as f32 - 2.0) * 9.0 + 4.0 * q) - front * (6.0 * r(k * 8 + j, 144) - 1.5 * (j as f32 - 2.0).abs());
+                let scale = (3.4 - 0.65 * (j as f32 - 2.0).abs()) * (0.75 + 0.5 * r(k * 8 + j, 145));
+                if self.place(Plant::Crag, p, front, 3.0, scale) && q > 0.35 {
+                    self.place(if q > 0.7 { Plant::Pine } else { Plant::Cedar }, p + front * 10.0 + aside * 3.0, front, 2.0, 0.8 + 0.4 * q);
+                }
+            }
+        }
+    }
+
     /// Trees that carry the map's woods on past its edge.
     fn groves(&mut self) {
         const STEP: f32 = 11.0;
@@ -181,6 +208,7 @@ pub fn scenery(map: &MapDef, t: &Terrain) -> Vec<Growth> {
     for (k, &end) in exits.iter().take(6).enumerate() {
         b.hamlet(end, k as u32);
     }
+    b.cliffs();
     b.groves();
     b.out
 }

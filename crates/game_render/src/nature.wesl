@@ -86,6 +86,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let tint = unpack4x8unorm(tag);
     var pbr = pbr_input_from_standard_material(in, true);
     var color = paint.rgb * mix(vec3(1.0), tint.rgb * 2.0, leaf);
+    // Rock is warmer and paler out in the weather than in the atlas.
+    color *= mix(vec3(1.0), vec3(1.55, 1.42, 1.22), in.color.b);
     // Moss and grass grow on top of rocks; only those have any.
     let n = normalize(in.world_normal);
     let moss = in.color.b * tint.a * smoothstep(0.55, 0.85, n.y + (paint.r - 0.3) * 0.8);

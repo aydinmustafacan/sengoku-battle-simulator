@@ -1,6 +1,6 @@
 """Builds trees, undergrowth, reeds, rocks and buildings.
 
-    blender -b --factory-startup -P tools/blender/build_nature.py [-- --preview DIR]
+    blender -b --factory-startup -P tools/blender/build_nature.py [-- --preview DIR] [--only crag,rock]
 
 Writes assets/models/<plant>_<which>_<level>.glb and assets/textures/foliage.ktx2.
 """
@@ -76,8 +76,8 @@ def preview(out, objects, color):
     bsdf.inputs["Roughness"].default_value = 0.9
     for o in objects.values():
         o.hide_render = True
-    gaps = {"cedar": 5, "pine": 5, "broadleaf": 5.5, "bush": 2.5, "reeds": 2.2, "rock": 2.8, "cherry": 6, "bamboo": 6, "fern": 2.8, "sapling": 2.4, "log": 5.5, "stump": 1.6, "grass": 4.5, "flowers": 4, "farmhouse": 15, "shrine": 8, "torii": 9, "fence": 6.6, "curtain": 18, "lantern": 1.6, "campfire": 2, "stack": 3, "palisade": 4.6, "bridge": 4.6, "pier": 4.6}
-    for name in MODELS:
+    gaps = {"cedar": 5, "pine": 5, "broadleaf": 5.5, "bush": 2.5, "reeds": 2.2, "rock": 2.8, "cherry": 6, "bamboo": 6, "fern": 2.8, "sapling": 2.4, "log": 5.5, "stump": 1.6, "grass": 4.5, "flowers": 4, "farmhouse": 15, "shrine": 8, "torii": 9, "fence": 6.6, "curtain": 18, "lantern": 1.6, "campfire": 2, "stack": 3, "palisade": 4.6, "bridge": 4.6, "pier": 4.6, "crag": 6.5}
+    for name in dict.fromkeys(n for n, _, _ in objects):
         made = []
         for level in range(LEVELS):
             c = objects[name, 0, level].copy()
@@ -107,7 +107,10 @@ def main():
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete()
     objects = {}
+    only = args[args.index("--only") + 1].split(",") if "--only" in args else MODELS
     for name, (shape, count) in MODELS.items():
+        if name not in only:
+            continue
         for which in range(count):
             for level in range(LEVELS):
                 obj = make_object(f"{name}_{which}_{level}", shape(level, which + 1))

@@ -121,7 +121,7 @@ impl Traces {
     }
 
     /// Blood where men fell, and now and then what they held or wore.
-    fn bleed(&mut self, b: &Battle) {
+    fn bleed(&mut self, b: &Battle, t: &Terrain) {
         for (i, s) in b.soldiers.iter().enumerate() {
             if self.fallen[i] || s.state != sim_core::SoldierState::Dead {
                 continue;
@@ -148,13 +148,13 @@ impl Traces {
                 _ => continue,
             };
             let at = s.pos + Vec2::from_angle(hash01(id, 85) * 6.3) * (1.0 + hash01(id, 86));
-            let slope = b.terrain.gradient_at(at);
+            let slope = t.gradient_at(at);
             let lie = Quat::from_rotation_arc(Vec3::Y, Vec3::new(-slope.x, 1.0, slope.y).normalize());
             let turn = Quat::from_rotation_y(hash01(id, 87) * std::f32::consts::TAU);
             let tilt =
                 if relic == Relic::Hat { Quat::from_rotation_x(0.12 + 2.9 * (hash01(id, 88) > 0.6) as u32 as f32) } else { Quat::IDENTITY };
             let lift = if relic == Relic::Hat { 0.10 } else { 0.035 };
-            self.drop_relic(relic, Transform::from_translation(w3(&b.terrain, at, lift)).with_rotation(lie * turn * tilt));
+            self.drop_relic(relic, Transform::from_translation(w3(t, at, lift)).with_rotation(lie * turn * tilt));
         }
     }
 
@@ -189,7 +189,7 @@ pub fn gather(
     traces.tick = b.tick;
     for e in &session.frame_events {
         if let BattleEvent::Impact { pos, kind: MissileKind::Arrow } = e {
-            traces.stick(&b.terrain, *pos);
+            traces.stick(&session.land.shape, *pos);
         }
     }
     let dt = time.delta_secs();
@@ -200,7 +200,7 @@ pub fn gather(
     if traces.since_step > STEP {
         traces.since_step = 0.0;
         traces.trample(b, |u| session.unit_visible(u));
-        traces.bleed(b);
+        traces.bleed(b, &session.land.shape);
     }
     if traces.dirty && traces.since_upload > UPLOAD {
         (traces.dirty, traces.since_upload) = (false, 0.0);

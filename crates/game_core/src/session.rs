@@ -4,6 +4,7 @@
 //! Who gives the orders (AI or a recording) and how a battle starts is
 //! `game_session`'s business, so that the renderers don't depend on the AI.
 use crate::feedback::CommandFeedback;
+use crate::relief::Land;
 use bevy::prelude::*;
 use sim_core::Command;
 use sim_core::*;
@@ -25,6 +26,8 @@ pub struct LogLine {
 #[derive(Resource)]
 pub struct BattleSession {
     pub battle: Battle,
+    /// The ground as the 3D view shows it.
+    pub land: Land,
     pub player: u8,
     pub title: String,
     pub tutorial: bool,
@@ -43,6 +46,7 @@ pub struct BattleSession {
 impl BattleSession {
     pub fn new(battle: Battle, units_ron: String, title: String) -> Self {
         BattleSession {
+            land: Land::new(battle.map(), &battle.terrain),
             battle,
             player: 0,
             title,

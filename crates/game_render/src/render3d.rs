@@ -7,6 +7,7 @@ use crate::grass::{self, GrassMaterial, GrassPlugin};
 use crate::ground::{ground_material, river_alpha, GroundMaterial, GroundPlugin, GroundTextures};
 use crate::meshes::*;
 use crate::nature::{self, NaturePlugin};
+use crate::palette::Palette;
 use crate::rain::{spawn_rain, RainMaterial, RainPlugin};
 use crate::sky::{Sky, SkyMaterial, SkyPlugin};
 use crate::smoke::{SmokeMaterial, SmokePlugin};
@@ -312,9 +313,9 @@ impl Lighting {
     }
 }
 
-/// The vertex colour is the grass tint, with the river distance in its alpha;
+/// `t` is the land with its folds, `bare` the same without them. The vertex colour is the grass tint, with the river distance in its alpha;
 /// the ground shader paints everything else.
-fn terrain_mesh(map: &MapDef, t: &Terrain) -> Mesh {
+fn terrain_mesh(map: &MapDef, t: &Terrain, bare: &Terrain) -> Mesh {
     let noise = ValueNoise::new(99);
     let (cols, rows) = (t.cols, t.rows);
     let river = river_alpha(map, t);
@@ -326,10 +327,14 @@ fn terrain_mesh(map: &MapDef, t: &Terrain) -> Mesh {
             let p = Vec2::new(ix as f32 * t.cell, iy as f32 * t.cell);
             let h = t.vertex_h(ix, iy);
             pos.push([p.x, h, -p.y]);
+            // Folds are low; light them as if they were twice as steep.
             let g = t.gradient_at(p);
+            let g = g + (g - bare.gradient_at(p));
             nor.push(Vec3::new(-g.x, 1.0, g.y).normalize().to_array());
             let q = Vec2::new(p.x.min(t.width() - 0.1), p.y.min(t.depth() - 0.1));
-            let [r, g, b, _] = lin(grass_color(t, &noise, q));
+            // Hollows see less of the sky, and are damp.
+            let hollow = 1.0 + (0.30 * (h - bare.vertex_h(ix, iy))).clamp(-0.34, 0.16);
+            let [r, g, b, _] = lin(grass_color(t, &noise, q)).map(|c| c * hollow);
             col.push([r, g, b, river[iy * (cols + 1) + ix]]);
         }
     }
@@ -463,7 +468,7 @@ fn spawn_scene(
     }
     scene.spawned = true;
     let b = &session.battle;
-    let t = &b.terrain;
+    let t = &session.land.shape;
     let sky = Sky::of(b.setup.time_of_day, b.setup.weather);
     let ss = DespawnOnExit(AppState::Battle);
     let look = Lighting::of(b.setup.time_of_day, b.setup.weather);
@@ -512,13 +517,22 @@ fn spawn_scene(
     ));
 
     let wetness = if b.setup.weather == Weather::Rain { 1.0 } else { 0.0 };
-    let ground = ground_material(&b.setup.map, t, wetness, &land.ground_textures, land.traces.image(b, &mut images), &mut images);
+    let palette = Palette::of(&b.setup.map);
+    let ground = ground_material(
+        &b.setup.map,
+        &session.land,
+        &palette,
+        wetness,
+        &land.ground_textures,
+        land.traces.image(b, &mut images),
+        &mut images,
+    );
     let noise = ground.extension.noise.clone();
     let corners = images.add(grass::corner_image(t));
-    grass::spawn_grass(&mut commands, t, &ground.extension, &mut meshes, &mut land.grasses, &corners);
+    grass::spawn_grass(&mut commands, t, &ground.extension, &palette, &mut meshes, &mut land.grasses, &corners);
     sky.spawn(&mut commands, look.atmosphere, look.sun_dir, &noise, &mut meshes, &mut land.skies);
     let ground_mat = land.grounds.add(ground);
-    commands.spawn((Mesh3d(meshes.add(terrain_mesh(&b.setup.map, t))), MeshMaterial3d(ground_mat.clone()), View3d, ss.clone()));
+    commands.spawn((Mesh3d(meshes.add(terrain_mesh(&b.setup.map, t, &b.terrain))), MeshMaterial3d(ground_mat.clone()), View3d, ss.clone()));
     commands.spawn((Mesh3d(meshes.add(surroundings_mesh(t))), MeshMaterial3d(ground_mat), NotShadowCaster, View3d, ss.clone()));
     spawn_water(&mut commands, &b.setup.map, t, wetness, &noise, &mut meshes, &mut land.waters);
     nature::spawn_box_trees(&mut commands, &b.setup.map, t, &mut meshes, &mut mats);
@@ -644,7 +658,7 @@ fn camera_3d(
     mut q: Query<&mut Transform, With<MainCam>>,
 ) {
     let dt = time.delta_secs();
-    let t = &session.battle.terrain;
+    let t = &session.land.shape;
     // A photographer may lie on the ground, and go right up to a face.
     let ((low, high), (near, far), above) = if photo.on { ((-0.35, 1.5), (1.5, 900.0), 0.35) } else { (CamRig::PITCH, CamRig::DIST, 3.0) };
     if !egui.wants_any_keyboard_input() && !intro.running() {
@@ -717,7 +731,7 @@ fn cursor_3d(
     cursor.screen = Some(sp);
     let Ok((cam, gt)) = cams.single() else { return };
     let Ok(ray) = cam.viewport_to_world(gt, sp) else { return };
-    let t = &session.battle.terrain;
+    let t = &session.land.shape;
     let below = |p: Vec3| p.y <= t.height_at(Vec2::new(p.x, -p.z));
     let mut prev = 0.0;
     let step = 2.0;
@@ -760,7 +774,7 @@ fn sync_soldiers(
     mut q: Query<(&mut Soldier3d, &mut Transform, &mut Visibility, &mut Mesh3d, &mut MeshTag)>,
 ) {
     let b = &session.battle;
-    let t = &b.terrain;
+    let t = &session.land.shape;
     let cam = cams.single().map(|g| g.translation()).unwrap_or(Vec3::ZERO);
     let dt = time.delta_secs();
     // The simulation's timers step at its tick rate; carry them between ticks.
@@ -1124,7 +1138,7 @@ fn terrain_circle(g: &mut Gizmos, t: &Terrain, c: Vec2, r: f32, col: Color) {
 
 fn gizmos_3d(mut g: Gizmos, session: Res<BattleSession>, selection: Res<Selection>, drag: Res<DragState>) {
     let b = &session.battle;
-    let t = &b.terrain;
+    let t = &session.land.shape;
     if b.phase == Phase::Deployment {
         let (min, max) = b.map().deploy_zone(session.player);
         terrain_rect(&mut g, t, (min + max) * 0.5, max - min, Vec2::Y, Color::srgb(1.0, 1.0, 0.4));

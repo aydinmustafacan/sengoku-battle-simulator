@@ -206,7 +206,7 @@ fn mouse_orders(
                         .iter()
                         .filter(|u| u.side == session.player && u.alive > 0 && !u.is_routing())
                         .filter(|u| {
-                            let w = sim_to_world(*mode.get(), &session.battle.terrain, u.centroid, 1.0);
+                            let w = sim_to_world(*mode.get(), &session.land.shape, u.centroid, 1.0);
                             cam.world_to_viewport(gt, w).is_ok_and(|s| s.x >= min.x && s.y >= min.y && s.x <= max.x && s.y <= max.y)
                         })
                         .map(|u| u.id)

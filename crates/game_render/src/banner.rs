@@ -98,7 +98,7 @@ pub fn spawn_banners(
             Mesh3d(mesh.clone()),
             MeshMaterial3d(material.clone()),
             MeshTag::default(),
-            Transform::from_translation(w3(&session.battle.terrain, u.centroid, 0.0)),
+            Transform::from_translation(w3(&session.land.shape, u.centroid, 0.0)),
             Banner3d(u.id),
             View3d,
             DespawnOnExit(AppState::Battle),
@@ -122,7 +122,7 @@ pub fn sync_banners(
         }
         vis.set_if_neq(Visibility::Inherited);
         let def = &b.defs.defs[u.def];
-        let at = w3(&b.terrain, u.centroid - u.facing * 2.0, if def.class.is_cavalry() { 1.0 } else { 0.0 });
+        let at = w3(&session.land.shape, u.centroid - u.facing * 2.0, if def.class.is_cavalry() { 1.0 } else { 0.0 });
         // The bearer keeps the cloth in the wind so that it can be read.
         let to_eye = cam.translation - at;
         let mut rot = Quat::from_rotation_y(to_eye.x.atan2(to_eye.z));

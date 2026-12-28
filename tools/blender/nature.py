@@ -453,7 +453,66 @@ def rock(detail, seed):
     return m
 
 
-# Name: function and how many different ones. The order is `Plant` in nature.rs.
+def crag(detail, seed):
+    """Living rock that shows through the soil: slabs broken along the same
+    beds, leaning on each other. About five metres across and two and a half
+    high. The game makes cliffs of big ones."""
+    m = Plant(detail, seed + 20)
+    r = m.rng
+    dip = r.uniform(0.18, 0.42) * vec(*(math.cos(seed * 2.2), math.sin(seed * 2.2), 0))
+    slabs = [(vec(0, 0, 0), 1.25, 2.5)]
+    for k in range([6, 7, 5][(seed - 1) % 3]):
+        a = seed * 1.3 + k * 2.4 + r.uniform(-0.4, 0.4)
+        far = r.uniform(1.0, 2.1) * (1.25 if k % 2 else 0.85)
+        slabs.append((vec(math.cos(a) * far * 1.25, math.sin(a) * far * 0.75, 0), r.uniform(0.60, 1.15), 2.5 * (1.05 - far / 2.9) * r.uniform(0.65, 1.15)))
+    detailed = []
+    for at, wide, tall in slabs:
+        n = 7
+        corners = np.sort(r.uniform(0, 1, n) * 0.55 + np.arange(n)) / n * math.tau
+        reach = r.uniform(0.72, 1.12, n)
+        # Straight walls, a step, and a top that follows the beds.
+        rows = [(-0.6, 1.10), (0.42 * r.uniform(0.8, 1.2), 1.0), (0.46, 0.88), (1.0, 0.78 * r.uniform(0.75, 1.1))]
+        nick = r.uniform(-0.09, 0.09, (len(rows), n, 2))
+        lift = r.uniform(-0.06, 0.06, n)
+        detailed.append((at, wide, tall, corners, reach, rows, nick, lift, r.uniform(0.86, 1.08)))
+    for at, wide, tall, corners, reach, rows, nick, lift, tone in detailed[: m.pick(9, 9, 6, 4)]:
+        pick = m.pick(range(7), range(7), (0, 2, 3, 5), (0, 2, 4))
+        rings = []
+        for k in m.pick((0, 1, 2, 3), (0, 1, 2, 3), (0, 3), (0, 3)):
+            f, shrink = rows[k]
+            ring = []
+            for i in pick:
+                out = vec(math.cos(corners[i]), math.sin(corners[i]), 0) * reach[i] * wide * shrink + vec(*nick[k, i], 0) * wide
+                z = tall * f if f > 0 else f
+                p = at + out * vec(1.2, 0.9, 1) + dip * max(z, 0) * 0.5
+                # The beds rise against the way they lean.
+                ring.append(p + Z * (z + (np.dot(p - at, -dip) * 1.1 + lift[i]) * max(f, 0)))
+            rings.append(ring)
+        middle = at + Z * tall * 0.4
+        def face(points):
+            normal = np.cross(points[2] - points[0], points[-1] - points[1])
+            if np.linalg.norm(normal) < 1e-6:
+                return
+            normal = unit(normal)
+            c = sum(points) / len(points)
+            soft = unit(normal + unit(c - middle) * 0.25)
+            shade = lambda p: tone * min(0.52 + 0.40 * max(p[2], 0) / 1.4 + 0.12 * max(normal[2], 0), 1.0)
+            turn = r.integers(4)
+            place = [(0, 0), (1, 0), (1, 1), (0, 1)]
+            if len(points) == 4:
+                uvs = [place[(i + turn) % 4] for i in range(4)]
+            else:
+                uvs = [(0.5 + 0.48 * math.cos(math.tau * i / len(points)), 0.5 + 0.48 * math.sin(math.tau * i / len(points))) for i in range(len(points))]
+            m.faces.append(tuple(m.vertex(p, soft, m.at("rock", *uv), SEEN_AND_SHADOW, 0, shade(p), 0, 1) for p, uv in zip(points, uvs)))
+        for low, high in zip(rings, rings[1:]):
+            for i in range(len(low)):
+                j = (i + 1) % len(low)
+                face([low[i], low[j], high[j], high[i]])
+        face(rings[-1])
+    return m
+
+
+# Name: function and how many different ones. `Plant` in nature.rs has the same.
 PLANTS = {
     "cedar": (cedar, 3),
     "pine": (pine, 3),
@@ -469,4 +528,5 @@ PLANTS = {
     "stump": (stump, 1),
     "grass": (grass, 1),
     "flowers": (flowers, 1),
+    "crag": (crag, 3),
 }

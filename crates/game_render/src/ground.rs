@@ -5,6 +5,7 @@
 //! gives stair-stepped roads, so the shader works from a mask texture instead:
 //! exact distances for roads (from the map's polylines) and blurred cell
 //! coverage for the other areas.
+use crate::palette::Palette;
 use crate::render3d::hash01;
 use bevy::asset::{embedded_asset, RenderAssetUsages};
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
@@ -12,11 +13,13 @@ use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline};
 use bevy::prelude::*;
 use bevy::render::render_resource::{
-    AsBindGroup, Extent3d, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureDimension, TextureFormat,
+    AsBindGroup, Extent3d, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, TextureDimension, TextureFormat,
 };
 use bevy::shader::{load_shader_library, ShaderRef};
+use game_core::relief::Land;
+use sim_core::mapgen::ValueNoise;
 use sim_core::math::dist_to_polyline;
-use sim_core::{MapDef, Terrain, TerrainKind};
+use sim_core::{MapDef, Terrain, TerrainKind, Work};
 
 pub type GroundMaterial = ExtendedMaterial<StandardMaterial, GroundExt>;
 
@@ -33,9 +36,8 @@ impl Plugin for GroundPlugin {
 /// Bindings start at 100, clear of the standard material's.
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
 pub struct GroundExt {
-    /// Map width and depth in metres, wetness (0 dry, 1 rain), unused.
     #[uniform(100)]
-    params: Vec4,
+    params: GroundParams,
     /// R: distance to the road edge (see [`encode_distance`]), G: forest,
     /// B: rough, A: paddy.
     #[texture(101)]
@@ -55,6 +57,22 @@ pub struct GroundExt {
     /// What the battle did to the ground, see traces.rs.
     #[texture(107)]
     pub(crate) wear: Handle<Image>,
+    /// R: distance to the middle of a footpath, G: gullies, B: bare rock,
+    /// A: how lush (0) or dry (1) the grass is. See `lie_image`.
+    #[texture(109)]
+    pub(crate) lie: Handle<Image>,
+}
+
+#[derive(ShaderType, Clone, Debug)]
+pub struct GroundParams {
+    /// Map width and depth in metres, wetness (0 dry, 1 rain), unused.
+    size: Vec4,
+    /// From `Palette`: grass, and its dryness in w; dead grass; earth; rock; distant woods.
+    grass: Vec4,
+    straw: Vec4,
+    earth: Vec4,
+    rock: Vec4,
+    canopy: Vec4,
 }
 
 /// Loaded at startup, so that the first battle doesn't wait for them.
@@ -110,16 +128,26 @@ pub(crate) fn matte_light(descriptor: &mut RenderPipelineDescriptor) {
 
 pub fn ground_material(
     map: &MapDef,
-    t: &Terrain,
+    land: &Land,
+    palette: &Palette,
     wetness: f32,
     textures: &GroundTextures,
     wear: Handle<Image>,
     images: &mut Assets<Image>,
 ) -> GroundMaterial {
+    let t = &land.shape;
     GroundMaterial {
         base: StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.95, reflectance: 0.15, ..default() },
         extension: GroundExt {
-            params: Vec4::new(t.width(), t.depth(), wetness, 0.0),
+            params: GroundParams {
+                size: Vec4::new(t.width(), t.depth(), wetness, 0.0),
+                grass: palette.grass.extend(palette.dryness),
+                straw: palette.straw.extend(0.0),
+                earth: palette.earth.extend(0.0),
+                rock: palette.rock.extend(0.0),
+                canopy: palette.canopy.extend(0.0),
+            },
+            lie: images.add(lie_image(map, land)),
             masks: images.add(mask_image(map, t)),
             noise: images.add(noise_image()),
             colors: textures.colors.clone(),
@@ -168,6 +196,109 @@ fn mask_image(map: &MapDef, t: &Terrain) -> Image {
             let road = strip_distance(p, roads.iter().map(|(v, w)| (&v[..], *w)));
             data.push(byte(encode_distance(road, 8.0)));
             data.extend(soft.iter().map(|m| byte(sample(m, t, p))));
+        }
+    }
+    image(w, h, data, 1, ImageSamplerDescriptor::linear())
+}
+
+/// Metres around the middle of a footpath that `lie_image` tells apart.
+const PATH_RANGE: f32 = 4.0;
+
+/// Ways that no map mentions, because marching on them is no faster: from
+/// houses to the road, and across country where people walk every day.
+pub(crate) fn footpaths(map: &MapDef, t: &Terrain) -> Vec<Vec<Vec2>> {
+    let size = Vec2::new(t.width(), t.depth());
+    let noise = ValueNoise::new(map.seed ^ 0x5041_5448);
+    // Nobody walks in a straight line.
+    let wander = |a: Vec2, b: Vec2, k: f32| -> Vec<Vec2> {
+        let n = (a.distance(b) / 7.0).ceil().max(1.0) as usize;
+        let aside = (b - a).normalize_or_zero().perp();
+        let bend = (a.distance(b) * 0.16).min(34.0);
+        (0..=n)
+            .map(|i| {
+                let f = i as f32 / n as f32;
+                let p = a.lerp(b, f);
+                let off =
+                    noise.noise(Vec2::new(p.length() / 85.0, k * 17.3)) + 0.35 * noise.noise(Vec2::new(p.length() / 24.0, k * 9.1 + 50.0));
+                p + aside * off * bend * (4.0 * f * (1.0 - f)).min(1.0)
+            })
+            .collect()
+    };
+    let roads: Vec<Vec<Vec2>> = map.roads.iter().map(|r| points(&r.points)).collect();
+    let nearest = |p: Vec2| {
+        let on = roads.iter().flat_map(|v| v.windows(2)).map(|w| {
+            let along = w[1] - w[0];
+            w[0] + along * ((p - w[0]).dot(along) / along.length_squared()).clamp(0.0, 1.0)
+        });
+        on.min_by(|a, b| a.distance_squared(p).total_cmp(&b.distance_squared(p)))
+    };
+    let mut out = Vec::new();
+    for (k, h) in map.houses.iter().enumerate() {
+        let (min, max) = h.footprint(t.cell);
+        let door = (min + max) * 0.5;
+        if let Some(road) = nearest(door).filter(|r| r.distance(door) < 120.0) {
+            out.push(wander(door, road, k as f32));
+        }
+        // And to the fields behind.
+        let behind = door + (door - nearest(door).unwrap_or(size * 0.5)).normalize_or(Vec2::X) * 90.0;
+        out.push(wander(door, behind.clamp(Vec2::ZERO, size), 40.0 + k as f32));
+    }
+    for f in map.rivers.iter().flat_map(|r| &r.fords) {
+        let ford = Vec2::from(*f);
+        out.push(wander(ford + Vec2::Y * 150.0, ford - Vec2::Y * 150.0, ford.x));
+    }
+    // Two across the whole map, over its hills if there are any.
+    let hill = |k: usize| map.hills.get(k).map_or(size * Vec2::new(0.35 + 0.3 * k as f32, 0.5), |h| Vec2::new(h.x, h.y));
+    let r = |salt| hash01(map.seed as u32, salt);
+    for (k, (from, to)) in [
+        (Vec2::new(0.0, size.y * (0.25 + 0.2 * r(210))), Vec2::new(size.x, size.y * (0.30 + 0.25 * r(211)))),
+        (Vec2::new(size.x * (0.2 + 0.2 * r(212)), 0.0), Vec2::new(size.x * (0.55 + 0.25 * r(213)), size.y)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        out.push(wander(from, hill(k), 70.0 + k as f32));
+        out.push(wander(hill(k), to, 80.0 + k as f32));
+    }
+    out
+}
+
+/// What the lay of the land does to the ground. Same size as the masks.
+fn lie_image(map: &MapDef, land: &Land) -> Image {
+    let t = &land.shape;
+    let (w, h) = ((t.width() / MASK_TEXEL) as usize, (t.depth() / MASK_TEXEL) as usize);
+    let paths = footpaths(map, t);
+    let noise = ValueNoise::new(map.seed ^ 0x4C49_4553);
+    let corners = |grid: &[f32], p: Vec2| {
+        let q = (p / t.cell).clamp(Vec2::ZERO, Vec2::new(t.cols as f32 - 0.01, t.rows as f32 - 0.01));
+        let (x, y, f) = (q.x as usize, q.y as usize, q.fract());
+        let at = |x: usize, y: usize| grid[y * (t.cols + 1) + x];
+        at(x, y).lerp(at(x + 1, y), f.x).lerp(at(x, y + 1).lerp(at(x + 1, y + 1), f.x), f.y)
+    };
+    let mut data = Vec::with_capacity(w * h * 4);
+    for iy in 0..h {
+        for ix in 0..w {
+            let p = Vec2::new((ix as f32 + 0.5) * MASK_TEXEL, (iy as f32 + 0.5) * MASK_TEXEL);
+            let open = !matches!(t.kind_at(p), TerrainKind::DeepWater | TerrainKind::ShallowWater | TerrainKind::Paddy)
+                && matches!(t.work_at(p), Work::None | Work::House);
+            let path = if open { paths.iter().map(|v| dist_to_polyline(p, v)).fold(PATH_RANGE, f32::min) } else { PATH_RANGE };
+            let gully = corners(&land.gullies, p);
+            // Slopes over a stretch, not of a single fold.
+            let rise = |d: f32| {
+                let at = |q: Vec2| t.height_at(t.clamp_inside(q));
+                Vec2::new(at(p + Vec2::X * d) - at(p - Vec2::X * d), at(p + Vec2::Y * d) - at(p - Vec2::Y * d)) / (2.0 * d)
+            };
+            let (near, wide) = (rise(3.0), rise(14.0));
+            let crumbling = noise.fbm(p / 32.0, 3);
+            let rock = (near.length() * 0.45 + wide.length() * 0.75 - 0.27 + crumbling * 0.30) * 2.6
+                + gully * 0.35 * (wide.length() * 5.0).min(1.0);
+            // The sun dries slopes that look south; water keeps hollows green.
+            let level = t.height_at(p);
+            let ring: f32 = [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y].iter().map(|d| t.height_at(t.clamp_inside(p + *d * 12.0))).sum();
+            let hollow = (ring / 4.0 - level).clamp(-1.0, 1.0);
+            let sward = noise.noise(p / 150.0) * 0.38 + noise.noise(p / 52.0 + 19.0) * 0.26;
+            let dry = 0.5 + sward + wide.y * 1.1 - hollow * 0.42 - gully * 0.35;
+            data.extend([path / PATH_RANGE, gully, rock, dry].map(|v| byte(v.clamp(0.0, 1.0))));
         }
     }
     image(w, h, data, 1, ImageSamplerDescriptor::linear())
@@ -325,6 +456,24 @@ mod tests {
         assert!(mask(&img, Vec2::new(600.0, 400.0), 1) > 0.95, "forest centre");
         assert!(mask(&img, Vec2::new(400.0, 400.0), 1) < 0.05, "open grass");
         assert!(mask(&img, Vec2::new(100.0, 130.0), 3) > 0.95, "no paddy gap under the road");
+    }
+
+    #[test]
+    fn slopes_are_rocky_and_paths_lead_to_the_door() {
+        let mut map = MapDef::test_field();
+        map.hills[0].height = 45.0;
+        map.roads = vec![sim_core::mapgen::Road { points: vec![(500.0, 0.0), (500.0, 800.0)], width: 8.0 }];
+        map.houses = vec![sim_core::mapgen::House { x: 560.0, y: 640.0, facing: sim_core::mapgen::Facing::West }];
+        let t = map.build();
+        let img = lie_image(&map, &Land::new(&map, &t));
+        let mean = |channel, at: Vec2| {
+            (0..64).map(|k| mask(&img, at + Vec2::new((k % 8) as f32, (k / 8) as f32) * 4.0 - 16.0, channel)).sum::<f32>() / 64.0
+        };
+        assert!(mean(2, Vec2::new(250.0, 360.0)) > 0.3, "the hill's flank");
+        assert!(mean(2, Vec2::new(620.0, 120.0)) < 0.1, "the plain");
+        let paths = footpaths(&map, &t);
+        let joined = paths.iter().any(|v| v[0].distance(Vec2::new(560.0, 640.0)) < 8.0 && (v[v.len() - 1].x - 500.0).abs() < 1.0);
+        assert!(joined, "{paths:?}");
     }
 
     #[test]

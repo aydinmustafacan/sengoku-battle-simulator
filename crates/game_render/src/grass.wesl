@@ -22,6 +22,10 @@ import package::matte_light::matte_light;
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var corners: texture_2d<f32>;
 /// R: how trampled the ground is, G: blood.
 @group(constants::MATERIAL_BIND_GROUP) @binding(106) var wear_map: texture_2d<f32>;
+/// Footpaths, gullies, rock and how dry the grass is. See ground.wesl.
+@group(constants::MATERIAL_BIND_GROUP) @binding(107) var lie_map: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(108) var<uniform> green_tint: vec4<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(109) var<uniform> straw_tint: vec4<f32>;
 
 // As in ground.wesl: the distance between rows of rice, and a plot's size.
 const ROW = 0.8975979;
@@ -79,13 +83,17 @@ fn vertex(packed: Vertex) -> VertexOutput {
     let mid = textureSampleLevel(noise, noise_sampler, vec2(0.80 * p.x - 0.60 * p.y, 0.60 * p.x + 0.80 * p.y) / 43.0, 1.0);
     let broad = textureSampleLevel(noise, noise_sampler, vec2(0.45 * p.x + 0.89 * p.y, 0.45 * p.y - 0.89 * p.x) / 290.0, 0.0).a;
     let m = textureSampleLevel(masks, masks_sampler, p / params.xy, 0.0);
-    let dry = smoothstep(0.46, 0.74, broad * 0.6 + mid.a * 0.4);
-    let lush = smoothstep(0.55, 0.20, broad * 0.5 + mid.a * 0.5);
+    let lie = textureSampleLevel(lie_map, masks_sampler, p / params.xy, 0.0);
+    let sun = lie.a - 0.5 + green_tint.w * 0.25;
+    let dry = smoothstep(0.46, 0.74, broad * 0.35 + mid.a * 0.40 + 0.125 + sun * 0.75);
+    let lush = smoothstep(0.55, 0.20, broad * 0.3 + mid.a * 0.5 + 0.10 + sun * 0.6);
     let worn = smoothstep(0.60, 0.72, mid.r * 0.35 + mid.a * 0.25 + broad * 0.4);
 
     // Thinner on worn earth and under trees; none on roads and paddies.
     var amount = far * ground.y * (1.0 - 0.85 * worn) * (1.0 - smoothstep(0.25, 0.6, m.g) * 0.85);
     amount *= (1.0 - smoothstep(0.36, 0.44, m.r + (mid.r - 0.5) * 0.1));
+    amount *= 1.0 - smoothstep(0.35, 0.75, lie.b + (mid.r - 0.5) * 0.4);
+    amount *= smoothstep(0.10, 0.30, lie.r + (mid.r - 0.5) * 0.12);
     if rice {
         let plot = p / PLOT;
         let from_line = (0.5 - abs(fract(plot) - 0.5)) * PLOT;
@@ -125,7 +133,7 @@ fn vertex(packed: Vertex) -> VertexOutput {
     out.world_normal = normalize(vec3(v.normal.x * 0.35, 1.0, v.normal.z * 0.35));
     let green = mix(vec3(0.120, 0.150, 0.044), vec3(0.080, 0.122, 0.034), 0.7 * lush);
     let straw = vec3(0.250, 0.205, 0.090);
-    var color = mix(green, straw, clamp(dry * 0.75 + (chance - 0.75) * 1.2, 0.0, 1.0));
+    var color = mix(green * green_tint.rgb, straw * straw_tint.rgb, clamp(dry * 0.75 + (chance - 0.75) * 1.2, 0.0, 1.0));
     if rice {
         color = vec3(0.125, 0.215, 0.045);
     }
