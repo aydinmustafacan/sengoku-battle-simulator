@@ -19,12 +19,13 @@ use crate::water::{spawn_water, WaterMaterial, WaterPlugin};
 use bevy::anti_alias::fxaa::Fxaa;
 use bevy::anti_alias::smaa::{Smaa, SmaaPreset};
 use bevy::asset::RenderAssetUsages;
-use bevy::camera::visibility::NoAutoAabb;
+use bevy::camera::visibility::{NoAutoAabb, NoCpuCulling};
 use bevy::camera::{Exposure, Hdr};
 use bevy::core_pipeline::prepass::{DepthPrepass, NormalPrepass};
 use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::light::atmosphere::{Falloff, PhaseFunction, ScatteringMedium, ScatteringTerm};
+use bevy::light::cluster::GlobalClusterSettings;
 use bevy::light::{
     Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfig, CascadeShadowConfigBuilder, NotShadowCaster, ShadowFilteringMethod,
 };
@@ -143,6 +144,7 @@ impl Plugin for Render3dPlugin {
         .init_resource::<Effects>()
         .init_resource::<RelicAssets>()
         .add_systems(Update, traces::gather.after(game_core::session::SimSet).run_if(in_state(AppState::Battle)))
+        .add_systems(Startup, cluster_on_cpu)
         .add_systems(OnExit(ViewMode::ThreeD), despawn_3d)
         .add_systems(OnExit(AppState::Battle), despawn_3d)
         .add_systems(Update, spawn_scene.run_if(in_3d.clone()))
@@ -157,6 +159,7 @@ impl Plugin for Render3dPlugin {
                     adopt_models,
                     sync_soldiers.run_if(|t: Res<RenderTuning>| t.soldiers != Soldiers::Frozen),
                     soldier_shadows,
+                    cull_on_gpu,
                 )
                     .chain(),
                 grass::follow_camera.after(CursorSet),
@@ -187,6 +190,15 @@ fn despawn_3d(mut commands: Commands, q: Query<Entity, With<View3d>>, mut scene:
     scene.cheers.clear();
     scene.blows = default();
     traces.leave_view();
+}
+
+/// Sorting a few lamps into the view is no work for the graphics card. Bevy
+/// would also read their number back from it, and now and then reads rubbish,
+/// asks for 4 GB to hold that many, and crashes.
+fn cluster_on_cpu(clusters: Option<ResMut<GlobalClusterSettings>>) {
+    if let Some(mut clusters) = clusters {
+        clusters.gpu_clustering = None;
+    }
 }
 
 /// How large a man is. The shader reads his number from the width, so only his
@@ -743,6 +755,8 @@ fn sync_soldiers(
     tuning: Res<RenderTuning>,
     models: Res<SoldierModels>,
     mut counts: ResMut<LodCounts>,
+    mut odd: Local<bool>,
+    mut last_dt: Local<f32>,
     mut q: Query<(&mut Soldier3d, &mut Transform, &mut Visibility, &mut Mesh3d, &mut MeshTag)>,
 ) {
     let b = &session.battle;
@@ -754,8 +768,12 @@ fn sync_soldiers(
     (counts.soldiers, counts.triangles) = Default::default();
     // Models move at the battle's pace, whatever its speed.
     let battle_dt = if clock.paused { 0.0 } else { dt * clock.speed };
+    // What has passed since those with every other frame off last moved.
+    let both_dt = (dt + *last_dt, battle_dt + if clock.paused { 0.0 } else { *last_dt * clock.speed });
+    *last_dt = dt;
     let strides = Figure::ALL.map(|f| models.strides(f));
     scene.blows.follow(b);
+    *odd = !*odd;
     note_cheers(&session, &mut scene.cheers);
     for (mut s3, mut tf, mut vis, mut mesh, mut tag) in &mut q {
         let s = &b.soldiers[s3.idx];
@@ -763,6 +781,16 @@ fn sync_soldiers(
             vis.set_if_neq(Visibility::Hidden);
             continue;
         }
+        // Bevy sends whatever changes to the graphics card, one by one. Far away
+        // a man moves by less than a pixel a frame, so half of them take turns.
+        let dressed = matches!(s3.mesh, SoldierMesh::Model(..)) == s3.modelled;
+        let spare = tuning.half_rate && s3.lod == 3 && dressed && *vis == Visibility::Inherited;
+        if spare && s3.idx.is_multiple_of(2) == *odd {
+            counts.soldiers[3] += 1;
+            counts.triangles += s3.triangles as u64;
+            continue;
+        }
+        let (dt, battle_dt) = if spare { both_dt } else { (dt, battle_dt) };
         vis.set_if_neq(Visibility::Inherited);
         let p = clock.soldier_pos(&session.battle, s3.idx);
         let dir = Vec3::new(s.facing.x, 0.0, -s.facing.y);
@@ -968,15 +996,39 @@ fn apply_quality(
     for (cam, bloom, occlusion) in &cams {
         let mut cam = commands.entity(cam);
         if want.bloom && !bloom {
-            cam.insert(Bloom { intensity: 0.12, ..Bloom::NATURAL });
+            // Half the usual size: the glow is a blur anyway, and this is cheaper.
+            cam.insert(Bloom { intensity: 0.12, max_mip_dimension: 256, ..Bloom::NATURAL });
         } else if !want.bloom && bloom {
             cam.remove::<Bloom>();
         }
         if want.occlusion && !occlusion {
-            let quality_level = ScreenSpaceAmbientOcclusionQualityLevel::Medium;
+            let quality_level = ScreenSpaceAmbientOcclusionQualityLevel::Low;
             cam.insert(ScreenSpaceAmbientOcclusion { quality_level, radius: 0.9, ..default() });
         } else if !want.occlusion && occlusion {
             cam.remove::<(ScreenSpaceAmbientOcclusion, DepthPrepass, NormalPrepass)>();
+        }
+    }
+}
+
+/// What there are thousands of.
+type Numerous = Or<(With<Soldier3d>, With<nature::Planted>)>;
+
+/// Bevy looks for what is in view twice: here for every object, camera and
+/// shadow map, and then once more on the graphics card. With this many objects
+/// the first costs more than it saves.
+fn cull_on_gpu(
+    tuning: Res<RenderTuning>,
+    mut commands: Commands,
+    cpu: Query<Entity, (Numerous, Without<NoCpuCulling>)>,
+    gpu: Query<Entity, With<NoCpuCulling>>,
+) {
+    if tuning.gpu_culling {
+        for e in &cpu {
+            commands.entity(e).insert(NoCpuCulling);
+        }
+    } else {
+        for e in &gpu {
+            commands.entity(e).remove::<NoCpuCulling>();
         }
     }
 }

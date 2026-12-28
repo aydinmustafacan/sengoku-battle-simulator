@@ -60,7 +60,7 @@ fn retarget_cameras(
     mut run: ResMut<CliRun>,
     mut images: ResMut<Assets<Image>>,
     mut commands: Commands,
-    cameras: Query<Entity, Added<Camera>>,
+    mut cameras: Query<(Entity, &mut Projection), Added<Camera>>,
 ) {
     let Some((w, h)) = cli.get("--offscreen").and_then(|s| {
         let (w, h) = s.split_once('x')?;
@@ -68,10 +68,14 @@ fn retarget_cameras(
     }) else {
         return;
     };
-    for e in &cameras {
+    for (e, mut projection) in &mut cameras {
         let image =
             run.offscreen.get_or_insert_with(|| images.add(Image::new_target_texture(w, h, TextureFormat::Rgba8UnormSrgb, None))).clone();
         commands.entity(e).insert(RenderTarget::Image(image.into()));
+        // Bevy has measured the window by now, and only looks again if something
+        // changes. The target alone doesn't count: it would draw at the window's
+        // size and shrink the result.
+        projection.set_changed();
     }
 }
 

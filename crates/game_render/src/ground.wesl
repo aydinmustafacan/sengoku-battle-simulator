@@ -16,6 +16,8 @@ import package::matte_light::{matte_light, sky_light};
 @group(constants::MATERIAL_BIND_GROUP) @binding(106) var layer_normals: texture_2d_array<f32>;
 /// R: how trampled the ground is, G: blood.
 @group(constants::MATERIAL_BIND_GROUP) @binding(107) var wear_map: texture_2d<f32>;
+/// Sharp at a grazing angle, which the noise, being smooth, can do without.
+@group(constants::MATERIAL_BIND_GROUP) @binding(108) var layer_sampler: sampler;
 
 // Layers of the scanned materials, in the order of tools/textures/build_ground.py.
 const GRASS = 0;
@@ -57,7 +59,7 @@ struct Place {
 
 /// Colour and height of a layer whose image spans `size` metres.
 fn layer_color(at: Place, layer: i32, size: f32) -> vec4<f32> {
-    return textureSampleGrad(layer_colors, noise_sampler, at.p / size, layer, at.dx / size, at.dy / size);
+    return textureSampleGrad(layer_colors, layer_sampler, at.p / size, layer, at.dx / size, at.dy / size);
 }
 
 /// Slope (east, north) of a layer; none once it is too fine to see.
@@ -65,7 +67,7 @@ fn layer_slope(at: Place, layer: i32, size: f32) -> vec2<f32> {
     if at.texel > 0.12 {
         return vec2(0.0);
     }
-    let n = textureSampleGrad(layer_normals, noise_sampler, at.p / size, layer, at.dx / size, at.dy / size).rg * 2.0 - 1.0;
+    let n = textureSampleGrad(layer_normals, layer_sampler, at.p / size, layer, at.dx / size, at.dy / size).rg * 2.0 - 1.0;
     return n * (1.0 - smoothstep(0.04, 0.12, at.texel));
 }
 
@@ -121,11 +123,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Tufts, which stay in sight long after single blades are too small. Two
     // samples a hand's breadth apart along the view give them height: a tuft
     // hides what lies behind it.
-    let flat_eye = pbr.V.xz * vec2(1.0, -1.0) / max(pbr.V.y, 0.12);
-    let tall = textureSampleGrad(noise, noise_sampler, turned.p / 5.3, turned.dx / 5.3, turned.dy / 5.3).r;
-    let behind = textureSampleGrad(noise, noise_sampler, (turned.p - vec2(0.86 * flat_eye.x - 0.51 * flat_eye.y, 0.51 * flat_eye.x + 0.86 * flat_eye.y) * 0.16) / 5.3, turned.dx / 5.3, turned.dy / 5.3).r;
     let tufts = 1.0 - smoothstep(0.25, 1.1, texel);
-    g.color *= 1.0 + tufts * (0.45 + 0.75 * mid.r) * (0.38 * (tall - 0.5) + clamp(1.15 * (tall - behind), -0.22, 0.22));
+    if tufts > 0.0 {
+        let flat_eye = pbr.V.xz * vec2(1.0, -1.0) / max(pbr.V.y, 0.12);
+        let tall = textureSampleGrad(noise, noise_sampler, turned.p / 5.3, turned.dx / 5.3, turned.dy / 5.3).r;
+        let behind = textureSampleGrad(noise, noise_sampler, (turned.p - vec2(0.86 * flat_eye.x - 0.51 * flat_eye.y, 0.51 * flat_eye.x + 0.86 * flat_eye.y) * 0.16) / 5.3, turned.dx / 5.3, turned.dy / 5.3).r;
+        g.color *= 1.0 + tufts * (0.45 + 0.75 * mid.r) * (0.38 * (tall - 0.5) + clamp(1.15 * (tall - behind), -0.22, 0.22));
+    }
     // Gusts run over the grass and show its paler underside, most when looking along it.
     let gust = textureSample(noise, noise_sampler, (p - globals.time * vec2(5.0, 3.1)) / vec2(150.0, 95.0)).a;
     let along = 1.0 - pbr.V.y;

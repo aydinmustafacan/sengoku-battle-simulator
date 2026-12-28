@@ -7,7 +7,7 @@
 //! coverage for the other areas.
 use crate::render3d::hash01;
 use bevy::asset::{embedded_asset, RenderAssetUsages};
-use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
+use bevy::image::{ImageAddressMode, ImageFilterMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline};
 use bevy::prelude::*;
@@ -48,6 +48,7 @@ pub struct GroundExt {
     /// Scanned materials, one per layer: colour with height in A, and normals.
     /// See `tools/textures/build_ground.py`.
     #[texture(105, dimension = "2d_array")]
+    #[sampler(108)]
     colors: Handle<Image>,
     #[texture(106, dimension = "2d_array")]
     normals: Handle<Image>,
@@ -66,7 +67,17 @@ pub struct GroundTextures {
 impl FromWorld for GroundTextures {
     fn from_world(world: &mut World) -> Self {
         let assets = world.resource::<AssetServer>();
-        GroundTextures { colors: assets.load("textures/ground_color.ktx2"), normals: assets.load("textures/ground_normal.ktx2") }
+        let sharp = |s: &mut ImageLoaderSettings| {
+            s.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+                // The ground is mostly seen at a grazing angle.
+                anisotropy_clamp: 8,
+                ..repeating()
+            })
+        };
+        GroundTextures {
+            colors: assets.load_builder().with_settings(sharp).load("textures/ground_color.ktx2"),
+            normals: assets.load("textures/ground_normal.ktx2"),
+        }
     }
 }
 
@@ -248,20 +259,16 @@ fn noise_image() -> Image {
             })
             .collect();
     }
-    image(
-        n,
-        n,
-        data,
-        mips,
-        ImageSamplerDescriptor {
-            address_mode_u: ImageAddressMode::Repeat,
-            address_mode_v: ImageAddressMode::Repeat,
-            mipmap_filter: ImageFilterMode::Linear,
-            // The ground is mostly seen at a grazing angle.
-            anisotropy_clamp: 8,
-            ..ImageSamplerDescriptor::linear()
-        },
-    )
+    image(n, n, data, mips, ImageSamplerDescriptor { anisotropy_clamp: 2, ..repeating() })
+}
+
+fn repeating() -> ImageSamplerDescriptor {
+    ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        mipmap_filter: ImageFilterMode::Linear,
+        ..ImageSamplerDescriptor::linear()
+    }
 }
 
 /// Value noise in 0..1 with `cells` lattice cells across the image, wrapping.

@@ -9,7 +9,7 @@ mod render_bench;
 use bevy::camera::{CameraOutputMode, MsaaWriteback};
 use bevy::prelude::*;
 use bevy::render::render_resource::BlendState;
-use bevy::render::settings::{WgpuFeatures, WgpuSettings};
+use bevy::render::settings::{InstanceFlags, WgpuFeatures, WgpuSettings};
 use bevy::render::RenderPlugin;
 use bevy::window::PresentMode;
 use bevy::winit::WinitSettings;
@@ -26,6 +26,13 @@ fn main() {
     }
     // These measure frame cost, so don't wait for the display.
     let present_mode = if args.has("--fps") || args.has("--render-bench") { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync };
+    // Has wgpu check the size of every draw call in a pass of its own. Bevy
+    // means to turn that off in release builds, but only does so where Direct3D,
+    // which needs it, isn't even on the list.
+    let mut instance_flags = WgpuSettings::default().instance_flags;
+    if !cfg!(any(debug_assertions, windows)) {
+        instance_flags.remove(InstanceFlags::VALIDATION_INDIRECT_CALL);
+    }
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -50,6 +57,7 @@ fn main() {
                     // every pixel. We only have the sky, and the single-map path draws
                     // the same picture about 3.5 ms a frame faster (M1 Pro, 3200x1800).
                     disabled_features: Some(WgpuFeatures::TEXTURE_BINDING_ARRAY),
+                    instance_flags,
                     ..default()
                 }
                 .into(),

@@ -1,10 +1,16 @@
-// Lighting for ground and grass: Bevy's, but with a cheaper version of the
-// sky's light. Bevy's also reflects the sky, which earth and grass are too
-// matte to show. See `matte_light` in ground.rs.
+// Lighting for ground and grass: Bevy's, without what earth and grass are too
+// matte to show, the sun's highlight and the sky's reflection. They cover most
+// of the picture. See `matte_light` in ground.rs.
 import bevy_pbr::render::{
+    clustered_forward as clustering,
+    mesh_view_bindings as view_bindings,
+    pbr_ambient::ambient_light,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
     pbr_types::PbrInput,
+    shadows::fetch_directional_shadow,
 };
+@if(ATMOSPHERE)
+import bevy_pbr::render::pbr_lighting::sample_transmittance_lut;
 
 // The sky's diffuse light. Bevy declares these same bindings, but only under
 // ENVIRONMENT_MAP, which ground.rs turns off.
@@ -32,10 +38,60 @@ fn shade_from(n: vec3<f32>) -> f32 {
     return mix(0.62, 1.10, n.y * 0.5 + 0.5);
 }
 
+/// Whether lanterns, fires or shots shine here.
+fn lamps_near(pbr: PbrInput, view_z: f32) -> bool {
+    let at = clustering::view_fragment_cluster_index(pbr.frag_coord.xy, view_z, pbr.is_orthographic);
+    let lamps = clustering::unpack_clusterable_object_index_ranges(at);
+    return lamps.first_point_light_index_offset < lamps.first_spot_light_index_offset;
+}
+
+fn schlick(f90: f32, cosine: f32) -> f32 {
+    return 1.0 + (f90 - 1.0) * pow(1.0 - cosine, 5.0);
+}
+
+/// What the air leaves of the sun's light; at dusk, little but red. The sun
+/// itself is always above the horizon, and the field is too flat for its height
+/// to matter.
+fn through_air(to_sun: vec3<f32>) -> vec3<f32> {
+@if(ATMOSPHERE) {
+    return sample_transmittance_lut(view_bindings::atmosphere.inner_radius + 30.0, to_sun.y);
+}
+@else {
+    return vec3(1.0);
+}
+}
+
+/// The light that Bevy's `apply_pbr_lighting` gives a rough surface from all
+/// around and from the sun, the only directional light there is.
+fn rough_light(pbr: PbrInput, view_z: f32) -> vec3<f32> {
+    let color = pbr.material.base_color.rgb;
+    let roughness = pbr.material.perceptual_roughness * pbr.material.perceptual_roughness;
+    let n_dot_v = max(dot(pbr.N, pbr.V), 0.0001);
+    var light = ambient_light(pbr.world_position, pbr.N, pbr.V, n_dot_v, color, vec3(0.0), 1.0, pbr.diffuse_occlusion);
+    let sun = &view_bindings::lights.directional_lights[0];
+    let to_sun = (*sun).direction_to_light.xyz;
+    let n_dot_l = saturate(dot(pbr.N, to_sun));
+    if view_bindings::lights.n_directional_lights > 0u && n_dot_l > 0.0 {
+        let l_dot_h = saturate(dot(to_sun, normalize(to_sun + pbr.V)));
+        let f90 = 0.5 + 2.0 * roughness * l_dot_h * l_dot_h;
+        let shadow = fetch_directional_shadow(0u, pbr.world_position, pbr.world_normal, view_z, pbr.frag_coord.xy);
+        light += color * (*sun).color.rgb * through_air(to_sun) * (schlick(f90, n_dot_l) * schlick(f90, n_dot_v) * n_dot_l * shadow / 3.14159265);
+    }
+    return light * view_bindings::view.exposure;
+}
+
 fn matte_light(surface: PbrInput) -> vec4<f32> {
     var pbr = surface;
     pbr.diffuse_occlusion *= shade_from(pbr.N);
-    var out = apply_pbr_lighting(pbr);
+    let view = &view_bindings::view;
+    let view_z = dot(vec4((*view).view_from_world[0].z, (*view).view_from_world[1].z, (*view).view_from_world[2].z, (*view).view_from_world[3].z), pbr.world_position);
+    var out: vec4<f32>;
+    if pbr.material.perceptual_roughness < 0.7 || lamps_near(pbr, view_z) {
+        // Wet ground glistens.
+        out = apply_pbr_lighting(pbr);
+    } else {
+        out = vec4(rough_light(pbr, view_z), pbr.material.base_color.a);
+    }
     out = vec4(out.rgb + pbr.material.base_color.rgb * sky_light(pbr.N) * pbr.diffuse_occlusion, out.a);
     return main_pass_post_lighting_processing(pbr, out);
 }
