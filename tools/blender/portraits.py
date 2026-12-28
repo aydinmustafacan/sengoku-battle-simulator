@@ -14,6 +14,9 @@ from export import linear, srgb
 from preview import image, material, posed, scene_setup, shot
 from soldiers import MODELS
 
+# Bodyguards ride in the general's unit and have no card of their own.
+MODELS = {k: v for k, v in MODELS.items() if k != "hatamoto"}
+
 W, H, COLUMNS = 144, 176, 5
 
 

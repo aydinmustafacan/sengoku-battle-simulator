@@ -25,8 +25,9 @@ import package::matte_light::{shade_from, through_clouds};
 struct Params {
     /// Linear colours of both sides.
     clans: array<vec4<f32>, 2>,
-    /// x: which headgear there is to choose from: 0 hat or headband, 1 what a
-    /// samurai's helmet carries, 2 none. y: how wet everybody is.
+    /// x: which headgear there is to choose from: 0 what ashigaru wear, 1 what a
+    /// samurai's helmet carries, 2 none. y: how wet everybody is. z: whether
+    /// straw capes are out.
     look: vec4<f32>,
     /// Per clip: first row in the animation, frames, whether it repeats, and
     /// for clips that run on their own their length in seconds, else 0.
@@ -89,14 +90,22 @@ fn number(instance: u32) -> u32 {
     return u32(clamp((scale - 0.94) / 0.12 * 63.0 + 0.5, 0.0, 63.0));
 }
 
-/// Whether he wears a piece of headgear; the numbers are those in soldiers.py.
+/// Whether he wears a piece; the numbers are those in soldiers.py.
 fn wears(piece: u32, man: u32) -> bool {
+    switch piece {
+        // A beard, a straw cape, a surcoat.
+        case 7u: { return (man * 45u + 11u) % 64u < 24u; }
+        case 8u: { return params.look.z > 0.5 && (man * 51u + 5u) % 64u < 40u; }
+        case 10u: { return (man * 19u + 7u) % 64u < 11u; }
+        default: {}
+    }
     let roll = (man * 37u) % 64u;
     if params.look.x < 0.5 {
-        return piece == select(1u, 2u, roll < 12u);
+        // Hat, cap or headband.
+        return piece == select(select(1u, 3u, roll < 20u), 2u, roll < 10u);
     }
-    // Horns, crescent, disc, or a bare helmet.
-    return piece == select(select(select(0u, 3u, roll < 56u), 2u, roll < 43u), 1u, roll < 27u);
+    // Horns, crescent, disc, antlers, a tall cap, or a bare helmet.
+    return piece == select(select(select(select(select(0u, 5u, roll < 57u), 4u, roll < 51u), 3u, roll < 44u), 2u, roll < 34u), 1u, roll < 22u);
 }
 
 @vertex
@@ -105,7 +114,7 @@ fn vertex(packed: Vertex) -> VertexOutput {
     let v = decompress_vertex(packed, i);
     let tag = mesh_functions::get_tag(i);
 @if(VERTEX_COLORS) {
-    let piece = u32(v.color.b * 4.0 + 0.5);
+    let piece = u32(v.color.b * 16.0 + 0.5);
     if piece > 0u && !wears(piece, number(i)) {
         // Behind the camera, as is the rest of the face.
         var none: VertexOutput;

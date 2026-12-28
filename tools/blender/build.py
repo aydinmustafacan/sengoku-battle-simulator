@@ -1,10 +1,10 @@
 """Builds soldiers and horses: models, textures and animation.
 
-    blender -b --factory-startup -P tools/blender/build.py [-- --preview DIR [--only defend,death3]]
+    blender -b --factory-startup -P tools/blender/build.py [-- --close DIR | --preview DIR [--only defend,death3]]
 
 Writes assets/models/<model>_<level>.glb, assets/textures/soldiers_*,
 assets/models/soldiers.ron and the portraits on the unit cards. With --preview it also renders the models in
-several poses to DIR, and saves an .blend file to look around in.
+several poses to DIR, --close everybody's head and hands. It and saves an .blend file to look around in.
 """
 import math
 import random
@@ -90,9 +90,9 @@ def make_object(name, shape):
     shade = occlusion(obj)
     color = mesh.color_attributes.new("Shade", "FLOAT_COLOR", "POINT")
     # Red: occlusion. Green: where the game puts the horse's own colour. Blue:
-    # headgear that only some wear, in quarters.
+    # what only some wear, in sixteenths.
     for d, s, region, part in zip(color.data, shade, shape.regions, shape.parts):
-        d.color = (s, float(region == "horse"), part / 4, 1)
+        d.color = (s, float(region == "horse"), part / 16, 1)
     mesh.color_attributes.active_color = color
     return obj
 
@@ -169,6 +169,10 @@ def main():
     import portraits
 
     portraits.render(ASSETS / "textures/portraits.png", objects)
+    if "--close" in args:
+        import preview
+
+        preview.close(Path(args[args.index("--close") + 1]), objects)
     if "--preview" in args:
         import preview
 

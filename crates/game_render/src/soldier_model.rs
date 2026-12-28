@@ -54,7 +54,7 @@ pub struct ModelExt {
 struct ModelParams {
     clans: [Vec4; 2],
     /// x: which headgear the model has to choose from, see `Figure::wardrobe`;
-    /// y: how wet everybody is.
+    /// y: how wet everybody is; z: whether straw capes are out.
     look: Vec4,
     clips: [Vec4; Clip::COUNT],
 }
@@ -206,10 +206,12 @@ pub enum Figure {
     YariCavalry,
     BowCavalry,
     General,
+    /// Of the general's mounted bodyguard.
+    Hatamoto,
 }
 
 impl Figure {
-    pub const COUNT: usize = 10;
+    pub const COUNT: usize = 11;
     pub const ALL: [Figure; Figure::COUNT] = {
         use Figure::*;
         [
@@ -223,6 +225,7 @@ impl Figure {
             YariCavalry,
             BowCavalry,
             General,
+            Hatamoto,
         ]
     };
 
@@ -254,15 +257,16 @@ impl Figure {
             "yari_cavalry",
             "bow_cavalry",
             "general",
+            "hatamoto",
         ][self as usize]
     }
 
     pub fn mounted(self) -> bool {
-        matches!(self, Figure::YariCavalry | Figure::BowCavalry | Figure::General)
+        matches!(self, Figure::YariCavalry | Figure::BowCavalry | Figure::General | Figure::Hatamoto)
     }
 
-    /// Which headgear men of this model choose from: 0 hat or headband, 1 what
-    /// a samurai's helmet carries, 2 none.
+    /// Which headgear men of this model choose from: 0 what ashigaru wear, 1
+    /// what a samurai's helmet carries, 2 none.
     fn wardrobe(self) -> f32 {
         match self {
             Figure::YariAshigaru | Figure::YumiAshigaru | Figure::TeppoAshigaru => 0.0,
@@ -333,8 +337,8 @@ impl SoldierModels {
     }
 
     /// The material of everyone with this model, for armies in these colours,
-    /// `wetness` 1 in the rain.
-    pub fn material(&self, figure: Figure, clans: [LinearRgba; 2], wetness: f32) -> Option<ModelMaterial> {
+    /// `wetness` 1 in the rain. `capes`: it rains or snows.
+    pub fn material(&self, figure: Figure, clans: [LinearRgba; 2], wetness: f32, capes: bool) -> Option<ModelMaterial> {
         let clips = &self.table.as_ref()?.clips[figure.name()];
         let row = |clip: Clip| {
             let c = &clips[clip as usize];
@@ -345,7 +349,7 @@ impl SoldierModels {
             extension: ModelExt {
                 params: ModelParams {
                     clans: clans.map(|c| c.to_vec4()),
-                    look: Vec4::new(figure.wardrobe(), wetness, 0.0, 0.0),
+                    look: Vec4::new(figure.wardrobe(), wetness, capes as u32 as f32, 0.0),
                     clips: Clip::ALL.map(row),
                 },
                 animation: self.animation.clone(),
@@ -365,9 +369,23 @@ impl SoldierModels {
 /// Seconds the simulation runs `attack_anim` and `fire_anim` for.
 const ATTACK_TIME: f32 = 0.45;
 const FIRE_TIME: f32 = 0.6;
-/// Seconds a man reels from a blow, and takes to go from one clip to the next.
+/// Seconds a man reels from a blow.
 const HIT_TIME: f32 = 0.4;
-const FADE_TIME: f32 = 0.2;
+
+/// Seconds to go from one clip to the next. Blows come suddenly; getting back
+/// on guard, setting off and coming to a halt take a moment.
+fn fade_time(from: Clip, to: Clip) -> f32 {
+    use Clip::*;
+    match (from, to) {
+        (_, Hit | Knockdown | DeathFlung) => 0.09,
+        (_, Attack | AttackB | AttackC | Parry | ParryB | Dodge | Shoot) => 0.13,
+        (_, to) if to as u32 >= DeathBack as u32 => 0.16,
+        (Walk | Run | Rout, Walk | Run | Rout) => 0.30,
+        (Stand | Guard | Cheer | FidgetA | FidgetB | Reload, _) | (_, Stand | Cheer | FidgetA | FidgetB | Reload) => 0.38,
+        _ => 0.26,
+    }
+}
+
 /// A man standing about may shift his feet once in this many seconds.
 const FIDGET_EVERY: f32 = 13.0;
 const FIDGET_TIME: f32 = 3.4;
@@ -495,8 +513,9 @@ pub struct Motion {
     /// 0..1 through the clip.
     time: f32,
     from: (Clip, f32),
-    /// 1 right after a change of clip, falling to 0.
+    /// 1 right after a change of clip, falling to 0 in `fade_time`.
     fade: f32,
+    fade_time: f32,
     /// Smoothed speed, and position in the stride.
     speed: f32,
     phase: f32,
@@ -654,12 +673,20 @@ impl Motion {
 
     fn enter(&mut self, clip: Clip, time: f32, dt: f32) {
         if clip != self.clip {
-            self.from = (self.clip, self.time);
+            // Changing again before the last change has shown must not make him
+            // jump: he still stands as he did before it.
+            if self.fade < 0.6 {
+                self.from = (self.clip, self.time);
+            }
             self.fade = 1.0;
+            self.fade_time = fade_time(self.clip, clip);
             self.clip = clip;
+        } else if matches!(self.from.0, Clip::Walk | Clip::Run | Clip::Rout) && matches!(clip, Clip::Walk | Clip::Run | Clip::Rout) {
+            // Both strides go on together, or a foot would drag.
+            self.from.1 = time;
         }
         self.time = time.clamp(0.0, 1.0);
-        self.fade = (self.fade - dt / FADE_TIME).max(0.0);
+        self.fade = (self.fade - dt / self.fade_time.max(0.01)).max(0.0);
     }
 
     /// Bits: 0-4 clip, 5-14 its time, 15-19 the clip before, 20-24 its time,
@@ -667,7 +694,8 @@ impl Motion {
     fn tag(&self) -> MeshTag {
         let steps = |v: f32, n: u32| (v.clamp(0.0, 1.0) * n as f32).round() as u32;
         let mut tag = self.clip as u32 | steps(self.time, 1023) << 5 | (self.side as u32) << 29 | (self.variant as u32) << 30;
-        let fade = steps(self.fade, 15);
+        // Slow at both ends.
+        let fade = steps(self.fade * self.fade * (3.0 - 2.0 * self.fade), 15);
         if fade > 0 {
             tag |= (self.from.0 as u32) << 15 | steps(self.from.1, 31) << 20 | fade << 25;
         }
@@ -720,6 +748,18 @@ mod tests {
         let half = m.advance(Doing { reload: 5.0, ..hurt }, STRIDES, DT);
         assert_eq!((clip(&half), half.value >> 5 & 1023), (Clip::Reload, 512));
         assert_eq!(half.value >> 29, 1 | 2 << 1, "side and variant");
+    }
+
+    #[test]
+    fn a_change_cut_short_goes_on_from_the_old_pose() {
+        let mut m = Motion::new(7, 0, 0);
+        let calm = Doing { hp: 100.0, ..default() };
+        keep(&mut m, Doing { fighting: true, ..calm }, 2.0);
+        let from = |t: MeshTag| Clip::ALL[(t.value >> 15 & 31) as usize];
+        assert_eq!(from(m.advance(Doing { attack: 0.44, ..calm }, STRIDES, DT)), Clip::Guard);
+        assert_eq!(from(m.advance(Doing { fire: 0.5, ..calm }, STRIDES, DT)), Clip::Guard, "the blow had hardly begun");
+        keep(&mut m, Doing { fire: 0.3, ..calm }, 1.0);
+        assert_eq!(from(m.advance(calm, STRIDES, DT)), Clip::Shoot);
     }
 
     #[test]

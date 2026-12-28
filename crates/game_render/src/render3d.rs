@@ -571,7 +571,9 @@ fn spawn_scene(
         } else {
             kind
         };
-        let figure = Figure::of(kind, def.id.ends_with("_samurai"));
+        // The box soldiers know no bodyguards.
+        let guard = !s.is_general && Kind::of(def.class, None) == Kind::General;
+        let figure = if guard { Figure::Hatamoto } else { Figure::of(kind, def.id.ends_with("_samurai")) };
         let look = (s.side, kind, (hash01(i as u32, 1) * VARIANTS as f32) as usize);
         let (mesh, triangles) = scene.soldiers[&(SoldierMesh::Far, look)].clone();
         commands.spawn((
@@ -947,6 +949,7 @@ fn adopt_models(
         Color::srgb(r, g, b).to_linear()
     });
     let wetness = wetness(&session.battle);
+    let capes = session.battle.setup.weather == Weather::Rain;
     let mut dress = HashMap::new();
     for figure in Figure::ALL {
         for level in 0..LEVELS {
@@ -954,7 +957,7 @@ fn adopt_models(
             let triangles = meshes.get(&handle).map_or(0, triangles);
             scene.soldiers.insert((SoldierMesh::Model(figure, level), ANY_LOOK), (handle, triangles));
         }
-        dress.extend(models.material(figure, clans, wetness).map(|m| (figure, materials.add(m))));
+        dress.extend(models.material(figure, clans, wetness, capes).map(|m| (figure, materials.add(m))));
     }
     for (e, mut s) in &mut q {
         let Some(material) = dress.get(&s.figure) else { continue };

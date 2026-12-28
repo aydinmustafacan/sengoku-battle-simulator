@@ -193,11 +193,23 @@ def splints(w, h):
     return p
 
 
+def face_u(t):
+    """Where the angle t (-pi..pi, 0 forward) lies across a face region: the
+    front gets more of the texels than the back of the head."""
+    s = np.asarray(t) / np.pi
+    return 0.5 + 0.5 * (1.6 * s - 0.6 * s * np.abs(s))
+
+
+def face_angle(u):
+    q = np.clip((u - 0.5) * 2, -1, 1)
+    return np.pi * np.sign(q) * (1.6 - np.sqrt(2.56 - 2.4 * np.abs(q))) / 1.2
+
+
 def face(w, h):
     """u = 0.5 faces forward; the eyes lie half way up the skull."""
     p = Patch(w, h, SKIN, 0.62)
     p.shade(0.90 + 0.2 * p.noise(10, 14, 80))
-    x = (p.u - 0.5) * 2 * np.pi  # angle around the head
+    x = face_angle(p.u)
     eye_v = 0.12 + 0.88 * (0.098 + 0.012) / 0.21
     dot = lambda cx, cy, rx, ry: np.exp(-(((x - cx) / rx) ** 2 + ((p.v - cy) / ry) ** 2))
     for s in (1, -1):
@@ -205,6 +217,13 @@ def face(w, h):
         lid = smooth(1.0, 0.6, ((x - s * 0.40) / 0.17) ** 2 + ((p.v - eye_v) / 0.020) ** 2)
         p.lay(lid, (0.62, 0.58, 0.52), 0.35)
         p.lay(smooth(1.0, 0.7, ((x - s * 0.39) / 0.075) ** 2 + ((p.v - eye_v) / 0.024) ** 2), (0.05, 0.035, 0.03), 0.3)
+        # The upper lid's shadow, and the crease above it.
+        lash = np.exp(-(((x - s * 0.40) / 0.19) ** 4) - ((p.v - eye_v - 0.020 + 0.35 * (x - s * 0.40) ** 2) / 0.0065) ** 2)
+        p.lay(0.85 * lash, (0.07, 0.045, 0.04), 0.6)
+        p.shade(1 - 0.20 * np.exp(-(((x - s * 0.42) / 0.2) ** 4) - ((p.v - eye_v - 0.036) / 0.006) ** 2))
+        # Red in the cheeks and grey round the eyes; lines of a hard life.
+        p.lay(0.16 * dot(s * 0.70, eye_v - 0.10, 0.28, 0.07), (0.72, 0.36, 0.26))
+        p.shade(1 - 0.16 * np.exp(-(((x - s * (0.26 + 0.9 * (eye_v - 0.13 - p.v))) / 0.035) ** 2) - ((p.v - eye_v + 0.185) / 0.05) ** 2))
         brow = smooth(1.0, 0.5, ((x - s * 0.42) / 0.24) ** 2 + ((p.v - eye_v - 0.062 + 0.10 * (np.abs(x) - 0.42) ** 2) / 0.016) ** 2)
         p.lay(brow * 0.9, (0.07, 0.055, 0.05), 0.8)
         p.shade(1 + 0.12 * dot(s * 0.62, eye_v - 0.13, 0.25, 0.07))
@@ -366,7 +385,7 @@ def laced(w, h):
 def menpo(w, h):
     """The face with an iron half mask, u = 0.5 forward as in `face`."""
     p = face(w, h)
-    x = (p.u - 0.5) * 2 * np.pi
+    x = face_angle(p.u)
     eye_v = 0.12 + 0.88 * (0.098 + 0.012) / 0.21
     mask = smooth(1.75, 1.65, np.abs(x)) * smooth(eye_v - 0.075, eye_v - 0.09, p.v - 0.05 * np.exp(-((x / 0.22) ** 2)))
     p.lay(mask, (0.24, 0.055, 0.04), 0.30, 0.1)
