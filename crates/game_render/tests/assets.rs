@@ -49,7 +49,7 @@ fn soldier_textures_load() {
 #[test]
 fn foliage_texture_loads() {
     let d = texture("foliage.ktx2", true).texture_descriptor;
-    assert_eq!((d.format, d.size.width, d.size.height, d.mip_level_count), (TextureFormat::Bc3RgbaUnormSrgb, 1024, 2048, 6));
+    assert_eq!((d.format, d.size.width, d.size.height, d.mip_level_count), (TextureFormat::Bc3RgbaUnormSrgb, 1024, 3072, 6));
 }
 
 #[test]

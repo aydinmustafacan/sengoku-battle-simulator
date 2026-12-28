@@ -15,6 +15,47 @@ pub enum TimeOfDay {
     Night,
 }
 
+/// Only changes how a map looks: grass, trees, snow. Battles go the same way
+/// in all of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Season {
+    Spring,
+    #[default]
+    Summer,
+    Autumn,
+    Winter,
+}
+
+impl Season {
+    pub const ALL: [Season; 4] = [Season::Spring, Season::Summer, Season::Autumn, Season::Winter];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Season::Spring => "Spring",
+            Season::Summer => "Summer",
+            Season::Autumn => "Autumn",
+            Season::Winter => "Winter",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Season> {
+        Season::ALL.into_iter().find(|s| s.label().eq_ignore_ascii_case(name))
+    }
+
+    /// What this weather is called now: in winter rain falls as snow.
+    pub fn weather_label(self, weather: Weather) -> &'static str {
+        if self.snows(weather) {
+            "Snow"
+        } else {
+            weather.label()
+        }
+    }
+
+    pub fn snows(self, weather: Weather) -> bool {
+        self == Season::Winter && weather == Weather::Rain
+    }
+}
+
 impl Weather {
     pub fn label(self) -> &'static str {
         match self {

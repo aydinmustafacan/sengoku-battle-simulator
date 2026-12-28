@@ -9,7 +9,7 @@ use crate::meshes::*;
 use crate::mist::{self, MistMaterial, MistPlugin};
 use crate::nature::{self, NaturePlugin};
 use crate::palette::Palette;
-use crate::rain::{spawn_rain, RainMaterial, RainPlugin};
+use crate::rain::{spawn_falling, RainMaterial, RainPlugin};
 use crate::sky::{Sky, SkyMaterial, SkyPlugin};
 use crate::smoke::{SmokeMaterial, SmokePlugin};
 use crate::soldier_anim::{Fall, Gait, SoldierAnimPlugin, SoldierExt, SoldierMaterial};
@@ -520,7 +520,7 @@ fn spawn_scene(
         ss.clone(),
     ));
 
-    let wetness = if b.setup.weather == Weather::Rain { 1.0 } else { 0.0 };
+    let wetness = wetness(b);
     let palette = Palette::of(&b.setup.map);
     let ground = ground_material(
         &b.setup.map,
@@ -624,8 +624,17 @@ fn spawn_scene(
     });
     land.effects.begin(smoke, &mut meshes);
     effects::spawn_lamps(&mut commands, b.setup.time_of_day);
-    if b.setup.weather == Weather::Rain {
-        spawn_rain(&mut commands, t, b.setup.time_of_day, &corners, &mut meshes, &mut land.rains);
+    let (season, weather) = (b.setup.map.season, b.setup.weather);
+    spawn_falling(&mut commands, t, season, weather, b.setup.time_of_day, &corners, &mut meshes, &mut land.rains);
+}
+
+/// 1 in the rain. Snow stays dry.
+fn wetness(b: &Battle) -> f32 {
+    let setup = &b.setup;
+    if setup.weather == Weather::Rain && !setup.map.season.snows(setup.weather) {
+        1.0
+    } else {
+        0.0
     }
 }
 
@@ -937,7 +946,7 @@ fn adopt_models(
         let [r, g, b] = team_rgb(&session, side);
         Color::srgb(r, g, b).to_linear()
     });
-    let wetness = if session.battle.setup.weather == Weather::Rain { 1.0 } else { 0.0 };
+    let wetness = wetness(&session.battle);
     let mut dress = HashMap::new();
     for figure in Figure::ALL {
         for level in 0..LEVELS {

@@ -7,6 +7,8 @@ import bevy_pbr::render::{
 /// Map width and depth, terrain cell size, brightness.
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> params: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var corners: texture_2d<f32>;
+/// Colour, and in w what it is: 0 rain, 1 snow, 2 petals, 3 leaves.
+@group(constants::MATERIAL_BIND_GROUP) @binding(2) var<uniform> look: vec4<f32>;
 
 struct Varying {
     @builtin(position) position: vec4<f32>,
@@ -61,6 +63,28 @@ fn vertex(@location(0) own: vec3<f32>, @location(1) corner: vec3<f32>) -> Varyin
         out.position = position_world_to_clip(p);
         return out;
     }
+    if look.w > 0.5 {
+        let snow = look.w < 1.5;
+        const AIR = vec3(56.0, 22.0, 56.0);
+        let t = globals.time;
+        let fall = select(vec3(1.9, -0.75, 0.8), vec3(0.9, -1.5, -0.5), snow) * (0.75 + 0.5 * own.x);
+        var p = near(own * AIR + fall * t, eye + ahead * 22.0, AIR);
+        // It rocks from side to side on its way down.
+        let rock = t * (1.1 + own.y) + own.z * 40.0;
+        p += vec3(sin(rock), 0.25 * cos(rock * 2.0), cos(rock * 0.8)) * select(0.55, 0.22, snow);
+        let d = distance(p, eye);
+        let size = max(select(select(0.030, 0.045, look.w > 2.5), 0.016, snow) * (0.7 + 0.6 * own.z), d * 0.0009);
+        // Flakes are round; petals turn over and over.
+        let up = direction_view_to_world(vec3(0.0, 1.0, 0.0));
+        let turn = select(rock * 1.7, 0.0, snow);
+        let thin = select(0.25 + 0.75 * abs(sin(rock * 1.3)), 1.0, snow);
+        let x = corner.x;
+        let y = corner.y * 2.0 - 1.0;
+        p += (to_side * (x * cos(turn) - y * thin * sin(turn)) + up * (x * sin(turn) + y * thin * cos(turn))) * size;
+        out.alpha = select(0.95, 0.80, snow) * smoothstep(1.5, 5.0, d) * (1.0 - smoothstep(24.0, 40.0, d));
+        out.position = position_world_to_clip(p);
+        return out;
+    }
     const BOX = vec3(64.0, 40.0, 64.0);
     let fall = vec3(2.4, -19.0, -1.2) * (0.9 + 0.2 * own.x);
     var p = near(own * BOX + fall * globals.time, eye + ahead * 24.0, BOX);
@@ -78,7 +102,10 @@ fn vertex(@location(0) own: vec3<f32>, @location(1) corner: vec3<f32>) -> Varyin
 @fragment
 fn fragment(in: Varying) -> @location(0) vec4<f32> {
     var alpha = in.alpha;
-    if in.splash > 0.5 {
+    if look.w > 0.5 {
+        let r = length(vec2(in.at.x * select(1.0, 1.5, look.w > 1.5), in.at.y * 2.0 - 1.0));
+        alpha *= smoothstep(1.0, 0.55, r);
+    } else if in.splash > 0.5 {
         // A small crown: high at its sides, open in the middle.
         let rim = abs(in.at.x);
         let top = 0.25 + 0.75 * rim * rim;
@@ -86,5 +113,5 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     } else {
         alpha *= (1.0 - in.at.x * in.at.x) * smoothstep(0.0, 0.4, in.at.y) * smoothstep(1.0, 0.7, in.at.y);
     }
-    return vec4(vec3(0.62, 0.67, 0.74) * params.w, alpha);
+    return vec4(look.rgb * params.w, alpha);
 }

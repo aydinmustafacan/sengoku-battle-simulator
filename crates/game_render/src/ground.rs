@@ -68,7 +68,8 @@ pub struct GroundExt {
 pub struct GroundParams {
     /// Map width and depth in metres, wetness (0 dry, 1 rain), unused.
     size: Vec4,
-    /// From `Palette`: grass, and its dryness in w; dead grass; earth; rock; distant woods.
+    /// From `Palette`: grass, and its dryness in w; dead grass, and snow; earth,
+    /// and fallen leaves; rock, and how ripe the rice is; distant woods.
     grass: Vec4,
     straw: Vec4,
     earth: Vec4,
@@ -146,9 +147,9 @@ pub fn ground_material(
             params: GroundParams {
                 size: Vec4::new(t.width(), t.depth(), wetness, 0.0),
                 grass: palette.grass.extend(palette.dryness),
-                straw: palette.straw.extend(0.0),
-                earth: palette.earth.extend(0.0),
-                rock: palette.rock.extend(0.0),
+                straw: palette.straw.extend(palette.snow),
+                earth: palette.earth.extend(palette.leaves),
+                rock: palette.rock.extend(palette.rice),
                 canopy: palette.canopy.extend(0.0),
                 skies: sky.reflected(),
             },

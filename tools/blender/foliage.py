@@ -7,7 +7,7 @@ import numpy as np
 
 from atlas import noise, smooth
 
-W, H = 1024, 2048
+W, H = 1024, 3072
 # Left, top, width, height in texels.
 REGIONS = {
     "fern": (0, 0, 256, 256),
@@ -42,9 +42,12 @@ REGIONS = {
     "leaves": (0, 1536, 512, 512),
     "bark": (512, 1536, 256, 512),
     "pine_bark": (768, 1536, 256, 512),
+    # What the seasons bring. Maple leaves are grey: the game dyes them.
+    "maple": (0, 2048, 512, 512),
+    "twigs": (512, 2048, 512, 512),
 }
 # Regions with holes; the others are solid.
-CUT = ("cedar", "pine", "leaves", "fern", "grass", "flowers", "reeds", "blossom", "bamboo", "stars", "coins")
+CUT = ("cedar", "pine", "leaves", "maple", "twigs", "fern", "grass", "flowers", "reeds", "blossom", "bamboo", "stars", "coins")
 
 
 class Sheet:
@@ -153,6 +156,46 @@ def leaves():
     for k, (x, y, a) in enumerate(spots):
         lift, size = 0.58 + 0.55 * k / len(spots), s.rng.uniform(0.034, 0.054)
         s.leaf(x, y, a, size, size * 0.50, shaded(s.rng, np.array((0.225, 0.272, 0.110)) * lift, 0.42), vein=0.22, tip=0.85)
+    return s
+
+
+def maple():
+    """Momiji: small leaves like open hands, lying in flat sprays."""
+    s = Sheet(512, seed=17, ground=(0.30, 0.30, 0.30))
+    spots = []
+    for k in range(9):
+        a = k / 9 * 2 * np.pi + s.rng.normal(0, 0.15)
+        length = s.rng.uniform(0.32, 0.42)
+        s.leaf(0.5, 0.5, a, length, 0.008, (0.30, 0.27, 0.26))
+        for i in range(24):
+            f = 0.15 + 0.85 * s.rng.random()
+            off = s.rng.normal(0, 0.045, 2)
+            spots.append((0.5 + np.cos(a) * length * f + off[0], 0.5 + np.sin(a) * length * f + off[1], a + s.rng.normal(0, 0.9)))
+    s.rng.shuffle(spots)
+    for k, (x, y, a) in enumerate(spots):
+        lift, size = 0.60 + 0.55 * k / len(spots), s.rng.uniform(0.036, 0.052)
+        color = shaded(s.rng, np.array((0.56, 0.54, 0.52)) * lift, 0.40)
+        for lobe, long in ((-2.1, 0.55), (-1.05, 0.86), (0, 1.0), (1.05, 0.86), (2.1, 0.55)):
+            s.leaf(x, y, a + lobe, size * long, size * 0.42, color, vein=0.18, tip=0.8)
+    return s
+
+
+def twigs():
+    """Winter: what holds a crown up, forking ever finer."""
+    s = Sheet(512, seed=19, ground=(0.27, 0.235, 0.21))
+
+    def grow(x, y, a, length, width, depth):
+        color = np.array((0.30, 0.255, 0.22)) * s.rng.uniform(0.8, 1.15)
+        s.leaf(x, y, a, length, width, color, tip=0.35)
+        if depth == 0:
+            return
+        for i in range(4 if depth > 1 else 3):
+            f = 0.30 + 0.65 * (i + s.rng.random()) / 4
+            turn = (1 if i % 2 else -1) * s.rng.uniform(0.35, 0.80)
+            grow(x + np.cos(a) * length * f, y + np.sin(a) * length * f, a + turn, length * s.rng.uniform(0.42, 0.60), max(width * 0.62, 0.0052), depth - 1)
+
+    for k in range(7):
+        grow(0.5, 0.5, k / 7 * 2 * np.pi + s.rng.normal(0, 0.18), s.rng.uniform(0.30, 0.38), 0.013, 2)
     return s
 
 
@@ -407,7 +450,7 @@ def dense():
 def paint():
     """(H, W, 4) in 0..1, sRGB."""
     out = np.ones((H, W, 4))
-    cut = {"cedar": cedar(), "pine": pine(), "leaves": leaves(), "fern": fern(), "grass": grass(), "flowers": flowers(), "reeds": reeds(), "blossom": blossom(), "bamboo": bamboo(), "stars": mark("stars"), "coins": mark("coins")}
+    cut = {"cedar": cedar(), "pine": pine(), "leaves": leaves(), "maple": maple(), "twigs": twigs(), "fern": fern(), "grass": grass(), "flowers": flowers(), "reeds": reeds(), "blossom": blossom(), "bamboo": bamboo(), "stars": mark("stars"), "coins": mark("coins")}
     solid = {
         "bark": bark((0.335, 0.270, 0.215), 256, 512, 17, 2, 21, 0.30, 0.30),
         "pine_bark": bark((0.375, 0.275, 0.205), 256, 512, 8, 12, 31, 0.40),

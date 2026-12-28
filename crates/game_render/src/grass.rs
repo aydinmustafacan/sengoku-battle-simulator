@@ -65,6 +65,9 @@ pub struct GrassExt {
     grass: Vec4,
     #[uniform(109)]
     straw: Vec4,
+    /// Snow, fallen leaves, how ripe the rice is.
+    #[uniform(110)]
+    season: Vec4,
 }
 
 impl MaterialExtension for GrassExt {
@@ -124,6 +127,7 @@ pub fn spawn_grass(
             lie: ground.lie.clone(),
             grass: palette.grass.extend(palette.dryness),
             straw: palette.straw.extend(0.0),
+            season: Vec4::new(palette.snow, palette.leaves, palette.rice, 0.0),
         },
     });
     let n = (REACH / PATCH).ceil() as i32;

@@ -10,7 +10,8 @@ struct Land {
     /// Map width and depth, wetness, unused.
     size: vec4<f32>,
     /// Colours relative to those of the materials, but for the last, which is
-    /// that of distant woods. The grass has its dryness in w.
+    /// that of distant woods. In w: how dry the grass is, how much snow lies,
+    /// how many leaves have fallen, and rice from green over ripe to stubble.
     grass: vec4<f32>,
     straw: vec4<f32>,
     earth: vec4<f32>,
@@ -47,6 +48,8 @@ const STONES = 5;
 // Linear colours.
 const ROAD = vec3(1.55, 1.50, 1.45); // relative to EARTH
 const RICE = vec3(0.115, 0.185, 0.042);
+const RIPE_RICE = vec3(0.330, 0.225, 0.055);
+const SNOW = vec3(0.60, 0.64, 0.71);
 const PADDY_WATER = vec3(0.045, 0.060, 0.050);
 // What `grass_color` in terrain_tex.rs gives for level ground.
 const PLAIN_GRASS = vec3(0.147, 0.264, 0.064);
@@ -109,7 +112,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Metres per pixel. Far off, the smallest tile would line up into streaks.
     let texel = fwidth(p.x) + fwidth(p.y);
     fine = mix(fine, vec4(0.5), smoothstep(0.12, 0.8, texel));
-    let mid = textureSample(noise, noise_sampler, vec2(0.80 * p.x - 0.60 * p.y, 0.60 * p.x + 0.80 * p.y) / 43.0);
+    var mid = textureSample(noise, noise_sampler, vec2(0.80 * p.x - 0.60 * p.y, 0.60 * p.x + 0.80 * p.y) / 43.0);
+    // On the hills far around, the middle one repeats too often as well.
+    mid = mix(mid, vec4(0.5), 0.85 * smoothstep(250.0, 700.0, length(max(max(-p, p - land.size.xy), vec2(0.0)))));
     let broad = textureSample(noise, noise_sampler, vec2(0.45 * p.x + 0.89 * p.y, 0.45 * p.y - 0.89 * p.x) / 290.0).a;
 
     // Masks end at the map edge; fade them over the land outside it.
@@ -192,6 +197,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let forest = smoothstep(0.30, 0.62, m.g + blotch) * inside;
     g = cover(g, at, LITTER, 3.4, mix(vec3(0.75), vec3(1.25, 1.05, 0.9), smoothstep(0.4, 0.7, mid.r)), forest);
 
+    // Leaves of the woods' own trees, and what the wind took further.
+    if land.earth.w > 0.0 {
+        let drift = (fine.r - 0.5) * 0.9 + (mid.r - 0.5) * 0.8;
+        let fallen = land.earth.w * smoothstep(0.42, 0.62, drift + 0.42 * smoothstep(0.05, 0.6, m.g + blotch) * inside + 0.14);
+        let dead = mix(vec3(0.255, 0.075, 0.024), vec3(0.300, 0.170, 0.035), smoothstep(0.35, 0.65, fine.a));
+        g.color = mix(g.color, dead * (0.55 + 0.9 * fine.r), 0.75 * fallen);
+    }
+
     // Footpaths: a tread of bare earth between worn grass.
     let from_path = lie.r * 4.0 + (mid.r - 0.5) * 0.9 + (fine.r - 0.5) * 0.5;
     let path = smoothstep(1.7, 0.45, from_path) * inside;
@@ -209,11 +222,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         g = cover(g, at, MUD, 2.4, vec3(0.95), (0.25 + 0.65 * land.size.z) * smoothstep(0.35, 1.0, trodden));
     }
 
+    // Snow doesn't lie as deep under trees.
+    var sheltered = 0.45 * forest;
     // Beyond the map the hills are wooded, more so the higher they rise.
     if outside > 60.0 {
         let wild = (broad - 0.5) * 0.5 + (mid.a - 0.5) * 0.22 + (mid.r - 0.5) * 0.10;
         let woods = smoothstep(0.02, 0.09, in.color.a * 1.6 + wild - 0.06);
         g.color = mix(g.color, land.canopy.rgb * (0.55 + 0.9 * mid.r), woods * smoothstep(60.0, 260.0, outside));
+        sheltered = 0.50 * woods * smoothstep(60.0, 260.0, outside);
     }
     var color = g.color;
     var slope = g.slope;
@@ -234,9 +250,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let hill = 0.5 + 0.5 * sin(p.y * 13.0 + floor(p.x * 7.0 / 6.2831853 + 0.25) * 2.4 + (fine.b - 0.5) * 3.0);
         let plants = smoothstep(1.05 - growth, 1.45 - 0.7 * growth, row * (0.72 + 0.35 * hill) + (fine.r - 0.5) * 0.5);
         let seen = 1.0 - smoothstep(0.05, 0.20, texel);
-        let rice = clamp(mix(growth * 0.85 + (mid.r - 0.5) * 0.5, plants, seen), 0.0, 1.0);
+        let left = 1.0 - 0.72 * smoothstep(1.0, 2.0, land.rock.w);
+        let rice = left * clamp(mix(growth * 0.85 + (mid.r - 0.5) * 0.5, plants, seen), 0.0, 1.0);
         let ripe = hash(floor(plot) + 7.0);
-        let leaf = mix(RICE, RICE * vec3(1.55, 1.12, 0.95), ripe * ripe) * (0.70 + 0.35 * mid.r + 0.35 * fine.r);
+        let green = mix(RICE, RICE * vec3(1.55, 1.12, 0.95), ripe * ripe) * (0.70 + 0.35 * mid.r + 0.35 * fine.r);
+        let leaf = mix(green, RIPE_RICE * (0.55 + 0.35 * mid.r + 0.45 * fine.r), min(land.rock.w, 1.0));
         // Mud shows through the shallow water.
         let floor_ = mix(PADDY_WATER, PADDY_WATER * vec3(1.9, 1.45, 1.1), smoothstep(0.35, 0.7, mid.a * 0.6 + mid.r * 0.4));
         let field = mix(floor_, leaf, rice);
@@ -297,6 +315,18 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         slope = wet_mud.slope;
     }
     roughness = mix(roughness, 0.6, bed);
+
+    // Snow: whole on open ground, thin where it is steep, trodden or wet.
+    if land.straw.w > 0.0 {
+        let bare_spots = 0.42 * road + 0.30 * rut * road + 0.9 * trodden + 1.2 * bed + 0.35 * path + 0.45 * rocky + 0.25 * gully + sheltered + open_water;
+        let deep = 0.98 + (mid.a - 0.5) * 0.9 + (broad - 0.5) * 0.4 + (mid.r - 0.5) * 0.35 + (fine.r - 0.5) * 0.35 - bare_spots;
+        let snow = land.straw.w * smoothstep(0.34, 0.66, deep);
+        // Wind packs it into low waves; thin snow is grey with what it covers.
+        color = mix(color, SNOW * (0.90 + 0.20 * mid.r) * mix(0.82, 1.0, snow), 0.96 * snow);
+        slope *= 1.0 - 0.65 * snow;
+        roughness = mix(roughness, 0.75, snow);
+        g.color = color;
+    }
 
     // Blood soaks in: dark, in ragged patches, washed out by water.
     let stain = smoothstep(0.20, 0.62, wear.g + (fine.r - 0.5) * 0.55 * smoothstep(0.0, 0.15, wear.g)) * (1.0 - bed);

@@ -398,6 +398,56 @@ def cherry(detail, seed):
     return m
 
 
+def maple(detail, seed):
+    """Momiji: a low, forked tree whose leaves lie in broad, level sprays."""
+    m = Plant(detail, seed)
+    m.rough_phase = seed
+    a0 = seed * 1.9
+    tall = (1.0, 1.22)[(seed - 1) % 2]
+    fork = turned(a0) * 0.16 + Z * 1.15 * tall
+    m.trunk([vec(0, 0, -0.3), vec(0, 0, 0.3), turned(a0) * 0.08 + Z * 0.7 * tall, fork, turned(a0 + 1.5) * 0.3 + Z * 3.2 * tall], [0.32, 0.21, 0.165, 0.14, 0.04], "grey_bark")
+    heart = Z * 2.1 * tall
+    count = 9 if m.detail < 2 else 5
+    for i in range(count):
+        h = (i + 0.5) / count
+        c = turned(a0 + 2.4 * i) * (1.75 * math.sqrt(max(1 - h * h, 0)) + 0.1) * m.rng.uniform(0.85, 1.1) + Z * (1.85 + 2.3 * h) * tall
+        r = m.rng.uniform(0.85, 1.15) * (1.1 - 0.25 * h) * (1 if m.detail < 2 else 1.3)
+        bough(m, fork + Z * 0.6 * h * tall, c - Z * 0.12, 0.055, "grey_bark", bend=-0.1)
+        # Light comes through: only a thin dark heart, in the leaves' own colour.
+        m.clump(c, r * 0.55, 0.40, m.pick(5, 3, 2, 1), r * m.pick(1.0, 1.25, 1.6, 1.9), "maple", 0.55, heart, flat=0.6)
+        m.clump(c, r, 0.42, m.pick(16, 10, 6, 4), r * m.pick(0.86, 1.08, 1.45, 1.8), "maple", 1.0, heart, flat=0.45)
+        m.shade_ball(c, r * 0.9, 0.42)
+    return m
+
+
+def bare(detail, seed):
+    """Any broad-leaved tree in winter."""
+    m = Plant(detail, seed)
+    m.rough_phase = seed
+    a0 = seed * 1.7
+    tall, wide, count = [(1.0, 1.0, 7), (1.25, 0.82, 8), (0.82, 1.25, 7)][(seed - 1) % 3]
+    fork = turned(a0) * 0.18 + Z * 1.7 * tall
+    top = turned(a0 + 2) * 0.2 + Z * 4.2 * tall
+    m.trunk([vec(0, 0, -0.3), vec(0, 0, 0.35), turned(a0) * 0.12 + Z * 1.0 * tall, fork, top], [0.40, 0.28, 0.225, 0.19, 0.045], "grey_bark")
+    ends = [(top + Z * 0.2, 0.9)]
+    for i in range(count):
+        h = (i + 0.5) / count
+        a = a0 + 2.4 * i + m.rng.uniform(-0.25, 0.25)
+        root = fork + (top - fork) * h * 0.75
+        reach = (1.75 - 0.75 * h) * wide * m.rng.uniform(0.85, 1.15)
+        knee = root + turned(a) * reach * 0.5 + Z * (0.55 + 0.3 * h) * tall
+        tip = root + turned(a + 0.3) * reach + Z * (1.35 + 0.35 * h) * tall
+        n = m.pick(5, 4, 3, 3)
+        m.limb([root, knee, tip] if m.detail < 3 else [root, tip], [0.095, 0.060, 0.022] if m.detail < 3 else [0.09, 0.03], "grey_bark", n, SEEN_AND_SHADOW, (0.05, 0.4), (0.8, 0.9))
+        side = knee + turned(a - 0.9) * reach * 0.55 + Z * 0.75 * tall
+        if m.detail < 2:
+            m.limb([knee, side], [0.045, 0.014], "grey_bark", 3, SEEN_AND_SHADOW, (0.2, 0.5), (0.85, 0.9))
+        ends += [(tip, 0.85), (side, 0.7)]
+    for c, r in ends if m.detail < 3 else ends[:1] + ends[1::2]:
+        m.clump(c, r * 0.38, 0.8, m.pick(4, 3, 2, 2), r * m.pick(1.9, 2.0, 2.3, 2.7), "twigs", 0.95, c - Z * 1.2, sway=0.4)
+    return m
+
+
 def bamboo(detail, seed):
     """A stand of tall stems that bend under their leaves."""
     m = Plant(detail, seed)
@@ -529,4 +579,6 @@ PLANTS = {
     "grass": (grass, 1),
     "flowers": (flowers, 1),
     "crag": (crag, 3),
+    "maple": (maple, 2),
+    "bare": (bare, 3),
 }

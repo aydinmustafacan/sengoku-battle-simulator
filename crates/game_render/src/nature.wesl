@@ -22,6 +22,9 @@ import package::matte_light::matte_light;
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var atlas: texture_2d<f32>;
 @if(!PREPASS_PIPELINE)
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var atlas_sampler: sampler;
+/// x: how much snow lies on what looks up.
+@if(!PREPASS_PIPELINE)
+@group(constants::MATERIAL_BIND_GROUP) @binding(102) var<uniform> season: vec4<f32>;
 
 // Which passes draw a vertex, in the second UV.
 const SEEN = 1;
@@ -92,6 +95,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let n = normalize(in.world_normal);
     let moss = in.color.b * tint.a * smoothstep(0.55, 0.85, n.y + (paint.r - 0.3) * 0.8);
     color = mix(color, vec3(0.075, 0.105, 0.030), moss);
+    if season.x > 0.0 {
+        // Leaves carry it in lumps, by how light the paint is; roofs evenly.
+        let lumps = clamp((paint.g - 0.10) * mix(0.8, 3.0, leaf), -0.3, 0.25);
+        let lies = smoothstep(0.42, 0.68, n.y + lumps - 0.10 * leaf) * smoothstep(0.30, 0.75, in.color.r);
+        color = mix(color, vec3(0.60, 0.64, 0.71), 0.94 * season.x * lies * (1.0 - tint.a * (1.0 - in.color.b)));
+    }
     // Both sides of a leaf are lit alike.
     var facing = normalize(n + vec3(0.0, 0.35 * leaf, 0.0));
     var through = 1.0;

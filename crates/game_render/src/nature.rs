@@ -8,6 +8,7 @@
 use crate::effects::Effects;
 use crate::ground::matte_light;
 use crate::meshes::{lin, tree, MeshB, Tree};
+use crate::palette::Palette;
 use crate::render3d::{hash01, height_outside, plain_level, w3, View3d};
 use crate::scenery::{outside, scenery};
 use crate::tuning::{LodCounts, LodPlan, RenderTuning};
@@ -23,7 +24,7 @@ use game_core::camera::MainCam;
 use game_core::session::BattleSession;
 use game_core::state::AppState;
 use sim_core::mapgen::{Facing, ValueNoise};
-use sim_core::{MapDef, Terrain, TerrainKind, Work};
+use sim_core::{MapDef, Season, Terrain, TerrainKind, Work};
 
 pub type NatureMaterial = ExtendedMaterial<StandardMaterial, NatureExt>;
 
@@ -43,6 +44,9 @@ pub struct NatureExt {
     #[texture(100)]
     #[sampler(101)]
     atlas: Handle<Image>,
+    /// x: how much snow lies on what looks up.
+    #[uniform(102)]
+    season: Vec4,
 }
 
 impl MaterialExtension for NatureExt {
@@ -109,14 +113,18 @@ pub enum Plant {
     Pier,
     /// Broken slabs of living rock, about five metres across.
     Crag,
+    /// Its leaves are grey, to be dyed.
+    Maple,
+    /// A broad-leaved tree without leaves.
+    Bare,
 }
 
 impl Plant {
-    pub const ALL: [Plant; 26] = {
+    pub const ALL: [Plant; 28] = {
         use Plant::*;
         [
             Cedar, Pine, Broadleaf, Bush, Reeds, Rock, Cherry, Bamboo, Fern, Sapling, Log, Stump, Grass, Flowers, Farmhouse, Shrine, Torii,
-            Fence, Curtain, Lantern, Campfire, Stack, Palisade, Bridge, Pier, Crag,
+            Fence, Curtain, Lantern, Campfire, Stack, Palisade, Bridge, Pier, Crag, Maple, Bare,
         ]
     };
 
@@ -148,14 +156,16 @@ impl Plant {
             "bridge",
             "pier",
             "crag",
+            "maple",
+            "bare",
         ][self as usize]
     }
 
     /// How many different ones there are.
     pub fn shapes(self) -> usize {
         match self {
-            Plant::Rock | Plant::Cedar | Plant::Pine | Plant::Broadleaf | Plant::Crag => 3,
-            Plant::Cherry | Plant::Sapling | Plant::Farmhouse | Plant::Curtain | Plant::Palisade | Plant::Bridge => 2,
+            Plant::Rock | Plant::Cedar | Plant::Pine | Plant::Broadleaf | Plant::Crag | Plant::Bare => 3,
+            Plant::Cherry | Plant::Maple | Plant::Sapling | Plant::Farmhouse | Plant::Curtain | Plant::Palisade | Plant::Bridge => 2,
             _ => 1,
         }
     }
@@ -490,12 +500,13 @@ pub(crate) fn plant_models(
     let clans = [0, 1].map(|side| lin(session.battle.setup.armies[side].color));
     let material = materials.add(NatureMaterial {
         base: StandardMaterial { perceptual_roughness: 0.92, reflectance: 0.18, cull_mode: None, ..default() },
-        extension: NatureExt { atlas: models.atlas.clone() },
+        extension: NatureExt { atlas: models.atlas.clone(), season: Vec4::X * Palette::of(&session.battle.setup.map).snow },
     });
+    let season = session.battle.setup.map.season;
     let around = scenery(&session.battle.setup.map, t);
-    for (g, outside) in
-        growths(t).into_iter().chain(works(&session.battle.setup.map, t)).map(|g| (g, false)).chain(around.into_iter().map(|g| (g, true)))
-    {
+    let inside = growths(t).into_iter().chain(works(&session.battle.setup.map, t));
+    for (g, outside) in inside.map(|g| (g, false)).chain(around.into_iter().map(|g| (g, true))) {
+        let Some(g) = in_season(season, g) else { continue };
         let shape = match (g.plant, g.side) {
             // By crest: coins, then stars.
             (Plant::Curtain, Some(side)) => 1 - side as usize,
@@ -513,7 +524,7 @@ pub(crate) fn plant_models(
         let mut e = commands.spawn((
             Mesh3d(models.meshes[g.plant as usize][shape][detail].clone()),
             MeshMaterial3d(material.clone()),
-            MeshTag::new(g.side.map_or(tint(&g), |side| clan_tint(clans[side as usize]))),
+            MeshTag::new(g.side.map_or(tint(&g, season), |side| clan_tint(clans[side as usize]))),
             Transform::from_translation(at).with_rotation(turn * tilt).with_scale(Vec3::splat(g.scale)),
             Planted { plant: g.plant, shape, level: detail, outside },
             View3d,
@@ -525,6 +536,23 @@ pub(crate) fn plant_models(
     }
 }
 
+/// What has become of a plant at this time of year; nothing, for some.
+fn in_season(season: Season, g: Growth) -> Option<Growth> {
+    let roll = hash01(g.seed, 21);
+    let (plant, scale) = match (season, g.plant) {
+        // Mountain cherries stand out from the woods only in bloom.
+        (Season::Spring, Plant::Broadleaf) if roll < 0.38 => (Plant::Cherry, 1.0),
+        (Season::Summer | Season::Autumn, Plant::Cherry) => (Plant::Maple, 1.0),
+        (Season::Autumn, Plant::Broadleaf) if roll < 0.60 => (Plant::Maple, 1.15),
+        (Season::Autumn, Plant::Flowers) if roll < 0.75 => return None,
+        (Season::Winter, Plant::Flowers | Plant::Fern) => return None,
+        (Season::Winter, Plant::Broadleaf | Plant::Cherry | Plant::Maple) => (Plant::Bare, 1.0),
+        (Season::Winter, Plant::Bush | Plant::Sapling) if roll < 0.7 => (Plant::Bare, 0.30),
+        (_, plant) => (plant, 1.0),
+    };
+    Some(Growth { plant, scale: g.scale * scale, ..g })
+}
+
 /// Cloth in a clan's colour, in the same format as `tint`.
 fn clan_tint(c: [f32; 4]) -> u32 {
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u32;
@@ -532,14 +560,37 @@ fn clan_tint(c: [f32; 4]) -> u32 {
     byte(c[0] * 0.8) | byte(c[1] * 0.8) << 8 | byte(c[2] * 0.8) << 16
 }
 
-/// Tint of the leaves, halved so that it can brighten, and moss on rocks.
-fn tint(g: &Growth) -> u32 {
+/// Tint of the leaves, halved so that it can brighten; then moss on rocks, or
+/// how well trodden other things are, so that no snow stays on them.
+fn tint(g: &Growth, season: Season) -> u32 {
     // From bluish to yellowish green, and from dark to light.
     let warm = if g.plant == Plant::Cherry { 0.0 } else { g.hue - 0.5 };
     let (warm, light) = (warm, 1.35 + 0.45 * hash01(g.seed, 19));
     let c = Vec3::new(1.0 + 0.5 * warm, 1.0 + 0.10 * warm, 1.0 - 0.5 * warm) * light;
+    let last = match g.plant {
+        Plant::Rock | Plant::Crag => hash01(g.seed, 20),
+        Plant::Bridge => 0.85,
+        Plant::Campfire => 1.0,
+        Plant::Reeds | Plant::Grass => 0.9,
+        _ => 0.0,
+    };
+    let pick = hash01(g.seed, 23);
+    let own = |colors: [Vec3; 3]| colors[(pick * 2.999) as usize].lerp(colors[1], 0.35 * g.hue) * (0.8 + 0.4 * hash01(g.seed, 24));
+    let c = match (season, g.plant) {
+        (Season::Autumn, Plant::Maple) => own([Vec3::new(1.55, 0.20, 0.08), Vec3::new(1.65, 0.46, 0.09), Vec3::new(1.55, 0.92, 0.14)]),
+        (Season::Spring, Plant::Maple) => own([Vec3::new(0.55, 0.85, 0.22), Vec3::new(0.62, 0.90, 0.25), Vec3::new(0.95, 0.50, 0.25)]),
+        (_, Plant::Maple) => own([Vec3::new(0.32, 0.55, 0.16), Vec3::new(0.38, 0.60, 0.18), Vec3::new(0.45, 0.62, 0.18)]),
+        (_, Plant::Bare) => Vec3::ONE,
+        (Season::Autumn, Plant::Broadleaf | Plant::Bush | Plant::Sapling) => {
+            own([Vec3::new(2.0, 1.25, 0.55), Vec3::new(1.8, 1.30, 0.70), Vec3::new(2.0, 0.90, 0.45)])
+        }
+        (Season::Autumn, Plant::Grass | Plant::Reeds | Plant::Fern) => Vec3::new(1.9, 1.35, 0.75) * (0.85 + 0.3 * pick),
+        (Season::Winter, Plant::Grass | Plant::Reeds | Plant::Bush | Plant::Sapling) => Vec3::new(1.9, 1.40, 1.0) * (0.75 + 0.3 * pick),
+        (Season::Spring, Plant::Broadleaf | Plant::Bush | Plant::Grass | Plant::Sapling) => c * Vec3::new(1.10, 1.14, 0.85),
+        _ => c,
+    };
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u32;
-    byte(c.x / 2.0) | byte(c.y / 2.0) << 8 | byte(c.z / 2.0) << 16 | byte(hash01(g.seed, 20)) << 24
+    byte(c.x / 2.0) | byte(c.y / 2.0) << 8 | byte(c.z / 2.0) << 16 | byte(last) << 24
 }
 
 /// Gives every plant the level of detail for its distance.
@@ -576,6 +627,21 @@ pub(crate) fn plant_levels(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seasons_dress_the_trees() {
+        let all = |season, plant| -> Vec<Plant> {
+            (0..200).filter_map(|k| in_season(season, Growth::new(plant, Vec2::ZERO, k, 1.0))).map(|g| g.plant).collect()
+        };
+        assert!(
+            Season::ALL.into_iter().all(|s| all(s, Plant::Cherry).contains(&Plant::Cherry) == (s == Season::Spring)),
+            "only spring blooms"
+        );
+        assert!(all(Season::Autumn, Plant::Broadleaf).contains(&Plant::Maple));
+        assert!(all(Season::Winter, Plant::Broadleaf).iter().all(|p| *p == Plant::Bare));
+        assert!(all(Season::Winter, Plant::Flowers).is_empty());
+        assert!(Season::ALL.into_iter().all(|s| all(s, Plant::Cedar) == [Plant::Cedar; 200]), "evergreen");
+    }
 
     #[test]
     fn plants_keep_off_roads_water_and_fords() {

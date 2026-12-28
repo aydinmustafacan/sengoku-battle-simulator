@@ -1,7 +1,7 @@
 //! Developer command line: quick-start battles, spectate, screenshots.
 //!
 //!   battle-sim --quick [--3d] [--map STEM] [--scenario STEM] [--spectate]
-//!              [--weather rain|fog] [--night] [--speed N]
+//!              [--season spring|summer|autumn|winter] [--weather rain|fog] [--night] [--speed N]
 //!              [--defend] [--time-limit SECONDS]   0 for no limit
 //!              [--screenshot out.png --after SECONDS]
 //!              [--focus X,Y] [--dist M] [--pitch R]   fixed camera, in sim metres
@@ -128,6 +128,9 @@ fn quick_start(
         Some("rain") => setup.weather = Weather::Rain,
         Some("fog") => setup.weather = Weather::Fog,
         _ => {}
+    }
+    if let Some(season) = cli.get("--season").and_then(Season::parse) {
+        setup.map.season = season;
     }
     if let Some(general) = cli.get("--general").and_then(Personality::parse) {
         generals[1] = Some(general);
