@@ -175,8 +175,11 @@ impl Battle {
         s.state = SoldierState::Dead;
         s.died_at = self.tick;
         s.target = None;
+        // Only a charge stuns.
+        let flung = if s.stun > 0.0 { s.vel } else { Vec2::ZERO };
         s.vel = Vec2::ZERO;
         let (pos, side, unit, general) = (s.pos, s.side, s.unit, s.is_general);
+        self.throw_body(victim, flung);
         self.units[unit as usize].recent_losses += 1.0;
         if let Some(k) = killer_unit {
             let ku = &mut self.units[k as usize];
@@ -191,6 +194,33 @@ impl Battle {
                 u.shock += 10.0;
             }
         }
+    }
+
+    /// Lets a man killed by a charge fly on at the speed `vel` it gave him.
+    /// Only for the eye: nobody stumbles over a body.
+    fn throw_body(&mut self, victim: SoldierId, vel: Vec2) {
+        /// Slower than this, in m/s, he just drops.
+        const FLIES: f32 = 3.0;
+        /// Seconds of that speed a body covers; a horse is heavier.
+        const REACH: (f32, f32) = (0.36, 0.22);
+        const FARTHEST: f32 = 7.0;
+        if vel.length() < FLIES {
+            return;
+        }
+        let s = &self.soldiers[victim as usize];
+        let cavalry = self.def_of(s.unit).class.is_cavalry();
+        // No two land alike.
+        let reach = if cavalry { REACH.1 } else { REACH.0 } * (1.0 + 0.3 * s.loose_offset.x);
+        let way = Vec2::from_angle(0.3 * s.loose_offset.y).rotate(vel * reach).clamp_length_max(FARTHEST);
+        // Not into deep water, a house or off the map.
+        let steps = (way.length() / 0.5).ceil().max(1.0) as u32;
+        let part = |k: u32| way * (k as f32 / steps as f32);
+        let free = |k: &u32| {
+            let p = s.pos + part(*k);
+            self.terrain.in_bounds(p) && self.terrain.can_enter(p, cavalry)
+        };
+        let thrown = part((1..=steps).take_while(free).last().unwrap_or(0));
+        self.soldiers[victim as usize].thrown = thrown;
     }
 
     /// Advance the simulation by one tick.

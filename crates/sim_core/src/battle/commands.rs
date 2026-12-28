@@ -21,7 +21,10 @@ impl Battle {
                 return Err(CommandError::UnitCannotObey);
             }
         }
-        if let Command::Attack { target, .. } = cmd {
+        if matches!(&cmd, Command::Queue(next) if !matches!(**next, Command::Move { .. } | Command::Attack { .. })) {
+            return Err(CommandError::CannotQueue);
+        }
+        if let Command::Attack { target, .. } = *cmd.order() {
             let t = self.units.get(target as usize).ok_or(CommandError::BadTarget)?;
             if t.side == side || t.alive == 0 {
                 return Err(CommandError::BadTarget);
@@ -48,6 +51,8 @@ impl Battle {
                 }
                 Command::FireAtWill { unit, on } => self.units[unit as usize].fire_at_will = on,
                 Command::SetRun { unit, run } => self.units[unit as usize].run = run,
+                // For when the battle has begun.
+                Command::Queue(next) => self.queue(*next),
                 _ => return Err(CommandError::WrongPhase),
             }
             self.log.push(LoggedCommand { tick: self.tick, side, cmd });
@@ -77,6 +82,48 @@ impl Battle {
         if self.units[ui].side != side || !self.units[ui].is_active() {
             return;
         }
+        match cmd {
+            Command::Queue(next) => return self.queue(*next),
+            Command::Move { .. } | Command::Attack { .. } | Command::Halt { .. } => self.units[ui].queue.clear(),
+            _ => {}
+        }
+        self.obey(side, ui, cmd);
+    }
+
+    fn queue(&mut self, next: Command) {
+        if let Some(unit) = next.unit() {
+            self.units[unit as usize].queue.push(next);
+        }
+    }
+
+    /// Goes on to what the unit was told to do after its last order.
+    pub(crate) fn next_order(&mut self, ui: usize) {
+        let next = self.units[ui].queue.remove(0);
+        self.obey(self.units[ui].side, ui, next);
+    }
+
+    /// The moves and attacks before a unit: the one it is carrying out and those
+    /// queued, with orders counted that wait for the next tick.
+    pub fn plan_of(&self, unit: UnitId) -> Vec<Command> {
+        let u = &self.units[unit as usize];
+        let now = match u.order {
+            Order::Move { dest, facing, run } => Some(Command::Move { unit, dest, facing: Some(facing), files: Some(u.files), run }),
+            Order::Attack { target, run } => Some(Command::Attack { unit, target, run }),
+            Order::Idle | Order::Flee => None,
+        };
+        let mut plan: Vec<Command> = now.into_iter().chain(u.queue.iter().cloned()).collect();
+        for (_, cmd) in self.pending.iter().filter(|(side, cmd)| *side == u.side && cmd.unit() == Some(unit)) {
+            match cmd {
+                Command::Queue(next) => plan.push((**next).clone()),
+                Command::Move { .. } | Command::Attack { .. } => plan = vec![cmd.clone()],
+                Command::Halt { .. } => plan.clear(),
+                _ => {}
+            }
+        }
+        plan
+    }
+
+    fn obey(&mut self, side: u8, ui: usize, cmd: Command) {
         match cmd {
             Command::Move { dest, facing, files, run, .. } => {
                 let dest = self.terrain.nearest_passable(dest);
@@ -114,6 +161,11 @@ impl Battle {
                     Order::Move { run: r, .. } | Order::Attack { run: r, .. } => *r = run,
                     _ => {}
                 }
+                for next in &mut u.queue {
+                    if let Command::Move { run: r, .. } | Command::Attack { run: r, .. } = next {
+                        *r = run;
+                    }
+                }
             }
             Command::FireAtWill { on, .. } => {
                 let u = &mut self.units[ui];
@@ -135,9 +187,9 @@ impl Battle {
                     }
                 }
                 self.units[ui].rally_cooldown = 90.0;
-                self.events.push(BattleEvent::RallyCry { unit: uid });
+                self.events.push(BattleEvent::RallyCry { unit: ui as UnitId });
             }
-            Command::Deploy { .. } | Command::StartBattle => {}
+            Command::Deploy { .. } | Command::StartBattle | Command::Queue(_) => {}
         }
     }
 }

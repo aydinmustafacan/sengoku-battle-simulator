@@ -42,11 +42,14 @@ pub enum Command {
         files: Option<u32>,
     },
     StartBattle,
+    /// Carry out a `Move` or `Attack` once the unit is done with all it was
+    /// told before. Any such order without `Queue`, or a `Halt`, drops the rest.
+    Queue(Box<Command>),
 }
 
 impl Command {
     pub fn unit(&self) -> Option<UnitId> {
-        match *self {
+        match *self.order() {
             Command::Move { unit, .. }
             | Command::Attack { unit, .. }
             | Command::Halt { unit }
@@ -54,7 +57,15 @@ impl Command {
             | Command::FireAtWill { unit, .. }
             | Command::Rally { unit }
             | Command::Deploy { unit, .. } => Some(unit),
-            Command::StartBattle => None,
+            Command::StartBattle | Command::Queue(_) => None,
+        }
+    }
+
+    /// What is to be done, now or later.
+    pub fn order(&self) -> &Command {
+        match self {
+            Command::Queue(next) => next,
+            now => now,
         }
     }
 }
@@ -83,4 +94,6 @@ pub enum CommandError {
     BadTarget,
     WrongPhase,
     OutsideDeployment,
+    /// Only moves and attacks can wait their turn.
+    CannotQueue,
 }

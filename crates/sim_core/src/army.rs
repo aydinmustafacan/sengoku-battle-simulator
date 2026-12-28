@@ -1,5 +1,7 @@
 use crate::defs::UnitDef;
 use crate::math::Vec2;
+use crate::orders::Command;
+use crate::systems::fatigue::can_run;
 use serde::{Deserialize, Serialize};
 
 pub type UnitId = u32;
@@ -36,6 +38,8 @@ pub struct Soldier {
     pub attack_anim: f32,
     pub fire_anim: f32,
     pub died_at: u64,
+    /// How far the charge that killed him throws his body from `pos`, in metres.
+    pub thrown: Vec2,
     pub is_general: bool,
     /// Personal offset used for loose order (rout, skirmish jitter).
     pub loose_offset: Vec2,
@@ -50,6 +54,22 @@ impl Soldier {
     /// Standing where he is, but for a step to dress the ranks.
     pub(crate) fn is_steady(&self) -> bool {
         self.vel.length_squared() < 0.6 * 0.6
+    }
+
+    /// Where his body is `age` seconds after his death, and how high in the air.
+    pub fn body(&self, age: f32) -> (Vec2, f32) {
+        if self.thrown == Vec2::ZERO {
+            return (self.pos, 0.0);
+        }
+        /// He lands, and slides the rest of the way.
+        const LANDS: f32 = 0.52;
+        const RESTS: f32 = 0.7;
+        const FLOWN: f32 = 0.85;
+        let air = (age / LANDS).clamp(0.0, 1.0);
+        let slide = ((age - LANDS) / (RESTS - LANDS)).clamp(0.0, 1.0);
+        let way = FLOWN * air + (1.0 - FLOWN) * slide * (2.0 - slide);
+        let top = (self.thrown.length() * 0.25).min(1.4);
+        (self.pos + self.thrown * way, 4.0 * top * air * (1.0 - air))
     }
 }
 
@@ -80,6 +100,14 @@ pub enum Order {
     Flee,
 }
 
+/// How a unit is getting along at the moment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pace {
+    Standing,
+    Walking,
+    Running,
+}
+
 #[derive(Clone, Debug)]
 pub struct Unit {
     pub id: UnitId,
@@ -96,6 +124,8 @@ pub struct Unit {
     pub anchor: Vec2,
     pub facing: Vec2,
     pub order: Order,
+    /// Moves and attacks to carry out after `order`, the next one first.
+    pub queue: Vec<Command>,
     pub path: Vec<Vec2>,
     /// The anchor is travelling along `path`.
     pub marching: bool,
@@ -147,6 +177,18 @@ impl Unit {
     }
     pub fn is_moving(&self) -> bool {
         self.marching || matches!(self.order, Order::Move { .. }) || (self.engage && !self.in_melee)
+    }
+    /// Whether it walks or runs; the exhausted can't run, whatever they were told.
+    pub fn pace(&self) -> Pace {
+        if self.is_routing() {
+            Pace::Running
+        } else if !self.is_moving() {
+            Pace::Standing
+        } else if self.run && can_run(self.fatigue) {
+            Pace::Running
+        } else {
+            Pace::Walking
+        }
     }
 }
 

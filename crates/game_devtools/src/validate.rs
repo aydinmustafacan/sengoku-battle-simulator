@@ -145,7 +145,7 @@ fn step_problems(step: &Step, content: &Content) -> Vec<String> {
         Step::Drag(_, a, b, _) => units.extend(point_unit(a).into_iter().chain(point_unit(b))),
         Step::Expect(c) | Step::ExpectNow(c) | Step::Require(c) | Step::WaitUntil(c, _) => cond_units(c, &mut units),
         Step::SetSpeed(v) if !(*v > 0.0 && *v <= MAX_SPEED) => {
-            other = Some(format!("speed must be above 0 and at most {MAX_SPEED} (pause with Key(\"Space\"))"));
+            other = Some(format!("speed must be above 0 and at most {MAX_SPEED} (pause with Key(\"B\"))"));
         }
         Step::Repeat(0, _) => other = Some("Repeat(0) does nothing".to_string()),
         Step::SetSpeed(_)
@@ -191,6 +191,7 @@ pub(crate) fn cond_units<'a>(c: &'a Cond, out: &mut Vec<&'a UnitRef>) {
         | Cond::Facing(r, ..)
         | Cond::FilesBetween(r, ..)
         | Cond::Running(r, _)
+        | Cond::Queued(r, _)
         | Cond::FireAtWill(r, _)
         | Cond::AliveBetween(r, ..)
         | Cond::MoraleBetween(r, ..)

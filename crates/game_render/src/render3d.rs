@@ -44,6 +44,7 @@ use bevy::window::PrimaryWindow;
 use bevy_egui::input::EguiWantsInput;
 use game_core::camera::*;
 use game_core::input::{CursorSet, CursorWorld, DragState, ScriptCursor};
+use game_core::plans::{self, Mark};
 use game_core::session::*;
 use game_core::state::*;
 use sim_core::mapgen::ValueNoise;
@@ -942,6 +943,12 @@ fn sync_soldiers(
             rot = tf.rotation;
         } else {
             let age = b.tick.saturating_sub(s.died_at) as f32 * DT + since_tick;
+            let (p, height) = s.body(age);
+            if let Some(away) = s.thrown.try_normalize() {
+                // He flies on his back, so a man hit from behind is spun round.
+                let back = Transform::IDENTITY.looking_to(Vec3::new(-away.x, 0.0, away.y), Vec3::Y).rotation;
+                rot = rot.slerp(back, (age / 0.15).min(1.0));
+            }
             // Lie along the slope, not level with the horizon.
             let slope =
                 Vec3::new(t.height_at(p - Vec2::X) - t.height_at(p + Vec2::X), 2.0, t.height_at(p + Vec2::Y) - t.height_at(p - Vec2::Y));
@@ -951,16 +958,17 @@ fn sync_soldiers(
                 // The clip does the falling.
                 let struck = scene.blows.at(b, s3.idx, since_tick);
                 let cause = match () {
+                    _ if s.thrown != Vec2::ZERO => Cause::Thrown,
                     _ if s.stun > 0.6 => Cause::Charge,
                     _ if struck.is_some() || b.units[s.unit as usize].in_melee => Cause::Blow,
                     _ => Cause::Shot,
                 };
                 tag.set_if_neq(s3.motion.die(cause, struck, age, battle_dt));
-                pos = w3(t, p, 0.0);
+                pos = w3(t, p, height);
                 rot = Quat::IDENTITY.slerp(slope, fall.tilt()) * rot * fall.turn();
             } else {
                 tag.set_if_neq(fall.tag());
-                pos = w3(t, p, fall.lift());
+                pos = w3(t, p, fall.lift() + height);
                 rot = Quat::IDENTITY.slerp(slope, fall.tilt()) * rot * fall.rotation();
             }
         }
@@ -1259,7 +1267,7 @@ fn terrain_circle(g: &mut Gizmos, t: &Terrain, c: Vec2, r: f32, col: Color) {
     g.linestrip(pts, col);
 }
 
-fn gizmos_3d(mut g: Gizmos, session: Res<BattleSession>, selection: Res<Selection>, drag: Res<DragState>) {
+fn gizmos_3d(mut g: Gizmos, session: Res<BattleSession>, selection: Res<Selection>, drag: Res<DragState>, keys: Res<ButtonInput<KeyCode>>) {
     let b = &session.battle;
     let t = &session.land.shape;
     if b.phase == Phase::Deployment {
@@ -1292,30 +1300,12 @@ fn gizmos_3d(mut g: Gizmos, session: Res<BattleSession>, selection: Res<Selectio
         }
         let (c, s) = unit_box(u);
         terrain_rect(&mut g, t, c, s, u.facing, Color::srgb(1.0, 0.9, 0.3));
-        match &u.order {
-            Order::Move { dest, facing, .. } => {
-                let def = &b.defs.defs[u.def];
-                let depth = formation_depth(u.files, u.alive, def);
-                let mut prev = u.centroid;
-                for &p in &u.path {
-                    terrain_line(&mut g, t, prev, p, Color::srgba(0.4, 1.0, 0.4, 0.7));
-                    prev = p;
-                }
-                terrain_rect(
-                    &mut g,
-                    t,
-                    *dest - *facing * depth * 0.5,
-                    Vec2::new(u.files as f32 * def.spacing_x, depth.max(1.0)),
-                    *facing,
-                    Color::srgb(0.4, 1.0, 0.4),
-                );
-            }
-            Order::Attack { target, .. } => {
-                let tu = &b.units[*target as usize];
-                terrain_line(&mut g, t, u.centroid, tu.centroid, Color::srgb(1.0, 0.25, 0.2));
-                terrain_circle(&mut g, t, tu.centroid, tu.radius + 2.0, Color::srgb(1.0, 0.25, 0.2));
-            }
-            _ => {}
+    }
+    for (mark, col) in plans::marks(&session, &selection, &keys) {
+        match mark {
+            Mark::Line(a, b) => terrain_line(&mut g, t, a, b, col),
+            Mark::Place(c, size, facing) => terrain_rect(&mut g, t, c, size, facing, col),
+            Mark::Circle(c, r) => terrain_circle(&mut g, t, c, r, col),
         }
     }
     for p in &drag.preview {

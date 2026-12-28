@@ -52,7 +52,7 @@ fn tutorial_ui(
     if *mode.get() == ViewMode::ThreeD {
         ts.seen_3d = true;
     }
-    let mine = |f: &dyn Fn(&Command) -> bool| b.log.iter().any(|l| l.side == session.player && f(&l.cmd));
+    let mine = |f: &dyn Fn(&Command) -> bool| b.log.iter().any(|l| l.side == session.player && f(l.cmd.order()));
     let checks = [
         !selection.units.is_empty(),
         mine(&|c| matches!(c, Command::Move { .. } | Command::Deploy { .. })),

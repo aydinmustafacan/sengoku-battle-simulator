@@ -21,6 +21,9 @@ pub(super) fn show(ctx: &egui::Context, session: &mut BattleSession, selection: 
         .default_width(270.0)
         .show(ctx, |ui| {
             ui.label(egui::RichText::new(format!("{} - {}", def.class.label(), order_label(&session.battle, &u))).italics());
+            if !u.queue.is_empty() {
+                ui.label(format!("Orders queued: {}", u.queue.len()));
+            }
             ui.label(format!("Soldiers {}/{}   kills {}", u.alive, u.initial, u.kills));
             ui.label(format!(
                 "Fatigue: {} ({:.0}%)   combat x{:.2}",

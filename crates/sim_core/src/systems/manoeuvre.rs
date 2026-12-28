@@ -106,6 +106,9 @@ impl Battle {
                 self.update_flee(ui);
                 continue;
             }
+            if self.units[ui].order == Order::Idle && !self.units[ui].queue.is_empty() {
+                self.next_order(ui);
+            }
             let order = self.units[ui].order.clone();
             match order {
                 Order::Idle | Order::Flee => {
@@ -118,7 +121,10 @@ impl Battle {
                         if self.advance_anchor(ui, run) {
                             let u = &mut self.units[ui];
                             u.marching = false;
-                            if u.facing.dot(facing) < 0.85 {
+                            if !u.queue.is_empty() {
+                                // Only passing through: no need to form up here.
+                                u.order = Order::Idle;
+                            } else if u.facing.dot(facing) < 0.85 {
                                 u.facing = facing;
                                 self.reassign_slots_by_position(ui);
                             }
@@ -190,7 +196,7 @@ impl Battle {
             // Bracing: spear units standing still brace against charges.
             let u = &mut self.units[ui];
             let def = &self.defs.defs[u.def];
-            u.braced = def.can_brace && !u.marching && !u.engage && matches!(u.order, Order::Idle) && u.fatigue < 0.9;
+            u.braced = def.can_brace && !u.marching && !u.engage && u.order == Order::Idle && u.queue.is_empty() && u.fatigue < 0.9;
         }
     }
 

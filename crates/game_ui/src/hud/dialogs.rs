@@ -109,7 +109,8 @@ pub(super) fn pause_menu(
                  Double right-click or R: run/charge   H: halt   F: fire at will   G: general's rally\n\
                  Ctrl+1-9: set group, 1-9: select group, Ctrl+A: select all\n\
                  WASD/arrows: pan   wheel: zoom   Q/E or middle-drag: rotate (3D)\n\
-                 Space: pause   +/-: speed   Tab: 2D/3D   `: AI debug",
+                 Ctrl+right-click or drag: queue the order   hold Space: show where units are headed\n\
+                 B: pause   +/-: speed   Tab: 2D/3D   `: AI debug",
                 )
                 .small(),
             );
