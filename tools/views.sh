@@ -47,9 +47,9 @@ camp        --map open_plains --focus 500,1020 --dist 24 --pitch 0.30 --after 5
 houses      --map okehazama --focus 446,960 --dist 60 --pitch 0.2 --after 5
 guns        --map shitara_plain --melee --follow --dist 40 --pitch 0.25 --after 25
 volley      --map open_plains --melee --focus 440,500 --dist 34 --pitch 0.2 --after 13
-riders      --map open_plains --melee --follow cavalry --dist 8 --pitch 0.12 --yaw 0.9 --after 4
-general     --map open_plains --melee --follow hatamoto --dist 8 --pitch 0.12 --yaw 0.9 --after 4
-samurai     --map open_plains --melee --follow katana --dist 5 --pitch 0.1 --yaw 2.6 --after 4
+riders      --map open_plains --melee --unit cavalry --dist 8 --pitch 0.12 --yaw 0.9 --after 4
+general     --map open_plains --melee --unit hatamoto --dist 8 --pitch 0.12 --yaw 0.9 --after 4
+samurai     --map open_plains --melee --unit katana --dist 5 --pitch 0.1 --yaw 2.6 --after 4
 fire        --map sekigahara --burn --focus 362,520 --dist 55 --pitch 0.22 --yaw 0.5 --after 58
 nightfire   --map sekigahara --burn --night --focus 362,520 --dist 50 --pitch 0.28 --yaw 0.5 --after 60
 hills       --map open_plains --focus 200,600 --dist 90 --pitch 0.08 --yaw 0.8 --after 5

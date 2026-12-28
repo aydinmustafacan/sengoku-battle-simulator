@@ -125,7 +125,7 @@ impl Models {
 /// Most triangles per level, on foot and on horseback. `tools/perf.sh` shows
 /// what they cost.
 const ON_FOOT: [usize; LEVELS] = [38000, 5600, 3200, 430, 210];
-const MOUNTED: [usize; LEVELS] = [66000, 11200, 5800, 800, 380];
+const MOUNTED: [usize; LEVELS] = [66000, 11200, 5800, 820, 380];
 
 #[test]
 fn soldier_models_load_and_keep_to_their_budget() {

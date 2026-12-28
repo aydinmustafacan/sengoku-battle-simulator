@@ -562,7 +562,8 @@ def dense():
 
 def paint():
     """(H, W, 4) in 0..1, sRGB."""
-    out = np.ones((H, W, 4))
+    # Where nothing is painted, nothing may shine through in the distance.
+    out = np.ones((H, W, 4)) * (0.20, 0.24, 0.12, 0.0)
     cut = {"cedar": cedar(), "pine": pine(), "leaves": leaves(), "maple": maple(), "twigs": twigs(), "fern": fern(), "grass": grass(), "flowers": flowers(), "reeds": reeds(), "blossom": blossom(), "bamboo": bamboo(), "stars": mark("stars"), "coins": mark("coins"), "greens": greens()}
     cut |= {"far_cedar": far_cedar(), "far_pine": far_pine(), "far_leaves": far_leaves()}
     solid = {
@@ -590,6 +591,7 @@ def paint():
             out[box] = np.dstack([s.color * a + mean * (1 - a), edge])
         else:
             out[box][..., :3] = solid[name]
+            out[box][..., 3] = 1
     return np.clip(out, 0, 1)
 
 

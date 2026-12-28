@@ -660,7 +660,7 @@ fn far_woods(t: &Terrain) -> Vec<(Plant, u32, Mesh)> {
                 m.pos.push([at.x + side.x * s, at.y - 0.4 + size.y * y, at.z + side.y * s]);
                 // Lit as a round crown, not as a card.
                 m.nor.push(Vec3::new(side.x * s, size.x * (0.20 + 0.45 * y), side.y * s).normalize().to_array());
-                m.uv.push([(left + 1.0 + (w - 2.0) * (0.5 + 0.5 * s)) / 1024.0, (top + 1.0 + (h - 2.0) * (1.0 - y)) / 3072.0]);
+                m.uv.push([(left + 5.0 + (w - 10.0) * (0.5 + 0.5 * s)) / 1024.0, (top + 5.0 + (h - 8.0) * (1.0 - y)) / 3072.0]);
                 // Drawn for the camera only, and too far to see the wind in.
                 m.sway.push([1.0, 0.0]);
                 m.col.push([0.45 + 0.55 * y, 1.0, 0.0, 1.0]);
