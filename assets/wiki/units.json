@@ -55,6 +55,14 @@
       4
     ]
   },
+  "ozutsu": {
+    "model": "teppo_ashigaru",
+    "wears": []
+  },
+  "mangonel": {
+    "model": "yumi_ashigaru",
+    "wears": []
+  },
   "hatamoto": {
     "model": "general",
     "wears": []

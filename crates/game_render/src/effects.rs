@@ -133,7 +133,7 @@ impl Effects {
     }
 
     /// Another number each time.
-    pub fn next(&mut self) -> u32 {
+    pub fn next_number(&mut self) -> u32 {
         self.count = self.count.wrapping_add(1);
         self.count
     }

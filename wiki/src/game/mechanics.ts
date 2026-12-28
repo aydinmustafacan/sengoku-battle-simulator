@@ -31,6 +31,18 @@ export const TERRAIN: TerrainKind[] = [
 /** Bridges, palisades and houses. */
 export const WORKS = { climbing: 0.2, climbingDefence: 0.6, palisadeStops: 0.5, houseHeight: 5 };
 
+/** Castles: `systems/siege.rs` and `CLIMB_RATE` in `world/terrain.rs`. Rates in metres a second. */
+export const SIEGE = { climb: 0.35, ladder: 0.75, slip: 0.0011, onLadder: 0.2, rain: 1.8, wall: 0.65, tower: 0.75, hold: 180, holders: 15 };
+/** The chance that a fall from so many metres kills. */
+export const fallKills = (height: number): number => clamp((height - 2.5) / 8.5, 0, 0.97);
+/** The chance that a fresh man who climbs a wall unharmed falls off it. */
+export function slips(wall: number, ladder: boolean, rain = false): number {
+  const rate = ladder ? SIEGE.ladder : SIEGE.climb;
+  // The chance grows with the height, which on average is half the wall's.
+  const each = SIEGE.slip * (ladder ? SIEGE.onLadder : 1) * (rain ? SIEGE.rain : 1);
+  return 1 - Math.exp((-each * wall * wall) / 2 / rate);
+}
+
 /** Share of its speed that a unit keeps when it climbs `rise` metres per metre. */
 export const slopeSpeed = (rise: number): number => 1 - clamp(rise * 1.5, -0.1, 0.45);
 /** What the slope adds to melee attack; `rise` is positive when striking uphill. */

@@ -39,6 +39,20 @@ describe('the wiki agrees with the Rust source', () => {
     expectIn('systems/missiles', [`PALISADE_STOPS: f32 = ${f(m.WORKS.palisadeStops)};`]);
   });
 
+  it('about sieges', () => {
+    const { SIEGE } = m;
+    expectIn('world/terrain', [`CLIMB_RATE: (f32, f32) = (${SIEGE.climb}, ${SIEGE.ladder});`]);
+    expectIn('systems/siege', [
+      `SLIP: f32 = ${SIEGE.slip};`,
+      `ON_LADDER: f32 = ${SIEGE.onLadder};`,
+      `HOLD_S: f32 = ${SIEGE.hold.toFixed(1)};`,
+      `HOLDERS: u32 = ${SIEGE.holders};`,
+      `Weather::Rain { ${SIEGE.rain} }`,
+      `(2.5, ${SIEGE.tower}) } else { (PARAPET_HEIGHT, ${SIEGE.wall}) }`,
+      '((height - 2.5) / 8.5).clamp(0.0, 0.97)',
+    ]);
+  });
+
   it('about weather and sight', () => {
     const factor = (fn: string, kind: string, part = 0) => {
       const source = rust('world/conditions').split(`fn ${fn}(`)[part + 1]!.split('} }')[0]!;

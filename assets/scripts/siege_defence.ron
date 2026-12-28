@@ -1,0 +1,31 @@
+// The garrison: it starts on the walls, and mans what is clicked. The castle lies
+// in the south here: the map is turned round for a player who defends.
+(
+    name: "holding a castle",
+    launch: ["--quick", "--map", "castle_hill_fort", "--seed", "3", "--defend"],
+    window: Some((1600, 900)),
+    steps: [
+        Require(Phase(Deployment)),
+        Expect(Storey(Own(0), 1)),
+        Screenshot("garrison.png"),
+        Key("Enter"),
+        Require(Phase(Battle)),
+        ClearErrors,
+
+        Log("--- men the west wall"),
+        ClickUi("Yari Ashigaru I"),
+        Expect(Selected(OwnNamed("Yari Ashigaru I"))),
+        Focus(World(400, 170)),
+        Wait(0.3),
+        Click(Right, World(338, 168)),
+        Expect(Order(OwnNamed("Yari Ashigaru I"), Move)),
+        SetSpeed(20),
+        WaitUntil(AnchorNear(OwnNamed("Yari Ashigaru I"), World(342, 168), 16), 30),
+        Expect(Storey(OwnNamed("Yari Ashigaru I"), 1)),
+        SetSpeed(20),
+        WaitUntil(Screen(Results), 150),
+        Require(Phase(Ended)),
+        Expect(NoCommandErrors),
+        Screenshot("results.png"),
+    ],
+)

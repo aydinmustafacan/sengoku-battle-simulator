@@ -100,6 +100,17 @@ pub fn piece_under(b: &Battle, p: Vec2) -> Option<u16> {
     b.terrain.castle.as_ref()?.pieces[piece as usize].cells.has(cx, cy).then_some(piece)
 }
 
+/// The enemy whom a right-click at `p` is meant for. Men stand close behind walls
+/// and in gateways: who points at the stone means the stone, if he has anybody
+/// who can do something about it.
+fn enemy_at(session: &BattleSession, clock: &SimClock, units: &[UnitId], p: Vec2) -> Option<UnitId> {
+    let b = &session.battle;
+    if piece_under(b, p).is_some_and(|i| units.iter().any(|&u| b.can_assault(u, i))) {
+        return None;
+    }
+    unit_at(session, clock, p).filter(|&t| b.units[t as usize].side != session.player)
+}
+
 /// What a click on a piece of the castle tells each unit to do. An enemy's is
 /// attacked, by those who can; side by side, if it is a wall they are to climb.
 /// One's own is manned. None for a plain march.
@@ -150,7 +161,15 @@ fn castle_orders(session: &BattleSession, units: &[UnitId], piece: u16, run: boo
 }
 
 fn update_hover(cursor: Res<CursorWorld>, session: Res<BattleSession>, clock: Res<SimClock>, mut selection: ResMut<Selection>) {
-    selection.hovered = cursor.pos.and_then(|p| unit_at(&session, &clock, p));
+    selection.hovered = cursor.pos.and_then(|p| {
+        let unit = unit_at(&session, &clock, p)?;
+        let own = session.battle.units[unit as usize].side == session.player;
+        if own {
+            Some(unit)
+        } else {
+            enemy_at(&session, &clock, &selection.units, p)
+        }
+    });
     selection.piece = cursor.pos.and_then(|p| piece_under(&session.battle, p));
 }
 
@@ -367,7 +386,7 @@ fn mouse_orders(
                 });
                 session.issue_all(orders, CommandFeedback::FormationChanged)
             } else {
-                let target = unit_at(&session, &clock, world).filter(|&t| session.battle.units[t as usize].side != session.player);
+                let target = enemy_at(&session, &clock, &ordered, world);
                 match target {
                     Some(target) => {
                         let done = if run { CommandFeedback::Charge } else { CommandFeedback::Attack };

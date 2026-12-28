@@ -553,8 +553,8 @@ pub(crate) fn fires(
     }
     *wait = 0.35;
     for (i, p) in c.pieces.iter().enumerate().filter(|(_, p)| p.alight()) {
-        let k = (hash01(fx.next(), 246) * 48.0) as u32;
-        let roll = hash01(fx.next(), 247);
+        let k = (hash01(fx.next_number(), 246) * 48.0) as u32;
+        let roll = hash01(fx.next_number(), 247);
         let (at, _) = spot(i, p, k);
         let weight = if p.has_parapet() { 0.35 } else { 1.0 };
         if roll < p.fire * weight {

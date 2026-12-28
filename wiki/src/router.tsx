@@ -9,6 +9,7 @@ const UnitPage = lazy(() => import('./pages/mechanics/UnitPage'));
 const ComparePage = lazy(() => import('./pages/mechanics/ComparePage'));
 const CombatPage = lazy(() => import('./pages/mechanics/CombatPage'));
 const TerrainPage = lazy(() => import('./pages/mechanics/TerrainPage'));
+const SiegesPage = lazy(() => import('./pages/mechanics/SiegesPage'));
 const FatiguePage = lazy(() => import('./pages/mechanics/FatiguePage'));
 const MoralePage = lazy(() => import('./pages/mechanics/MoralePage'));
 const AiPage = lazy(() => import('./pages/ai/AiPage'));
@@ -26,6 +27,7 @@ export const router = createBrowserRouter([
       { path: '/compare', element: <ComparePage /> },
       { path: '/combat', element: <CombatPage /> },
       { path: '/terrain', element: <TerrainPage /> },
+      { path: '/sieges', element: <SiegesPage /> },
       { path: '/fatigue', element: <FatiguePage /> },
       { path: '/morale', element: <MoralePage /> },
       { path: '/ai', element: <AiPage /> },

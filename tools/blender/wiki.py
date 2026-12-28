@@ -24,6 +24,8 @@ UNITS = {
     "yumi_samurai": ("yumi_samurai", (TALL,)),
     "yari_cavalry": ("yari_cavalry", (CRESCENT,)),
     "bow_cavalry": ("bow_cavalry", (ANTLERS,)),
+    "ozutsu": ("teppo_ashigaru", ()),
+    "mangonel": ("yumi_ashigaru", ()),
     # The general leads the unit; the model called hatamoto is his bodyguard.
     "hatamoto": ("general", ()),
 }

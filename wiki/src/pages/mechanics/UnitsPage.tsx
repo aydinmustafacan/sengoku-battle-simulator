@@ -58,7 +58,9 @@ function UnitCard({ unit }: { unit: Unit }) {
             ))}
           </Box>
           <Typography variant="body2" sx={{ mt: 1.5, minHeight: '1.5em' }}>
-            {unit.missile
+            {unit.engine
+              ? `Fires ${unit.engine.range} m, every ${unit.engine.reload} s`
+              : unit.missile
               ? `Shoots ${unit.missile.range} m, every ${unit.missile.reload} s, ${unit.missile.ammo} times`
               : unit.can_brace
                 ? 'Braces against horsemen when it stands still'
