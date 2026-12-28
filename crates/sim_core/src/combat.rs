@@ -183,13 +183,14 @@ impl Battle {
             }
             return;
         }
-        let force = if adef.class.is_cavalry() { self.defs.rules.cavalry_charge } else { 1.0 };
+        let rules = &self.defs.rules;
+        let (force, shove) = if adef.class.is_cavalry() { (rules.cavalry_charge, rules.cavalry_shove) } else { (1.0, 1.0) };
         let momentum = adef.mass * speed;
         let resist = tdef.mass * 4.0 * if self.units[tu].braced { 2.0 } else { 1.0 };
         let ratio = momentum / resist;
         if ratio > 1.0 {
             let dir = safe_norm(self.soldiers[ti].pos - self.soldiers[ai].pos, Vec2::X);
-            let push = (ratio.min(4.0)) * 1.6;
+            let push = ratio.min(4.0) * 1.6 * shove;
             self.soldiers[ti].vel += dir * push;
             self.soldiers[ti].stun = self.soldiers[ti].stun.max(0.8 + 0.3 * ratio.min(3.0));
             let dmg = adef.charge_bonus * 0.5 * armour_factor(tdef.armour) * ratio.min(2.5) * 0.5 * force;
@@ -266,5 +267,46 @@ impl Battle {
                 self.events.push(BattleEvent::MeleeHit { pos });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::*;
+
+    /// How many metres a samurai slides when one of `attacker` runs into him.
+    fn thrown(attacker: &str, cavalry_shove: f32) -> f32 {
+        let army = |unit: &str| ArmySetup { name: "Test".into(), color: [1.0; 3], units: vec![unit.into()], no_general: true };
+        let mut map = mapgen::MapDef::test_field();
+        (map.hills, map.forests, map.noise_amp) = (vec![], vec![], 0.0);
+        let setup = BattleSetup {
+            map,
+            armies: [army(attacker), army("katana_samurai")],
+            seed: 1,
+            weather: Weather::Clear,
+            time_of_day: TimeOfDay::Day,
+            time_limit_s: 600.0,
+            attacker: None,
+        };
+        let mut b = Battle::new(setup, DefLibrary::builtin());
+        b.defs.rules.cavalry_shove = cavalry_shove;
+        b.issue(0, Command::StartBattle).unwrap();
+        // Alone in the field, so that nobody stands in his way.
+        let target = b.soldiers.iter().position(|s| s.unit == 1).unwrap();
+        let from = Vec2::new(400.0, 400.0);
+        b.soldiers[target].pos = from;
+        b.charge_impact(0, target, 9.0);
+        assert!(b.soldiers[target].alive());
+        b.run_ticks(20);
+        assert!(b.soldiers[target].stun > 0.0, "he walks again");
+        b.soldiers[target].pos.distance(from)
+    }
+
+    #[test]
+    fn only_riders_throw_men_further_by_the_shove_rule() {
+        let (before, now) = (thrown("yari_cavalry", 1.0), thrown("yari_cavalry", 2.2));
+        assert!((0.8..1.3).contains(&before) && (2.0..2.9).contains(&now), "{before} m, then {now} m");
+        assert_eq!(thrown("katana_samurai", 2.2), thrown("katana_samurai", 1.0));
     }
 }

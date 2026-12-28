@@ -10,6 +10,7 @@
         melee_lethality: 0.12,
         melee_morale: 0.4,
         cavalry_charge: 2.5,
+        cavalry_shove: 2.2,
         flank_morale: 1.0,
         rally_time: 1.0,
         steady_fire: 1.0,

@@ -44,6 +44,11 @@ The attacker without archers now wins 57% against bows, 61% against guns and 29%
 battles each, about ± 17). Price: about 40% of the battles end on time, and one unit of archers takes
 two minutes to break another. The figures below are from before this change.
 
+### Amended 2026-12-28
+
+- `cavalry_shove` 2.2: riders throw the men they hit about 2.8 m instead of 1.3 m at most. Men killed
+  by the impact fall where they stood. Over 40 battles the attacker won 68% ± 14, against 65% ± 15 without it.
+
 ## Consequences
 
 - Archers' duels last about 28 s and sword fights 36 s; a reserve could help in time about 20 times a
