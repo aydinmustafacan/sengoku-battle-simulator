@@ -4,7 +4,7 @@ use bevy::image::{ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use sim_core::mapgen::ValueNoise;
-use sim_core::{Terrain, TerrainKind, Work};
+use sim_core::{Season, Terrain, TerrainKind, Work};
 
 /// sRGB colour of a terrain kind.
 pub fn kind_color(k: TerrainKind) -> [f32; 3] {
@@ -75,8 +75,24 @@ fn ground_color(t: &Terrain, noise: &ValueNoise, p: sim_core::Vec2) -> [f32; 3] 
     c
 }
 
+/// How the season colours land seen on the map: which colour, and how far.
+fn seasonal(season: Season, k: TerrainKind) -> ([f32; 3], f32) {
+    use TerrainKind::*;
+    match (season, k) {
+        (Season::Spring, Grass | Rough) => ([0.45, 0.64, 0.30], 0.35),
+        (Season::Autumn, Grass | Rough) => ([0.60, 0.50, 0.26], 0.45),
+        (Season::Autumn, Forest) => ([0.52, 0.27, 0.10], 0.55),
+        (Season::Autumn, Paddy) => ([0.70, 0.60, 0.28], 0.60),
+        (Season::Winter, Grass | Rough) => ([0.80, 0.83, 0.88], 0.72),
+        (Season::Winter, Forest) => ([0.55, 0.60, 0.62], 0.45),
+        (Season::Winter, Paddy) => ([0.70, 0.76, 0.82], 0.55),
+        (Season::Winter, Road) => ([0.72, 0.70, 0.68], 0.45),
+        _ => ([0.0; 3], 0.0),
+    }
+}
+
 /// Top-down map image: one texel per `texel` metres. Row 0 is the north edge.
-pub fn terrain_image(t: &Terrain, texel: f32, contours: bool) -> Image {
+pub fn terrain_image(t: &Terrain, season: Season, texel: f32, contours: bool) -> Image {
     let w = (t.width() / texel) as usize;
     let h = (t.depth() / texel) as usize;
     let noise = ValueNoise::new(99);
@@ -86,6 +102,10 @@ pub fn terrain_image(t: &Terrain, texel: f32, contours: bool) -> Image {
             let p = sim_core::Vec2::new((ix as f32 + 0.5) * texel, t.depth() - (iy as f32 + 0.5) * texel);
             let mut c = ground_color(t, &noise, p);
             let k = t.kind_at(p);
+            if t.work_at(p) == Work::None {
+                let (to, share) = seasonal(season, k);
+                c = std::array::from_fn(|i| c[i] + (to[i] - c[i]) * share);
+            }
             let water = matches!(k, TerrainKind::ShallowWater | TerrainKind::DeepWater);
             let s = if water { 1.0 } else { hillshade(t, p) };
             for ch in c.iter_mut() {

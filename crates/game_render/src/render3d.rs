@@ -6,8 +6,10 @@ use crate::effects::{self, Effects};
 use crate::grass::{self, GrassMaterial, GrassPlugin};
 use crate::ground::{ground_material, river_alpha, GroundMaterial, GroundPlugin, GroundTextures};
 use crate::meshes::*;
+use crate::mist::{self, MistMaterial, MistPlugin};
 use crate::nature::{self, NaturePlugin};
-use crate::rain::{spawn_rain, RainMaterial, RainPlugin};
+use crate::palette::Palette;
+use crate::rain::{spawn_falling, RainMaterial, RainPlugin};
 use crate::sky::{Sky, SkyMaterial, SkyPlugin};
 use crate::smoke::{SmokeMaterial, SmokePlugin};
 use crate::soldier_anim::{Fall, Gait, SoldierAnimPlugin, SoldierExt, SoldierMaterial};
@@ -95,6 +97,7 @@ struct LandAssets<'w> {
     grasses: ResMut<'w, Assets<GrassMaterial>>,
     waters: ResMut<'w, Assets<WaterMaterial>>,
     skies: ResMut<'w, Assets<SkyMaterial>>,
+    mists: ResMut<'w, Assets<MistMaterial>>,
     rains: ResMut<'w, Assets<RainMaterial>>,
     banners: ResMut<'w, Assets<BannerMaterial>>,
     smokes: ResMut<'w, Assets<SmokeMaterial>>,
@@ -134,7 +137,7 @@ impl Plugin for Render3dPlugin {
             SoldierAnimPlugin,
             SoldierModelPlugin,
             SmokePlugin,
-            (BannerPlugin, SkyPlugin, RainPlugin),
+            (BannerPlugin, SkyPlugin, RainPlugin, MistPlugin),
             crate::sky_light::SkyLightPlugin,
         ))
         .init_resource::<Scene3d>()
@@ -163,7 +166,7 @@ impl Plugin for Render3dPlugin {
                 )
                     .chain(),
                 grass::follow_camera.after(CursorSet),
-                (nature::plant_models, nature::plant_levels.after(CursorSet)).chain(),
+                (nature::plant_models, nature::plant_levels.after(CursorSet), nature::break_fences).chain(),
                 (banner::sync_banners.after(CursorSet), effects::move_lamps).chain(),
                 sync_projectiles,
                 (effects::spawn_puffs, effects::move_puffs).chain(),
@@ -220,11 +223,13 @@ pub(crate) fn hash01(i: u32, salt: u32) -> f32 {
 
 /// Earth's atmosphere with a layer of haze near the ground. On its own the air
 /// only starts to show over tens of kilometres, and the view ends after five.
-fn hazy_air() -> ScatteringMedium {
+fn hazy_air(time: TimeOfDay) -> ScatteringMedium {
+    // Evening air is heavy, and glows around a low sun.
+    let thick = if time == TimeOfDay::Dusk { 1.7 } else { 1.0 };
     let mut air = ScatteringMedium::earth(1024, 256);
     air.terms.push(ScatteringTerm {
         absorption: Vec3::ZERO,
-        scattering: Vec3::new(6.0e-5, 6.6e-5, 7.6e-5),
+        scattering: Vec3::new(6.0e-5, 6.6e-5, 7.6e-5) * thick,
         falloff: Falloff::Exponential { scale: 0.6 / 100.0 },
         phase: PhaseFunction::Mie { asymmetry: 0.55 },
     });
@@ -312,9 +317,9 @@ impl Lighting {
     }
 }
 
-/// The vertex colour is the grass tint, with the river distance in its alpha;
+/// `t` is the land with its folds, `bare` the same without them. The vertex colour is the grass tint, with the river distance in its alpha;
 /// the ground shader paints everything else.
-fn terrain_mesh(map: &MapDef, t: &Terrain) -> Mesh {
+fn terrain_mesh(map: &MapDef, t: &Terrain, bare: &Terrain) -> Mesh {
     let noise = ValueNoise::new(99);
     let (cols, rows) = (t.cols, t.rows);
     let river = river_alpha(map, t);
@@ -326,10 +331,14 @@ fn terrain_mesh(map: &MapDef, t: &Terrain) -> Mesh {
             let p = Vec2::new(ix as f32 * t.cell, iy as f32 * t.cell);
             let h = t.vertex_h(ix, iy);
             pos.push([p.x, h, -p.y]);
+            // Folds are low; light them as if they were twice as steep.
             let g = t.gradient_at(p);
+            let g = g + (g - bare.gradient_at(p));
             nor.push(Vec3::new(-g.x, 1.0, g.y).normalize().to_array());
             let q = Vec2::new(p.x.min(t.width() - 0.1), p.y.min(t.depth() - 0.1));
-            let [r, g, b, _] = lin(grass_color(t, &noise, q));
+            // Hollows see less of the sky, and are damp.
+            let hollow = 1.0 + (0.30 * (h - bare.vertex_h(ix, iy))).clamp(-0.34, 0.16);
+            let [r, g, b, _] = lin(grass_color(t, &noise, q)).map(|c| c * hollow);
             col.push([r, g, b, river[iy * (cols + 1) + ix]]);
         }
     }
@@ -463,7 +472,7 @@ fn spawn_scene(
     }
     scene.spawned = true;
     let b = &session.battle;
-    let t = &b.terrain;
+    let t = &session.land.shape;
     let sky = Sky::of(b.setup.time_of_day, b.setup.weather);
     let ss = DespawnOnExit(AppState::Battle);
     let look = Lighting::of(b.setup.time_of_day, b.setup.weather);
@@ -498,7 +507,7 @@ fn spawn_scene(
             },
             AtmosphereEnvironmentMapLight { size: UVec2::splat(64), ..default() },
         ));
-        commands.spawn((Atmosphere::earth(media.add(hazy_air())), View3d, ss.clone()));
+        commands.spawn((Atmosphere::earth(media.add(hazy_air(b.setup.time_of_day))), View3d, ss.clone()));
     } else {
         cam.insert(sky.fog(b.setup.weather));
     }
@@ -511,16 +520,27 @@ fn spawn_scene(
         ss.clone(),
     ));
 
-    let wetness = if b.setup.weather == Weather::Rain { 1.0 } else { 0.0 };
-    let ground = ground_material(&b.setup.map, t, wetness, &land.ground_textures, land.traces.image(b, &mut images), &mut images);
+    let wetness = wetness(b);
+    let palette = Palette::of(&b.setup.map);
+    let ground = ground_material(
+        &b.setup.map,
+        &session.land,
+        &palette,
+        &sky,
+        wetness,
+        &land.ground_textures,
+        land.traces.image(b, &mut images),
+        &mut images,
+    );
     let noise = ground.extension.noise.clone();
     let corners = images.add(grass::corner_image(t));
-    grass::spawn_grass(&mut commands, t, &ground.extension, &mut meshes, &mut land.grasses, &corners);
+    grass::spawn_grass(&mut commands, t, &ground.extension, &palette, &mut meshes, &mut land.grasses, &corners);
     sky.spawn(&mut commands, look.atmosphere, look.sun_dir, &noise, &mut meshes, &mut land.skies);
     let ground_mat = land.grounds.add(ground);
-    commands.spawn((Mesh3d(meshes.add(terrain_mesh(&b.setup.map, t))), MeshMaterial3d(ground_mat.clone()), View3d, ss.clone()));
+    commands.spawn((Mesh3d(meshes.add(terrain_mesh(&b.setup.map, t, &b.terrain))), MeshMaterial3d(ground_mat.clone()), View3d, ss.clone()));
     commands.spawn((Mesh3d(meshes.add(surroundings_mesh(t))), MeshMaterial3d(ground_mat), NotShadowCaster, View3d, ss.clone()));
-    spawn_water(&mut commands, &b.setup.map, t, wetness, &noise, &mut meshes, &mut land.waters);
+    spawn_water(&mut commands, &b.setup.map, t, &sky, wetness, &noise, &mut meshes, &mut land.waters);
+    mist::spawn_mist(&mut commands, &b.setup, t, &sky, &noise, &mut meshes, &mut land.mists);
     nature::spawn_box_trees(&mut commands, &b.setup.map, t, &mut meshes, &mut mats);
 
     // Soldiers.
@@ -551,7 +571,9 @@ fn spawn_scene(
         } else {
             kind
         };
-        let figure = Figure::of(kind, def.id.ends_with("_samurai"));
+        // The box soldiers know no bodyguards.
+        let guard = !s.is_general && Kind::of(def.class, None) == Kind::General;
+        let figure = if guard { Figure::Hatamoto } else { Figure::of(kind, def.id.ends_with("_samurai")) };
         let look = (s.side, kind, (hash01(i as u32, 1) * VARIANTS as f32) as usize);
         let (mesh, triangles) = scene.soldiers[&(SoldierMesh::Far, look)].clone();
         commands.spawn((
@@ -604,8 +626,17 @@ fn spawn_scene(
     });
     land.effects.begin(smoke, &mut meshes);
     effects::spawn_lamps(&mut commands, b.setup.time_of_day);
-    if b.setup.weather == Weather::Rain {
-        spawn_rain(&mut commands, t, b.setup.time_of_day, &corners, &mut meshes, &mut land.rains);
+    let (season, weather) = (b.setup.map.season, b.setup.weather);
+    spawn_falling(&mut commands, t, season, weather, b.setup.time_of_day, &corners, &mut meshes, &mut land.rains);
+}
+
+/// 1 in the rain. Snow stays dry.
+fn wetness(b: &Battle) -> f32 {
+    let setup = &b.setup;
+    if setup.weather == Weather::Rain && !setup.map.season.snows(setup.weather) {
+        1.0
+    } else {
+        0.0
     }
 }
 
@@ -644,7 +675,7 @@ fn camera_3d(
     mut q: Query<&mut Transform, With<MainCam>>,
 ) {
     let dt = time.delta_secs();
-    let t = &session.battle.terrain;
+    let t = &session.land.shape;
     // A photographer may lie on the ground, and go right up to a face.
     let ((low, high), (near, far), above) = if photo.on { ((-0.35, 1.5), (1.5, 900.0), 0.35) } else { (CamRig::PITCH, CamRig::DIST, 3.0) };
     if !egui.wants_any_keyboard_input() && !intro.running() {
@@ -717,7 +748,7 @@ fn cursor_3d(
     cursor.screen = Some(sp);
     let Ok((cam, gt)) = cams.single() else { return };
     let Ok(ray) = cam.viewport_to_world(gt, sp) else { return };
-    let t = &session.battle.terrain;
+    let t = &session.land.shape;
     let below = |p: Vec3| p.y <= t.height_at(Vec2::new(p.x, -p.z));
     let mut prev = 0.0;
     let step = 2.0;
@@ -760,7 +791,7 @@ fn sync_soldiers(
     mut q: Query<(&mut Soldier3d, &mut Transform, &mut Visibility, &mut Mesh3d, &mut MeshTag)>,
 ) {
     let b = &session.battle;
-    let t = &b.terrain;
+    let t = &session.land.shape;
     let cam = cams.single().map(|g| g.translation()).unwrap_or(Vec3::ZERO);
     let dt = time.delta_secs();
     // The simulation's timers step at its tick rate; carry them between ticks.
@@ -917,6 +948,8 @@ fn adopt_models(
         let [r, g, b] = team_rgb(&session, side);
         Color::srgb(r, g, b).to_linear()
     });
+    let wetness = wetness(&session.battle);
+    let capes = session.battle.setup.weather == Weather::Rain;
     let mut dress = HashMap::new();
     for figure in Figure::ALL {
         for level in 0..LEVELS {
@@ -924,7 +957,7 @@ fn adopt_models(
             let triangles = meshes.get(&handle).map_or(0, triangles);
             scene.soldiers.insert((SoldierMesh::Model(figure, level), ANY_LOOK), (handle, triangles));
         }
-        dress.extend(models.material(figure, clans).map(|m| (figure, materials.add(m))));
+        dress.extend(models.material(figure, clans, wetness, capes).map(|m| (figure, materials.add(m))));
     }
     for (e, mut s) in &mut q {
         let Some(material) = dress.get(&s.figure) else { continue };
@@ -1124,7 +1157,7 @@ fn terrain_circle(g: &mut Gizmos, t: &Terrain, c: Vec2, r: f32, col: Color) {
 
 fn gizmos_3d(mut g: Gizmos, session: Res<BattleSession>, selection: Res<Selection>, drag: Res<DragState>) {
     let b = &session.battle;
-    let t = &b.terrain;
+    let t = &session.land.shape;
     if b.phase == Phase::Deployment {
         let (min, max) = b.map().deploy_zone(session.player);
         terrain_rect(&mut g, t, (min + max) * 0.5, max - min, Vec2::Y, Color::srgb(1.0, 1.0, 0.4));

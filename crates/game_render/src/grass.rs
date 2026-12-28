@@ -4,6 +4,7 @@
 //! batch. The vertex shader puts the blades on the terrain, thins them out
 //! with distance and leaves out roads, water, paddies and worn earth.
 use crate::ground::{matte_light, GroundExt};
+use crate::palette::Palette;
 use crate::render3d::{hash01, View3d};
 use crate::tuning::RenderTuning;
 use bevy::asset::{embedded_asset, RenderAssetUsages};
@@ -56,6 +57,17 @@ pub struct GrassExt {
     corners: Handle<Image>,
     #[texture(106)]
     wear: Handle<Image>,
+    #[texture(107)]
+    lie: Handle<Image>,
+    /// Colours of green and of dry blades relative to the usual ones; w of the
+    /// first is the dryness. See `Palette`.
+    #[uniform(108)]
+    grass: Vec4,
+    #[uniform(109)]
+    straw: Vec4,
+    /// Snow, fallen leaves, how ripe the rice is.
+    #[uniform(110)]
+    season: Vec4,
 }
 
 impl MaterialExtension for GrassExt {
@@ -96,6 +108,7 @@ pub fn spawn_grass(
     commands: &mut Commands,
     t: &Terrain,
     ground: &GroundExt,
+    palette: &Palette,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<GrassMaterial>,
     corners: &Handle<Image>,
@@ -111,6 +124,10 @@ pub fn spawn_grass(
             noise: ground.noise.clone(),
             corners: corners.clone(),
             wear: ground.wear.clone(),
+            lie: ground.lie.clone(),
+            grass: palette.grass.extend(palette.dryness),
+            straw: palette.straw.extend(0.0),
+            season: Vec4::new(palette.snow, palette.leaves, palette.rice, 0.0),
         },
     });
     let n = (REACH / PATCH).ceil() as i32;
@@ -143,7 +160,7 @@ pub(crate) fn follow_camera(
     meshes: Res<PatchMeshes>,
     mut q: Query<(&Patch, &mut Transform, &mut Visibility, &mut Mesh3d)>,
 ) {
-    let t = &session.battle.terrain;
+    let t = &session.land.shape;
     let eye = cam.translation();
     let (ahead, center) = (cam.forward().as_vec3(), (eye.xz() / PATCH).floor());
     let height = eye.y - t.height_at(t.clamp_inside(sim_core::Vec2::new(eye.x, -eye.z)));

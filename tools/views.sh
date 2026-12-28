@@ -37,6 +37,15 @@ dusk        --map open_plains --melee --dusk --focus 500,500 --dist 50 --pitch 0
 night       --map open_plains --melee --night --focus 500,500 --dist 45 --pitch 0.3 --after 12
 rain        --map open_plains --melee --weather rain --focus 500,500 --dist 45 --pitch 0.3 --after 12
 fog         --map forest_hills --weather fog --focus 500,440 --dist 45 --pitch 0.25 --after 5
+spring      --map open_plains --season spring --focus 150,480 --dist 60 --pitch 0.15 --yaw 0.3 --after 5
+autumn      --map forest_hills --season autumn --focus 500,390 --dist 45 --pitch 0.15 --yaw 0.2 --after 5
+winter      --map river_crossing --season winter --focus 520,470 --dist 45 --pitch 0.25 --yaw 0.4 --after 5
+snow        --map mountain_pass --season winter --weather rain --melee --focus 500,560 --dist 45 --pitch 0.2 --after 12
+castle      --map open_plains --focus 620,985 --dist 25 --pitch 0.06 --after 5
+temple      --map shitara_plain --focus 620,985 --dist 25 --pitch 0.06 --after 5
+camp        --map open_plains --focus 500,1020 --dist 24 --pitch 0.30 --after 5
+houses      --map okehazama --focus 446,960 --dist 60 --pitch 0.2 --after 5
+guns        --map shitara_plain --melee --follow --dist 40 --pitch 0.25 --after 25
 LIST
 }
 

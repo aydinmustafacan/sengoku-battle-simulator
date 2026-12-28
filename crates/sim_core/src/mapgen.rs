@@ -1,5 +1,6 @@
 //! Procedural map construction from a small declarative description.
 use crate::math::{dist_to_polyline, Vec2};
+use crate::setup::Season;
 use crate::terrain::{Deck, Terrain, TerrainKind, Work};
 use serde::{Deserialize, Serialize};
 
@@ -137,6 +138,9 @@ pub struct MapDef {
     /// Depth of each side's deployment zone from its map edge.
     #[serde(default = "d_deploy")]
     pub deploy_depth: f32,
+    /// The time of year the map shows unless the player picks another.
+    #[serde(default)]
+    pub season: Season,
 }
 
 impl MapDef {
@@ -166,6 +170,7 @@ impl MapDef {
             palisades: vec![],
             houses: vec![],
             deploy_depth: 160.0,
+            season: Season::default(),
         }
     }
     /// Deployment rectangle (min, max) for a side. Side 0 deploys at the south

@@ -8,8 +8,10 @@
 use crate::effects::Effects;
 use crate::ground::matte_light;
 use crate::meshes::{lin, tree, MeshB, Tree};
+use crate::palette::Palette;
 use crate::render3d::{hash01, height_outside, plain_level, w3, View3d};
 use crate::scenery::{outside, scenery};
+use crate::traces::Traces;
 use crate::tuning::{LodCounts, LodPlan, RenderTuning};
 use bevy::asset::{embedded_asset, LoadState};
 use bevy::gltf::GltfAssetLabel;
@@ -23,7 +25,7 @@ use game_core::camera::MainCam;
 use game_core::session::BattleSession;
 use game_core::state::AppState;
 use sim_core::mapgen::{Facing, ValueNoise};
-use sim_core::{MapDef, Terrain, TerrainKind, Work};
+use sim_core::{MapDef, Season, Terrain, TerrainKind, Work};
 
 pub type NatureMaterial = ExtendedMaterial<StandardMaterial, NatureExt>;
 
@@ -43,6 +45,9 @@ pub struct NatureExt {
     #[texture(100)]
     #[sampler(101)]
     atlas: Handle<Image>,
+    /// x: how much snow lies on what looks up.
+    #[uniform(102)]
+    season: Vec4,
 }
 
 impl MaterialExtension for NatureExt {
@@ -107,14 +112,36 @@ pub enum Plant {
     Bridge,
     /// What holds a bridge up.
     Pier,
+    /// Broken slabs of living rock, about five metres across.
+    Crag,
+    /// Its leaves are grey, to be dyed.
+    Maple,
+    /// A broad-leaved tree without leaves.
+    Bare,
+    /// Four metres of a wall of clay with a roof of tiles.
+    Wall,
+    /// A white storehouse.
+    Storehouse,
+    Well,
+    Cart,
+    /// Five metres by four of vegetables.
+    Garden,
+    /// Stools, a drum and spears inside a general's curtains.
+    Command,
+    /// A row of banners; the shape is the clan's crest.
+    Nobori,
+    /// These two are modelled at a sixth of their size.
+    Castle,
+    Temple,
 }
 
 impl Plant {
-    pub const ALL: [Plant; 25] = {
+    pub const ALL: [Plant; 37] = {
         use Plant::*;
         [
             Cedar, Pine, Broadleaf, Bush, Reeds, Rock, Cherry, Bamboo, Fern, Sapling, Log, Stump, Grass, Flowers, Farmhouse, Shrine, Torii,
-            Fence, Curtain, Lantern, Campfire, Stack, Palisade, Bridge, Pier,
+            Fence, Curtain, Lantern, Campfire, Stack, Palisade, Bridge, Pier, Crag, Maple, Bare, Wall, Storehouse, Well, Cart, Garden,
+            Command, Nobori, Castle, Temple,
         ]
     };
 
@@ -145,14 +172,29 @@ impl Plant {
             "palisade",
             "bridge",
             "pier",
+            "crag",
+            "maple",
+            "bare",
+            "wall",
+            "storehouse",
+            "well",
+            "cart",
+            "garden",
+            "command",
+            "nobori",
+            "castle",
+            "temple",
         ][self as usize]
     }
 
     /// How many different ones there are.
     pub fn shapes(self) -> usize {
         match self {
-            Plant::Rock | Plant::Cedar | Plant::Pine | Plant::Broadleaf => 3,
-            Plant::Cherry | Plant::Sapling | Plant::Farmhouse | Plant::Curtain | Plant::Palisade | Plant::Bridge => 2,
+            Plant::Rock | Plant::Cedar | Plant::Pine | Plant::Broadleaf | Plant::Crag | Plant::Bare => 3,
+            Plant::Cherry | Plant::Maple | Plant::Sapling | Plant::Farmhouse | Plant::Curtain | Plant::Bridge => 2,
+            // The last one is broken.
+            Plant::Fence | Plant::Garden | Plant::Nobori => 2,
+            Plant::Palisade => 3,
             _ => 1,
         }
     }
@@ -164,6 +206,8 @@ impl Plant {
             Plant::Grass | Plant::Log | Plant::Stump => 160.0,
             Plant::Reeds | Plant::Sapling | Plant::Lantern | Plant::Campfire => 220.0,
             Plant::Bush | Plant::Rock | Plant::Fence | Plant::Stack => 420.0,
+            Plant::Well | Plant::Cart | Plant::Garden | Plant::Command => 420.0,
+            Plant::Wall => 900.0,
             _ => f32::INFINITY,
         }
     }
@@ -258,7 +302,6 @@ fn growths(t: &Terrain) -> Vec<Growth> {
             let jitter = Vec2::new(hash01(id, 11) - 0.5, hash01(id, 12) - 0.5) * t.cell * 0.9;
             let at = t.cell_center(cx, cy) + jitter;
             let (roll, size) = (hash01(id, 10), hash01(id, 14));
-            let mut grow = |plant, scale| out.push(Growth::new(plant, at, id, scale));
             let planks = |dx: i32, dy: i32| {
                 let p = t.cell_center(cx, cy) + Vec2::new(dx as f32, dy as f32) * t.cell;
                 matches!(t.work_at(p), Work::Bridge { .. })
@@ -266,7 +309,22 @@ fn growths(t: &Terrain) -> Vec<Growth> {
             if t.work_cell(cx, cy) != Work::None || (-1..=1).any(|dy| (-1..=1).any(|dx| planks(dx, dy))) {
                 continue;
             }
-            match t.kind_cell(cx, cy) {
+            // Where a slope is too steep for soil the rock comes through.
+            let kind = t.kind_cell(cx, cy);
+            if matches!(kind, TerrainKind::Grass | TerrainKind::Rough | TerrainKind::Forest) {
+                let rise = |d: Vec2| t.height_at(t.clamp_inside(at + d)) - t.height_at(t.clamp_inside(at - d));
+                let steep = Vec2::new(rise(Vec2::X * 9.0), rise(Vec2::Y * 9.0)) / 18.0;
+                let broken = noise.noise(at / 30.0 + Vec2::new(17.0, 90.0));
+                let share =
+                    ((steep.length() - 0.24) * 1.3 + broken * 0.10).clamp(0.0, 0.16) + if kind == TerrainKind::Rough { 0.03 } else { 0.0 };
+                if hash01(id, 22) < share {
+                    // Low enough that nobody disappears behind one.
+                    out.push(Growth::new(Plant::Crag, at, id, 0.28 + 0.24 * size).facing(steep.normalize_or(Vec2::Y)));
+                    continue;
+                }
+            }
+            let mut grow = |plant, scale| out.push(Growth::new(plant, at, id, scale));
+            match kind {
                 TerrainKind::Forest => {
                     // Groves: each stretch of forest favours cedar or mixed wood.
                     let grove = noise.noise(at / 45.0) * 0.5 + 0.5;
@@ -334,6 +392,17 @@ fn growths(t: &Terrain) -> Vec<Growth> {
     out
 }
 
+/// Where the stakes of the palisade in this cell lean: towards the nearer
+/// army's enemy.
+pub(crate) fn palisade_front(t: &Terrain, cx: usize, cy: usize) -> Vec2 {
+    let fenced = |dx: i32| t.work_cell((cx as i32 + dx).clamp(0, t.cols as i32 - 1) as usize, cy) == Work::Palisade;
+    match () {
+        _ if !fenced(-1) && !fenced(1) => Vec2::X,
+        _ if t.cell_center(cx, cy).y < t.depth() * 0.5 => Vec2::Y,
+        _ => Vec2::NEG_Y,
+    }
+}
+
 /// What people built on the field, and what makes a farm of a house.
 fn works(map: &MapDef, t: &Terrain) -> Vec<Growth> {
     let mut out: Vec<Growth> = Vec::new();
@@ -346,11 +415,8 @@ fn works(map: &MapDef, t: &Terrain) -> Vec<Growth> {
     let mut trimmed = Vec::new();
     for (work, cy, cx) in (0..t.rows).flat_map(|y| (0..t.cols).map(move |x| (t.work_cell(x, y), y, x))) {
         if work == Work::Palisade {
-            let fenced = |dx: i32| t.work_cell((cx as i32 + dx).clamp(0, t.cols as i32 - 1) as usize, cy) == Work::Palisade;
-            // Stakes lean towards the nearer army's enemy.
-            let at = t.cell_center(cx, cy);
-            let ahead = if at.y < t.depth() * 0.5 { Vec2::Y } else { Vec2::NEG_Y };
-            add(Plant::Palisade, at, 1.0, if fenced(-1) || fenced(1) { ahead } else { Vec2::X });
+            let g = add(Plant::Palisade, t.cell_center(cx, cy), 1.0, palisade_front(t, cx, cy));
+            trimmed.push((g, (hash01((cy * t.cols + cx) as u32, 133) < 0.5) as usize, 0.0));
         }
     }
     for (k, b) in map.bridges.iter().enumerate() {
@@ -393,15 +459,26 @@ fn works(map: &MapDef, t: &Terrain) -> Vec<Growth> {
         let right = Vec2::new(front.y, -front.x);
         // Things men can walk past, clear of the road.
         let free = |p: Vec2| t.passable(p) && !matches!(t.kind_at(p), TerrainKind::Road | TerrainKind::Paddy);
+        // Fences that do not outlast the battle; see `break_fences`.
+        for (x, y) in [(-3.1, 7.6), (3.1, 7.6), (-3.1, -10.0), (3.1, -10.0)] {
+            let p = at + right * x + front * y;
+            if (-1..=1).all(|k| free(p + right * 3.0 * k as f32)) {
+                add(Plant::Fence, p, 1.0, front);
+            }
+        }
         for (plant, x, y, share) in [
             (Plant::Stack, 8.0, 2.0, 0.8),
             (Plant::Cherry, -9.0, -2.0, 0.6),
             (Plant::Bush, 5.0, -6.5, 0.7),
             (Plant::Bamboo, -3.0, -7.5, 0.6),
+            (Plant::Garden, 9.5, -4.0, 0.75),
+            (Plant::Cart, -6.5, 10.0, 0.45),
+            (Plant::Well, 8.5, 6.5, 0.45),
         ] {
             let p = at + right * x + front * y;
             if hash01(id, 131 + plant as u32) < share && free(p) {
-                add(plant, p, 0.8 + 0.3 * hash01(id, 160 + plant as u32), front);
+                let size = if matches!(plant, Plant::Cart | Plant::Well) { 0.5 } else { hash01(id, 160 + plant as u32) };
+                add(plant, p, 0.85 + 0.3 * size, front);
             }
         }
     }
@@ -468,21 +545,23 @@ pub(crate) fn plant_models(
     for e in &boxes {
         commands.entity(e).despawn();
     }
-    let t = &session.battle.terrain;
+    let t = &session.land.shape;
     let level = plain_level(t);
     let clans = [0, 1].map(|side| lin(session.battle.setup.armies[side].color));
     let material = materials.add(NatureMaterial {
         base: StandardMaterial { perceptual_roughness: 0.92, reflectance: 0.18, cull_mode: None, ..default() },
-        extension: NatureExt { atlas: models.atlas.clone() },
+        extension: NatureExt { atlas: models.atlas.clone(), season: Vec4::X * Palette::of(&session.battle.setup.map).snow },
     });
+    let season = session.battle.setup.map.season;
     let around = scenery(&session.battle.setup.map, t);
-    for (g, outside) in
-        growths(t).into_iter().chain(works(&session.battle.setup.map, t)).map(|g| (g, false)).chain(around.into_iter().map(|g| (g, true)))
-    {
+    let inside = growths(t).into_iter().chain(works(&session.battle.setup.map, t));
+    for (g, outside) in inside.map(|g| (g, false)).chain(around.into_iter().map(|g| (g, true))) {
+        let Some(g) = in_season(season, g) else { continue };
         let shape = match (g.plant, g.side) {
             // By crest: coins, then stars.
-            (Plant::Curtain, Some(side)) => 1 - side as usize,
+            (Plant::Curtain | Plant::Nobori, Some(side)) => 1 - side as usize,
             _ if g.shape.is_some() => g.shape.unwrap(),
+            (Plant::Fence, _) => 0,
             _ => (hash01(g.seed, 17) * g.plant.shapes() as f32) as usize,
         };
         let turn = Quat::from_rotation_y(g.turn.unwrap_or(hash01(g.seed, 18) * std::f32::consts::TAU));
@@ -490,13 +569,13 @@ pub(crate) fn plant_models(
         if g.plant == Plant::Campfire {
             effects.spawn_fire(&mut commands, at, g.seed);
         }
-        // Rocks lie as they fell.
+        // Rocks lie as they fell, and reach into the slope.
         let tilt = if g.plant == Plant::Rock { Quat::from_rotation_x((g.hue - 0.5) * 0.5) } else { Quat::IDENTITY };
         let detail = LEVELS - 1;
         let mut e = commands.spawn((
             Mesh3d(models.meshes[g.plant as usize][shape][detail].clone()),
             MeshMaterial3d(material.clone()),
-            MeshTag::new(g.side.map_or(tint(&g), |side| clan_tint(clans[side as usize]))),
+            MeshTag::new(g.side.map_or(tint(&g, season), |side| clan_tint(clans[side as usize]))),
             Transform::from_translation(at).with_rotation(turn * tilt).with_scale(Vec3::splat(g.scale)),
             Planted { plant: g.plant, shape, level: detail, outside },
             View3d,
@@ -508,6 +587,23 @@ pub(crate) fn plant_models(
     }
 }
 
+/// What has become of a plant at this time of year; nothing, for some.
+fn in_season(season: Season, g: Growth) -> Option<Growth> {
+    let roll = hash01(g.seed, 21);
+    let (plant, scale) = match (season, g.plant) {
+        // Mountain cherries stand out from the woods only in bloom.
+        (Season::Spring, Plant::Broadleaf) if roll < 0.38 => (Plant::Cherry, 1.0),
+        (Season::Summer | Season::Autumn, Plant::Cherry) => (Plant::Maple, 1.0),
+        (Season::Autumn, Plant::Broadleaf) if roll < 0.60 => (Plant::Maple, 1.15),
+        (Season::Autumn, Plant::Flowers) if roll < 0.75 => return None,
+        (Season::Winter, Plant::Flowers | Plant::Fern) => return None,
+        (Season::Winter, Plant::Broadleaf | Plant::Cherry | Plant::Maple) => (Plant::Bare, 1.0),
+        (Season::Winter, Plant::Bush | Plant::Sapling) if roll < 0.7 => (Plant::Bare, 0.30),
+        (_, plant) => (plant, 1.0),
+    };
+    Some(Growth { plant, scale: g.scale * scale, ..g })
+}
+
 /// Cloth in a clan's colour, in the same format as `tint`.
 fn clan_tint(c: [f32; 4]) -> u32 {
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u32;
@@ -515,14 +611,71 @@ fn clan_tint(c: [f32; 4]) -> u32 {
     byte(c[0] * 0.8) | byte(c[1] * 0.8) << 8 | byte(c[2] * 0.8) << 16
 }
 
-/// Tint of the leaves, halved so that it can brighten, and moss on rocks.
-fn tint(g: &Growth) -> u32 {
+/// Tint of the leaves, halved so that it can brighten; then moss on rocks, or
+/// how well trodden other things are, so that no snow stays on them.
+fn tint(g: &Growth, season: Season) -> u32 {
     // From bluish to yellowish green, and from dark to light.
     let warm = if g.plant == Plant::Cherry { 0.0 } else { g.hue - 0.5 };
     let (warm, light) = (warm, 1.35 + 0.45 * hash01(g.seed, 19));
     let c = Vec3::new(1.0 + 0.5 * warm, 1.0 + 0.10 * warm, 1.0 - 0.5 * warm) * light;
+    let last = match g.plant {
+        Plant::Rock | Plant::Crag => hash01(g.seed, 20),
+        Plant::Bridge => 0.85,
+        Plant::Campfire => 1.0,
+        Plant::Reeds | Plant::Grass => 0.9,
+        _ => 0.0,
+    };
+    let pick = hash01(g.seed, 23);
+    let own = |colors: [Vec3; 3]| colors[(pick * 2.999) as usize].lerp(colors[1], 0.35 * g.hue) * (0.8 + 0.4 * hash01(g.seed, 24));
+    let c = match (season, g.plant) {
+        (Season::Autumn, Plant::Maple) => own([Vec3::new(1.55, 0.20, 0.08), Vec3::new(1.65, 0.46, 0.09), Vec3::new(1.55, 0.92, 0.14)]),
+        (Season::Spring, Plant::Maple) => own([Vec3::new(0.55, 0.85, 0.22), Vec3::new(0.62, 0.90, 0.25), Vec3::new(0.95, 0.50, 0.25)]),
+        (_, Plant::Maple) => own([Vec3::new(0.32, 0.55, 0.16), Vec3::new(0.38, 0.60, 0.18), Vec3::new(0.45, 0.62, 0.18)]),
+        (_, Plant::Bare) => Vec3::ONE,
+        (Season::Autumn, Plant::Broadleaf | Plant::Bush | Plant::Sapling) => {
+            own([Vec3::new(2.0, 1.25, 0.55), Vec3::new(1.8, 1.30, 0.70), Vec3::new(2.0, 0.90, 0.45)])
+        }
+        (Season::Autumn, Plant::Grass | Plant::Reeds | Plant::Fern) => Vec3::new(1.9, 1.35, 0.75) * (0.85 + 0.3 * pick),
+        (Season::Winter, Plant::Grass | Plant::Reeds | Plant::Bush | Plant::Sapling) => Vec3::new(1.9, 1.40, 1.0) * (0.75 + 0.3 * pick),
+        (Season::Spring, Plant::Broadleaf | Plant::Bush | Plant::Grass | Plant::Sapling) => c * Vec3::new(1.10, 1.14, 0.85),
+        _ => c,
+    };
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u32;
-    byte(c.x / 2.0) | byte(c.y / 2.0) << 8 | byte(c.z / 2.0) << 16 | byte(hash01(g.seed, 20)) << 24
+    byte(c.x / 2.0) | byte(c.y / 2.0) << 8 | byte(c.z / 2.0) << 16 | byte(last) << 24
+}
+
+/// The shape of a fence when it is broken, and how trodden the ground has to be
+/// for that. Men only climb a palisade: it stays, but suffers.
+fn breaks(plant: Plant) -> Option<(usize, u8)> {
+    match plant {
+        Plant::Fence => Some((1, 10)),
+        Plant::Palisade => Some((2, 110)),
+        _ => None,
+    }
+}
+
+/// Fences go down where men and horses went through them.
+pub(crate) fn break_fences(
+    time: Res<Time>,
+    traces: Res<Traces>,
+    models: Res<NatureModels>,
+    mut wait: Local<f32>,
+    mut q: Query<(&mut Planted, &Transform, &mut Mesh3d)>,
+) {
+    *wait -= time.delta_secs();
+    if *wait > 0.0 {
+        return;
+    }
+    *wait = 0.5;
+    for (mut p, tf, mut mesh) in &mut q {
+        let Some((broken, limit)) = breaks(p.plant).filter(|(broken, _)| !p.outside && p.shape != *broken) else { continue };
+        let (at, along) = (tf.translation, tf.rotation * Vec3::X * 2.4);
+        let flat = |v: Vec3| Vec2::new(v.x, -v.z);
+        if traces.worn(flat(at - along), flat(at + along)) >= limit {
+            p.shape = broken;
+            mesh.0 = models.meshes[p.plant as usize][broken][p.level].clone();
+        }
+    }
 }
 
 /// Gives every plant the level of detail for its distance.
@@ -559,6 +712,21 @@ pub(crate) fn plant_levels(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seasons_dress_the_trees() {
+        let all = |season, plant| -> Vec<Plant> {
+            (0..200).filter_map(|k| in_season(season, Growth::new(plant, Vec2::ZERO, k, 1.0))).map(|g| g.plant).collect()
+        };
+        assert!(
+            Season::ALL.into_iter().all(|s| all(s, Plant::Cherry).contains(&Plant::Cherry) == (s == Season::Spring)),
+            "only spring blooms"
+        );
+        assert!(all(Season::Autumn, Plant::Broadleaf).contains(&Plant::Maple));
+        assert!(all(Season::Winter, Plant::Broadleaf).iter().all(|p| *p == Plant::Bare));
+        assert!(all(Season::Winter, Plant::Flowers).is_empty());
+        assert!(Season::ALL.into_iter().all(|s| all(s, Plant::Cedar) == [Plant::Cedar; 200]), "evergreen");
+    }
 
     #[test]
     fn plants_keep_off_roads_water_and_fords() {

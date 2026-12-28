@@ -138,7 +138,8 @@ pub(crate) fn play(
             }
             let scene = Scene {
                 ground: sounds.ground,
-                weather: b.setup.weather,
+                // Snow falls without a sound.
+                weather: if b.setup.map.season.snows(b.setup.weather) { Weather::Fog } else { b.setup.weather },
                 time: b.setup.time_of_day,
                 moment: match (screen, b.phase) {
                     (AppState::Results, _) | (_, Phase::Ended) => Moment::After,

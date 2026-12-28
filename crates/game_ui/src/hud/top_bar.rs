@@ -42,7 +42,10 @@ pub(super) fn show(
                 }
             }
             ui.separator();
-            ui.tlabel(format!("{} / {}", session.battle.setup.weather.label(), session.battle.setup.time_of_day.label()));
+            let setup = &session.battle.setup;
+            let season = setup.map.season;
+            ui.tlabel(season.label());
+            ui.tlabel(format!("{} / {}", season.weather_label(setup.weather), setup.time_of_day.label()));
             ui.separator();
             // Balance of power (only what the player can see of the enemy).
             let mine = session.battle.side_strength(player);

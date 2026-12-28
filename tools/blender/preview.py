@@ -82,6 +82,46 @@ def shot(path, target, distance, pitch, yaw, size, lens=50):
     bpy.ops.render.render(write_still=True)
 
 
+def dressed(obj, parts):
+    """Leaves only what everyone has and `parts`; see soldiers.py."""
+    import bmesh
+
+    color = obj.data.color_attributes["Shade"].data
+    keep = [round(c.color[2] * 16) in (0, *parts) for c in color]
+    b = bmesh.new()
+    b.from_mesh(obj.data)
+    b.verts.ensure_lookup_table()
+    bmesh.ops.delete(b, geom=[v for v, k in zip(b.verts, keep) if not k], context="VERTS")
+    b.to_mesh(obj.data)
+
+
+def close(out, objects):
+    """Heads and hands, everyone in other headgear."""
+    out.mkdir(parents=True, exist_ok=True)
+    color, surface = atlas.paint()
+    images = image("color", color, True), image("surface", surface, False)
+    mats = [material(c, *images) for c in CLANS]
+    for o in objects.values():
+        o.hide_render = True
+    scene_setup()
+    for name, gap, z, far, who in (
+        ("ashigaru", 0.9, 1.45, 5.0, [("yari_ashigaru", (1,)), ("yari_ashigaru", (2, 7)), ("teppo_ashigaru", (3, 7)), ("yumi_ashigaru", (1, 8)), ("yari_ashigaru", (2, 8))]),
+        ("samurai", 0.9, 1.5, 5.0, [("katana_samurai", (1,)), ("naginata_samurai", (2, 10)), ("yari_samurai", (3,)), ("katana_samurai", (4, 10)), ("yumi_samurai", (5,))]),
+        ("riders", 2.2, 1.7, 11.0, [("general", ()), ("hatamoto", (1,)), ("hatamoto", (4,)), ("yari_cavalry", (3, 10))]),
+        ("face", 0.55, 1.48, 1.7, [("yari_ashigaru", (2, 7)), ("yari_ashigaru", (2,))]),
+    ):
+        made = []
+        for i, (k, parts) in enumerate(who):
+            o = posed(objects[k, 0], k, "guard" if name != "face" else "stand", 0.1, Vector(((i - (len(who) - 1) / 2) * gap, 0, 0)), mats[i % 2])
+            dressed(o, parts)
+            made.append(o)
+        shot(out / f"{name}.png", (0, 0, z), far, 0.10, 0.45, (2000, 1000))
+        if name == "riders":
+            shot(out / "riders_back.png", (0, 0, z), far, 0.15, math.pi + 0.7, (2000, 1000))
+        for o in made:
+            bpy.data.objects.remove(o)
+
+
 def scene_setup():
     scene = bpy.context.scene
     scene.render.engine = "BLENDER_EEVEE"

@@ -1,7 +1,7 @@
 (
     name: "Open Plains",
     description: "Rolling grassland with a low hill on each side, scattered woods and a road. A fair field for a straight fight.",
-    width: 1000.0, depth: 1000.0, seed: 11,
+    width: 1000.0, depth: 1000.0, seed: 11, season: Spring,
     base_height: 10.0, noise_amp: 6.0, noise_scale: 260.0,
     hills: [
         (x: 300.0, y: 300.0, radius: 150.0, height: 14.0),

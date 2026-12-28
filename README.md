@@ -218,17 +218,24 @@ cargo run --release -p game -- --quick --melee --budget 30000 --3d --spectate --
 ### Graphics
 
 As shipped, the 3D view is made to draw 8,000 soldiers at 60 frames a second on
-an M1 Pro: a frame takes 11 to 13 ms at 3200x1800, the size of the window on a
-Retina screen, and 6 to 9.5 ms at 1920x1080. The main menu and the pause menu
+an M1 Pro: a frame takes 13 to 16 ms at 3200x1800, the size of the window on a
+Retina screen. The main menu and the pause menu
 switch two effects. **Bloom**, on by default, is about 2 ms of that. **Ambient
-occlusion** adds another 3 ms, too much for a battle that size in a forest on a
-Retina screen. `--graphics` takes `standard`, `none`, `bloom`, `occlusion` or
+occlusion** adds another 3 ms, too much for a battle that size on a Retina
+screen. `--graphics` takes `standard`, `none`, `bloom`, `occlusion` or
 `high` (both). The choice is kept in `saves/graphics.txt`. `tools/perf.sh
 effects` measures them.
 
-Farms, shrines and camps stand only outside the battlefield, so nothing you see
-there can block a soldier. Trampled ground, blood and lost weapons are for the
-eye alone too: the simulation doesn't know about them.
+Every map has a **season**; a quick battle can choose another one in the menu, or
+with `--season spring|summer|autumn|winter`. It changes trees, ground, fields and
+what falls from the sky (rain is snow in winter), but no rules.
+
+Hamlets, camps, and the castle or temple in the distance stand only outside the
+battlefield. On it, garden fences, wells, carts and vegetables around the houses
+of a village are for the eye alone: men walk through them, and fences break.
+So are trampled ground, blood, lost weapons, arrows in the stakes of a palisade
+and the damage to it, folds and gullies in the land, and smoke, which hides
+nobody. The simulation doesn't know about any of them.
 
 ### Sound
 

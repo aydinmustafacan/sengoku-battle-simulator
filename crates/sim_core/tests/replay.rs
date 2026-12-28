@@ -44,6 +44,20 @@ fn assert_exact_thanks_to_reloads(b: &Battle) {
 }
 
 #[test]
+fn seasons_change_nothing_but_looks() {
+    let end = |season| {
+        let mut b = battle();
+        let mut setup = b.setup.clone();
+        setup.map.season = season;
+        b = Battle::new(setup, DefLibrary::builtin());
+        b.issue(0, Command::StartBattle).unwrap();
+        b.run_ticks(300);
+        b.state_hash()
+    };
+    assert!(Season::ALL.map(end).iter().all(|h| *h == end(Season::Summer)));
+}
+
+#[test]
 fn replay_repeats_stat_reloads_made_during_the_battle() {
     let mut b = battle();
     b.issue(0, Command::StartBattle).unwrap();

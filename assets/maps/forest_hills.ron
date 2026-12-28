@@ -1,7 +1,7 @@
 (
     name: "Forest Hills",
     description: "Broken, wooded country. Lines of sight are short - ambushes and hidden reserves decide the day.",
-    width: 1000.0, depth: 1000.0, seed: 53,
+    width: 1000.0, depth: 1000.0, seed: 53, season: Autumn,
     base_height: 12.0, noise_amp: 10.0, noise_scale: 180.0,
     hills: [
         (x: 250.0, y: 500.0, radius: 160.0, height: 20.0),

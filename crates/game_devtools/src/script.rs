@@ -580,7 +580,7 @@ impl Io<'_, '_> {
                 let session = self.session.as_ref().ok_or("no battle")?;
                 let mode = self.mode.as_ref().map(|m| *m.get()).unwrap_or(ViewMode::TwoD);
                 let (cam, gt) = self.cams.single().map_err(|_| "no main camera")?;
-                cam.world_to_viewport(gt, sim_to_world(mode, &session.battle.terrain, w, 1.0))
+                cam.world_to_viewport(gt, sim_to_world(mode, &session.land.shape, w, 1.0))
                     .map_err(|e| format!("{p:?} is not visible: {e:?}"))?
             }
         };

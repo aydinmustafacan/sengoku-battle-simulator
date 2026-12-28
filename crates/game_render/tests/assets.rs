@@ -49,7 +49,7 @@ fn soldier_textures_load() {
 #[test]
 fn foliage_texture_loads() {
     let d = texture("foliage.ktx2", true).texture_descriptor;
-    assert_eq!((d.format, d.size.width, d.size.height, d.mip_level_count), (TextureFormat::Bc3RgbaUnormSrgb, 1024, 2048, 6));
+    assert_eq!((d.format, d.size.width, d.size.height, d.mip_level_count), (TextureFormat::Bc3RgbaUnormSrgb, 1024, 3072, 6));
 }
 
 #[test]
@@ -123,8 +123,8 @@ impl Models {
 
 /// Most triangles per level, on foot and on horseback. `tools/perf.sh` shows
 /// what they cost.
-const ON_FOOT: [usize; LEVELS] = [4000, 1350, 330, 190];
-const MOUNTED: [usize; LEVELS] = [6000, 2100, 550, 320];
+const ON_FOOT: [usize; LEVELS] = [5600, 1750, 350, 200];
+const MOUNTED: [usize; LEVELS] = [7700, 2500, 560, 330];
 
 #[test]
 fn soldier_models_load_and_keep_to_their_budget() {

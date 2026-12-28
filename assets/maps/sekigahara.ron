@@ -1,7 +1,7 @@
 (
     name: "Sekigahara Valley",
     description: "A broad basin ringed by hills, armies posted on the heights around it. Inspired by the terrain of Sekigahara, 1600.",
-    width: 1200.0, depth: 1100.0, seed: 1600,
+    width: 1200.0, depth: 1100.0, seed: 1600, season: Autumn,
     base_height: 10.0, noise_amp: 5.0, noise_scale: 260.0,
     hills: [
         (x: 200.0, y: 820.0, radius: 170.0, height: 24.0),

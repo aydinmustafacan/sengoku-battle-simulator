@@ -51,7 +51,7 @@ impl Plugin for Render2dPlugin {
 }
 
 fn create_map_texture(mut commands: Commands, session: Res<BattleSession>, mut images: ResMut<Assets<Image>>) {
-    let img = terrain_image(&session.battle.terrain, 2.0, true);
+    let img = terrain_image(&session.battle.terrain, session.battle.setup.map.season, 2.0, true);
     commands.insert_resource(MapTexture(images.add(img)));
 }
 

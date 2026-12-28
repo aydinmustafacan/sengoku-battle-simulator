@@ -24,13 +24,16 @@ struct Smoke {
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var noise_sampler: sampler;
 
 const DUST = vec3(0.56, 0.42, 0.24);
-const SPRAY = vec3(0.92, 0.98, 1.0);
+const SPRAY = vec3(1.75, 1.85, 1.9);
 
 // As `PuffKind` in smoke.rs.
 const IS_DUST = 1u;
 const IS_SPLASH = 2u;
 const IS_FLASH = 3u;
 const IS_FLAME = 4u;
+const IS_BANK = 5u;
+const IS_RING = 6u;
+const IS_KICK = 7u;
 
 /// Fire from white-hot to dark red. Adds light and hides next to nothing.
 fn fire(heat: f32, in: VertexOutput) -> vec4<f32> {
@@ -49,7 +52,19 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let age = f32(tag & 0xfffu) / 4095.0;
     let seed = f32((tag >> 12u) & 0xffu) / 256.0;
     let kind = (tag >> 20u) & 7u;
-    let dust = kind == IS_DUST;
+    let dust = kind == IS_DUST || kind == IS_KICK;
+    let bank = kind == IS_BANK;
+    if kind == IS_RING {
+        // Two ripples, broken up, on the water.
+        let r = sqrt(r2);
+        let ripple = smoothstep(0.10, 0.0, abs(r - 0.86)) + 0.6 * smoothstep(0.09, 0.0, abs(r - 0.52));
+        let gaps = textureSampleLevel(noise, noise_sampler, p * 0.21 + seed * 5.0, 0.0).a;
+        let foam = ripple * smoothstep(0.30, 0.62, gaps) * (1.0 - age) * (1.0 - age) * 0.75;
+        var white = mix(smoke.shade.rgb, smoke.lit.rgb, 0.6) * SPRAY;
+@if(DISTANCE_FOG)
+        white = apply_fog(fog, vec4(white, 1.0), in.world_position.xyz, view.world_position, in.position.xy).rgb;
+        return vec4(white * foam, foam);
+    }
     if kind == IS_FLAME {
         // Tongues that narrow upwards, licked by rising noise. v runs down.
         let up = 1.0 - in.uv.y;
@@ -65,19 +80,26 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     // Two layers sliding over each other make the smoke churn as it ages.
-    let at = p * 0.17 + vec2(seed * 7.13, seed * 3.71);
+    let at = p * select(0.17, 0.27, bank) + vec2(seed * 7.13, seed * 3.71);
     let a = textureSample(noise, noise_sampler, at + vec2(age * 0.10, 0.0)).a;
     let b = textureSample(noise, noise_sampler, at * 1.9 - vec2(0.0, age * 0.16)).a;
     let n = a * 0.6 + b * 0.4;
 
     // Solid in the middle, eaten away by the noise towards the rim and with age.
-    var alpha = smoothstep(0.0, 0.6, (1.0 - r2) * 1.25 - (1.0 - n) * (0.95 + 0.3 * age));
-    alpha *= smoothstep(0.0, 0.03, age) * (1.0 - age) * (1.0 - age) * select(0.70, 0.42, dust);
+    var alpha = smoothstep(0.0, 0.6, (1.0 - r2) * 1.25 - (1.0 - n) * (select(0.95, 1.45, bank) + 0.3 * age));
+    if bank {
+        // Thin and ragged: it gathers slowly and is long in going.
+        alpha *= smoothstep(0.0, 0.14, age) * (1.0 - smoothstep(0.35, 1.0, age)) * 0.50;
+    } else {
+        alpha *= smoothstep(0.0, 0.03, age) * (1.0 - age) * (1.0 - age) * select(0.78, 0.42, dust);
+    }
     if kind == IS_SPLASH {
         // Droplets rather than a cloud.
-        let drops = textureSampleLevel(noise, noise_sampler, p * 0.42 + seed * 5.0 - vec2(0.0, age * 0.1), 0.0).r;
-        alpha = smoothstep(0.56, 0.74, drops + 0.20 * (1.0 - r2)) * (1.0 - r2) * (1.0 - age) * 0.8;
-        alpha = max(alpha, 0.0);
+        // They fly outwards and up in a crown, then fall.
+        let q = vec2(p.x, p.y + 0.35 * age);
+        let drops = textureSampleLevel(noise, noise_sampler, q * mix(2.0, 1.3, age) + seed * 5.0, 0.0).r;
+        let crown = (1.0 - smoothstep(0.35, 0.98, sqrt(r2))) * (1.0 - smoothstep(0.15, 0.8, p.y));
+        alpha = smoothstep(0.58, 0.72, drops + 0.16 * crown) * sqrt(crown) * (1.0 - age * age) * 0.95;
     }
 
     // Fade out where the square cuts into the ground or men, and near the camera.
@@ -93,7 +115,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let right = normalize(cross(vec3(0.0, 1.0, 0.0), back));
     let up = cross(back, right);
     let normal = right * p.x - up * p.y + back * sqrt(max(1.0 - r2, 0.0));
-    let light = saturate(dot(normal, smoke.sun.xyz) * 0.4 + 0.5 + (n - 0.5) * 0.7);
+    var light = saturate(dot(normal, smoke.sun.xyz) * 0.4 + 0.5 + (n - 0.5) * 0.7);
+    if kind == IS_SPLASH {
+        light = 1.0;
+    }
     var color = mix(smoke.shade.rgb, smoke.lit.rgb, light) * select(select(vec3(1.0), SPRAY, kind == IS_SPLASH), DUST, dust);
 @if(DISTANCE_FOG)
     color = apply_fog(fog, vec4(color, 1.0), in.world_position.xyz, view.world_position, in.position.xy).rgb;

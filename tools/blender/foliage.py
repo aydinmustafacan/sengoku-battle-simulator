@@ -7,7 +7,7 @@ import numpy as np
 
 from atlas import noise, smooth
 
-W, H = 1024, 2048
+W, H = 1024, 3072
 # Left, top, width, height in texels.
 REGIONS = {
     "fern": (0, 0, 256, 256),
@@ -42,9 +42,22 @@ REGIONS = {
     "leaves": (0, 1536, 512, 512),
     "bark": (512, 1536, 256, 512),
     "pine_bark": (768, 1536, 256, 512),
+    # What the seasons bring. Maple leaves are grey: the game dyes them.
+    "maple": (0, 2048, 512, 512),
+    "twigs": (512, 2048, 512, 512),
+    # Villages, camps and what stands in the distance.
+    "castle": (0, 2560, 512, 256),
+    "ishigaki": (512, 2560, 512, 256),
+    "mud_wall": (0, 2816, 256, 128),
+    "straw_rope": (0, 2944, 128, 128),
+    "soil": (128, 2944, 128, 128),
+    "greens": (256, 2816, 256, 256),
+    "white": (512, 2816, 128, 128),
+    "gilt": (640, 2816, 128, 128),
+    "hide": (512, 2944, 128, 128),
 }
 # Regions with holes; the others are solid.
-CUT = ("cedar", "pine", "leaves", "fern", "grass", "flowers", "reeds", "blossom", "bamboo", "stars", "coins")
+CUT = ("cedar", "pine", "leaves", "maple", "twigs", "fern", "grass", "flowers", "reeds", "blossom", "bamboo", "stars", "coins", "greens")
 
 
 class Sheet:
@@ -156,6 +169,46 @@ def leaves():
     return s
 
 
+def maple():
+    """Momiji: small leaves like open hands, lying in flat sprays."""
+    s = Sheet(512, seed=17, ground=(0.30, 0.30, 0.30))
+    spots = []
+    for k in range(9):
+        a = k / 9 * 2 * np.pi + s.rng.normal(0, 0.15)
+        length = s.rng.uniform(0.32, 0.42)
+        s.leaf(0.5, 0.5, a, length, 0.008, (0.30, 0.27, 0.26))
+        for i in range(24):
+            f = 0.15 + 0.85 * s.rng.random()
+            off = s.rng.normal(0, 0.045, 2)
+            spots.append((0.5 + np.cos(a) * length * f + off[0], 0.5 + np.sin(a) * length * f + off[1], a + s.rng.normal(0, 0.9)))
+    s.rng.shuffle(spots)
+    for k, (x, y, a) in enumerate(spots):
+        lift, size = 0.60 + 0.55 * k / len(spots), s.rng.uniform(0.036, 0.052)
+        color = shaded(s.rng, np.array((0.56, 0.54, 0.52)) * lift, 0.40)
+        for lobe, long in ((-2.1, 0.55), (-1.05, 0.86), (0, 1.0), (1.05, 0.86), (2.1, 0.55)):
+            s.leaf(x, y, a + lobe, size * long, size * 0.42, color, vein=0.18, tip=0.8)
+    return s
+
+
+def twigs():
+    """Winter: what holds a crown up, forking ever finer."""
+    s = Sheet(512, seed=19, ground=(0.27, 0.235, 0.21))
+
+    def grow(x, y, a, length, width, depth):
+        color = np.array((0.30, 0.255, 0.22)) * s.rng.uniform(0.8, 1.15)
+        s.leaf(x, y, a, length, width, color, tip=0.35)
+        if depth == 0:
+            return
+        for i in range(4 if depth > 1 else 3):
+            f = 0.30 + 0.65 * (i + s.rng.random()) / 4
+            turn = (1 if i % 2 else -1) * s.rng.uniform(0.35, 0.80)
+            grow(x + np.cos(a) * length * f, y + np.sin(a) * length * f, a + turn, length * s.rng.uniform(0.42, 0.60), max(width * 0.62, 0.0052), depth - 1)
+
+    for k in range(7):
+        grow(0.5, 0.5, k / 7 * 2 * np.pi + s.rng.normal(0, 0.18), s.rng.uniform(0.30, 0.38), 0.013, 2)
+    return s
+
+
 def fern():
     """One frond, broad at its foot."""
     s = Sheet(seed=17)
@@ -251,6 +304,52 @@ def bamboo():
         lift = 0.60 + 0.55 * k / 239
         s.leaf(x, y, a + s.rng.normal(0, 0.55), s.rng.uniform(0.09, 0.14), 0.021, shaded(s.rng, np.array((0.25, 0.295, 0.105)) * lift, 0.35), vein=0.15, tip=0.7)
     return s
+
+
+def greens():
+    """A radish or cabbage from the side: broad leaves from one root."""
+    s = Sheet(seed=37)
+    for k in range(34):
+        lean = (s.rng.random() - 0.5) * 2.5 * (1 - 0.4 * k / 34)
+        length = s.rng.uniform(0.40, 0.86) * (1 - 0.18 * abs(lean))
+        s.leaf(0.5 + 0.05 * lean, 0.0, np.pi / 2 - lean, length, 0.17 * length + 0.03, shaded(s.rng, np.array((0.225, 0.330, 0.115)) * (0.65 + 0.5 * k / 34), 0.35), vein=0.35, tip=1.5)
+    return s
+
+
+def castle():
+    """A storey of a keep: white plaster with barred windows over black boards."""
+    h, w = 256, 512
+    y, x = np.mgrid[0:h, 0:w]
+    u, v = (x + 0.5) / w, 1 - (y + 0.5) / h
+    c = opaque((0.70, 0.69, 0.65), noise(h, w, (6, 12), 191) * 0.6 + noise(h, w, (30, 70), 192) * 0.4, 0.16)
+    c = c * (0.80 + 0.20 * smooth(1.0, 0.75, v))[..., None]
+    boards = smooth(0.40, 0.385, v)
+    seams = smooth(0.42, 0.47, abs((u * 40) % 1 - 0.5)) + smooth(0.44, 0.48, abs((v * 10) % 1 - 0.5))
+    c = c * (1 - boards[..., None]) + np.array((0.095, 0.085, 0.080)) * (1 - 0.5 * np.clip(seams, 0, 1))[..., None] * boards[..., None]
+    f = (u * 6) % 1 - 0.5
+    window = smooth(0.17, 0.155, abs(f)) * smooth(0.12, 0.105, abs(v - 0.62))
+    bars = smooth(0.24, 0.30, abs((f * 17) % 1 - 0.5))
+    c = c * (1 - window[..., None]) + (np.array((0.05, 0.045, 0.04)) * bars[..., None] + np.array((0.42, 0.41, 0.38)) * (1 - bars)[..., None]) * window[..., None]
+    return c
+
+
+def ishigaki():
+    """Large stones fitted without mortar."""
+    h, w = 256, 512
+    seam = plates(w, h, 13, 7, 197)
+    each = noise(h, w, (7, 13), 198)
+    c = opaque((0.36, 0.35, 0.325), noise(h, w, (24, 48), 199) * 0.5 + noise(h, w, (70, 140), 200) * 0.5, 0.45)
+    return c * ((0.70 + 0.6 * each) * (1 - 0.72 * seam**1.6))[..., None]
+
+
+def mud_wall():
+    """Layers of rammed clay and straw, washed out below."""
+    h, w = 128, 256
+    y, x = np.mgrid[0:h, 0:w]
+    v = 1 - (y + 0.5) / h
+    c = opaque((0.56, 0.455, 0.315), noise(h, w, (7, 14), 201) * 0.5 + noise(h, w, (50, 90), 202) * 0.5, 0.5)
+    layers = 0.88 + 0.12 * np.sin(v * 7 * 2 * np.pi)
+    return c * (layers * (0.62 + 0.38 * smooth(0.0, 0.30, v)))[..., None]
 
 
 def mark(name):
@@ -407,7 +506,7 @@ def dense():
 def paint():
     """(H, W, 4) in 0..1, sRGB."""
     out = np.ones((H, W, 4))
-    cut = {"cedar": cedar(), "pine": pine(), "leaves": leaves(), "fern": fern(), "grass": grass(), "flowers": flowers(), "reeds": reeds(), "blossom": blossom(), "bamboo": bamboo(), "stars": mark("stars"), "coins": mark("coins")}
+    cut = {"cedar": cedar(), "pine": pine(), "leaves": leaves(), "maple": maple(), "twigs": twigs(), "fern": fern(), "grass": grass(), "flowers": flowers(), "reeds": reeds(), "blossom": blossom(), "bamboo": bamboo(), "stars": mark("stars"), "coins": mark("coins"), "greens": greens()}
     solid = {
         "bark": bark((0.335, 0.270, 0.215), 256, 512, 17, 2, 21, 0.30, 0.30),
         "pine_bark": bark((0.375, 0.275, 0.205), 256, 512, 8, 12, 31, 0.40),
@@ -416,6 +515,8 @@ def paint():
         "rock": rock(), "dense": dense()}
     solid |= {"thatch": thatch(), "planks": planks(), "tiles": tiles(), "plaster": plaster(), "cloth": cloth(), "culm": culm(), "shoji": shoji()}
     solid |= {"beam": planks(128, 3, (0.20, 0.145, 0.10), 73), "vermilion": flat((0.52, 0.115, 0.065), 75, 0.35), "stone": flat((0.40, 0.395, 0.375), 77, 0.7), "dark": flat((0.045, 0.038, 0.032), 79)}
+    solid |= {"castle": castle(), "ishigaki": ishigaki(), "mud_wall": mud_wall(), "straw_rope": flat((0.50, 0.41, 0.22), 203, 0.5, 14), "soil": flat((0.22, 0.155, 0.10), 205, 0.7, 12)}
+    solid |= {"white": flat((0.68, 0.67, 0.63), 207, 0.18), "gilt": flat((0.72, 0.50, 0.14), 209, 0.3), "hide": flat((0.66, 0.56, 0.40), 211, 0.3)}
     for name, (x, y, w, h) in REGIONS.items():
         box = np.s_[y : y + h, x : x + w]
         if name in cut:

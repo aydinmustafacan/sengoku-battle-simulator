@@ -31,6 +31,7 @@ const FLAGS: &[(&str, bool)] = &[
     ("--screenshot", true),
     ("--script-out", true),
     ("--script-report", true),
+    ("--season", true),
     ("--seed", true),
     ("--spectate", false),
     ("--speed", true),

@@ -6,7 +6,22 @@ import bevy_pbr::render::{
 };
 import package::matte_light::{matte_light, sky_light};
 
-@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> params: vec4<f32>;
+struct Land {
+    /// Map width and depth, wetness, unused.
+    size: vec4<f32>,
+    /// Colours relative to those of the materials, but for the last, which is
+    /// that of distant woods. In w: how dry the grass is, how much snow lies,
+    /// how many leaves have fallen, and rice from green over ripe to stubble.
+    grass: vec4<f32>,
+    straw: vec4<f32>,
+    earth: vec4<f32>,
+    rock: vec4<f32>,
+    canopy: vec4<f32>,
+    /// The sky at the horizon and overhead, as wet ground reflects it.
+    skies: array<vec4<f32>, 2>,
+}
+
+@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> land: Land;
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var masks: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var masks_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var noise: texture_2d<f32>;
@@ -18,6 +33,9 @@ import package::matte_light::{matte_light, sky_light};
 @group(constants::MATERIAL_BIND_GROUP) @binding(107) var wear_map: texture_2d<f32>;
 /// Sharp at a grazing angle, which the noise, being smooth, can do without.
 @group(constants::MATERIAL_BIND_GROUP) @binding(108) var layer_sampler: sampler;
+/// R: distance to a footpath up to 4 m, G: gullies, B: bare rock, A: how dry
+/// the grass is.
+@group(constants::MATERIAL_BIND_GROUP) @binding(109) var lie_map: texture_2d<f32>;
 
 // Layers of the scanned materials, in the order of tools/textures/build_ground.py.
 const GRASS = 0;
@@ -30,8 +48,9 @@ const STONES = 5;
 // Linear colours.
 const ROAD = vec3(1.55, 1.50, 1.45); // relative to EARTH
 const RICE = vec3(0.115, 0.185, 0.042);
+const RIPE_RICE = vec3(0.330, 0.225, 0.055);
+const SNOW = vec3(0.60, 0.64, 0.71);
 const PADDY_WATER = vec3(0.045, 0.060, 0.050);
-const CANOPY = vec3(0.030, 0.052, 0.020);
 // What `grass_color` in terrain_tex.rs gives for level ground.
 const PLAIN_GRASS = vec3(0.147, 0.264, 0.064);
 
@@ -93,32 +112,37 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Metres per pixel. Far off, the smallest tile would line up into streaks.
     let texel = fwidth(p.x) + fwidth(p.y);
     fine = mix(fine, vec4(0.5), smoothstep(0.12, 0.8, texel));
-    let mid = textureSample(noise, noise_sampler, vec2(0.80 * p.x - 0.60 * p.y, 0.60 * p.x + 0.80 * p.y) / 43.0);
+    var mid = textureSample(noise, noise_sampler, vec2(0.80 * p.x - 0.60 * p.y, 0.60 * p.x + 0.80 * p.y) / 43.0);
+    // On the hills far around, the middle one repeats too often as well.
+    mid = mix(mid, vec4(0.5), 0.85 * smoothstep(250.0, 700.0, length(max(max(-p, p - land.size.xy), vec2(0.0)))));
     let broad = textureSample(noise, noise_sampler, vec2(0.45 * p.x + 0.89 * p.y, 0.45 * p.y - 0.89 * p.x) / 290.0).a;
 
     // Masks end at the map edge; fade them over the land outside it.
-    let outside = length(max(max(-p, p - params.xy), vec2(0.0)));
+    let outside = length(max(max(-p, p - land.size.xy), vec2(0.0)));
     let inside = 1.0 - smoothstep(0.0, 25.0, outside);
-    let m = textureSample(masks, masks_sampler, p / params.xy);
+    let m = textureSample(masks, masks_sampler, p / land.size.xy);
     // Metres inside the edge; noise roughens the outline.
     let ragged = (mid.r - 0.5) * 1.4 + (fine.r - 0.5) * 0.5;
     let road_in = (m.r - 0.5) * 16.0 + ragged - outside * 0.2;
     let river_in = (in.color.a - 0.5) * 32.0;
+    let lie = textureSample(lie_map, masks_sampler, clamp(p, vec2(0.0), land.size.xy) / land.size.xy);
+    // Dry slopes against moist hollows, over a hundred metres and more.
+    let sun = lie.a - 0.5 + land.grass.w * 0.25;
     let blotch = (mid.a - 0.5) * 0.45 + (fine.r - 0.5) * 0.15;
 
     let at = Place(p, dpdx(p), dpdy(p), texel);
 
     // Grass: the vertex colour carries the large-scale tint. A second, larger
     // copy takes over in the distance, where the first one's repeats would show.
-    let tint = in.color.rgb / PLAIN_GRASS;
+    let tint = in.color.rgb / PLAIN_GRASS * land.grass.rgb;
     let near = layer_color(at, GRASS, 2.6);
     let turned = Place(vec2(0.86 * p.x - 0.51 * p.y, 0.51 * p.x + 0.86 * p.y), vec2(0.86 * at.dx.x - 0.51 * at.dx.y, 0.51 * at.dx.x + 0.86 * at.dx.y), vec2(0.86 * at.dy.x - 0.51 * at.dy.y, 0.51 * at.dy.x + 0.86 * at.dy.y), texel);
     let far = layer_color(turned, GRASS, 13.0);
     let blade = mix(near.rgb, far.rgb, 0.35 + 0.35 * smoothstep(0.02, 0.15, texel));
     var g = Ground(blade * tint * (0.72 + 0.56 * mid.r), layer_slope(at, GRASS, 2.6) * 0.6);
-    let dry = 0.80 * smoothstep(0.46, 0.74, broad * 0.6 + mid.a * 0.4);
-    g = cover(g, at, DRY_GRASS, 3.1, vec3(0.85), dry);
-    let lush = smoothstep(0.55, 0.20, broad * 0.5 + mid.a * 0.5);
+    let dry = 0.88 * smoothstep(0.46, 0.74, broad * 0.35 + mid.a * 0.40 + 0.125 + sun * 0.75);
+    g = cover(g, at, DRY_GRASS, 3.1, 0.92 * land.straw.rgb, dry);
+    let lush = smoothstep(0.55, 0.20, broad * 0.3 + mid.a * 0.5 + 0.10 + sun * 0.6);
     g.color = mix(g.color, g.color * vec3(0.62, 0.78, 0.66), 0.7 * lush);
     // Tufts, which stay in sight long after single blades are too small. Two
     // samples a hand's breadth apart along the view give them height: a tuft
@@ -139,33 +163,73 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // Bare earth: worn spots, more of it where the slope is steep.
     let up = normalize(in.world_normal).y;
-    let steep = smoothstep(0.955, 0.89, up) * inside;
+    let steep = smoothstep(0.965, 0.90, up) * inside;
     let worn = smoothstep(0.62, 0.77, mid.r * 0.35 + mid.a * 0.25 + broad * 0.4 + steep * 0.22 + (fine.r - 0.5) * 0.12);
-    g = cover(g, at, EARTH, 2.8, vec3(0.92), 0.85 * worn);
+    g = cover(g, at, EARTH, 2.8, 0.92 * land.earth.rgb, 0.85 * worn);
+
+    // Watercourses: rank grass on their banks, washed earth and stones in them.
+    let gully = lie.g * inside;
+    if gully > 0.02 {
+        g.color *= 1.0 - 0.30 * smoothstep(0.05, 0.5, gully);
+        g = cover(g, at, EARTH, 2.8, 0.72 * land.earth.rgb, 0.9 * smoothstep(0.42, 0.85, gully + (mid.r - 0.5) * 0.5));
+        g = cover(g, at, STONES, 2.6, 0.80 * land.rock.rgb, 0.8 * smoothstep(0.62, 1.0, gully + (mid.a - 0.5) * 0.6));
+    }
+
+    // Steep slopes shed their soil: scree, and ledges of rock in it. The same
+    // stones at two sizes don't look like a pattern.
+    let bare = lie.b * inside;
+    let rocky = smoothstep(0.34, 0.62, bare * 0.85 + (mid.a - 0.5) * 0.85 + (mid.r - 0.5) * 0.45 + (fine.r - 0.5) * 0.15) * smoothstep(0.02, 0.2, bare);
+    if rocky > 0.0 {
+        g = cover(g, at, EARTH, 3.3, 0.88 * land.earth.rgb, 0.9 * rocky);
+        g = cover(g, turned, STONES, 9.0, land.rock.rgb * vec3(0.98, 0.90, 0.78) * (0.62 + 0.5 * mid.r), rocky * smoothstep(0.55, 0.85, mid.a + 0.45 * bare));
+        g = cover(g, at, STONES, 3.1, land.rock.rgb * 0.95, 0.55 * rocky * smoothstep(0.62, 0.42, mid.r));
+        // Ledges run across the slope, one above the other.
+        let ledge = fract(in.world_position.y * 0.55 + (mid.r - 0.5) * 1.6);
+        g.color *= 1.0 - 0.42 * smoothstep(0.55, 0.95, bare) * smoothstep(0.30, 0.0, ledge) * (1.0 - smoothstep(0.3, 1.2, texel));
+    }
 
     // Rough ground: earth and scrub full of stones.
     let rough = smoothstep(0.42, 0.58, m.b + blotch) * inside;
     let scrub = smoothstep(0.42, 0.62, mid.a + (fine.a - 0.5) * 0.5);
-    g = cover(g, at, STONES, 4.0, vec3(0.75 + 0.5 * mid.r), rough * (1.0 - 0.55 * scrub));
+    g = cover(g, at, STONES, 4.0, land.rock.rgb * (0.75 + 0.5 * mid.r), rough * (1.0 - 0.55 * scrub));
 
     // Forest floor: leaf litter and moss.
     let forest = smoothstep(0.30, 0.62, m.g + blotch) * inside;
     g = cover(g, at, LITTER, 3.4, mix(vec3(0.75), vec3(1.25, 1.05, 0.9), smoothstep(0.4, 0.7, mid.r)), forest);
 
+    // Leaves of the woods' own trees, and what the wind took further.
+    if land.earth.w > 0.0 {
+        let drift = (fine.r - 0.5) * 0.9 + (mid.r - 0.5) * 0.8;
+        let fallen = land.earth.w * smoothstep(0.42, 0.62, drift + 0.42 * smoothstep(0.05, 0.6, m.g + blotch) * inside + 0.14);
+        let dead = mix(vec3(0.255, 0.075, 0.024), vec3(0.300, 0.170, 0.035), smoothstep(0.35, 0.65, fine.a));
+        g.color = mix(g.color, dead * (0.55 + 0.9 * fine.r), 0.75 * fallen);
+    }
+
+    // Footpaths: a tread of bare earth between worn grass.
+    let from_path = lie.r * 4.0 + (mid.r - 0.5) * 0.9 + (fine.r - 0.5) * 0.5;
+    let path = smoothstep(1.7, 0.45, from_path) * inside;
+    if path > 0.0 {
+        g.color = mix(g.color, g.color * vec3(0.95, 0.86, 0.70), path);
+        g = cover(g, at, EARTH, 2.8, 1.18 * land.earth.rgb, 0.95 * smoothstep(1.1, 0.35, from_path) * inside);
+    }
+
     // Thousands of feet tread the grass into earth, or into mud when it rains.
-    let wear = textureSample(wear_map, masks_sampler, p / params.xy).rg * step(outside, 0.0);
+    let wear = textureSample(wear_map, masks_sampler, p / land.size.xy).rg * step(outside, 0.0);
     let trodden = clamp(wear.r * 1.35 * (0.55 + 0.9 * mid.r) + (fine.r - 0.5) * 0.4 * smoothstep(0.0, 0.2, wear.r), 0.0, 1.0);
     if trodden > 0.0 {
         g.color = mix(g.color, g.color * vec3(0.80, 0.72, 0.60), smoothstep(0.0, 0.3, trodden));
-        g = cover(g, at, EARTH, 2.8, vec3(0.80), 0.80 * trodden);
-        g = cover(g, at, MUD, 2.4, vec3(0.95), (0.25 + 0.65 * params.z) * smoothstep(0.35, 1.0, trodden));
+        g = cover(g, at, EARTH, 2.8, 0.80 * land.earth.rgb, 0.80 * trodden);
+        g = cover(g, at, MUD, 2.4, vec3(0.95), (0.25 + 0.65 * land.size.z) * smoothstep(0.35, 1.0, trodden));
     }
 
+    // Snow doesn't lie as deep under trees.
+    var sheltered = 0.45 * forest;
     // Beyond the map the hills are wooded, more so the higher they rise.
     if outside > 60.0 {
         let wild = (broad - 0.5) * 0.5 + (mid.a - 0.5) * 0.22 + (mid.r - 0.5) * 0.10;
         let woods = smoothstep(0.02, 0.09, in.color.a * 1.6 + wild - 0.06);
-        g.color = mix(g.color, CANOPY * (0.55 + 0.9 * mid.r), woods * smoothstep(60.0, 260.0, outside));
+        g.color = mix(g.color, land.canopy.rgb * (0.55 + 0.9 * mid.r), woods * smoothstep(60.0, 260.0, outside));
+        sheltered = 0.50 * woods * smoothstep(60.0, 260.0, outside);
     }
     var color = g.color;
     var slope = g.slope;
@@ -186,9 +250,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let hill = 0.5 + 0.5 * sin(p.y * 13.0 + floor(p.x * 7.0 / 6.2831853 + 0.25) * 2.4 + (fine.b - 0.5) * 3.0);
         let plants = smoothstep(1.05 - growth, 1.45 - 0.7 * growth, row * (0.72 + 0.35 * hill) + (fine.r - 0.5) * 0.5);
         let seen = 1.0 - smoothstep(0.05, 0.20, texel);
-        let rice = clamp(mix(growth * 0.85 + (mid.r - 0.5) * 0.5, plants, seen), 0.0, 1.0);
+        let left = 1.0 - 0.72 * smoothstep(1.0, 2.0, land.rock.w);
+        let rice = left * clamp(mix(growth * 0.85 + (mid.r - 0.5) * 0.5, plants, seen), 0.0, 1.0);
         let ripe = hash(floor(plot) + 7.0);
-        let leaf = mix(RICE, RICE * vec3(1.55, 1.12, 0.95), ripe * ripe) * (0.70 + 0.35 * mid.r + 0.35 * fine.r);
+        let green = mix(RICE, RICE * vec3(1.55, 1.12, 0.95), ripe * ripe) * (0.70 + 0.35 * mid.r + 0.35 * fine.r);
+        let leaf = mix(green, RIPE_RICE * (0.55 + 0.35 * mid.r + 0.45 * fine.r), min(land.rock.w, 1.0));
         // Mud shows through the shallow water.
         let floor_ = mix(PADDY_WATER, PADDY_WATER * vec3(1.9, 1.45, 1.1), smoothstep(0.35, 0.7, mid.a * 0.6 + mid.r * 0.4));
         let field = mix(floor_, leaf, rice);
@@ -211,7 +277,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let rut = smoothstep(0.55, 0.12, abs(from_rut));
     if verge > 0.0 {
         let earth = layer_color(at, EARTH, 2.8);
-        var track = Ground(earth.rgb * ROAD * (0.85 + 0.3 * mid.a), layer_slope(at, EARTH, 2.8) * 0.8);
+        var track = Ground(earth.rgb * ROAD * land.earth.rgb * (0.85 + 0.3 * mid.a), layer_slope(at, EARTH, 2.8) * 0.8);
         let crown = smoothstep(2.7, 3.4, road_in);
         let thrown = smoothstep(1.3, 0.2, road_in);
         track = cover(track, at, STONES, 2.3, ROAD * 0.95, 0.62 * max(crown * smoothstep(0.35, 0.6, mid.a), thrown) * (1.0 - rut));
@@ -222,10 +288,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // the road's middle lies.
         let sides = smoothstep(0.12, 0.33, abs(from_rut)) * smoothstep(0.55, 0.33, abs(from_rut)) * (1.0 - smoothstep(0.06, 0.4, texel));
         if sides > 0.0 {
-            let here = textureSampleLevel(masks, masks_sampler, p / params.xy, 0.0).r;
+            let here = textureSampleLevel(masks, masks_sampler, p / land.size.xy, 0.0).r;
             let inward = vec2(
-                textureSampleLevel(masks, masks_sampler, (p + vec2(1.0, 0.0)) / params.xy, 0.0).r - here,
-                textureSampleLevel(masks, masks_sampler, (p + vec2(0.0, 1.0)) / params.xy, 0.0).r - here,
+                textureSampleLevel(masks, masks_sampler, (p + vec2(1.0, 0.0)) / land.size.xy, 0.0).r - here,
+                textureSampleLevel(masks, masks_sampler, (p + vec2(0.0, 1.0)) / land.size.xy, 0.0).r - here,
             );
             track.slope -= inward / max(length(inward), 0.02) * sign(from_rut) * sides * 0.55;
         }
@@ -250,14 +316,30 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
     roughness = mix(roughness, 0.6, bed);
 
+    // Snow: whole on open ground, thin where it is steep, trodden or wet.
+    if land.straw.w > 0.0 {
+        let bare_spots = 0.42 * road + 0.30 * rut * road + 0.9 * trodden + 1.2 * bed + 0.35 * path + 0.45 * rocky + 0.25 * gully + sheltered + open_water;
+        let deep = 0.98 + (mid.a - 0.5) * 0.9 + (broad - 0.5) * 0.4 + (mid.r - 0.5) * 0.35 + (fine.r - 0.5) * 0.35 - bare_spots;
+        let snow = land.straw.w * smoothstep(0.34, 0.66, deep);
+        // Wind packs it into low waves; thin snow is grey with what it covers.
+        color = mix(color, SNOW * (0.90 + 0.20 * mid.r) * mix(0.82, 1.0, snow), 0.96 * snow);
+        slope *= 1.0 - 0.65 * snow;
+        roughness = mix(roughness, 0.75, snow);
+        g.color = color;
+    }
+
     // Blood soaks in: dark, in ragged patches, washed out by water.
     let stain = smoothstep(0.20, 0.62, wear.g + (fine.r - 0.5) * 0.55 * smoothstep(0.0, 0.15, wear.g)) * (1.0 - bed);
     color = mix(color, vec3(0.050, 0.0100, 0.0065), 0.66 * stain);
     roughness = mix(roughness, 0.55, stain);
 
     // Rain darkens the ground, and leaves puddles where a road dips.
-    let wet = params.z;
-    let puddle = wet * road * smoothstep(0.48, 0.38, mid.r * 0.6 + mid.a * 0.4 - rut * 0.10);
+    let wet = land.size.z;
+    // Also where feet have churned it up, and in the hollows of meadows.
+    let dip = mid.r * 0.6 + mid.a * 0.4;
+    let sodden = smoothstep(0.52, 0.30, lie.a) * inside * (1.0 - paddy) * (1.0 - bed);
+    let pool = max(sodden * smoothstep(0.40, 0.33, dip + (fine.r - 0.5) * 0.06), smoothstep(0.35, 0.8, trodden) * smoothstep(0.50, 0.42, dip + (fine.r - 0.5) * 0.10));
+    let puddle = wet * max(road * smoothstep(0.48, 0.38, dip - rut * 0.10), pool * (1.0 - road));
     color *= 1.0 - 0.32 * wet - 0.25 * puddle;
     roughness = mix(roughness * (1.0 - 0.25 * wet), 0.08, puddle);
     slope *= 1.0 - puddle;
@@ -269,6 +351,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Slopes are in map space; north is -Z in the world.
     let swell = (mid.gb - 0.5) * 0.9 * (1.0 - paddy);
     pbr.N = normalize(pbr.N + vec3(slope.x - swell.x, 0.0, swell.y - slope.y));
+    if puddle > 0.0 && texel < 0.2 {
+        // Rings where drops fall.
+        let ring = textureSampleGrad(noise, noise_sampler, p / 0.8 + fract(globals.time * vec2(3.1, 5.7)), at.dx / 0.8, at.dy / 0.8).gb - 0.5;
+        pbr.N = normalize(mix(pbr.N, vec3(0.0, 1.0, 0.0), 0.9 * puddle) + vec3(ring.x, 0.0, ring.y) * 0.30 * puddle);
+    }
 
     var out: FragmentOutput;
     out.color = matte_light(pbr);
@@ -276,6 +363,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let mirror = max(open_water, puddle);
     if mirror > 0.0 {
         let glance = pow(1.0 - max(dot(pbr.N, pbr.V), 0.0), 3.0);
+        // In bad weather there is no map of the sky's light.
+        let across = reflect(-pbr.V, pbr.N).y;
+        out.color = vec4(mix(out.color.rgb, mix(land.skies[0].rgb, land.skies[1].rgb, sqrt(max(across, 0.0))), puddle * (0.10 + 0.75 * glance)), 1.0);
         out.color = vec4(out.color.rgb + sky_light(vec3(0.0, 1.0, 0.0)) * mirror * (0.04 + 0.5 * glance), 1.0);
     }
     return out;

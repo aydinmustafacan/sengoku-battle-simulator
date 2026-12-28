@@ -122,6 +122,9 @@ fn launch_problems(launch: &[String], content: &Content) -> Vec<String> {
     if let Some(w) = value("--weather").filter(|w| !matches!(w.as_str(), "rain" | "fog")) {
         out.push(format!("no weather '{w}' (rain or fog)"));
     }
+    if let Some(s) = value("--season").filter(|s| sim_core::Season::parse(s).is_none()) {
+        out.push(format!("no season '{s}' (spring, summer, autumn or winter)"));
+    }
     for flag in ["--input-script", "--record-script", "--script-out", "--script-report", "--sturdy"] {
         if launch.iter().any(|a| a == flag) {
             out.push(format!("'{flag}' only works on the command line"));
@@ -442,6 +445,7 @@ mod tests {
         assert_problem(&launch(r#""--quick", "--map", "open_plain""#), "no map 'open_plain'");
         assert_problem(&launch(r#""--scenario", "nope""#), "no scenario 'nope'");
         assert_problem(&launch(r#""--quick", "--weather", "snow""#), "no weather 'snow'");
+        assert_problem(&launch(r#""--quick", "--season", "monsoon""#), "no season 'monsoon'");
         assert_problem(&launch(r#""--script-out", "x""#), "only works on the command line");
     }
 

@@ -30,6 +30,8 @@ enum Tab {
 pub struct MenuState {
     tab: Tab,
     map: usize,
+    /// None for the map's own.
+    season: Option<Season>,
     weather: Weather,
     time: TimeOfDay,
     difficulty: Difficulty,
@@ -53,6 +55,7 @@ impl Default for MenuState {
         MenuState {
             tab: Tab::Custom,
             map: 0,
+            season: None,
             weather: Weather::Clear,
             time: TimeOfDay::Day,
             difficulty: Difficulty::Normal,
@@ -152,9 +155,11 @@ fn menu_ui(
                             ui.vertical(|ui| {
                                 ui.label(egui::RichText::new(&sc.name).size(16.0).strong());
                                 ui.label(&sc.description);
+                                let season = content.map(&sc.map).map_or(Season::default(), |m| m.season);
                                 ui.label(format!(
-                                    "{} | {} | your army: {} units vs {} units",
-                                    sc.weather.label(),
+                                    "{} | {} | {} | your army: {} units vs {} units",
+                                    season.label(),
+                                    season.weather_label(sc.weather),
                                     sc.time_of_day.label(),
                                     sc.armies[0].units.len() + 1,
                                     sc.armies[1].units.len() + 1
@@ -270,9 +275,19 @@ fn custom_tab(ui: &mut egui::Ui, m: &mut MenuState, content: &Content, start: &m
             ui.label(format!("{:.0} m x {:.0} m", md.width, md.depth));
         }
         ui.add_space(6.0);
-        let combo = egui::ComboBox::from_label("Weather").selected_text(m.weather.label()).show_ui(ui, |ui| {
+        let own = content.maps.get(m.map).map_or(Season::default(), |(_, md)| md.season);
+        let named = m.season.map_or(format!("As the map ({})", own.label()), |s| s.label().into());
+        let combo = egui::ComboBox::from_label("Season").selected_text(named).show_ui(ui, |ui| {
+            ui.tselectable_value(&mut m.season, None, "As the map").on_hover_text("Seasons only change how the battlefield looks.");
+            for s in Season::ALL {
+                ui.tselectable_value(&mut m.season, Some(s), s.label());
+            }
+        });
+        track(&combo.response, "Season");
+        let season = m.season.unwrap_or(own);
+        let combo = egui::ComboBox::from_label("Weather").selected_text(season.weather_label(m.weather)).show_ui(ui, |ui| {
             for w in [Weather::Clear, Weather::Rain, Weather::Fog] {
-                ui.tselectable_value(&mut m.weather, w, w.label());
+                ui.tselectable_value(&mut m.weather, w, season.weather_label(w));
             }
         });
         track(&combo.response, "Weather");
@@ -415,7 +430,8 @@ fn custom_tab(ui: &mut egui::Ui, m: &mut MenuState, content: &Content, start: &m
         if fight.clicked() {
             let mut rng = ChaCha8Rng::seed_from_u64(m.seed ^ 0xBEEF);
             let enemy = compose_army(defs, army_budget(m.budget, m.attacker == 1), m.ai_style, &mut rng, max_units(m.attacker == 1));
-            let map = content.maps[m.map].1.clone();
+            let mut map = content.maps[m.map].1.clone();
+            map.season = m.season.unwrap_or(map.season);
             *start = Some(StartArgs {
                 setup: BattleSetup {
                     map,
