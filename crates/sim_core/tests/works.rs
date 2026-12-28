@@ -112,16 +112,24 @@ fn men_climb_a_palisade_and_horses_go_round() {
 fn horsemen_get_at_men_behind_a_palisade() {
     let mut map = field();
     map.palisades.push(vec![(280.0, 402.0), (420.0, 402.0)]);
-    let mut b = battle(map, &["yari_cavalry"], &["yumi_ashigaru"]);
-    b.teleport_unit(0, Vec2::new(350.0, 340.0), Vec2::Y);
-    b.teleport_unit(1, Vec2::new(350.0, 425.0), Vec2::NEG_Y);
-    b.issue(0, Command::Attack { unit: 0, target: 1, run: true }).unwrap();
-    let mut fought = false;
-    for _ in 0..180 {
-        b.run_ticks(20);
-        fought |= b.units[0].in_melee;
+    for k in 0..20 {
+        let mut b = battle(map.clone(), &["yari_cavalry"], &["yumi_ashigaru"]);
+        b.reseed(k);
+        b.teleport_unit(0, Vec2::new(330.0 + 2.0 * k as f32, 340.0), Vec2::Y);
+        b.teleport_unit(1, Vec2::new(350.0, 425.0), Vec2::NEG_Y);
+        b.issue(0, Command::Attack { unit: 0, target: 1, run: true }).unwrap();
+        // The archers may run away before it comes to blows.
+        let of = |b: &Battle, unit| b.soldiers.iter().filter(|s| s.unit == unit && s.alive()).map(|s| s.pos).collect::<Vec<_>>();
+        let reached = |b: &Battle| {
+            let archers = of(b, 1);
+            of(b, 0).iter().any(|r| r.y > 404.0 && archers.iter().any(|a| a.distance(*r) < 4.0))
+        };
+        while !reached(&b) {
+            assert!(b.tick < 20 * 120, "start {k}: the riders are at {:?}", b.units[0].centroid);
+            b.run_ticks(5);
+            assert!(b.phase == Phase::Battle || reached(&b), "start {k}: over before they arrived");
+        }
     }
-    assert!(fought, "{:?}", b.units[0].centroid);
 }
 
 #[test]
