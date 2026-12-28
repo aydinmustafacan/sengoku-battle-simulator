@@ -875,6 +875,39 @@ def solve(kind, p):
     return out
 
 
+def grasp(hand, shaft, much):
+    """Turns a hand so that its fingers close round a shaft: they do so along
+    the hand's y, the forefinger towards the point."""
+    if much <= 0.01:
+        return hand
+    along = unit(hand @ PALM)
+    # A wrist bends only so far.
+    d = float(np.clip(np.dot(along, shaft), -0.80, 0.80))
+    across = shaft - along * np.dot(along, shaft)
+    if np.linalg.norm(across) < 1e-3:
+        return hand
+    y = unit(across) * math.sqrt(1 - d * d) + along * d
+    want = frame(unit(y * np.dot(along, y) - along), y)
+    turn = want @ hand.T
+    angle = math.acos(float(np.clip((np.trace(turn) - 1) / 2, -1, 1)))
+    if angle < 1e-3:
+        return want
+    axis = vec(turn[2, 1] - turn[1, 2], turn[0, 2] - turn[2, 0], turn[1, 0] - turn[0, 1])
+    if np.linalg.norm(axis) < 1e-6:
+        return want
+    return rot(unit(axis), angle * min(much, 1)) @ hand
+
+
+def twist(turn, axis):
+    """How far a rotation turns about an axis."""
+    q = np.array([1 + np.trace(turn), turn[2, 1] - turn[1, 2], turn[0, 2] - turn[2, 0], turn[1, 0] - turn[0, 1]])
+    return 2 * math.atan2(float(np.dot(q[1:], axis)), float(q[0]))
+
+
+# Where a held shaft runs through the fist, from the wrist.
+PALM = vec(0.0, 0.0, -0.066)
+
+
 def solve_man(kind, p):
     out = {}
 
@@ -902,13 +935,22 @@ def solve_man(kind, p):
         want = p["free_" + s] * (1 - p["grip_" + s]) + held * p["grip_" + s]
         pr, pp = out["chest"]
         shoulder = pp + pr @ (REST["arm_" + s] - REST["chest"])
-        palm = 0.055 * p["grip_" + s]
-        want = want - unit(want - shoulder) * palm
-        a, elbow, b, end = bend(shoulder, want, p["elbow_" + s], REST["fore_" + s] - REST["arm_" + s], REST["hand_" + s] - REST["fore_" + s])
-        out["arm_" + s], out["fore_" + s], out["hand_" + s] = (a, shoulder), (b, elbow), (b, end)
+        shaft, grip = wr @ vec(0, 0, 1), p["grip_" + s]
+        if s == "r" and p["blade"] > 0.5:
+            shaft, grip = unit(p["blade_dir"]), 1.0
+        palm = unit(want - shoulder) * 0.055
+        for _ in range(4):
+            wrist = want - palm * p["grip_" + s]
+            a, elbow, b, end = bend(shoulder, wrist, p["elbow_" + s], REST["fore_" + s] - REST["arm_" + s], REST["hand_" + s] - REST["fore_" + s])
+            hand = grasp(b, shaft, grip)
+            palm = hand @ PALM
+        # Half of the turn of the hand happens in the forearm.
+        bone = unit(end - elbow)
+        b = rot(bone, 0.5 * twist(hand @ b.T, bone)) @ b
+        out["arm_" + s], out["fore_" + s], out["hand_" + s] = (a, shoulder), (b, elbow), (hand, end)
     none = (np.zeros((3, 3)), out["hips"][1])
     hand = out["hand_r"][1]
-    fist = hand + out["hand_r"][0] @ (unit(REST["hand_r"] - REST["fore_r"]) * 0.05)
+    fist = hand + out["hand_r"][0] @ PALM
     out["nock"] = out["prop"] = out["blade"] = none
     if kind == "yumi":
         slack = p["at"] + wr @ vec(0, string_back(), 0)

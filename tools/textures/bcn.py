@@ -7,6 +7,7 @@ import struct
 
 import numpy as np
 
+BC3_UNORM = 137  # VK_FORMAT_BC3_UNORM_BLOCK
 BC3_SRGB = 138  # VK_FORMAT_BC3_SRGB_BLOCK
 BC5_UNORM = 141  # VK_FORMAT_BC5_UNORM_BLOCK
 RGBA8_UNORM = 37  # VK_FORMAT_R8G8B8A8_UNORM
@@ -98,6 +99,7 @@ def _descriptor(fmt):
     # sample: bit offset, bits - 1, channel and flags, lowest and highest value.
     whole = 0xFFFFFFFF
     model, transfer, block, size, samples = {
+        BC3_UNORM: (130, 1, 3, 16, [(0, 63, 15, 0, whole), (64, 63, 0, 0, whole)]),
         BC3_SRGB: (130, 2, 3, 16, [(0, 63, 15, 0, whole), (64, 63, 0, 0, whole)]),
         BC5_UNORM: (132, 1, 3, 16, [(0, 63, 0, 0, whole), (64, 63, 1, 0, whole)]),
         RGBA8_UNORM: (1, 1, 0, 4, [(8 * k, 7, c, 0, 255) for k, c in enumerate((0, 1, 2, 15))]),

@@ -22,25 +22,37 @@ sys.path[:0] = [str(HERE), str(HERE.parent / "textures")]
 import atlas  # noqa: E402
 import motion  # noqa: E402
 from soldiers import MODELS, build  # noqa: E402
-from bcn import BC3_SRGB, RGBA8_UNORM, RGBA16_FLOAT, bc3, ktx2  # noqa: E402
+from bcn import BC3_SRGB, BC3_UNORM, RGBA16_FLOAT, bc3, ktx2  # noqa: E402
 from export import ASSETS, export, linear, srgb, triangles  # noqa: E402
 from skeleton import BONES, PROPS, REST  # noqa: E402
 
-LEVELS = 4
+LEVELS = 5
 
 
-def occlusion(obj, rays=48, reach=0.45):
+def occlusion(obj, pieces, regions, rays=48, reach=0.45):
     """How much sky each vertex sees, near the body: 0..1."""
     mesh = obj.data
     points = [v.co.copy() for v in mesh.vertices]
     # Weapons are modelled at the origin; they would shade the feet.
+    # Arms hang beside the body only at rest, and would be black when raised.
     # At rest a rider stands inside his horse, so neither shades the other.
     def part(vertex):
         name = BONES[round(skin_of(mesh, vertex)[0])]
-        return "prop" if name in PROPS else "horse" if name.startswith("h_") else "man"
+        return "prop" if name in PROPS else "horse" if name.startswith("h_") else "arm" if name[:4] in ("arm_", "fore", "hand") else "man"
 
     parts = [part(v.index) for v in mesh.vertices]
-    tree = {of: BVHTree.FromPolygons(points, [tuple(p.vertices) for p in mesh.polygons if all(parts[v] == of for v in p.vertices)] or [(0, 0, 0)]) for of in ("man", "horse")}
+    # A hat must not shade the head of a man who has none: what only some wear
+    # is in the way of nothing but itself.
+    trees = {}
+
+    def tree(of, piece):
+        if (of, piece) not in trees:
+            # Tassels and hair swing about, so their shade can't be baked either.
+            loose = ("cord", "horse_hair") if of == "horse" else ()
+            inside = [tuple(p.vertices) for p in mesh.polygons if regions[p.vertices[0]] not in loose and all(parts[v] == of and pieces[v] in (0, piece) for v in p.vertices)]
+            trees[of, piece] = BVHTree.FromPolygons(points, inside or [(0, 0, 0)])
+        return trees[of, piece]
+
     rnd = random.Random(7)
     dirs = []
     while len(dirs) < rays:
@@ -58,9 +70,10 @@ def occlusion(obj, rays=48, reach=0.45):
             if c <= 0.05:
                 continue
             total += c
-            hit = tree[parts[v.index]].ray_cast(v.co + v.normal * 0.006, d, reach)
+            hit = tree(parts[v.index], pieces[v.index]).ray_cast(v.co + v.normal * 0.006, d, reach)
             seen += c * (min(hit[3] / reach, 1.0) if hit[0] else 1.0)
-        out.append(seen / max(total, 1e-6))
+        # Limbs move: what is black at rest is not so for long.
+        out.append(0.22 + 0.78 * seen / max(total, 1e-6))
     return out
 
 
@@ -80,14 +93,16 @@ def make_object(name, shape):
         a, b, w = shape.skins[loop.vertex_index]
         # Bone pair and weight. The exporter turns v upside down.
         bones.data[loop.index].uv = (a + 64 * b, 1 - w)
-    mesh.validate()
     mesh.update()
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.collection.objects.link(obj)
     for p in mesh.polygons:
         p.use_smooth = True
     mesh.set_sharp_from_angle(angle=math.radians(50))
-    shade = occlusion(obj)
+    if shape.normals:
+        # Zero leaves a vertex the normal of its triangles.
+        mesh.normals_split_custom_set_from_vertices([tuple(shape.normals.get(i, (0, 0, 0))) for i in range(len(shape.points))])
+    shade = occlusion(obj, shape.parts, shape.regions)
     color = mesh.color_attributes.new("Shade", "FLOAT_COLOR", "POINT")
     # Red: occlusion. Green: where the game puts the horse's own colour. Blue:
     # what only some wear, in sixteenths.
@@ -105,13 +120,14 @@ def write_textures():
     color, surface = atlas.paint()
     color = np.dstack([linear(color[..., :3]), color[..., 3]])
     colors, surfaces = [], []
-    # Smaller levels than 32 texels would mix the regions into one brown.
-    for _ in range(6):
+    # Smaller levels than these would mix the regions into one brown.
+    for _ in range(7):
         colors.append(bc3(np.dstack([srgb(color[..., :3]), color[..., 3]]) * 255))
-        surfaces.append(np.round(surface * 255).astype("uint8").tobytes())
+        # Normal in alpha and green, which BC3 keeps best; roughness, metal.
+        surfaces.append(bc3(surface[..., [2, 1, 3, 0]] * 255))
         color, surface = halve(color), halve(surface)
-    ktx2(ASSETS / "textures/soldiers_color.ktx2", BC3_SRGB, (atlas.W, atlas.H), colors, 1)
-    ktx2(ASSETS / "textures/soldiers_surface.ktx2", RGBA8_UNORM, (atlas.W, atlas.H), surfaces, 1)
+    ktx2(ASSETS / "textures/soldiers_color.ktx2", BC3_SRGB, (atlas.W * atlas.FINE, atlas.H * atlas.FINE), colors, 1)
+    ktx2(ASSETS / "textures/soldiers_surface.ktx2", BC3_UNORM, (atlas.W * atlas.FINE, atlas.H * atlas.FINE), surfaces, 1)
 
 
 def write_animation():
@@ -147,7 +163,7 @@ def reach_report():
                 for side in "rl":
                     if p["grip_" + side] == 1:
                         held = s["weapon"][1] + s["weapon"][0] @ np.array([0, 0, p["along_" + side]])
-                        worst[name] = max(worst.get(name, 0), abs(np.linalg.norm(held - s["hand_" + side][1]) - 0.055))
+                        worst[name] = max(worst.get(name, 0), abs(np.linalg.norm(held - s["hand_" + side][1]) - np.linalg.norm(motion.PALM)))
         print("hand off the grip, cm:", kind, {k: round(v * 100, 1) for k, v in worst.items() if v > 0.02})
 
 

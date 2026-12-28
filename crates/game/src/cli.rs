@@ -5,6 +5,7 @@
 //!              [--defend] [--time-limit SECONDS]   0 for no limit
 //!              [--screenshot out.png --after SECONDS]
 //!              [--focus X,Y] [--dist M] [--pitch R]   fixed camera, in sim metres
+//!              [--follow [NAME]]   camera on the fighting, or on a unit such as cavalry
 //!              [--offscreen WxH]   render to an image; works with the screen locked
 //!              [--melee]   with --quick --spectate: armies start face to face and attack
 //!              [--render-bench profile|effects|presets|lods|gate]   see render_bench.rs
@@ -276,6 +277,14 @@ fn follow(cli: Res<CliArgs>, session: Res<BattleSession>, mut cam2: ResMut<Cam2d
         return;
     }
     let b = &session.battle;
+    // A kind of unit by part of its name: the camera stays on its front rank.
+    let named = cli.get("--follow").and_then(|name| b.units.iter().find(|u| u.alive > 0 && u.name.to_lowercase().contains(&name.to_lowercase())));
+    if let Some(u) = named {
+        rig.focus = u.centroid;
+        cam2.center = u.centroid;
+        view_args(&cli, &mut cam2, &mut rig);
+        return;
+    }
     let fighting: Vec<Vec2> = b.units.iter().filter(|u| u.alive > 0 && u.in_melee).map(|u| u.centroid).collect();
     let pts: Vec<Vec2> = if fighting.is_empty() {
         b.units.iter().filter(|u| u.alive > 0 && !u.is_routing()).map(|u| u.centroid).collect()

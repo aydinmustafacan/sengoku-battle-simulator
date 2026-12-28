@@ -226,8 +226,8 @@ impl Plant {
 pub const LEVELS: usize = 4;
 
 /// Distances at which trees get simpler. Low plants use a share of them.
-const TREE_LODS: LodPlan = LodPlan([22.0, 60.0, 150.0]);
-const LOW_LODS: LodPlan = LodPlan([12.0, 32.0, 80.0]);
+const TREE_LODS: LodPlan<{ LEVELS - 1 }> = LodPlan([22.0, 60.0, 150.0]);
+const LOW_LODS: LodPlan<{ LEVELS - 1 }> = LodPlan([12.0, 32.0, 80.0]);
 
 #[derive(Resource)]
 pub struct NatureModels {

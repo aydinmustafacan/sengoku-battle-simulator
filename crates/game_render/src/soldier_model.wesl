@@ -95,9 +95,10 @@ fn number(instance: u32) -> u32 {
 /// Whether he wears a piece; the numbers are those in soldiers.py.
 fn wears(piece: u32, man: u32) -> bool {
     switch piece {
-        // A beard, a straw cape, a surcoat.
+        // A beard, a straw cape, an iron mask, a surcoat.
         case 7u: { return (man * 45u + 11u) % 64u < 24u; }
         case 8u: { return params.look.z > 0.5 && (man * 51u + 5u) % 64u < 40u; }
+        case 9u: { return man % 5u >= 2u; }
         case 10u: { return (man * 19u + 7u) % 64u < 11u; }
         default: {}
     }
@@ -183,18 +184,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let tag = mesh_functions::get_tag(in.instance_index);
     let man = number(in.instance_index);
     // The regions of the atlas are in tools/blender/atlas.py.
-    var uv = in.uv;
+    let uv = in.uv;
     let at = uv * vec2(2048.0, 1024.0);
     let dpdx_uv = dpdx(uv);
     let dpdy_uv = dpdy(uv);
-    let masked = within(at, vec4(1536.0, 256.0, 256.0, 256.0));
-    let bare = masked && params.look.x < 1.5 && man % 5u < 2u;
-    if bare {
-        // No iron mask: the face that ashigaru have.
-        uv -= vec2(0.5, 0.25);
-    }
     var paint = textureSample(color_map, color_sampler, uv);
-    let surface = textureSample(surface_map, color_sampler, uv);
+    // Kept as roughness, normal y, metal, normal x: BC3 stores the last best.
+    let surface = textureSample(surface_map, color_sampler, uv).agrb;
     if (tag & 0x20000000u) != 0u {
         // The other side's crest goes over the three stars on flags.
         let plain_flag = within(at, vec4(768.0, 0.0, 256.0, 512.0));
@@ -235,7 +231,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Green marks a horse's hair: bay, black, chestnut or grey.
     let coats = array<vec3<f32>, 4>(vec3(0.17, 0.070, 0.030), vec3(0.050, 0.042, 0.040), vec3(0.29, 0.110, 0.040), vec3(0.62, 0.60, 0.57));
     var tone = shade;
-    if within(at, vec4(512.0, 0.0, 256.0, 256.0)) || within(at, vec4(640.0, 768.0, 128.0, 128.0)) || bare {
+    let skin = within(at, vec4(512.0, 0.0, 256.0, 256.0)) || within(at, vec4(640.0, 768.0, 128.0, 128.0)) || within(at, vec4(832.0, 896.0, 192.0, 128.0));
+    if skin {
         // Faces and hands: from pale to weathered.
         let tan = f32((man * 11u) % 16u) / 15.0;
         tone = mix(vec3(1.10, 1.06, 1.02), vec3(0.62, 0.52, 0.44), tan * tan);
@@ -253,12 +250,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         tone = mix(lacquer, shade, smoothstep(0.03, 0.10, max(paint.r, paint.b)));
     }
     let own = mix(tone, coats[(tag >> 30u) & 3u], in.color.g);
-    var color = mix(paint.rgb * own, paint.rgb * clan, paint.a) * (0.65 + 0.35 * open);
+    // On a horse the clan's share is where some have white hair.
+    let hair = in.color.g > 0.5;
+    let second = select(clan, mix(own, vec3(1.15), select(0.0, 1.0, man % 5u < 2u)), hair);
+    var color = mix(paint.rgb * own, paint.rgb * second, paint.a) * (0.65 + 0.35 * open);
     // Mud and dust from the march: thick on the feet, thinner up to the hips.
     let world_from_local = mesh_functions::get_world_from_local(in.instance_index);
     let height = in.world_position.y - world_from_local[3].y;
     let grime = f32((man * 41u) % 64u) / 63.0;
-    let splash = textureSample(surface_map, color_sampler, uv * 3.0).b - 0.5;
+    let splash = textureSample(surface_map, color_sampler, uv * 3.0).r - 0.5;
     var dirt = clamp(smoothstep(0.35 + 0.65 * grime, 0.0, height + splash * 0.25) * (0.45 + 0.45 * grime) + 0.10 * grime, 0.0, 0.85);
     // Whoever lies on the ground is all at its height, but not all muddy.
     dirt *= select(1.0, 0.45, (tag & 31u) >= 18u);
@@ -282,11 +282,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Most of the light on him is the sun's.
     let lit = apply_pbr_lighting(pbr);
     let sun = 0.25 + 0.75 * through_clouds(world_from_local[3].xyz);
+    // Where the sun only grazes skin, its red light comes through.
+    let light = lights.directional_lights[0];
+    let graze = dot(pbr.N, light.direction_to_light);
+    let through = select(0.0, 0.055, skin) * smoothstep(-0.35, 0.05, graze) * smoothstep(0.55, 0.05, graze) * open;
+    let glow = color * vec3(1.0, 0.28, 0.14) * light.color.rgb * view.exposure * through * sun;
     // The sky catches his edges from above, which sets him off from the grass
     // and from the man behind him.
     let edge = 1.0 - max(dot(pbr.N, pbr.V), 0.0);
     let rim = edge * edge * edge * open * open * (1.0 - crowd) * smoothstep(-0.2, 0.7, pbr.N.y);
     let sky = lights.ambient_color.rgb * view.exposure * rim * 0.16;
-    out.color = main_pass_post_lighting_processing(pbr, vec4(lit.rgb * sun + sky, lit.a));
+    out.color = main_pass_post_lighting_processing(pbr, vec4(lit.rgb * sun + sky + glow, lit.a));
     return out;
 }

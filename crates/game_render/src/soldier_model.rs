@@ -1,6 +1,6 @@
 //! Soldiers made in Blender: ashigaru, samurai, cavalry and the general.
 //!
-//! `tools/blender/build.py` writes the models at four levels of detail and
+//! `tools/blender/build.py` writes the models at five levels of detail and
 //! bakes their animation to a texture. The vertex shader reads the pose from
 //! it, so thousands of men who all move differently still draw in a few
 //! batches. All it needs per man is a [`MeshTag`]; [`Motion`] makes it.
@@ -292,7 +292,7 @@ impl Figure {
 }
 
 /// Levels of detail of each model.
-pub const LEVELS: usize = 4;
+pub const LEVELS: usize = 5;
 
 #[derive(Resource)]
 pub struct SoldierModels {

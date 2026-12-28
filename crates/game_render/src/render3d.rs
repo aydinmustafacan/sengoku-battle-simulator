@@ -84,7 +84,7 @@ enum SoldierMesh {
 fn mesh_for(model: Option<Figure>, level: usize) -> SoldierMesh {
     match model {
         Some(figure) => SoldierMesh::Model(figure, level),
-        None if level <= 1 => SoldierMesh::Near,
+        None if level <= 2 => SoldierMesh::Near,
         None => SoldierMesh::Far,
     }
 }
@@ -607,7 +607,7 @@ fn spawn_scene(
             Transform::from_translation(w3(t, s.pos, 0.0)).with_scale(build_of(i as u32, kind.mounted())),
             Soldier3d {
                 idx: i,
-                lod: 3,
+                lod: LEVELS - 1,
                 mesh: SoldierMesh::Far,
                 triangles,
                 look,
@@ -838,9 +838,9 @@ fn sync_soldiers(
         // Bevy sends whatever changes to the graphics card, one by one. Far away
         // a man moves by less than a pixel a frame, so half of them take turns.
         let dressed = matches!(s3.mesh, SoldierMesh::Model(..)) == s3.modelled;
-        let spare = tuning.half_rate && s3.lod == 3 && dressed && *vis == Visibility::Inherited;
+        let spare = tuning.half_rate && s3.lod == LEVELS - 1 && dressed && *vis == Visibility::Inherited;
         if spare && s3.idx.is_multiple_of(2) == *odd {
-            counts.soldiers[3] += 1;
+            counts.soldiers[LEVELS - 1] += 1;
             counts.triangles += s3.triangles as u64;
             continue;
         }

@@ -1,11 +1,12 @@
 //! Knobs of the 3D view: those that the player's choice under Graphics turns,
 //! and more for `--render-bench`.
+use crate::soldier_model::LEVELS;
 use bevy::prelude::*;
 use game_core::graphics::{Detail, Graphics, Resolution};
 
 #[derive(Resource, Clone, PartialEq, Debug)]
 pub struct RenderTuning {
-    pub lods: LodPlan,
+    pub lods: LodPlan<{ LEVELS - 1 }>,
     /// The distances at which plants change theirs, relative to the usual ones.
     pub plant_lods: f32,
     pub soldiers: Soldiers,
@@ -42,7 +43,7 @@ impl RenderTuning {
             Detail::High => (1.8, 700.0, 4),
         };
         RenderTuning {
-            lods: LodPlan(LodPlan::GAME.0.map(|d| d * detail)),
+            lods: LodPlan(SOLDIER_LODS.0.map(|d| d * detail)),
             plant_lods: detail,
             soldiers: Soldiers::Normal,
             shadow_distance,
@@ -84,15 +85,18 @@ pub enum Soldiers {
     Hidden,
 }
 
-/// Distances in metres at which soldiers change to the next simpler mesh.
+/// Distances in metres at which something changes to the next simpler mesh,
+/// one fewer than it has meshes.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct LodPlan(pub [f32; 3]);
+pub struct LodPlan<const N: usize>(pub [f32; N]);
 
-impl LodPlan {
-    pub const GAME: LodPlan = LodPlan([22.0, 70.0, 150.0]);
+/// The distances for soldiers. The first level has every finger and lace, so
+/// it is only for the few who stand in front of the camera.
+pub const SOLDIER_LODS: LodPlan<{ LEVELS - 1 }> = LodPlan([9.0, 22.0, 60.0, 150.0]);
 
+impl<const N: usize> LodPlan<N> {
     /// Everyone at the same level, whatever the distance.
-    pub fn only(level: usize) -> LodPlan {
+    pub fn only(level: usize) -> Self {
         LodPlan(std::array::from_fn(|i| if i < level { 0.0 } else { f32::INFINITY }))
     }
 
@@ -100,7 +104,7 @@ impl LodPlan {
     /// Leaving a level takes a little further than entering it did.
     pub(crate) fn level(&self, d: f32, now: usize) -> usize {
         let within = |i: usize| if now > i { d < self.0[i] * 0.92 } else { d <= self.0[i] * 1.08 };
-        (0..3).find(|&i| within(i)).unwrap_or(3)
+        (0..N).find(|&i| within(i)).unwrap_or(N)
     }
 }
 
@@ -108,11 +112,11 @@ impl LodPlan {
 #[derive(Resource, Clone, Default, Debug)]
 pub struct LodCounts {
     /// Soldiers at each level, nearest first.
-    pub soldiers: [u32; 4],
+    pub soldiers: [u32; LEVELS],
     /// Triangles if every one of them is drawn once.
     pub triangles: u64,
     /// Trees, rocks and so on at each level.
-    pub plants: [u32; 4],
+    pub plants: [u32; crate::nature::LEVELS],
 }
 
 #[cfg(test)]
@@ -130,7 +134,7 @@ mod tests {
         // At a boundary everyone keeps what they have.
         assert_eq!([1, 2].map(|now| plan.level(80.0, now)), [1, 2]);
         for level in 0..4 {
-            assert_eq!([1.0, 900.0].map(|d| LodPlan::only(level).level(d, 1)), [level; 2]);
+            assert_eq!([1.0, 900.0].map(|d| LodPlan::<3>::only(level).level(d, 1)), [level; 2]);
         }
     }
 }
