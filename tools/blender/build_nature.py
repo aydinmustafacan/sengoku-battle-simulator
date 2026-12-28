@@ -51,11 +51,8 @@ def write_texture(color):
     ktx2(ASSETS / "textures/foliage.ktx2", BC3_SRGB, (foliage.W, foliage.H), levels, 1)
 
 
-def preview(out, objects, color):
-    from preview import scene_setup, shot
-
-    out.mkdir(parents=True, exist_ok=True)
-    scene_setup()
+def plant_material(color):
+    """How the previews paint what uses the atlas."""
     img = bpy.data.images.new("foliage", foliage.W, foliage.H, alpha=True)
     img.alpha_mode = "CHANNEL_PACKED"
     img.pixels.foreach_set(np.asarray(color[::-1], np.float32).ravel())
@@ -74,6 +71,15 @@ def preview(out, objects, color):
     l.new(tex.outputs["Alpha"], cut.inputs[0])
     l.new(cut.outputs[0], bsdf.inputs["Alpha"])
     bsdf.inputs["Roughness"].default_value = 0.9
+    return mat
+
+
+def preview(out, objects, color):
+    from preview import scene_setup, shot
+
+    out.mkdir(parents=True, exist_ok=True)
+    scene_setup()
+    mat = plant_material(color)
     for o in objects.values():
         o.hide_render = True
     gaps = {"cedar": 5, "pine": 5, "broadleaf": 5.5, "bush": 2.5, "reeds": 2.2, "rock": 2.8, "cherry": 6, "bamboo": 6, "fern": 2.8, "sapling": 2.4, "log": 5.5, "stump": 1.6, "grass": 4.5, "flowers": 4, "farmhouse": 15, "ruin": 15, "shrine": 8, "torii": 9, "fence": 6.6, "curtain": 18, "lantern": 1.6, "campfire": 2, "stack": 3, "palisade": 4.6, "bridge": 4.6, "pier": 4.6, "crag": 6.5, "maple": 6, "bare": 6, "wall": 4.6, "storehouse": 8, "well": 3.4, "cart": 4, "garden": 5.6, "command": 15, "nobori": 11, "castle": 17, "temple": 11}
@@ -123,4 +129,5 @@ def main():
         preview(Path(args[args.index("--preview") + 1]), objects, color)
 
 
-main()
+if __name__ == "__main__":
+    main()

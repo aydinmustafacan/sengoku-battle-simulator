@@ -1,0 +1,481 @@
+"""The parts castles are built from, and what armies bring to take them, at four
+levels of detail. They use the atlas and the vertex layout of the plants.
+
+Parts stand on the game's grid of `CELL` metres. Outside is +y, z = 0 is the
+ground on top of the wall. Faces follow the ground the simulation climbs on:
+a wall of height h drops by h across one cell (see `sim_core::world::castle`).
+"""
+import math
+
+import numpy as np
+
+from buildings import X, Y, gable, keep, pole, skirt, stone_base, walls
+from nature import SEEN, SEEN_AND_SHADOW, Plant, Z
+from shapes import vec
+
+CELL = 4.0
+# Heights walls come in, by shape.
+HEIGHTS = (4.0, 8.0, 12.0)
+# Cells a gate is wide, and metres its ramp runs out for every metre it rises.
+GATE_CELLS = 2
+RAMP_RUN = 2.0
+# How far the stones stand out of the ground they cover.
+PROUD = 0.10
+
+
+def fitted(j, v0=0.0, v1=1.0, u0=0.0, u1=0.5):
+    """Where the `j`th course of stones lies in the texture, which shows 8 m by 4
+    and may not repeat: courses are mirrored by turns, in height and sideways."""
+    if j % 2:
+        v0, v1, u0, u1 = 1 - v0, 1 - v1, 1 - u0, 1 - u1
+    return u0, v0, u1, v1
+
+
+def face(m, at, us, vs, region="ishigaki", shade=(0.78, 1.0), light=1.0):
+    """A sheet of stones over `at(u, v)` with u, v in 0..1; `v` rises."""
+    e = 1e-3
+    for i in range(us):
+        for j in range(vs):
+            u0, u1, v0, v1 = i / us, (i + 1) / us, j / vs, (j + 1) / vs
+            p = [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)]
+            c = ((u0 + u1) / 2, (v0 + v1) / 2)
+            n = np.cross(at(c[0] + e, c[1]) - at(*c), at(c[0], c[1] + e) - at(*c))
+            if np.linalg.norm(n) < 1e-12:
+                continue
+            s = lambda v: (shade[0] + (shade[1] - shade[0]) * v) * light
+            m.panel(*p, region, uv=fitted(j, u0=u0 / 2, u1=u1 / 2), shade=(s(v0), s(v1)), normal=n / np.linalg.norm(n))
+
+
+def stones(m, n, spread, size, z=lambda x, y: 0.0, seed=0, region="rock"):
+    """Loose stones over the rectangle `spread`."""
+    rng = np.random.default_rng(700 + seed)
+    for _ in range(n):
+        x, y = rng.uniform(spread[0], spread[1]), rng.uniform(spread[2], spread[3])
+        r = rng.uniform(0.5, 1.0) * size
+        a = rng.uniform(0, math.pi)
+        s, t = vec(math.cos(a), math.sin(a), rng.uniform(-0.3, 0.3)), vec(-math.sin(a), math.cos(a), rng.uniform(-0.3, 0.3))
+        m.block(vec(x, y, z(x, y) + r * 0.25), s * r, t * r * rng.uniform(0.6, 0.9), Z * r * 0.55, "ishigaki" if region == "rock" else region, shade=(0.55, 0.9))
+
+
+def stone_wall(detail, seed):
+    """One cell of a wall's face."""
+    m, h = Plant(detail, seed), HEIGHTS[seed - 1]
+    rows = max(1, round(math.hypot(h, CELL) / m.pick(4.0, 4.0, 4.0, 7.0)))
+    rng = np.random.default_rng(seed)
+    bulge = lambda u, v: PROUD * (1 + 0.6 * math.sin(math.pi * v))
+    n = np.array((0.0, h, CELL)) / math.hypot(h, CELL)
+    at = lambda u, v: vec(2.0 - CELL * u, 2.0 - CELL * v, -h + h * v) + n * bulge(u, v)
+    # Seen from outside, left is +x.
+    face(m, at, 1, rows)
+    if m.detail < 2:
+        # A few stones stand out.
+        for _ in range(int(h * m.pick(0.7, 0.35))):
+            u, v = rng.uniform(0.12, 0.88), rng.uniform(0.06, 0.92)
+            r = rng.uniform(0.25, 0.5)
+            m.block(at(u, v), X * r, n * 0.07, np.cross(n, X) * r * 0.65, "stone", shade=(0.42, 0.55))
+    m.block(vec(0, -1.92, 0.02), X * 2.0, Y * 0.26, Z * 0.12, "stone", shade=(0.7, 0.9))
+    return m
+
+
+def stone_corner(detail, seed):
+    """Where two faces meet: the ground rises with u * v, so the edge sweeps out."""
+    m, h = Plant(detail, seed), HEIGHTS[seed - 1]
+    k = m.pick(6, 4, 3, 2)
+    lift = lambda u, v: vec(1, 1, 0.6) / 1.54 * PROUD * 1.3
+    # The outer corner is at +x +y; two halves meet on the diagonal.
+    surf = lambda u, v: vec(2.0 - CELL * u, 2.0 - CELL * v, -h + h * u * v) + lift(u, v)
+    for i in range(k):
+        for j in range(k):
+            u0, u1, v0, v1 = i / k, (i + 1) / k, j / k, (j + 1) / k
+            p = [surf(u0, v0), surf(u1, v0), surf(u1, v1), surf(u0, v1)]
+            n = np.cross(p[1] - p[0], p[3] - p[0])
+            low, high = 0.75 + 0.2 * u0 * v0, 0.75 + 0.25 * u1 * v1
+            m.panel(*p, "ishigaki", uv=(u0 / 2, v0, u1 / 2, v1), shade=(low, high), normal=n / max(np.linalg.norm(n), 1e-9))
+    if m.detail < 3:
+        # Long and short stones by turns hold the edge together.
+        n = int(h / 0.9)
+        for i in range(n):
+            t = (i + 0.5) / n
+            a = math.sqrt(t)
+            long = 0.55 if i % 2 else 0.32
+            m.block(surf(a, a), X * long, Y * (0.87 - long), Z * 0.34, "stone", shade=(0.50, 0.66))
+    return m
+
+
+def rubble(detail, seed):
+    """A breach: what lay in the wall slid down in front of it."""
+    m, h = Plant(detail, seed), HEIGHTS[seed - 1]
+    r = np.random.default_rng(seed + 60)
+    k = m.pick(5, 4, 3, 2)
+    bumps = r.uniform(-0.22, 0.28, (k + 1, k + 1))
+    bumps[:, 0], bumps[:, -1] = -0.05, 0.05
+    def at(i, j):
+        u, v = i / k, j / k
+        # It bulges over the plane at the bottom.
+        return vec(2.1 - 4.2 * u, 2.6 - 4.8 * v, -h + h * v + bumps[i, j] + 0.12)
+    for i in range(k):
+        for j in range(k):
+            p = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]
+            m.panel(*p, "soil", uv=(i / k, j / k, (i + 1) / k, (j + 1) / k), shade=(1.1, 1.4))
+    z = lambda x, y: -h * (y + 2.0) / 4.0
+    stones(m, int(m.pick(9, 7, 4, 2) * (1 + h / 8)), (-1.9, 1.9, -2.0, 3.6), 0.62, lambda x, y: max(z(x, y), -h), seed)
+    if m.detail < 2:
+        for q in range(4):
+            c = vec(r.uniform(-1.6, 1.6), r.uniform(-1.4, 1.6), 0)
+            c[2] = z(c[0], c[1]) + 0.35
+            a = r.uniform(0, math.pi)
+            m.block(c, vec(math.cos(a), math.sin(a), 0.25) * 0.9, vec(-math.sin(a), math.cos(a), 0) * 0.08, Z * 0.08, "beam", shade=(0.6, 0.8))
+    return m
+
+
+def parapet(detail, seed):
+    """A plastered dobei with loopholes and a little roof, one cell long, on the
+    outer edge of the wall's top. Seeds: whole, shot through, burnt."""
+    m = Plant(detail, seed)
+    y, thick, top = -2.0 - 0.32, 0.14, 1.55
+    if seed == 3:
+        for k in range(5):
+            x, tall = -1.8 + 0.9 * k, (1.1, 0.35, 0.8, 0.25, 1.3)[k]
+            m.block(vec(x, y, tall / 2), X * 0.07, Y * 0.07, Z * tall / 2, "beam", shade=(0.25, 0.35))
+        m.block(vec(0, y, 0.10), X * 2.0, Y * 0.2, Z * 0.14, "mud_wall", shade=(0.30, 0.38))
+        m.block(vec(-0.6, y - 0.5, 0.12), vec(0.95, 0.35, 0.05), vec(-0.03, 0.08, 0), Z * 0.07, "beam", shade=(0.2, 0.3))
+        return m
+    holes = [(-1.25, "square"), (0.0, "slot"), (1.25, "square")]
+    parts = [(-2.0, 2.0, 0.0, top)]
+    if seed == 2:
+        # A ball went through the middle and took the roof along.
+        parts = [(-2.0, -0.75, 0.0, top), (-0.75, 0.55, 0.0, 0.55), (0.55, 2.0, 0.0, top * 0.85)]
+    for x0, x1, z0, z1 in parts:
+        c, w = (x0 + x1) / 2, (x1 - x0) / 2
+        m.block(vec(c, y, 0.24), X * w, Y * (thick + 0.05), Z * 0.26, "stone", shade=(0.6, 0.75))
+        m.block(vec(c, y, (z1 + 0.45) / 2), X * w, Y * thick, Z * (z1 - 0.45) / 2, "white", shade=(0.72, 0.88))
+        if z1 >= top and m.detail < 3:
+            for s in (1, -1):
+                a, b = vec(c + s * (w + 0.0), y + s * 0.46, z1 - 0.06), vec(c - s * (w + 0.0), y + s * 0.46, z1 - 0.06)
+                m.panel(a, b, vec(b[0], y, z1 + 0.28), vec(a[0], y, z1 + 0.28), "tiles", uv=(0, 0, (x1 - x0) / 4, 0.25))
+                m.panel(b - Z * 0.09, a - Z * 0.09, a, b, "white", shade=(0.5, 0.6), normal=Y * s)
+            m.block(vec(c, y, z1 + 0.30), X * w, Y * 0.10, Z * 0.08, "tiles", shade=(0.7, 0.9))
+        elif z1 >= top:
+            m.block(vec(c, y, z1 + 0.10), X * w, Y * 0.40, Z * 0.12, "tiles", shade=(0.7, 0.9))
+    if m.detail < 2:
+        for x, kind in holes:
+            if seed == 2 and abs(x) < 1:
+                continue
+            a, b = (0.12, 0.13) if kind == "square" else (0.065, 0.30)
+            for s in (1, -1):
+                f = y + s * (thick + 0.006)
+                m.panel(vec(x + s * a, f, 1.02 - b), vec(x - s * a, f, 1.02 - b), vec(x - s * a, f, 1.02 + b), vec(x + s * a, f, 1.02 + b), "dark", passes=SEEN, normal=Y * s)
+        # Props behind it, on the defenders' side.
+        for x in (-1.9, 1.9):
+            m.block(vec(x, y - 0.35, 0.65), X * 0.06, vec(0, 0.32, 0.62), vec(0, 0.05, -0.03), "beam", shade=(0.7, 0.8))
+    if seed == 2:
+        stones(m, m.pick(7, 4, 2, 0), (-1.0, 0.9, y - 0.9, y + 0.5), 0.2, seed=5, region="white")
+    return m
+
+
+def ramp(detail, seed):
+    """The way up to a gate, two cells wide, from the wall's foot. Its middle top
+    edge is the origin; it runs out along +y. The sides are as steep as walls."""
+    m, h = Plant(detail, seed), HEIGHTS[seed - 1]
+    long, half = h * RAMP_RUN, GATE_CELLS * CELL / 2
+    n = max(2, round(long / m.pick(2.0, 4.0, 8.0, 12.0)))
+    drop = lambda y: -h * y / long
+    for k in range(n):
+        y0, y1 = long * k / n, long * (k + 1) / n
+        for s in (1, -1):
+            a, b = (0, half * s) if s > 0 else (half * s, 0)
+            m.panel(vec(b, y1, drop(y1) + 0.05), vec(a, y1, drop(y1) + 0.05), vec(a, y0, drop(y0) + 0.05), vec(b, y0, drop(y0) + 0.05), "soil", uv=(0, 0, 1, 1), shade=(1.7, 1.7))
+        for s in (1, -1):
+            # The side: from the edge down to the ground a cell further out.
+            p = [vec(s * (half + CELL), y1, -h), vec(s * (half + CELL), y0, -h), vec(s * half, y0, drop(y0)), vec(s * half, y1, drop(y1))]
+            if s < 0:
+                p = [p[1], p[0], p[3], p[2]]
+            nn = np.cross(p[1] - p[0], p[2] - p[0])
+            nn = nn / max(np.linalg.norm(nn), 1e-9)
+            high = max(1 - y0 / long, 0.05)
+            m.panel(*(q + nn * PROUD for q in p), "ishigaki", uv=fitted(k, v1=high, u1=min((y1 - y0) / 8, 1)), shade=(0.75, 0.9), normal=nn)
+    # Beside the gate the wall's face runs out into the ramp: of its cell only
+    # the outer far corner is down.
+    k = m.pick(4, 3, 2, 1)
+    for s in (1, -1):
+        surf = lambda u, v: vec(s * (half + CELL * u), -CELL * (1 - v), -h * u * v) + vec(s, 1, 1) * PROUD * 0.6
+        for i in range(k):
+            for j in range(k):
+                q = [surf(i / k, (j + 1) / k), surf((i + 1) / k, (j + 1) / k), surf((i + 1) / k, j / k), surf(i / k, j / k)]
+                if s > 0:
+                    q = [q[1], q[0], q[3], q[2]]
+                nn = np.cross(q[1] - q[0], q[3] - q[0])
+                m.panel(*q, "ishigaki", uv=(i / k / 2, j / k, (i + 1) / k / 2, (j + 1) / k), shade=(0.75, 0.9), normal=nn / max(np.linalg.norm(nn), 1e-9))
+    if m.detail < 3:
+        # Kerbs, and logs across the way to hold the earth.
+        for s in (1, -1):
+            m.block(vec(s * (half - 0.05), long / 2, -h / 2 + 0.10), vec(0, long / 2, -h / 2), X * 0.20, vec(0, 0.05, 0.12), "stone", shade=(0.7, 0.85))
+        if m.detail < 2:
+            steps = int(long / 1.6)
+            for k in range(1, steps):
+                y = long * k / steps
+                m.block(vec(0, y, drop(y) + 0.07), X * (half - 0.3), Y * 0.09, Z * 0.09, "beam", shade=(0.7, 0.9))
+    return m
+
+
+def gatehouse(detail, seed):
+    """A yagura-mon over a way of two cells: great posts, two leaves, and a storey
+    of white walls above. Seeds: shut, open, burnt."""
+    m = Plant(detail, seed)
+    half, lintel = 3.75, 4.0
+    if seed == 3:
+        for s in (1, -1):
+            m.block(vec(s * half, 0.2, 1.3), X * 0.34, Y * 0.30, Z * 1.35, "beam", shade=(0.18, 0.28))
+            m.block(vec(s * 4.7, 0, 0.5), X * 0.7, Y * 1.5, Z * 0.7, "ishigaki", shade=(0.35, 0.5))
+        m.block(vec(-1.2, -0.7, 0.40), vec(2.3, 0.5, 0.25), vec(-0.06, 0.24, 0), Z * 0.24, "beam", shade=(0.18, 0.30), bottom=True)
+        m.block(vec(3.2, 1.0, 0.75), vec(0.7, 1.4, 0.55), vec(0.2, -0.1, 0), Z * 0.18, "beam", shade=(0.18, 0.30), bottom=True)
+        stones(m, m.pick(20, 10, 5, 2), (-4.6, 4.6, -1.8, 1.8), 0.35, seed=9, region="tiles")
+        return m
+    for s in (1, -1):
+        m.block(vec(s * half, 0.55, lintel / 2), X * 0.36, Y * 0.30, Z * lintel / 2, "beam", shade=(0.75, 0.95))
+        m.block(vec(s * half, -1.35, lintel / 2), X * 0.24, Y * 0.24, Z * lintel / 2, "beam", shade=(0.65, 0.85))
+        m.block(vec(s * 4.95, -0.3, 1.9), X * 0.95, Y * 1.45, Z * 2.1, "ishigaki", shade=(0.75, 0.9))
+    m.block(vec(0, 0.55, lintel + 0.05), X * 5.6, Y * 0.42, Z * 0.36, "beam", shade=(0.7, 0.95), bottom=True)
+    m.block(vec(0, -0.4, lintel + 0.46), X * 5.9, Y * 2.0, Z * 0.12, "planks", shade=(0.6, 0.8), bottom=True)
+    # The leaves: planks with iron bands and studs.
+    for s in (1, -1):
+        wide = half - 0.38
+        if seed == 1:
+            c, along, out = vec(s * wide / 2, 0.50, 1.88), X * wide / 2, Y
+        else:
+            c, along, out = vec(s * (half - 0.42), 0.40 - wide / 2, 1.88), Y * wide / 2, X
+        m.block(c, along, out * 0.08, Z * 1.84, "planks", shade=(0.55, 0.75))
+        if m.detail < 2:
+            for z in (-1.35, -0.45, 0.45, 1.35):
+                m.block(c + Z * z, along * 0.99, out * 0.11, Z * 0.09, "dark", shade=(1.4, 1.8))
+    if seed == 1 and m.detail < 2:
+        m.block(vec(0, 0.32, 1.9), X * (half - 0.3), Y * 0.10, Z * 0.13, "beam", shade=(0.7, 0.9))
+    low, high = lintel + 0.55, lintel + 3.15
+    walls(m, 5.5, 1.75, low, high, "castle", vec(0, -0.4, 0))
+    skirt(m, 6.9, 3.2, high - 0.15, 4.6, 0.35, high + 1.75, vec(0, -0.4, 0))
+    m.block(vec(0, -0.4, high + 1.85), X * 4.8, Y * 0.24, Z * 0.24, "tiles", shade=(0.7, 0.9))
+    if m.detail < 2:
+        for s in (1, -1):
+            m.block(vec(s * 4.6, -0.4, high + 2.25), X * 0.16, Y * 0.18, Z * 0.42, "tiles", shade=(0.8, 1.0))
+    return m
+
+
+def tower(detail, seed):
+    """A corner yagura of two by two cells. Men stand between the posts of its
+    open ground floor behind breast-high boards. Seeds: whole, burnt."""
+    m = Plant(detail, seed)
+    w = 3.55
+    if seed == 2:
+        for k, (x, y) in enumerate(((1, 1), (-1, 1), (1, -1), (-1, -1), (0, 1), (1, 0))):
+            tall = (1.6, 0.7, 2.3, 1.1, 0.5, 1.9)[k]
+            m.block(vec(x * w, y * w, tall / 2), X * 0.17, Y * 0.17, Z * tall / 2, "beam", shade=(0.18, 0.28))
+        r = np.random.default_rng(8)
+        for _ in range(m.pick(12, 8, 5, 3)):
+            a, l = r.uniform(0, math.pi), r.uniform(0.8, 2.0)
+            m.block(vec(r.uniform(-2.6, 2.6), r.uniform(-2.6, 2.6), r.uniform(0.12, 0.6)), vec(math.cos(a), math.sin(a), 0.1) * l, vec(-math.sin(a), math.cos(a), 0) * 0.12, Z * 0.12, "beam", shade=(0.2, 0.32))
+        stones(m, m.pick(16, 9, 5, 2), (-3.4, 3.4, -3.4, 3.4), 0.34, seed=4, region="tiles")
+        return m
+    ceiling = 2.7
+    for x in (-1, 0, 1):
+        for y in (-1, 0, 1):
+            if x or y:
+                m.block(vec(x * w, y * w, ceiling / 2), X * 0.16, Y * 0.16, Z * ceiling / 2, "beam", shade=(0.7, 0.9))
+    # Boards on the two outer sides, +x and +y.
+    m.block(vec(0, w, 0.62), X * w, Y * 0.07, Z * 0.62, "planks", shade=(0.6, 0.8))
+    m.block(vec(w, 0, 0.62), X * 0.07, Y * w, Z * 0.62, "planks", shade=(0.6, 0.8))
+    m.block(vec(0, 0, ceiling), X * (w + 0.3), Y * (w + 0.3), Z * 0.14, "planks", shade=(0.5, 0.75), bottom=True)
+    at = vec(0, 0, 0)
+    walls(m, w, w, ceiling + 0.1, ceiling + 2.7, "castle", at)
+    skirt(m, w + 1.3, w + 1.3, ceiling + 2.5, 2.6, 2.6, ceiling + 3.7, at)
+    walls(m, 2.6, 2.6, ceiling + 3.4, ceiling + 5.7, "castle", at)
+    skirt(m, 3.9, 3.9, ceiling + 5.5, 1.9, 0.35, ceiling + 7.3, at)
+    m.block(vec(0, 0, ceiling + 7.4), X * 2.1, Y * 0.22, Z * 0.22, "tiles", shade=(0.7, 0.9))
+    if m.detail < 2:
+        gable(m, vec(0, 4.4, ceiling + 2.75), Y, 1.5, 1.1, 1.6)
+        gable(m, vec(4.4, 0, ceiling + 2.75), X, 1.5, 1.1, 1.6)
+    return m
+
+
+BASE = 3.0
+KEEPS = (
+    [(7.6, 6.6, BASE, 3.8), (6.0, 5.1, BASE + 5.0, 3.4), (4.4, 3.6, BASE + 9.6, 3.0)],
+    [(8.2, 7.4, BASE, 4.2), (7.0, 6.2, BASE + 5.4, 3.8), (5.7, 5.0, BASE + 10.4, 3.5), (4.5, 3.8, BASE + 15.0, 3.2), (3.4, 2.8, BASE + 19.2, 2.9)],
+)
+
+
+def tenshu(detail, seed):
+    """The keep, five by five cells, of three storeys or five. It closes the top
+    of a castle; nobody goes in."""
+    m = Plant(detail, seed)
+    floors = KEEPS[seed - 1]
+    w, d = floors[0][0] + 0.5, floors[0][1] + 0.5
+    stone_base(m, 9.8, 9.4, -0.2, w, d, BASE)
+    keep(m, floors, vec(0, 0, 0))
+    if m.detail < 3:
+        for k, (a, b, z, tall) in enumerate(floors[:-1]):
+            for s in (1, -1):
+                front, wide = (Y, b) if k % 2 == 0 else (X, a)
+                gable(m, front * s * (wide + 1.25) + Z * (z + tall), front * s, 0.42 * a, 0.36 * a, 2.4)
+        # A porch over the door.
+        m.block(vec(0, d + 1.0, BASE - 1.0), X * 1.5, Y * 1.6, Z * 1.0, "stone", shade=(0.6, 0.8))
+        m.panel(vec(1.0, floors[0][1] + 0.04, BASE), vec(-1.0, floors[0][1] + 0.04, BASE), vec(-1.0, floors[0][1] + 0.04, BASE + 2.4), vec(1.0, floors[0][1] + 0.04, BASE + 2.4), "dark", passes=SEEN)
+    return m
+
+
+def tenshu_ruin(detail, seed):
+    """Its stone base stands; on it, posts and a heap of tiles."""
+    m = Plant(detail, seed)
+    w, d = KEEPS[seed - 1][0][0], KEEPS[seed - 1][0][1]
+    r = np.random.default_rng(seed + 20)
+    stone_base(m, 9.8, 9.4, -0.2, w + 0.5, d + 0.5, BASE)
+    for x in np.linspace(-w, w, 6):
+        for y in np.linspace(-d, d, 5):
+            if abs(x) < w * 0.99 and abs(y) < d * 0.99 and r.uniform() < 0.6:
+                continue
+            tall = r.uniform(0.5, 4.6) * (1.25 if seed == 2 else 1)
+            lean = vec(r.uniform(-0.09, 0.09), r.uniform(-0.09, 0.09), 1)
+            m.block(vec(x, y, BASE) + lean * tall / 2, X * 0.19, Y * 0.19, lean * tall / 2, "beam", shade=(0.28, 0.18))
+    for _ in range(m.pick(30, 18, 10, 6)):
+        a, l = r.uniform(0, math.pi), r.uniform(1.2, 3.6)
+        m.block(vec(r.uniform(-w, w) * 0.8, r.uniform(-d, d) * 0.8, BASE + r.uniform(0.3, 1.9)), vec(math.cos(a), math.sin(a), r.uniform(-0.3, 0.3)) * l, vec(-math.sin(a), math.cos(a), 0) * 0.16, Z * 0.17, "beam", shade=(0.18, 0.30), bottom=True)
+    m.core([(vec(0, 0, BASE), w * 0.9, d * 0.9), (vec(0.4, 0, BASE + 1.1), w * 0.6, d * 0.6), (vec(0, 0.3, BASE + 1.7), 0.1, 0.1)], "tiles", m.pick(16, 12, 8, 6), SEEN_AND_SHADOW, 0, 0.42, rough=0.2, leaf=0)
+    return m
+
+
+def barricade(detail, seed):
+    """Boards, bundles of bamboo and sacks across a bailey. Seeds: whole, broken."""
+    m = Plant(detail, seed)
+    r = np.random.default_rng(seed + 30)
+    if seed == 1:
+        for k in range(m.pick(9, 7, 4, 2)):
+            n = m.pick(9, 7, 4, 2)
+            x = -2 + 4 * (k + 0.5) / n
+            pole(m, vec(x, 0.35, -0.2), vec(x + r.uniform(-0.05, 0.05), 0.15, 1.35), 0.17 * (9 / n) ** 0.6, "culm", m.pick(7, 5, 4, 4))
+        m.block(vec(0, 0.02, 0.95), X * 2.0, Y * 0.06, Z * 0.10, "planks", shade=(0.7, 0.9))
+        m.block(vec(0, 0.02, 0.40), X * 2.0, Y * 0.06, Z * 0.10, "planks", shade=(0.7, 0.9))
+        for k in range(m.pick(6, 6, 3, 0)):
+            m.block(vec(-1.65 + 0.66 * k, 0.75, 0.18), X * 0.31, Y * 0.20, Z * 0.17, "straw_rope", shade=(0.7, 0.95))
+        for x in (-1.5, 1.5):
+            m.block(vec(x, -0.45, 0.55), X * 0.06, vec(0, 0.45, 0.55), vec(0, 0.05, -0.04), "beam", shade=(0.7, 0.85))
+        return m
+    for _ in range(m.pick(12, 8, 5, 3)):
+        a, l = r.uniform(-0.8, 0.8), r.uniform(0.5, 1.1)
+        c = vec(r.uniform(-1.7, 1.7), r.uniform(-0.9, 0.9), 0.12)
+        m.block(c, vec(math.cos(a), math.sin(a), 0.08) * l, vec(-math.sin(a), math.cos(a), 0) * 0.08, Z * 0.07, "planks", shade=(0.5, 0.7))
+    return m
+
+
+def ladder(detail, seed):
+    """Against one cell of a wall, on the same grid as `stone_wall`."""
+    m, h = Plant(detail, seed), HEIGHTS[seed - 1]
+    foot, top = vec(0, 2.35, -h), vec(0, -2.05, 0.75)
+    along = top - foot
+    n = np.cross(X, along)
+    n = n / np.linalg.norm(n) * 0.38
+    if n[2] < 0:
+        n = -n
+    for x in (-0.95, 0.95):
+        # Two side by side: men go up in pairs.
+        for s in (-0.27, 0.27):
+            m.block(foot + n + along / 2 + X * (x + s), X * 0.045, np.cross(X, along / np.linalg.norm(along)) * 0.05, along / 2, "culm", shade=(0.8, 0.9), bottom=True)
+        k = int(np.linalg.norm(along) / m.pick(0.38, 0.38, 0.8, 1.6))
+        for i in range(1, k):
+            m.block(foot + n + along * i / k + X * x, X * 0.29, Y * 0.028, Z * 0.028, "beam", shade=(0.8, 0.9), bottom=True)
+    return m
+
+
+def wheel(m, c, r, axis=X, thick=0.09):
+    n = m.pick(14, 10, 8, 6)
+    a, b = vec(0, 1, 0), Z
+    for s in (1, -1):
+        m.disc(c + axis * thick * s, a * r * (1 if s > 0 else -1), b * r, "rings", n, shade=0.75)
+    for i in range(n):
+        p, q = math.tau * i / n, math.tau * (i + 1) / n
+        at = lambda t, s: c + (a * math.cos(t) + b * math.sin(t)) * r + axis * thick * s
+        m.panel(at(p, -1), at(q, -1), at(q, 1), at(p, 1), "beam", uv=(0, 0, 0.5, 0.3), shade=(0.7, 0.8))
+
+
+def ram(detail, seed):
+    """A log under a roof of hides, on four wheels, aimed at +y."""
+    m = Plant(detail, seed)
+    for x in (-0.95, 0.95):
+        for y in (-1.5, 1.5):
+            wheel(m, vec(x * 1.12, y, 0.42), 0.42)
+            m.block(vec(x, y, 1.25), X * 0.07, Y * 0.07, Z * 0.95, "beam")
+        m.block(vec(x, 0, 0.55), X * 0.08, Y * 2.0, Z * 0.09, "beam", bottom=True)
+    m.limb([vec(0, -2.4, 1.15), vec(0, 2.7, 1.15)], [0.24, 0.26], "bark", m.pick(10, 8, 6, 4), SEEN_AND_SHADOW)
+    m.core([(vec(0, 2.55, 0.88), 0.1, 0.1), (vec(0, 2.72, 0.9), 0.30, 0.22), (vec(0, 2.72, 1.4), 0.30, 0.22), (vec(0, 2.6, 1.45), 0.1, 0.1)], "dark", 8, 0, 0, 2.0, leaf=0)
+    for s in (1, -1):
+        m.panel(vec(s * 1.35, s * 2.2, 1.95), vec(s * 1.35, -s * 2.2, 1.95), vec(0, -s * 2.2, 2.75), vec(0, s * 2.2, 2.75), "hide", shade=(0.8, 1.0))
+        m.panel(vec(s * 1.35, -s * 2.2, 1.93), vec(s * 1.35, s * 2.2, 1.93), vec(0, s * 2.2, 2.73), vec(0, -s * 2.2, 2.73), "dark", passes=SEEN)
+    if m.detail < 2:
+        for y in (-1.2, 1.2):
+            for s in (1, -1):
+                pole(m, vec(0, y, 2.6), vec(s * 0.2, y, 1.2), 0.03, "straw_rope")
+    return m
+
+
+def cannon(detail, seed):
+    """An ozutsu of bronze on a heavy sledge with wheels, aimed at +y."""
+    m = Plant(detail, seed)
+    n = m.pick(14, 10, 7, 5)
+    axis = vec(0, 1.0, 0.10)
+    line = [-1.0, -0.92, -0.55, 0.1, 0.9, 1.55, 1.62, 1.75]
+    radii = [0.05, 0.25, 0.26, 0.23, 0.20, 0.18, 0.23, 0.22]
+    m.limb([vec(0, 0, 1.0) + axis * y for y in line], radii, "gilt", n, SEEN_AND_SHADOW, sway=(0, 0), shade=(0.22, 0.26))
+    m.disc(vec(0, 0, 1.0) + axis * 1.76, vec(-1, 0, 0) * 0.13, vec(0, -0.1, 1) * 0.13, "dark", n)
+    for x in (-0.36, 0.36):
+        m.block(vec(x, -0.35, 0.72), X * 0.08, Y * 1.45, Z * 0.20, "planks", shade=(0.6, 0.85), bottom=True)
+        wheel(m, vec(x * 1.7, 0.45, 0.5), 0.5)
+        wheel(m, vec(x * 1.7, -1.2, 0.34), 0.34)
+    for y in (0.45, -1.2):
+        m.block(vec(0, y, 0.46 if y > 0 else 0.34), X * 0.72, Y * 0.07, Z * 0.07, "beam")
+    if m.detail < 2:
+        for k in range(6):
+            c = vec(1.35 + 0.24 * (k % 3), -1.3 + 0.24 * (k // 3), 0.12)
+            m.core([(c - Z * 0.12, 0, 0), (c, 0.12, 0.12), (c + Z * 0.12, 0, 0)], "dark", 7, 0, 0, 2.2, leaf=0)
+    return m
+
+
+# Where the arm of the mangonel turns.
+PIVOT = 3.1
+
+
+def mangonel(detail, seed):
+    """A frame with a long arm that men haul down by ropes. Seed 1: the frame,
+    2: the arm around its pivot, level, the sling towards -y."""
+    m = Plant(detail, seed)
+    if seed == 2:
+        m.limb([vec(0, -4.4, 0), vec(0, 0, 0), vec(0, 1.9, 0)], [0.07, 0.13, 0.15], "beam", m.pick(8, 6, 5, 4), SEEN_AND_SHADOW, sway=(0, 0), shade=(1.0, 1.0))
+        m.block(vec(0, 1.9, 0), X * 0.8, Y * 0.08, Z * 0.08, "beam", bottom=True)
+        for k in range(m.pick(7, 5, 3, 2)):
+            x = -0.7 + 1.4 * k / max(m.pick(7, 5, 3, 2) - 1, 1)
+            pole(m, vec(x, 1.9, 0), vec(x * 1.8, 2.2, -2.1), 0.022 * m.pick(1, 1, 1.5, 2), "straw_rope", 4)
+        for s in (1, -1):
+            pole(m, vec(0, -4.35, 0), vec(s * 0.18, -4.9, -1.2), 0.02, "straw_rope", 4)
+        m.block(vec(0, -4.9, -1.22), X * 0.24, Y * 0.18, Z * 0.05, "hide", bottom=True)
+        return m
+    for x in (-0.95, 0.95):
+        for y in (-1.5, 1.5):
+            foot = vec(x * 1.25, y, 0.1)
+            head = vec(x, 0, PIVOT)
+            side = X * 0.09
+            along = (head - foot) / 2
+            up = np.cross(along, X)
+            m.block((foot + head) / 2, side, up / np.linalg.norm(up) * 0.09, along, "beam", bottom=True)
+        m.block(vec(x * 1.25, 0, 0.12), X * 0.12, Y * 2.1, Z * 0.12, "beam", bottom=True)
+        m.block(vec(x * 1.13, 0, 1.3), X * 0.06, Y * 0.95, Z * 0.07, "beam", bottom=True)
+    for y in (-1.9, 1.9):
+        m.block(vec(0, y, 0.14), X * 1.35, Y * 0.10, Z * 0.10, "beam", bottom=True)
+    pole(m, vec(-1.15, 0, PIVOT), vec(1.15, 0, PIVOT), 0.10, "beam", m.pick(8, 6, 5, 4))
+    if m.detail < 3:
+        stones(m, m.pick(8, 5, 3, 0), (1.8, 2.8, -1.8, -0.8), 0.22, seed=3)
+    return m
+
+
+# name: (shape, how many). The order is that of `Part` in game_render's castle.rs.
+PARTS = {
+    "stone_wall": (stone_wall, 3), "stone_corner": (stone_corner, 3), "rubble": (rubble, 3), "ramp": (ramp, 3),
+    "parapet": (parapet, 3), "gatehouse": (gatehouse, 3), "tower": (tower, 2), "tenshu": (tenshu, 2), "tenshu_ruin": (tenshu_ruin, 2),
+    "barricade": (barricade, 2), "ladder": (ladder, 3), "ram": (ram, 1), "cannon": (cannon, 1), "mangonel": (mangonel, 2),
+}

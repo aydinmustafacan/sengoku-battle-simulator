@@ -33,6 +33,9 @@ CLIPS = [
     ("parry_b", 20, False),
     ("dodge", 20, False),
     ("knockdown", 40, False),
+    ("climb", 32, True),
+    ("haul", 24, False),
+    ("fall", 20, True),
     # The game knows by the order that everything from here on is a death.
     ("death_back", 32, False),
     ("death_front", 32, False),
@@ -50,7 +53,7 @@ HORSE_STRIDE = {"walk": 1.7, "run": 3.9, "rout": 3.9}
 
 
 def stride(kind, clip):
-    return (HORSE_STRIDE if kind.startswith("cav_") else STRIDE).get(clip, 0.0)
+    return (HORSE_STRIDE if kind.startswith("cav_") else {**STRIDE, "climb": CLIMB}).get(clip, 0.0)
 
 
 def rot(axis, a):
@@ -206,6 +209,8 @@ def striding(p, t, clip, arms_free):
 
 def clip_pose(kind, clip, t):
     if kind.startswith("cav_"):
+        # Horses don't climb; their riders need the clips all the same.
+        clip = "stand" if clip in ("climb", "haul", "fall") else clip
         return riding(kind.removeprefix("cav_"), clip, t)
     up, march, level = holds(kind)
     tau = math.tau * t
@@ -223,6 +228,10 @@ def clip_pose(kind, clip, t):
     if clip == "run":
         hold = pose(level, hip_rot=level["hip_rot"] * 0.45, spine_rot=level["spine_rot"], head_rot=level["head_rot"] * 0.6) if kind in ("yari", "naginata") else march
         return striding(hold, t, clip, {"yumi": "r", "katana": "l"}.get(kind, ""))
+    if clip in ("climb", "haul"):
+        return carried(climbing(kind, clip, t))
+    if clip == "fall":
+        return carried(plunging(kind, t))
     if clip == "rout":
         return fleeing(kind, march, t)
     if clip == "cheer":
@@ -273,6 +282,62 @@ def clip_pose(kind, clip, t):
     if clip in ("shoot", "reload"):
         return {"yumi": archer, "teppo": gunner}.get(kind, lambda *_: staggered(level))(clip, t, up)
     return dying(kind, clip, t, up if kind in ("yumi", "teppo") else staggered(level))
+
+
+# Metres a man rises in one turn of the clip.
+CLIMB = 0.9
+
+
+def slung(kind):
+    """The weapon tied across the back, both hands free."""
+    b = base()
+    low = {"yari": -0.75, "naginata": -0.35, "yumi": 1.05, "katana": 1.35, "teppo": 0.75}[kind]
+    down = kind == "katana"
+    return pose(b, at=(0.16, -0.30, low), dir=(-0.16, 0.10, -1 if down else 1), top=(0, -1, 0), grip_r=0, grip_l=0, blade=0, prop=0)
+
+
+def carried(p):
+    """What is slung on the back leans and turns with it."""
+    r = euler(p["hip_rot"] + p["spine_rot"] + 0.5 * p["chest_rot"])
+    return {**p, "at": p["hip"] + r @ (p["at"] + vec(0, 0.06, 0) - base()["hip"]), "dir": r @ p["dir"], "top": r @ p["top"]}
+
+
+def climbing(kind, clip, t):
+    """Up a steep wall or a ladder: hand over hand, the opposite foot pushing."""
+    g = pose(slung(kind), hip=(0, 0.02, 0.86), hip_rot=(0.30, 0, 0), spine_rot=(0.08, 0, 0), chest_rot=(0.05, 0, 0), head_rot=(-0.55, 0, 0),
+             knee_r=(0.75, 1, 0.1), knee_l=(-0.75, 1, 0.1), elbow_r=(1, -0.4, -0.8), elbow_l=(-1, -0.4, -0.8))
+    def limbs(t):
+        q = {}
+        for side, s, shift in (("r", 1, 0.0), ("l", -1, 0.5)):
+            # A limb hangs on while the body rises past it, then reaches up.
+            def reach(phase):
+                phase %= 1.0
+                return 1 - phase / 0.68 if phase < 0.68 else smooth((phase - 0.68) / 0.32)
+            hand, foot = reach(t + shift), reach(t + shift + 0.5)
+            out = lambda phase: 0.07 * math.sin(math.pi * max((phase % 1.0) - 0.68, 0) / 0.32)
+            q["free_" + side] = vec(s * 0.23, 0.42 + 0.28 * hand - out(t + shift), 1.30 + 0.48 * hand)
+            q["foot_" + side] = vec(s * 0.16, 0.10 + 0.22 * foot - out(t + shift + 0.5), 0.10 + 0.42 * foot)
+            q[f"foot_{side}_rot"] = vec(0.35, 0, -s * 0.35)
+        return q
+    beat = math.sin(math.tau * t)
+    if clip == "climb":
+        return add(pose(g, **limbs(t)), hip=(0.035 * beat, 0, 0), hip_rot=(0, 0.06 * beat, 0.08 * beat), chest_rot=(0, 0.05 * beat, -0.10 * beat), head_rot=(0, 0, 0.12 * beat), flag_rot=(0, 0.05 * beat, 0))
+    # Over the top: the chest first, then a knee, then up.
+    hang = pose(g, **limbs(0.0))
+    over = pose(g, hip=(0, 0.20, 0.72), hip_rot=(0.95, 0, 0), chest_rot=(0.15, 0, 0), head_rot=(-0.7, 0, 0), free_r=(0.27, 0.72, 0.62), free_l=(-0.27, 0.70, 0.62),
+                foot_r=(0.24, 0.10, 0.42), foot_l=(-0.13, -0.30, 0.12), foot_l_rot=(-0.7, 0, 0.2))
+    knee = pose(g, hip=(0, 0.12, 0.55), hip_rot=(0.45, 0, 0), chest_rot=(0.10, 0, 0), head_rot=(-0.4, 0, 0), free_r=(0.26, 0.40, 0.55), free_l=(-0.28, 0.36, 0.50),
+                foot_r=(0.15, 0.24, 0.085), foot_l=(-0.13, -0.36, 0.12), foot_l_rot=(-1.0, 0, 0.1))
+    up = pose(slung(kind), hip=(0, 0.02, 0.86), hip_rot=(0.12, 0, 0))
+    return keys(t, (0, hang), (0.35, over), (0.68, knee), (1, up))
+
+
+def plunging(kind, t):
+    """Backwards off a wall, arms and legs beating the air."""
+    a, b = math.sin(math.tau * t), math.cos(math.tau * t)
+    return pose(slung(kind), hip=(0, -0.10, 0.80), hip_rot=(-0.95, 0.10 * a, 0), spine_rot=(-0.10, 0, 0), chest_rot=(-0.12, 0, 0.15 * a), head_rot=(0.35, 0, 0.2 * b),
+                free_r=(0.52, 0.02 + 0.25 * a, 1.42 + 0.20 * b), free_l=(-0.52, 0.02 - 0.25 * a, 1.42 - 0.20 * b),
+                foot_r=(0.17, 0.42 + 0.20 * a, 0.50 + 0.16 * b), foot_l=(-0.17, 0.42 - 0.20 * a, 0.50 - 0.16 * b), flag_rot=(0.3, 0.1 * a, 0))
 
 
 def lunge(g, ahead=0.16, low=0.05, twist=0.30, lean=0.20, **more):

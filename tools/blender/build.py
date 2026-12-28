@@ -185,6 +185,15 @@ def main():
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete()
     only = args[args.index("--only") + 1].split(",") if "--only" in args else None
+    if "--motion" in args:
+        print("animation texture:", write_animation())
+        reach_report()
+        if "--preview" in args:
+            import preview
+
+            objects = {(kind, 0): make_object(f"{kind}_0", build(kind, 0)) for kind in MODELS}
+            preview.render(Path(args[args.index("--preview") + 1]), objects, only)
+        return
     if "--wiki" in args:
         import wiki
 
