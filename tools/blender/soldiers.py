@@ -187,7 +187,7 @@ def legs(m):
             limb_ring(at(0.08), down, 0.103, 0.90, on(thigh, "hips", 0.40), 1.08),
             limb_ring(at(-0.12) - X * s * 0.006, down, 0.092, 1.0, on("hips"), 1.05),
         ]
-        push = folds(3 + s, m.pick(0.0085, 0.006), bunch=((0.20, 0.11, 0.0065), (0.86, 0.10, 0.004)))
+        push = folds(3 + s, m.pick(0.0130, 0.009), bunch=((0.20, 0.11, 0.0095), (0.86, 0.10, 0.006)))
         garment(m, [cloth[i] for i in m.pick(range(8), (0, 2, 4, 5, 7), (0, 5, 7), (0, 7))], "hemp", n, m.pick(3, 1), push)
         # Shin guards over gaiters, with a calf behind them.
         calf = lambda t, r, back, v, sk, flat=1.08: limb_ring(knee + lower * t - fore * back, lower, r, v, sk, flat)
@@ -737,12 +737,12 @@ def flag(m, cloth="flag"):
         # Loops that hold the cloth.
         for z in np.linspace(top - 0.10, top - h, 6):
             m.loft([(pole + Z * (z + d), X * 0.0135, Y * 0.0135, k, s) for k, d in enumerate((-0.007, 0.007))], "string", 8)
-    cols, rows = m.pick(13, 5, 2, 2), m.pick(15, 5, 2, 2)
+    cols, rows = m.pick(15, 6, 3), m.pick(15, 5, 2)
 
     def cloth_at(q, t):
         # Held at the pole and the arm, free at the lower corner.
         free = q * t
-        wave = 0.045 * math.sin(q * 4.6 + t * 2.2) * free + 0.016 * math.sin(q * 9 + t * 5) * free
+        wave = 0.055 * math.sin(q * 4.6 + t * 2.2) * free + 0.020 * math.sin(q * 9 + t * 5) * free
         sag = 0.010 * math.sin(q * math.pi * 5) * (1 - t) * 0.5
         return vec(left + w * q * (1 - 0.05 * free), pole[1] - 0.004 - wave - 0.03 * free, top - 0.022 - abs(sag) - h * t + 0.018 * free * q)
 

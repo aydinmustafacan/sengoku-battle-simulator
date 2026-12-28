@@ -66,15 +66,26 @@ def body():
 
 
 def relief(p):
+    """How deep the furrows between the muscles are, in metres."""
     x, y, z = np.abs(p[:, 0]), p[:, 1], p[:, 2]
     bump = lambda cy, cz, ry, rz: np.exp(-(((y - cy) / ry) ** 2) - ((z - cz) / rz) ** 2)
     side = np.clip((x - 0.10) / 0.08, 0, 1)
-    ribs = 0.0022 * np.sin((y + 0.25 * (z - 1.0)) * 72) * bump(-0.04, 1.02, 0.20, 0.13)
+    ribs = 0.0030 * np.sin((y + 0.25 * (z - 1.0)) * 72) * bump(-0.04, 1.02, 0.20, 0.13)
     # The furrow before the shoulder blade, behind the arm, and round the thigh.
     furrow = lambda ay, az, by, bz, wide, deep: deep * np.exp(-((((y - ay) * (bz - az) - (z - az) * (by - ay)) / np.hypot(by - ay, bz - az) / wide) ** 2)) * np.exp(-((((y - (ay + by) / 2) * (by - ay) + (z - (az + bz) / 2) * (bz - az)) / np.hypot(by - ay, bz - az) ** 2 * 1.9) ** 4))
     lines = furrow(0.40, 1.34, 0.60, 1.10, 0.022, 0.0080) + furrow(0.17, 1.22, 0.27, 0.90, 0.026, 0.0085) + furrow(0.25, 1.24, 0.46, 1.00, 0.016, 0.0035)
     lines += furrow(-0.23, 1.12, -0.30, 0.84, 0.030, 0.0080) + furrow(-0.55, 1.18, -0.60, 0.86, 0.020, 0.0070)
-    return (lines - ribs) * side
+    # Between the long and the short head behind the shoulder, over the elbow,
+    # along the loins, and down the buttock.
+    lines += furrow(0.30, 1.16, 0.40, 0.90, 0.018, 0.0060) + furrow(0.50, 1.08, 0.47, 0.86, 0.018, 0.0060)
+    lines += furrow(-0.02, 1.24, -0.36, 1.27, 0.018, 0.0040) + furrow(-0.70, 1.12, -0.66, 0.84, 0.018, 0.0065) + furrow(-0.38, 1.16, -0.48, 0.92, 0.022, 0.0045)
+    # Two on the neck: above the windpipe, and below the crest.
+    neck = np.clip((x - 0.035) / 0.03, 0, 1) * smooth(0.40, 0.52, y)
+    slim = furrow(0.52, 1.20, 0.82, 1.50, 0.020, 0.0075) + furrow(0.44, 1.40, 0.78, 1.66, 0.022, 0.0050)
+    # Down the forearm and the gaskin.
+    limb = np.clip((x - 0.13) / 0.03, 0, 1) * smooth(0.55, 0.62, z) * smooth(0.90, 0.80, z)
+    low = furrow(0.425, 0.86, 0.425, 0.60, 0.010, 0.0045) + furrow(-0.52, 0.84, -0.62, 0.62, 0.012, 0.0050)
+    return (1.35 * lines - ribs) * side + slim * neck + low * limb
 
 
 def foreleg(c):
@@ -182,9 +193,22 @@ def paint(where, noise):
     head = (y > 0.72) & (z > 1.25)
     front, hind = REST["h_fr2"], REST["h_br2"]
     coarse, mid, fine = noise(where * 5, 1), noise(where * 17, 2), noise(where * (150, 45, 60), 3)
-    color = np.full((n, 3), 0.62) * (0.86 + 0.20 * coarse + 0.10 * mid)[:, None]
-    rough = 0.50 + 0.14 * mid + 0.10 * (fine - 0.5)
-    height = 2.2 * fine + 1.0 * mid
+    # Hair lies backwards and down, in locks of a finger's width and finer.
+    locks = noise(where * (60, 16, 30), 4)
+    color = np.full((n, 3), 0.62) * (0.80 + 0.20 * coarse + 0.12 * mid + 0.14 * (fine - 0.5) + 0.12 * (locks - 0.5))[:, None]
+    # Light coming from above has bleached the back; what is deep stays dark.
+    furrows = np.clip(relief(where) / 0.009, -0.4, 1.2) * (z > 0.55)
+    color *= ((0.90 + 0.20 * smooth(0.85, 1.25, z)) * (1 - 0.42 * furrows))[:, None]
+    # Dapples over the ribs and the croup, where a well fed horse has them.
+    cells = np.abs(2 * noise(where * 26, 5) - 1)
+    dapple = smooth(0.45, 0.10, cells) * smooth(0.90, 1.05, z) * (y < 0.45) * ~head
+    color *= (1 - 0.08 * dapple)[:, None]
+    # A groomed coat gleams; where he sweats, on neck, breast and flanks, it is
+    # dark and wet.
+    sweat = smooth(0.50, 0.75, 0.6 * noise(where * 9, 6) + 0.4 * mid) * np.maximum(smooth(0.34, 0.56, y) * smooth(1.62, 1.35, z), smooth(0.98, 0.84, z) * (z > 0.74)) * ~head
+    color *= (1 - 0.22 * sweat)[:, None]
+    rough = 0.41 + 0.14 * mid + 0.16 * (locks - 0.5) + 0.08 * furrows - 0.10 * sweat
+    height = 2.6 * fine + 2.4 * locks + 1.0 * mid
     leg = z < 0.80
     # Dark points: legs, muzzle, the rims of ears and eyes. A pale belly.
     dark = np.where(leg, smooth(0.62, 0.40, z + 0.10 * (mid - 0.5)), 0) * 0.80
@@ -203,6 +227,10 @@ def paint(where, noise):
     # Veins on the face, the breast and the insides of the legs.
     vein = np.exp(-((((toward - 0.27) * 0.35 + (up + 0.030)) / 0.0035) ** 2)) * head * (x > 0.03) * (np.abs(toward - 0.30) < 0.09)
     height += 7 * vein
+    # And a net of finer ones where the skin is thin: shoulder, belly, thighs.
+    net = (1 - np.abs(2 * noise(where * (9, 7, 11) + 0.5 * mid[:, None], 7) - 1)) ** 14
+    thin = smooth(1.15, 1.00, z) * smooth(0.52, 0.66, z) * smooth(0.40, 0.62, noise(where * 4, 8))
+    height += 6 * net * thin
     # Hooves: horn with rings.
     hoof = z < 0.054
     horn = 0.85 + 0.15 * np.sin(z * 900)

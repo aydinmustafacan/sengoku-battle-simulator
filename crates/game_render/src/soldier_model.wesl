@@ -111,10 +111,42 @@ fn wears(piece: u32, man: u32) -> bool {
     return piece == select(select(select(select(select(0u, 5u, roll < 57u), 4u, roll < 51u), 3u, roll < 44u), 2u, roll < 34u), 1u, roll < 22u);
 }
 
+/// Whether a place in the atlas is the cloth of a flag on the back. All three
+/// kinds are 256 x 512 texels.
+fn on_flag(at: vec2<f32>) -> bool {
+    return at.x > 1792.0 || (at.x > 768.0 && at.x < 1024.0 && at.y < 512.0);
+}
+
+/// How far a flag's cloth is blown out of its plane, in metres, and the slope
+/// of that sideways and upwards. `q` runs from the pole to the free edge, `t`
+/// from the arm at the top down. Every man's flutters in its own time.
+fn flutter(q: f32, t: f32, man: u32) -> vec3<f32> {
+    let own = f32(man) * 2.4;
+    let gust = 0.65 + 0.35 * sin(globals.time * 0.9 + own * 0.37);
+    let loose = q * (0.12 + 0.88 * t) * gust;
+    let slow = q * 5.0 + t * 2.0 - globals.time * 6.5 + own;
+    let fast = q * 10.0 - t * 4.0 - globals.time * 11.0 + own * 1.7;
+    let out = 0.050 * sin(slow) + 0.018 * sin(fast);
+    let across = 0.25 * cos(slow) + 0.18 * cos(fast);
+    let down = 0.10 * cos(slow) - 0.072 * cos(fast);
+    // The cloth is 0.33 m wide and 0.62 m high.
+    return vec3(out * loose, (across * loose + out * (0.12 + 0.88 * t) * gust) / 0.33, -(down * loose + out * 0.88 * q * gust) / 0.62);
+}
+
 @vertex
 fn vertex(packed: Vertex) -> VertexOutput {
     let i = packed.instance_index;
-    let v = decompress_vertex(packed, i);
+    var v = decompress_vertex(packed, i);
+    let at = v.uv * vec2(2048.0, 1024.0);
+    if on_flag(at) {
+        let blown = flutter(fract(at.x / 256.0), fract(at.y / 512.0), number(i));
+        v.position.z += blown.x;
+    @if(!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS) {
+        // The shadow maps' vertices have no normal.
+        let facing = select(-1.0, 1.0, v.normal.z > 0.0);
+        v.normal = normalize(v.normal - vec3(blown.yz, 0.0) * facing);
+    }
+    }
     let tag = mesh_functions::get_tag(i);
 @if(VERTEX_COLORS) {
     let piece = u32(v.color.b * 16.0 + 0.5);
@@ -204,7 +236,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 let to = size / vec2(0.74 * 0.125, 0.37 * 0.5);
                 let coin = textureSampleGrad(color_map, color_sampler, vec2(0.0, 0.875) + clamp(place, vec2(0.02), vec2(0.98)) * size, dpdx_uv * to, dpdy_uv * to).a;
                 // First the cloth without its crest, then the coins.
-                let cover = smoothstep(0.70, 0.60, d);
+                // The border stays; see `border` in atlas.py.
+                let side = fract(at.x / 256.0);
+                let cover = smoothstep(0.70, 0.60, d) * smoothstep(0.095, 0.115, min(side, 1.0 - side));
                 let cloth = select(vec4(0.604, 0.604, 0.604, 1.0), vec4(0.604, 0.319, 0.022, 0.0), general);
                 let print = select(vec4(0.71, 0.68, 0.55, 0.0), vec4(0.71, 0.71, 0.71, 1.0), general);
                 paint = mix(mix(paint, cloth, cover), print, coin * cover);

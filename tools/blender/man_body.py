@@ -30,7 +30,9 @@ def head_clay():
     c.add(ball((0, 0.018, 0.034), (0.0610, 0.0650, 0.0600)), 0.03)
     # Face: cheeks, jaw, chin.
     c.add(ball((0, 0.026, -0.022), (0.0570, 0.0590, 0.0700)), 0.035)
-    c.add(ball((0.0450, 0.0480, -0.0120), (0.0190, 0.0190, 0.0135)), 0.022)
+    c.add(ball((0.0455, 0.0490, -0.0115), (0.0198, 0.0200, 0.0135)), 0.018)
+    # Hollow below the cheekbone.
+    c.cut(ball((0.0660, 0.0520, -0.0420), (0.0170, 0.0200, 0.0170)), 0.022)
     c.add(cone((0.0530, -0.0020, -0.0360), (0.0490, 0.0080, -0.0560), 0.0130, 0.0120), 0.022)
     c.add(cone((0.0490, 0.0080, -0.0560), (0.0140, 0.0700, -0.0840), 0.0120, 0.0115), 0.020)
     c.add(ball((0, 0.0760, -0.0850), (0.0170, 0.0130, 0.0125)), 0.016)
@@ -48,7 +50,7 @@ def head_clay():
     c.add(ball((0.0125, 0.0895, -0.0265), (0.0064, 0.0088, 0.0066)), 0.007)
     c.cut(ball((0.0063, 0.0935, -0.0345), (0.0034, 0.0055, 0.0042)), 0.003)
     # The fold from the nose to the corner of the mouth.
-    c.cut(cone((0.0200, 0.0870, -0.0260), (0.0305, 0.0720, -0.0500), 0.0020, 0.0020), 0.012)
+    c.cut(cone((0.0200, 0.0870, -0.0260), (0.0305, 0.0720, -0.0500), 0.0028, 0.0026), 0.011)
     # Lips.
     c.add(cone((0, 0.0895, -0.0460), (0.0200, 0.0770, -0.0495), (0.0050, 0.0050), (0.0025, 0.0030)), 0.006)
     c.add(cone((0, 0.0880, -0.0570), (0.0175, 0.0770, -0.0540), (0.0058, 0.0055), (0.0030, 0.0032)), 0.006)
@@ -58,7 +60,7 @@ def head_clay():
     # Eyes: the ball between two lids, narrow and a little raised outwards.
     c.add(ball(EYE, LID + 0.0022), 0.005)
     slit = unit(vec(1, -0.30, 0.10))
-    c.cut(ball(EYE + vec(0.0004, 0.0160, -0.0004), (0.0128, 0.0130, 0.0040), x=slit, y=(0.3, 1, 0)), 0.0016)
+    c.cut(ball(EYE + vec(0.0004, 0.0160, -0.0010), (0.0128, 0.0130, 0.0034), x=slit, y=(0.3, 1, 0)), 0.0016)
     c.add(ball(EYE, LID), 0.0002)
     # Ear: a shell with a rim.
     lobe = vec(0.0725, -0.0060, -0.0010)
@@ -82,7 +84,7 @@ def paint_head(p, noise):
     coarse, mid, pore = noise(p * 28, 11), noise(p * 90, 12), noise(p * 620, 13)
     color = np.array([0.700, 0.505, 0.385]) * (0.90 + 0.12 * coarse + 0.09 * mid)[:, None]
     rough = 0.50 + 0.10 * mid + 0.10 * pore
-    height = 1.1 * pore + 0.8 * mid
+    height = 0.55 * pore + 0.45 * mid
 
     def lay(where, c, r=None):
         nonlocal color, rough
@@ -94,14 +96,22 @@ def paint_head(p, noise):
     # Blood under thin skin: nose, cheeks, ears. Sun on the brow.
     red = 0.42 * bell(0, 0.100, -0.024, 0.016) + 0.30 * bell(0.045, 0.060, -0.018, 0.024) + 0.55 * bell(0.078, -0.004, 0.0, 0.026)
     lay(red, (0.690, 0.375, 0.290))
-    color *= (1 - 0.18 * bell(0.031, 0.078, 0.001, 0.014))[:, None]
+    # Weathered in blotches, and drawn: shade in the sockets, under the eyes and
+    # the cheekbones, beside the nose.
+    lay(0.34 * smooth(0.50, 0.80, 0.6 * coarse + 0.4 * noise(p * 55, 17)) * (y > -0.02), (0.560, 0.345, 0.240))
+    socket = np.exp(-(((x - 0.031) / 0.017) ** 2) - ((z - 0.013) / 0.0105) ** 2) * smooth(0.045, 0.060, y)
+    bag = np.exp(-(((x - 0.030) / 0.013) ** 2) - ((z + 0.0035 + 0.10 * (x - 0.03)) / 0.0035) ** 2) * smooth(0.05, 0.065, y)
+    hollow = np.exp(-(((x - 0.053) / 0.014) ** 2) - ((z + 0.042) / 0.016) ** 2) * (y > 0.01)
+    fold = np.exp(-(((x - 0.0205 - 0.42 * (-0.026 - z)) / 0.0030) ** 2)) * smooth(-0.056, -0.046, z) * smooth(-0.020, -0.028, z) * (y > 0.05)
+    color *= (1 - 0.34 * socket - 0.16 * bag - 0.24 * hollow - 0.30 * fold)[:, None]
+    lay(0.25 * bag, (0.480, 0.290, 0.250))
     rough = rough - 0.10 * bell(0, 0.098, -0.020, 0.02) - 0.08 * bell(0, 0.075, 0.06, 0.03)
     # Creases: brow, corners of the eyes, beside the mouth.
     lines = 0.5 * np.exp(-(((z - 0.056 - 0.004 * np.sin(x * 60)) / 0.0013) ** 2)) * (x < 0.036) + 0.4 * np.exp(-(((z - 0.066 - 0.004 * np.sin(x * 50)) / 0.0013) ** 2)) * (x < 0.032)
     crow = sum(np.exp(-(((z - 0.010 - k * (x - 0.046)) / 0.0010) ** 2)) for k in (-0.55, 0.0, 0.5)) * smooth(0.045, 0.049, x) * smooth(0.062, 0.054, x) * (y > 0.02)
     lines = np.where(y > 0.02, lines, 0) + 0.6 * crow
     height -= 3.0 * lines
-    color *= (1 - 0.16 * lines)[:, None]
+    color *= (1 - 0.30 * lines)[:, None]
     # Lips.
     lip = np.maximum(np.exp(-(((z + 0.0462) / 0.0036) ** 4)), np.exp(-(((z + 0.0572) / 0.0044) ** 4))) * smooth(0.0235, 0.017, x) * (y > 0.068)
     lay(0.62 * lip, (0.560, 0.300, 0.250), 0.42)
@@ -122,12 +132,13 @@ def paint_head(p, noise):
     lay(np.exp(-(((away - LID - 0.0015) / 0.0008) ** 2)) * front * 0.75 * (z > EYE[2] - 0.004), (0.050, 0.030, 0.026), 0.5)
     eye = ball_ & front
     gaze = np.hypot(x - EYE[0] + 0.0006, z - EYE[2] - 0.0002)
-    white = np.array([0.66, 0.60, 0.54]) * (1 - 0.35 * smooth(0.007, 0.011, gaze))[:, None]
-    iris = np.array([0.085, 0.045, 0.028])
-    at = np.where((gaze < 0.0058)[:, None], iris, white)
+    # The lid's shade falls on the upper half.
+    white = np.array([0.52, 0.455, 0.40]) * ((1 - 0.40 * smooth(0.006, 0.011, gaze)) * (1 - 0.45 * smooth(-0.0005, 0.0030, z - EYE[2])))[:, None]
+    iris = np.array([0.095, 0.050, 0.030])
+    at = np.where((gaze < 0.0066)[:, None], iris, white)
     at = np.where((gaze < 0.0026)[:, None], 0.012, at)
     # A spark of the sky, which the game's light is too coarse to give.
-    at = np.where((np.hypot(x - EYE[0] - 0.0012, z - EYE[2] - 0.0022) < 0.0009)[:, None], 0.80, at)
+    at = np.where((np.hypot(x - EYE[0] - 0.0014, z - EYE[2] - 0.0014) < 0.0007)[:, None], 0.60, at)
     color[eye], rough[eye], height[eye] = at[eye], 0.10, 0
     # Hair, combed back and oiled; blue-grey stubble on the shaved pate.
     pate = smooth(0.052, 0.040, x) * smooth(0.058, 0.074, z) * smooth(0.040, 0.020, y)
@@ -171,7 +182,7 @@ def paint_mask(p, noise):
     color = np.array([0.175, 0.060, 0.045]) * (0.75 + 0.5 * coarse)[:, None]
     rough = 0.30 + 0.20 * mid
     # Worn to the iron on the high places.
-    worn = smooth(0.62, 0.75, 0.6 * mid + 0.4 * coarse)[:, None] * 0.6
+    worn = smooth(0.55, 0.72, 0.6 * mid + 0.4 * coarse)[:, None] * 0.7
     color = color * (1 - worn) + 0.20 * worn
     mouth = np.linalg.norm((p - vec(0, 0.0940, -0.0530)) / vec(0.0245, 0.03, 0.0066), axis=1) < 1
     color[mouth] = 0.018

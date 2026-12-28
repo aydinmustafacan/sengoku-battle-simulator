@@ -99,12 +99,29 @@ class Patch:
             self.color = self.color * (1 - where[..., None]) + np.asarray(color) * where[..., None]
 
 
+DUST = (0.34, 0.28, 0.20)
+
+
+def bared(p, where, seed, much=0.8):
+    """Lacquer rubbed through to the iron where it stands out, never evenly."""
+    ragged = p.noise(70, 90, seed) * 0.6 + p.noise(14, 18, seed + 1) * 0.4
+    on = smooth(0.0, 0.25, where - 0.35 - 0.75 * ragged) * much
+    p.lay(on, IRON, 0.48, 0.75, 0.0)
+
+
 def lacquer(p, wear=0.6):
-    """Old lacquer over iron: uneven gloss, chipped here and there."""
+    """Old lacquer over iron: uneven gloss, chipped here and there, scratched,
+    and dull with dust that nobody has had time to wipe off."""
     p.shade(0.8 + 0.5 * p.noise(6, 8, 1))
     p.rough += (p.noise(24, 32, 2) - 0.5) * 0.16
     chips = smooth(0.80, 0.86, p.noise(40, 56, 3) * 0.6 + p.noise(9, 12, 4) * 0.4) * wear
     p.lay(chips, IRON, 0.55, 0.7)
+    for seed, (down, across) in ((5, (7, 230)), (6, (190, 9))):
+        scratch = smooth(0.90, 0.97, p.noise(down, across, seed)) * smooth(0.50, 0.70, p.noise(5, 6, seed + 2))
+        p.lay(scratch * 0.75 * wear, IRON, 0.5, 0.5)
+        p.height -= 0.8 * scratch
+    dust = smooth(0.42, 0.85, p.noise(5, 7, 9) * 0.55 + p.noise(26, 34, 10) * 0.45)
+    p.lay(dust * 0.34 * wear, DUST, 0.85, 0.0)
 
 
 def crest(p, u0, v0, r, aspect):
@@ -131,10 +148,18 @@ def cuirass(w, h):
         d = np.hypot((p.u - (k + 0.5) / 24) * w, (f - 0.80) * h / n)
         rivets = np.maximum(rivets, 1 - smooth(2.5, 3.6, d))
     p.height += 2.5 * rivets
+    # Rust that rain has washed down from them.
+    below = smooth(0.80, 0.70, f) * smooth(0.10, 0.55, f)
+    streak = smooth(0.10, 0.02, np.abs((p.u * 24) % 1 - 0.5)) * below * smooth(0.45, 0.70, p.noise(6, 24, 12))
+    p.lay(streak * 0.55, (0.26, 0.125, 0.065), 0.8, 0.1)
     p.lay(rivets * 0.8, IRON, 0.45, 0.8)
+    # Dust lies where one plate laps over the next.
+    p.lay(0.45 * smooth(0.16, 0.02, f) * p.noise(8, 20, 13), DUST, 0.9, 0.0)
     # The clan's crest in its colour on the chest, u = 0.5, and piping at the top.
     mon = crest(p, 0.5, 0.60, 0.17, 2.4)
     p.lay(mon, (0.86,) * 3, 0.5, 0.0, 1.0)
+    p.lay(mon * smooth(0.60, 0.74, 0.55 * p.noise(110, 150, 14) + 0.45 * p.noise(22, 30, 16)) * 0.75, LACQUER, 0.5, 0.0, 0.0)
+    bared(p, smooth(0.90, 0.985, f), 15)
     rim = smooth(0.955, 0.965, p.v)
     p.lay(rim, (0.7,) * 3, 0.8, 0.0, 1.0)
     return p
@@ -153,12 +178,16 @@ def lames(w, h):
     weave = 0.72 + 0.28 * ((p.v * 11 + np.abs((p.u * 14) % 1 - 0.5)) % 1)
     p.lay(cords, (0.80,) * 3, 0.85, 0.0, 0.95)
     p.color *= (1 - cords + cords * weave)[..., None]
+    # Faded and frayed cords, no two alike.
+    p.shade(1 - cords * (0.34 * p.noise(2, 14, 17) + 0.16 * p.noise(30, 60, 18)))
+    p.lay(0.30 * cords * smooth(0.5, 0.8, p.noise(8, 14, 19)), DUST, 0.95, 0.0, 0.2)
     edge = 1 - smooth(0.05, 0.10, p.v)
     p.lay(edge, (0.45, 0.33, 0.14), 0.5, 0.4)
+    bared(p, edge, 20, 0.6)
     return p
 
 
-def cloth(w, h, color, clan, threads=64, seed=0):
+def cloth(w, h, color, clan, threads=64, seed=0, fold=1.0):
     p = Patch(w, h, color, 0.92)
     p.clan += clan
     # Threads over and under one another, uneven as hand-spun ones are.
@@ -167,11 +196,23 @@ def cloth(w, h, color, clan, threads=64, seed=0):
     over = np.where((np.floor(x) + np.floor(y)) % 2, np.sin((x % 1) * np.pi), np.sin((y % 1) * np.pi))
     weave = (over * 2 - 1) * (0.6 + 0.8 * p.noise(60, 60, seed + 5))
     p.height += 0.55 * weave
-    folds = p.noise(5, 12, seed + 7) * 0.6 + p.noise(9, 26, seed + 8) * 0.4
-    # The large folds are in the model; these are the creases between them.
-    crease = (1 - np.abs(2 * p.noise(14, 9, seed + 3) - 1)) ** 5 * 0.6 + (1 - np.abs(2 * p.noise(9, 22, seed + 4) - 1)) ** 6 * 0.4
-    p.height += 9 * folds - 5 * crease
-    p.shade((0.86 + 0.22 * folds) * (1 - 0.14 * crease) * (0.95 + 0.06 * weave))
+    # Long folds that run slantwise, each kind in places of its own: where they
+    # crossed, they would look like cracks.
+    ways = ((1, 5, 0), (2, 4, 1), (1, 9, 2), (-1, 6, 3))
+    here = np.array([p.noise(3, 3, seed + 50 + k) for _, _, k in ways]) ** 9
+    here /= here.sum(0)
+    folds = 0
+    for (across, down, k), share in zip(ways, here):
+        wander = 1.1 * p.noise(3, 3, seed + 30 + k) + 0.20 * p.noise(8, 8, seed + 40 + k)
+        folds = folds + share * np.abs(np.sin(np.pi * (across * p.u + down * p.v + wander))) ** 0.8
+    # They die out here and there.
+    folds = 0.62 + (folds - 0.62) * fold * smooth(0.10, 0.60, p.noise(4, 5, seed + 60))
+    p.height += (18 * folds + 2.0 * p.noise(12, 16, seed + 7)) * h / 512
+    p.shade((0.70 + 0.44 * folds) * (0.95 + 0.06 * weave))
+    # Worn pale on the folds' backs, grubby here and there.
+    pale = smooth(0.70, 0.95, folds) * smooth(0.35, 0.75, p.noise(20, 24, seed + 6))
+    p.color += (0.10 * pale)[..., None]
+    p.shade(1 - 0.22 * smooth(0.55, 0.85, p.noise(6, 7, seed + 11) * 0.6 + p.noise(22, 26, seed + 12) * 0.4))
     p.shade(0.91 + 0.18 * p.noise(18, 18, seed + 9))
     p.shade(0.96 + 0.08 * p.noise(150, 4, seed + 10))
     return p
@@ -198,7 +239,9 @@ def splints(w, h):
     bar = smooth(0.30, 0.26, bars) * smooth(0.10, 0.13, p.v) * smooth(0.90, 0.87, p.v)
     p.height = p.height * (1 - bar) + bar * (8 + 4 * smooth(0.28, 0.10, bars))
     p.lay(bar, LACQUER, 0.38, 0.1)
-    p.lay(bar * smooth(0.66, 0.8, p.noise(30, 40, 61)) * 0.7, IRON, 0.5, 0.7)
+    p.lay(bar * smooth(0.62, 0.8, p.noise(30, 40, 61)) * 0.7, IRON, 0.5, 0.7)
+    bared(p, bar * smooth(0.10, 0.02, bars), 62, 0.7)
+    p.lay(0.45 * smooth(0.45, 0.0, p.v + 0.3 * p.noise(9, 12, 64)), DUST, 0.9, 0.0)
     ties = np.maximum(smooth(0.045, 0.035, np.abs(p.v - 0.93)), smooth(0.045, 0.035, np.abs(p.v - 0.06)))
     p.lay(ties, (0.72,) * 3, 0.9, 0.0, 0.9)
     return p
@@ -215,19 +258,27 @@ def hat(w, h):
     band = smooth(0.10, 0.12, p.v) * smooth(0.24, 0.22, p.v)
     p.lay(band, (0.80,) * 3, 0.45, 0.0, 1.0)
     p.lay(crest(p, 0.5, 0.46, 0.15, 3.0), (0.62, 0.47, 0.16), 0.4, 0.8, 0.0)
+    bared(p, smooth(0.40, 0.49, seam), 70, 0.7)
     p.lay(smooth(0.055, 0.045, p.v), IRON, 0.45, 0.8)
     return p
 
 
+def border(p, wide=0.095):
+    """A broad pale border inside the hem, as wide along the top as at the
+    sides. soldier_model.wesl knows how wide, to keep it."""
+    edge = np.minimum(np.minimum(p.u, 1 - p.u), np.minimum(p.v, 1 - p.v) / 0.53)
+    p.lay(smooth(0.020, 0.026, edge) * smooth(wide, wide - 0.006, edge), (0.86, 0.84, 0.77), None, None, 0.0)
+    p.shade(1 - 0.30 * smooth(0.024, 0.016, edge) - 0.22 * smooth(0.010, 0.0, np.abs(edge - wide)))
+
+
 def flag(w, h):
-    p = cloth(w, h, (0.88,) * 3, 1.0, threads=110, seed=90)
+    p = cloth(w, h, (0.88,) * 3, 1.0, threads=110, seed=90, fold=0.45)
     p.height *= 0.35
     p.color = 0.55 * p.color + 0.45 * 0.80
     mon = crest(p, 0.5, 0.62, 0.155, 0.53)
-    bar = smooth(0.14, 0.145, p.v) * smooth(0.20, 0.195, p.v)
+    bar = smooth(0.155, 0.16, p.v) * smooth(0.225, 0.22, p.v)
     p.lay(np.maximum(mon, bar), (0.86, 0.84, 0.77), None, None, 0.0)
-    hem = np.maximum(smooth(0.045, 0.035, np.minimum(p.u, 1 - p.u)), smooth(0.02, 0.014, np.minimum(p.v, 1 - p.v)))
-    p.shade(1 - 0.25 * hem)
+    border(p)
     return p
 
 
@@ -311,6 +362,8 @@ def kabuto(w, h):
     p.shade(0.78 + 0.5 * smooth(0.40, 0.5, rib))
     rivet = smooth(0.30, 0.18, np.hypot(rib * 1.0, ((p.v * 7) % 1 - 0.5) * 0.8))
     p.height += 3 * rivet
+    bared(p, smooth(0.36, 0.5, rib) * 0.95, 80, 0.7)
+    p.lay(0.40 * smooth(0.20, 0.34, rib) * smooth(0.44, 0.36, rib) * p.noise(9, 12, 82), DUST, 0.9, 0.0)
     rim = np.maximum(smooth(0.10, 0.08, p.v), smooth(0.90, 0.92, p.v))
     p.lay(rim, (0.60, 0.44, 0.15), 0.35, 0.9)
     return p
@@ -324,6 +377,10 @@ def lacing(p, rows, cols, share):
     p.height += 4 * on * (1 - (cord * 2) ** 2) + 5 * f
     p.lay(on, (0.62,) * 3, 0.88, 0.0, 1.0)
     p.shade((0.62 + 0.38 * smooth(0, 0.25, f)) * (0.86 + 0.14 * np.cos(cord * 2 * np.pi) * on))
+    # Sun, sweat and use: some cords pale, some dark, dust between the rows.
+    p.shade(1 - on * (0.30 * p.noise(rows * 2, cols // 2, 84) + 0.18 * p.noise(rows * 9, cols, 85)))
+    p.lay(on * 0.32 * smooth(0.50, 0.85, p.noise(rows * 2, 9, 86) * 0.6 + p.noise(rows * 7, 40, 87) * 0.4), DUST, 0.95, 0.0, 0.25)
+    bared(p, (1 - on) * smooth(0.16, 0.02, f), 88, 0.6)
     # The knots that show between two rows.
     knots = smooth(0.20, 0.12, np.abs(f - 0.12)) * smooth(0.25, 0.15, np.abs((p.u * cols / 6) % 1 - 0.5) * 2)
     p.lay(knots * 0.8, (0.80, 0.76, 0.66), 0.8, 0.0, 0.0)
@@ -343,26 +400,30 @@ def laced(w, h):
     edge = smooth(0.012, 0.008, np.abs(p.v - 0.71)) + smooth(0.965, 0.975, p.v)
     p.lay(np.clip(edge, 0, 1), (0.62, 0.46, 0.16), 0.35, 0.9, 0.0)
     p.lay(crest(p, 0.5, 0.83, 0.085, 1.33 * 1.75), (0.66, 0.50, 0.18), 0.35, 0.9, 0.0)
+    # Gilding goes first where hands and straps rub.
+    p.lay(chest * smooth(0.60, 0.76, 0.55 * p.noise(110, 150, 90) + 0.45 * p.noise(22, 30, 91)) * 0.6, LACQUER, 0.6, 0.1, 0.0)
     return p
 
 
 def samurai_flag(w, h):
     """A pale bar down the middle tells samurai from ashigaru."""
-    p = cloth(w, h, (0.88,) * 3, 1.0, threads=110, seed=140)
+    p = cloth(w, h, (0.88,) * 3, 1.0, threads=110, seed=140, fold=0.45)
     p.height *= 0.35
     p.color = 0.55 * p.color + 0.45 * 0.80
     ring = np.hypot((p.u - 0.5) * 0.53, p.v - 0.74)
     pale = np.maximum(smooth(0.105, 0.10, ring) * smooth(0.062, 0.067, ring), smooth(0.07, 0.06, np.abs(p.u - 0.5)) * smooth(0.58, 0.57, p.v))
     p.lay(pale, (0.86, 0.84, 0.77), None, None, 0.0)
+    border(p)
     return p
 
 
 def gold_flag(w, h):
     """The general's: gold, with the crest in the clan's colour."""
-    p = cloth(w, h, (0.80, 0.60, 0.16), 0.0, threads=110, seed=150)
+    p = cloth(w, h, (0.80, 0.60, 0.16), 0.0, threads=110, seed=150, fold=0.45)
     p.height *= 0.35
     p.rough *= 0.6
-    p.lay(np.maximum(crest(p, 0.5, 0.60, 0.17, 0.53), smooth(0.92, 0.93, p.v)), (0.86,) * 3, 0.8, 0.0, 1.0)
+    edge = np.minimum(np.minimum(p.u, 1 - p.u), np.minimum(p.v, 1 - p.v) / 0.53)
+    p.lay(np.maximum(crest(p, 0.5, 0.60, 0.17, 0.53), smooth(0.095, 0.089, edge)), (0.86,) * 3, 0.8, 0.0, 1.0)
     return p
 
 
