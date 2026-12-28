@@ -17,7 +17,7 @@ const body = (file: string, fn: string) => rust(file).split(`fn ${fn}(`)[1]!.spl
 
 describe('the wiki agrees with the Rust source', () => {
   it('about terrain', () => {
-    const speed = body('terrain', 'speed_factor');
+    const speed = body('world/terrain', 'speed_factor');
     /** The value of a match arm that names this kind, or the `_` arm. */
     const arm = (source: string, kind: string) =>
       Number((source.match(new RegExp(`TerrainKind::${kind}\\b[^=]*=> ([\\d.]+)`)) ?? source.match(/ _ => ([\d.]+)/))![1]);
@@ -26,22 +26,22 @@ describe('the wiki agrees with the Rust source', () => {
         const own = speed.match(new RegExp(`\\(TerrainKind::${t.id}, (?:${cavalry}|_)\\) => ([\\d.]+)`));
         expect(Number(own?.[1]), `${t.id} ${cavalry}`).toBe(value);
       }
-      expect(arm(body('terrain', 'fatigue_factor'), t.id), t.id).toBe(t.fatigue);
-      expect(arm(body('terrain', 'defence_factor'), t.id), t.id).toBe(t.defence);
+      expect(arm(body('world/terrain', 'fatigue_factor'), t.id), t.id).toBe(t.fatigue);
+      expect(arm(body('world/terrain', 'defence_factor'), t.id), t.id).toBe(t.defence);
     }
-    expectIn('terrain', ['1.0 - (rise * 1.5).clamp(-0.1, 0.45)', 'if forest_run > 28.0']);
-    expect(m.TERRAIN).toHaveLength(rust('terrain').match(/pub enum TerrainKind \{([^}]*)\}/)![1]!.split(',').length - 1);
+    expectIn('world/terrain', ['1.0 - (rise * 1.5).clamp(-0.1, 0.45)', 'if forest_run > 28.0']);
+    expect(m.TERRAIN).toHaveLength(rust('world/terrain').match(/pub enum TerrainKind \{([^}]*)\}/)![1]!.split(',').length - 1);
   });
 
   it('about what people built', () => {
     const f = (n: number) => n.toFixed(1);
-    expectIn('terrain', [`CLIMBING: f32 = ${f(m.WORKS.climbing)};`, `HOUSE_HEIGHT: f32 = ${f(m.WORKS.houseHeight)};`, `Work::Palisade => ${f(m.WORKS.climbingDefence)},`]);
-    expectIn('missiles', [`PALISADE_STOPS: f32 = ${f(m.WORKS.palisadeStops)};`]);
+    expectIn('world/terrain', [`CLIMBING: f32 = ${f(m.WORKS.climbing)};`, `HOUSE_HEIGHT: f32 = ${f(m.WORKS.houseHeight)};`, `Work::Palisade => ${f(m.WORKS.climbingDefence)},`]);
+    expectIn('systems/missiles', [`PALISADE_STOPS: f32 = ${f(m.WORKS.palisadeStops)};`]);
   });
 
   it('about weather and sight', () => {
     const factor = (fn: string, kind: string, part = 0) => {
-      const source = rust('setup').split(`fn ${fn}(`)[part + 1]!.split('} }')[0]!;
+      const source = rust('world/conditions').split(`fn ${fn}(`)[part + 1]!.split('} }')[0]!;
       return Number((source.match(new RegExp(`::${kind} => ([\\d.]+)`)) ?? source.match(/ _ => ([\d.]+)/))![1]);
     };
     for (const w of m.WEATHER) {
@@ -53,24 +53,24 @@ describe('the wiki agrees with the Rust source', () => {
       ], w.name).toEqual([w.sight, w.misfire, w.accuracy, w.fatigue]);
     }
     for (const t of m.TIMES_OF_DAY) expect(factor('sight_factor', t.name, 1), t.name).toBe(t.sight);
-    expectIn('visibility', ['FOREST_SPOT_RANGE: f32 = 60.0', 'max.max(250.0 * sight_f.max(0.6))', 'if d < 20.0']);
+    expectIn('systems/visibility', ['FOREST_SPOT_RANGE: f32 = 60.0', 'max.max(250.0 * sight_f.max(0.6))', 'if d < 20.0']);
   });
 
   it('about fatigue', () => {
-    expectIn('movement', [
+    expectIn('systems/fatigue', [
       '1.0 - 0.35 * ((f - 0.5).max(0.0) / 0.5)',
       '1.0 - 0.3 * ((f - 0.4).max(0.0) / 0.6)',
       'f < 0.92',
       'def.walk_speed * 1.6',
-      'u.fatigue < 0.9;',
       'if u.in_melee { 0.005 } else if running { if def.class.is_cavalry() { 0.006 } else { 0.008 } } else if moving { 0.0012 } else { -0.006 }',
       'if rise > 0.02 { rate += rise * 0.012; }',
       'fatigue_factor() * weather / def.stamina',
     ]);
+    expectIn('systems/manoeuvre', ['u.fatigue < 0.9;']);
   });
 
   it('about combat', () => {
-    expectIn('combat', [
+    expectIn('systems/melee', [
       '100.0 / (100.0 + armour * 1.5)',
       '(0.35 + (atk - def) / 100.0).clamp(0.08, 0.92) * self.defs.rules.melee_lethality',
       'adef.weapon_damage * armour_factor(tdef.armour) + adef.ap_damage',
@@ -85,16 +85,16 @@ describe('the wiki agrees with the Rust source', () => {
       'def.bonus_vs_cavalry * 0.9 + tdef.weapon_damage * 0.5',
       'stun = 1.2',
     ]);
-    expectIn('missiles', [
+    expectIn('systems/missiles', [
       '(tdef.armour / 300.0).min(0.35)',
       'p.damage * armour_factor(tdef.armour) + p.ap',
       '((eye.z - teye.z) / 60.0).clamp(-0.1, 0.25)',
     ]);
-    expectIn('rules', ['self.missile_lethality * self.arrow_lethality']);
+    expectIn('defs/rules', ['self.missile_lethality * self.arrow_lethality']);
   });
 
   it('about morale', () => {
-    expectIn('morale', [
+    expectIn('systems/morale', [
       'STEADY_THRESHOLD: f32 = 15.0',
       'GENERAL_AURA: f32 = 70.0',
       '-lost * 45.0',
@@ -118,8 +118,9 @@ describe('the wiki agrees with the Rust source', () => {
       'u.rout_time > 8.0 * slow && total + 12.0 > STEADY_THRESHOLD',
       'u.rally_progress >= 4.0 * slow',
     ]);
-    expectIn('rules', ['(felt / initial * 180.0).min(40.0)']);
-    expectIn('battle', ['distance(c) < 90.0', 'v.rally_boost = 25.0', 'v.shock *= 0.3', 'rally_cooldown = 90.0', 'u.shock += 10.0']);
+    expectIn('defs/rules', ['(felt / initial * 180.0).min(40.0)']);
+    expectIn('battle/commands', ['distance(c) < 90.0', 'v.rally_boost = 25.0', 'v.shock *= 0.3', 'rally_cooldown = 90.0']);
+    expectIn('battle/mod', ['u.shock += 10.0']);
   });
 
   it('about what a unit file may leave out', () => {
@@ -131,7 +132,7 @@ describe('the wiki agrees with the Rust source', () => {
       ['d_interval', UNIT_DEFAULTS.attack_interval],
       ['d_sight', UNIT_DEFAULTS.sight],
     ] as const)
-      expect(Number(rust('defs').match(new RegExp(`fn ${fn}\\(\\) -> f32 \\{ ([\\d.]+)`))![1]), fn).toBe(value);
+      expect(Number(rust('defs/units').match(new RegExp(`fn ${fn}\\(\\) -> f32 \\{ ([\\d.]+)`))![1]), fn).toBe(value);
   });
 });
 

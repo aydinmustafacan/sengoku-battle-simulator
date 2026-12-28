@@ -1,4 +1,4 @@
-use crate::rules::CombatRules;
+use crate::defs::CombatRules;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -149,7 +149,7 @@ pub struct DefLibrary {
     by_id: HashMap<String, usize>,
 }
 
-pub const BUILTIN_UNITS: &str = include_str!("../../../assets/data/units.ron");
+pub const BUILTIN_UNITS: &str = include_str!("../../../../assets/data/units.ron");
 
 impl DefLibrary {
     pub fn from_ron(text: &str) -> Result<Self, String> {

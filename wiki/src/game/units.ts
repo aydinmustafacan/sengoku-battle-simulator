@@ -65,7 +65,7 @@ export interface CombatRules {
   steady_fire: number;
 }
 
-/** What the game assumes for fields that a unit leaves out (`defs.rs`). */
+/** What the game assumes for fields that a unit leaves out (`defs/units.rs`). */
 export const UNIT_DEFAULTS = {
   description: '',
   ap_damage: 0,

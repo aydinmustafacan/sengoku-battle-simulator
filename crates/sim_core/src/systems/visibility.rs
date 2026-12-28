@@ -1,6 +1,6 @@
 //! Line of sight and fog of war, per side.
 use crate::battle::{Battle, Sighting};
-use crate::terrain::TerrainKind;
+use crate::world::TerrainKind;
 
 pub const FOREST_SPOT_RANGE: f32 = 60.0;
 

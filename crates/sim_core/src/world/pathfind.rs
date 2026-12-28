@@ -1,6 +1,6 @@
 //! A* pathfinding over terrain cells with string-pulling.
 use crate::math::Vec2;
-use crate::terrain::{Terrain, Work};
+use crate::world::{Terrain, Work};
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
@@ -190,7 +190,7 @@ pub fn path_length(start: Vec2, path: &[Vec2]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mapgen::{MapDef, River};
+    use crate::world::mapgen::{MapDef, River};
     #[test]
     fn paths_around_deep_river_through_ford() {
         let mut m = MapDef::test_field();

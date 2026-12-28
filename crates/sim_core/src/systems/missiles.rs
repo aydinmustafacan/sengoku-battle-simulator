@@ -1,10 +1,10 @@
 //! Missile fire: targeting, ballistics, projectile flight and hits.
 use crate::army::*;
 use crate::battle::{Battle, BattleEvent};
-use crate::combat::armour_factor;
 use crate::defs::MissileKind;
 use crate::math::*;
-use crate::terrain::Work;
+use crate::systems::melee::armour_factor;
+use crate::world::Work;
 use crate::{DT, GRAVITY};
 use rand::RngExt;
 
@@ -49,6 +49,10 @@ fn gauss(rng: &mut impl RngExt) -> f32 {
 }
 
 impl Battle {
+    pub fn unit_ammo(&self, ui: usize) -> u32 {
+        self.units[ui].soldiers.iter().map(|&s| &self.soldiers[s as usize]).filter(|s| s.alive()).map(|s| s.ammo).sum()
+    }
+
     fn choose_missile_target(&self, ui: usize) -> Option<UnitId> {
         let u = &self.units[ui];
         let def = &self.defs.defs[u.def];
