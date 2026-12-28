@@ -1,4 +1,4 @@
-//! `--render-bench profile|lods|gate`: what each part of the 3D view costs.
+//! `--render-bench profile|effects|presets|lods|gate`: what each part of the 3D view costs.
 //! `gate` only measures the game as it is, and fails if that is over [`BUDGET`];
 //! `tools/perf.sh` runs it from several viewpoints.
 //!
@@ -99,9 +99,9 @@ impl Plugin for RenderBenchPlugin {
 
 fn cases(which: &str) -> Vec<Case> {
     // Not what this player chose, so that results can be compared.
-    let base = || RenderTuning { effects: Some(Graphics::default()), ..default() };
+    let base = RenderTuning::default;
     let lods = |lods| RenderTuning { lods, ..base() };
-    let effects = |bloom, occlusion| RenderTuning { effects: Some(Graphics { bloom, occlusion }), ..base() };
+    let effects = |bloom, occlusion| RenderTuning { bloom, occlusion, ..base() };
     let list = match which {
         "profile" => vec![
             ("as shipped", base()),
@@ -127,6 +127,13 @@ fn cases(which: &str) -> Vec<Case> {
             ("ambient occlusion", effects(false, true)),
             ("both", effects(true, true)),
         ],
+        "presets" => vec![
+            ("medium, as shipped", base()),
+            ("low", RenderTuning::of(Graphics::LOW)),
+            ("medium without occlusion", RenderTuning { occlusion: false, ..base() }),
+            ("high", RenderTuning::of(Graphics::HIGH)),
+            ("ultra", RenderTuning::of(Graphics::ULTRA)),
+        ],
         "gate" => vec![("as shipped", base())],
         "lods" => vec![
             ("as shipped", base()),
@@ -138,7 +145,7 @@ fn cases(which: &str) -> Vec<Case> {
             ("twice the distances", lods(LodPlan(LodPlan::GAME.0.map(|d| d * 2.0)))),
         ],
         other => {
-            eprintln!("--render-bench takes 'profile', 'effects', 'lods' or 'gate', not '{other}'");
+            eprintln!("--render-bench takes 'profile', 'effects', 'presets', 'lods' or 'gate', not '{other}'");
             std::process::exit(2);
         }
     };

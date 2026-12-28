@@ -218,13 +218,23 @@ cargo run --release -p game -- --quick --melee --budget 30000 --3d --spectate --
 ### Graphics
 
 As shipped, the 3D view is made to draw 8,000 soldiers at 60 frames a second on
-an M1 Pro: a frame takes 13 to 16 ms at 3200x1800, the size of the window on a
-Retina screen. The main menu and the pause menu
-switch two effects. **Bloom**, on by default, is about 2 ms of that. **Ambient
-occlusion** adds another 3 ms, too much for a battle that size on a Retina
-screen. `--graphics` takes `standard`, `none`, `bloom`, `occlusion` or
-`high` (both). The choice is kept in `saves/graphics.txt`. `tools/perf.sh
-effects` measures them.
+an M1 Pro: a frame takes 13 to 15 ms at 3200x1800, the size of the window on a
+Retina screen. The main menu and the pause menu offer four presets:
+
+| Preset | 3D view | Models and shadows | Bloom | Ambient occlusion | A frame at 3200x1800 |
+|---|---|---|---|---|---|
+| Low | 1.5 million pixels | near | no | no | 9 ms |
+| **Medium** (default) | 3.25 million pixels | usual | yes | yes | 15 ms |
+| High | every pixel | usual | yes | yes | 20 ms |
+| Ultra | every pixel | far | yes | yes | 25 ms |
+
+Each part can also be set by itself. With fewer pixels than the window, the
+picture is enlarged with a sharpening filter; the interface, photos and small
+windows are always drawn in full. `--graphics` takes a preset or words such as
+`fast+high-detail+bloom` (`fast`, `balanced`, `full`; `low-detail`,
+`medium-detail`, `high-detail`; `bloom`, `occlusion`, `none`). The choice is
+kept in `saves/graphics.txt`. `tools/perf.sh presets` and `tools/perf.sh
+effects` measure them.
 
 Every map has a **season**; a quick battle can choose another one in the menu, or
 with `--season spring|summer|autumn|winter`. It changes trees, ground, fields and
@@ -303,6 +313,7 @@ label, then checks the result:
   UI, battle state and every unit. The game exits with code 1 if a check failed.
 
 `smoke.ron` covers battlefield controls in 2D and 3D (57 checks);
+`graphics.ron` changes the graphics settings during a battle (22 checks);
 `menu_flow.ron` clicks through menu, custom battle, HUD, pause menu, retreat,
 results and replay (49 checks; it saves a replay into `replays/`);
 `tutorial.ron` plays the tutorial by its checklist and wins;

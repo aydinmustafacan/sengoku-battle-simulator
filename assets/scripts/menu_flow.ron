@@ -5,6 +5,8 @@
 // Note: it saves a replay into replays/.
 (
     name: "menu to results flow",
+    // So that it neither depends on the saved choice nor changes it.
+    launch: ["--graphics", "medium"],
     window: Some((1600, 900)),
     steps: [
         Log("--- main menu tabs"),
@@ -26,11 +28,13 @@
         ClickUi("Default volumes"),
         ClickUi("Graphics"),
         Expect(UiSelected("Graphics", true)),
-        ClickUi("Ambient occlusion"),
-        Expect(UiSelected("Ambient occlusion", true)),
+        Expect(UiSelected("Medium", true)),
         Screenshot("graphics.png"),
         ClickUi("Ambient occlusion"),
         Expect(UiSelected("Ambient occlusion", false)),
+        Expect(UiSelected("Medium", false)),
+        ClickUi("Medium"),
+        Expect(UiSelected("Ambient occlusion", true)),
         ClickUi("Custom Battle"),
         Expect(UiSelected("Custom Battle", true)),
 

@@ -227,7 +227,7 @@ fn menu_ui(
             Tab::Graphics => {
                 heading(ui, "Graphics of the 3D view");
                 graphics_settings(ui, &mut graphics);
-                ui.label(egui::RichText::new("Without ambient occlusion, large battles run smoothly on a laptop too.").italics());
+                ui.label(egui::RichText::new("Up to Medium, large battles run smoothly on a laptop with a good graphics chip.").italics());
             }
         }
         if !m.status.is_empty() {

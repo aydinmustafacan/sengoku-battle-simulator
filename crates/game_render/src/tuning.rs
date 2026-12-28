@@ -1,11 +1,13 @@
-//! Knobs of the 3D view for `--render-bench`. The defaults are what the game
-//! ships with; nothing else changes them.
+//! Knobs of the 3D view: those that the player's choice under Graphics turns,
+//! and more for `--render-bench`.
 use bevy::prelude::*;
-use game_core::graphics::Graphics;
+use game_core::graphics::{Detail, Graphics, Resolution};
 
 #[derive(Resource, Clone, PartialEq, Debug)]
 pub struct RenderTuning {
     pub lods: LodPlan,
+    /// The distances at which plants change theirs, relative to the usual ones.
+    pub plant_lods: f32,
     pub soldiers: Soldiers,
     /// Metres from the camera at which all shadows end; 0 for none.
     pub shadow_distance: f32,
@@ -21,25 +23,47 @@ pub struct RenderTuning {
     pub half_rate: bool,
     /// Leaves finding out what is in view to the graphics card alone.
     pub gpu_culling: bool,
-    /// Bloom and ambient occlusion; None for the player's own choice.
-    pub effects: Option<Graphics>,
+    pub resolution: Resolution,
+    pub bloom: bool,
+    pub occlusion: bool,
 }
 
 impl Default for RenderTuning {
     fn default() -> Self {
+        RenderTuning::of(Graphics::default())
+    }
+}
+
+impl RenderTuning {
+    pub fn of(chosen: Graphics) -> Self {
+        let (detail, shadow_distance, cascades) = match chosen.detail {
+            Detail::Low => (0.6, 220.0, 2),
+            Detail::Medium => (1.0, 450.0, 3),
+            Detail::High => (1.8, 700.0, 4),
+        };
         RenderTuning {
-            lods: LodPlan::GAME,
+            lods: LodPlan(LodPlan::GAME.0.map(|d| d * detail)),
+            plant_lods: detail,
             soldiers: Soldiers::Normal,
-            shadow_distance: 450.0,
+            shadow_distance,
             soldier_shadows: f32::INFINITY,
             grass: true,
             plants: true,
             anti_alias: AntiAlias::Smaa,
-            cascades: 3,
+            cascades,
             half_rate: true,
             gpu_culling: true,
-            effects: None,
+            resolution: chosen.resolution,
+            bloom: chosen.bloom,
+            occlusion: chosen.occlusion,
         }
+    }
+}
+
+/// Follows the player's choice. `--render-bench` sets its own after that.
+pub(crate) fn follow_choice(chosen: Res<Graphics>, mut tuning: ResMut<RenderTuning>) {
+    if chosen.is_changed() {
+        *tuning = RenderTuning::of(*chosen);
     }
 }
 

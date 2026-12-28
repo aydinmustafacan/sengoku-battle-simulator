@@ -700,7 +700,7 @@ pub(crate) fn plant_levels(
         let seen = tuning.plants && clear && d < p.plant.reach() * tf.scale.x.max(0.5);
         vis.set_if_neq(if seen { Visibility::Inherited } else { Visibility::Hidden });
         let plan = if p.plant.reach().is_infinite() { TREE_LODS } else { LOW_LODS };
-        let level = plan.level(d / tf.scale.x, p.level);
+        let level = plan.level(d / (tf.scale.x * tuning.plant_lods), p.level);
         if level != p.level {
             p.level = level;
             mesh.0 = models.meshes[p.plant as usize][p.shape][level].clone();

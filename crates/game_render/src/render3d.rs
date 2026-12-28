@@ -17,7 +17,7 @@ use crate::soldier_anim::{Fall, Gait, SoldierAnimPlugin, SoldierExt, SoldierMate
 use crate::soldier_model::{size_of, Blows, Cause, Doing, Figure, ModelMaterial, Motion, SoldierModelPlugin, SoldierModels, LEVELS};
 use crate::terrain_tex::{grass_color, kind_color};
 use crate::traces::{self, RelicAssets, Traces};
-use crate::tuning::{AntiAlias, LodCounts, RenderTuning, Soldiers};
+use crate::tuning::{follow_choice, AntiAlias, LodCounts, RenderTuning, Soldiers};
 use crate::water::{spawn_water, WaterMaterial, WaterPlugin};
 use bevy::anti_alias::fxaa::Fxaa;
 use bevy::anti_alias::smaa::{Smaa, SmaaPreset};
@@ -41,7 +41,6 @@ use bevy::render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection};
 use bevy::window::PrimaryWindow;
 use bevy_egui::input::EguiWantsInput;
 use game_core::camera::*;
-use game_core::graphics::Graphics;
 use game_core::input::{CursorSet, CursorWorld, DragState, ScriptCursor};
 use game_core::session::*;
 use game_core::state::*;
@@ -105,6 +104,7 @@ struct LandAssets<'w> {
     traces: ResMut<'w, Traces>,
     effects: ResMut<'w, Effects>,
     contact: Res<'w, ContactMap>,
+    tuning: Res<'w, RenderTuning>,
 }
 
 #[derive(Component)]
@@ -141,6 +141,7 @@ impl Plugin for Render3dPlugin {
             SmokePlugin,
             (BannerPlugin, SkyPlugin, RainPlugin, MistPlugin),
             crate::sky_light::SkyLightPlugin,
+            crate::resolution::ResolutionPlugin,
         ))
         .init_resource::<Scene3d>()
         .init_resource::<RenderTuning>()
@@ -151,6 +152,7 @@ impl Plugin for Render3dPlugin {
         .init_resource::<ContactMap>()
         .add_systems(Update, traces::gather.after(game_core::session::SimSet).run_if(in_state(AppState::Battle)))
         .add_systems(Startup, cluster_on_cpu)
+        .add_systems(PreUpdate, follow_choice)
         .add_systems(OnExit(ViewMode::ThreeD), despawn_3d)
         .add_systems(OnExit(AppState::Battle), despawn_3d)
         .add_systems(Update, spawn_scene.run_if(in_3d.clone()))
@@ -502,7 +504,7 @@ fn spawn_scene(
         Projection::Perspective(PerspectiveProjection { far: 6000.0, ..default() }),
         Transform::from_translation(w3(t, rig.focus, 150.0)).looking_at(w3(t, rig.focus, 0.0) + Vec3::Z, Vec3::Y),
         // `apply_quality` may add ambient occlusion and bloom.
-        (Hdr, Msaa::Off, Smaa { preset: SmaaPreset::Medium }),
+        (Hdr, Msaa::Off, SMAA),
         ShadowFilteringMethod::Hardware2x2,
         look.grading(),
         Exposure { ev100: look.ev100 },
@@ -534,7 +536,7 @@ fn spawn_scene(
     commands.insert_resource(GlobalAmbientLight { color: look.ambient_color, brightness: look.ambient, ..default() });
     commands.spawn((
         DirectionalLight { illuminance: look.illuminance, color: look.sun_color, shadow_maps_enabled: true, ..default() },
-        shadow_cascades(&RenderTuning::default()),
+        shadow_cascades(&land.tuning),
         Transform::default().looking_to(look.sun_dir, Vec3::Y),
         View3d,
         ss.clone(),
@@ -1011,22 +1013,25 @@ fn shadow_cascades(tuning: &RenderTuning) -> CascadeShadowConfig {
     .build()
 }
 
-/// Applies `RenderTuning` when `--render-bench` changes it. The scene is
-/// spawned with the defaults.
+/// The lesser presets overlook most edges: they compare linear light, in which
+/// dark colours hardly differ. This one costs no more that could be measured.
+const SMAA: Smaa = Smaa { preset: SmaaPreset::Ultra };
+
+/// Applies `RenderTuning` when the player or `--render-bench` changes it.
 fn apply_tuning(
     tuning: Res<RenderTuning>,
     mut commands: Commands,
     cams: Query<Entity, With<MainCam>>,
     mut suns: Query<(&mut DirectionalLight, &mut CascadeShadowConfig)>,
 ) {
-    if !tuning.is_changed() || tuning.is_added() {
+    if !tuning.is_changed() {
         return;
     }
     for cam in &cams {
         let mut cam = commands.entity(cam);
         cam.remove::<(Smaa, Fxaa)>().insert(if tuning.anti_alias == AntiAlias::Msaa { Msaa::Sample4 } else { Msaa::Off });
         match tuning.anti_alias {
-            AntiAlias::Smaa => drop(cam.insert(Smaa { preset: SmaaPreset::Medium })),
+            AntiAlias::Smaa => drop(cam.insert(SMAA)),
             AntiAlias::Fxaa => drop(cam.insert(Fxaa::default())),
             AntiAlias::None | AntiAlias::Msaa => {}
         }
@@ -1042,12 +1047,10 @@ fn apply_tuning(
 /// Adds and removes what the player chose under Graphics. Everything carries
 /// its own shading without them.
 fn apply_quality(
-    chosen: Res<Graphics>,
-    tuning: Res<RenderTuning>,
+    want: Res<RenderTuning>,
     mut commands: Commands,
     cams: Query<(Entity, Has<Bloom>, Has<ScreenSpaceAmbientOcclusion>), With<MainCam>>,
 ) {
-    let want = tuning.effects.unwrap_or(*chosen);
     for (cam, bloom, occlusion) in &cams {
         let mut cam = commands.entity(cam);
         if want.bloom && !bloom {
