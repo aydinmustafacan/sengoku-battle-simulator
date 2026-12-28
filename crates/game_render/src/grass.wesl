@@ -100,7 +100,7 @@ fn vertex(packed: Vertex) -> VertexOutput {
 
     // Thinner on worn earth and under trees; none on roads and paddies.
     var amount = far * ground.y * (1.0 - 0.85 * worn) * (1.0 - smoothstep(0.25, 0.6, m.g) * 0.85);
-    amount *= (1.0 - smoothstep(0.36, 0.44, m.r + (mid.r - 0.5) * 0.1));
+    amount *= (1.0 - smoothstep(0.38, 0.50, m.r + (mid.r - 0.5) * 0.12 + (mid.a - 0.5) * 0.14));
     amount *= 1.0 - smoothstep(0.35, 0.75, lie.b + (mid.r - 0.5) * 0.4);
     amount *= smoothstep(0.10, 0.30, lie.r + (mid.r - 0.5) * 0.12);
     if rice {

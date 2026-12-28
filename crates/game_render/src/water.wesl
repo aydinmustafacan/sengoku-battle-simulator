@@ -47,7 +47,9 @@ fn streaks(p: vec2<f32>, flow: vec2<f32>, speed: f32) -> f32 {
 /// What the surface mirrors: the sky, and low down the far bank's trees.
 fn mirrored(dir: vec3<f32>) -> vec3<f32> {
     let up = max(dir.y, 0.0);
-    let sky = mix(water.skies[0].rgb, water.skies[1].rgb, sqrt(up));
+    var sky = mix(water.skies[0].rgb, water.skies[1].rgb, sqrt(up));
+    // River water is never as blue as the sky in it.
+    sky = mix(vec3(dot(sky, vec3(0.21, 0.72, 0.07))), sky, 0.55) * vec3(0.90, 0.94, 0.86);
     let clouds = textureSampleLevel(noise, noise_sampler, dir.xz / (up + 0.15) * 0.10 + globals.time * 0.0006, 1.0).a;
     let crowns = textureSampleLevel(noise, noise_sampler, vec2(atan2(dir.x, dir.z) * 0.9, 0.3), 0.0);
     let trees = smoothstep(0.02, -0.03, up - 0.05 - 0.10 * crowns.r * smoothstep(0.35, 0.6, crowns.a));
@@ -57,7 +59,8 @@ fn mirrored(dir: vec3<f32>) -> vec3<f32> {
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     let p = vec2(in.world_position.x, -in.world_position.z);
-    let depth = in.uv.x;
+    // The water's edge comes and goes a little.
+    let depth = in.uv.x + 0.035 * sin(globals.time * 0.9 + p.x * 0.31 + p.y * 0.23) * smoothstep(0.7, 0.1, in.uv.x);
     let flow = in.uv_b;
     let texel = fwidth(p.x) + fwidth(p.y);
     let deep = in.color.a;
@@ -82,10 +85,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let run = streaks(p, flow, speed);
     // Patches as wide as a man is tall, torn at their rims by the ripples.
     let patches = textureSample(noise, noise_sampler, (p - flow * globals.time * 0.55 * speed) / 17.0).a;
-    let edge = smoothstep(0.34, 0.05, depth) * smoothstep(0.40, 0.60, lace);
-    let rapids = (1.0 - deep) * smoothstep(0.50, 0.74, patches * 0.55 + run * 0.35 + lace * 0.10 + 0.08 * smoothstep(0.9, 0.3, depth));
-    let lines = deep * 0.45 * smoothstep(0.62, 0.78, run) * smoothstep(0.45, 0.65, large.z);
-    let foam = clamp(edge * 0.55 + rapids * 0.50 + lines, 0.0, 1.0) * near;
+    // At the edge only a thin broken line, where the last ripple turns over.
+    let turn = depth + (lace - 0.5) * 0.22;
+    let edge = smoothstep(0.02, 0.08, turn) * smoothstep(0.24, 0.10, turn) * smoothstep(0.44, 0.60, small.z * 0.5 + patches * 0.5);
+    let rapids = (1.0 - deep) * smoothstep(0.50, 0.74, patches * 0.42 + run * 0.40 + lace * 0.18 + 0.08 * smoothstep(0.9, 0.3, depth));
+    let lines = deep * 0.16 * smoothstep(0.58, 0.80, run) * smoothstep(0.45, 0.65, large.z);
+    let foam = clamp(edge * 0.38 + rapids * 0.50 + lines, 0.0, 1.0) * near;
     pbr.material.base_color = vec4(mix(in.color.rgb, vec3(0.66, 0.70, 0.68), foam), 1.0);
     pbr.material.perceptual_roughness = mix(mix(0.24, 0.11, near), 0.8, foam);
     // The flat light in the shade would turn the whole surface to milk.
@@ -100,9 +105,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let mirror = 0.02 + 0.98 * pow(1.0 - max(dot(pbr.N, to_eye), 0.05), 5.0);
     var back = reflect(-to_eye, normalize(mix(vec3(0.0, 1.0, 0.0), pbr.N, 0.55)));
     let shine = clamp(mirror * 1.25, 0.0, 0.88) * (1.0 - foam);
-    let color = mix(lit.rgb, mirrored(back), shine);
-    let shore = smoothstep(0.0, 0.10, depth);
-    let alpha = shore * clamp(mix(0.44, 0.96, clear) + shine + foam, 0.0, 1.0);
+    // The banks and what grows on them stand dark in the water beside them.
+    let banks = smoothstep(0.95, 0.15, depth + 0.35 * (lace - 0.5)) * smoothstep(0.55, 0.10, to_eye.y);
+    let image = mix(mirrored(back), water.woods.rgb * vec3(1.5, 1.45, 1.1), 0.45 * banks);
+    let color = mix(lit.rgb, image, shine);
+    // Clear over the first stones, so that no line shows where it begins.
+    let shore = smoothstep(-0.02, 0.30, depth);
+    let alpha = shore * clamp(mix(0.30, 0.96, clear) + shine * smoothstep(0.0, 0.35, depth) + foam, 0.0, 1.0);
     out.color = main_pass_post_lighting_processing(pbr, vec4(color, alpha));
     return out;
 }

@@ -14,6 +14,8 @@ import bevy_pbr::render::{
 };
 @if(!PREPASS_PIPELINE)
 import package::matte_light::matte_light;
+@if(!PREPASS_PIPELINE)
+import package::valley::{Valley, in_valley};
 
 @if(PREPASS_PIPELINE)
 @group(0) @binding(1) var<uniform> globals: Globals;
@@ -25,6 +27,8 @@ import package::matte_light::matte_light;
 /// x: how much snow lies on what looks up.
 @if(!PREPASS_PIPELINE)
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var<uniform> season: vec4<f32>;
+@if(!PREPASS_PIPELINE)
+@group(constants::MATERIAL_BIND_GROUP) @binding(103) var<uniform> valley: Valley;
 
 // Which passes draw a vertex, in the second UV.
 const SEEN = 1;
@@ -128,5 +132,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr.world_normal = mix(n, facing, leaf);
     var out: FragmentOutput;
     out.color = matte_light(pbr);
+    out.color = vec4(in_valley(valley, out.color.rgb, in.world_position.xyz), out.color.a);
     return out;
 }

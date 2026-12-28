@@ -208,14 +208,14 @@ impl Builder<'_> {
 
     /// Trees that carry the map's woods on past its edge.
     fn groves(&mut self) {
-        const STEP: f32 = 11.0;
+        const STEP: f32 = 8.0;
         let noise = ValueNoise::new(4243);
         let cells = ((self.size + 2.0 * BELT) / STEP).as_uvec2();
         for id in 0..cells.x * cells.y {
             let r = |salt| hash01(id, salt);
             let at = (UVec2::new(id % cells.x, id / cells.x).as_vec2() + Vec2::new(r(121), r(122))) * STEP - BELT;
             let out = outside(self.size, at);
-            if !(MARGIN..BELT).contains(&out) || noise.noise(at / 70.0) < 0.12 || r(123) > 0.70 {
+            if !(MARGIN..BELT).contains(&out) || noise.noise(at / 70.0) + 0.8 * noise.noise(at / 26.0) < 0.22 || r(123) > 0.62 {
                 continue;
             }
             let plant = match r(124) {

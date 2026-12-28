@@ -3,10 +3,11 @@ use crate::render3d::View3d;
 use crate::sky::Sky;
 use bevy::asset::{embedded_asset, RenderAssetUsages};
 use bevy::light::NotShadowCaster;
-use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline};
 use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
-use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
 use bevy::shader::ShaderRef;
 use game_core::state::AppState;
 use sim_core::{MapDef, Terrain, TerrainKind};
@@ -44,6 +45,21 @@ struct WaterParams {
 impl MaterialExtension for WaterExt {
     fn fragment_shader() -> ShaderRef {
         "embedded://game_render/water.wesl".into()
+    }
+
+    /// The base material's `depth_bias` is there to draw water before mist and
+    /// smoke. Bevy also pushes the surface back by it, a hundredth of the way to
+    /// the camera, and from afar rivers would lie under their beds.
+    fn specialize(
+        _: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        _: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        if let Some(depth) = &mut descriptor.depth_stencil {
+            depth.bias.constant = 0;
+        }
+        Ok(())
     }
 }
 
@@ -109,8 +125,8 @@ fn water_mesh(map: &MapDef, t: &Terrain) -> Option<Mesh> {
     };
     // Fords must stand out: they are pale and show the river bed. Alpha tells
     // the shader how deep the river is meant to be.
-    let ford = Vec4::new(0.055, 0.115, 0.115, 0.0);
-    let deep_color = Vec4::new(0.018, 0.045, 0.048, 1.0);
+    let ford = Vec4::new(0.070, 0.112, 0.092, 0.0);
+    let deep_color = Vec4::new(0.020, 0.046, 0.038, 1.0);
     let mut index = HashMap::new();
     let mut pos = Vec::new();
     let (mut col, mut depth, mut flow) = (Vec::new(), Vec::new(), Vec::new());

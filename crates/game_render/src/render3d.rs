@@ -12,6 +12,7 @@ use crate::mist::{self, MistMaterial, MistPlugin};
 use crate::nature::{self, NaturePlugin};
 use crate::palette::Palette;
 use crate::rain::{spawn_falling, RainMaterial, RainPlugin};
+use crate::shafts::{spawn_shafts, ShaftMaterial, ShaftPlugin};
 use crate::sky::{Sky, SkyMaterial, SkyPlugin};
 use crate::smoke::{SmokeMaterial, SmokePlugin};
 use crate::soldier_anim::{Fall, Gait, SoldierAnimPlugin, SoldierExt, SoldierMaterial};
@@ -99,6 +100,7 @@ struct LandAssets<'w> {
     waters: ResMut<'w, Assets<WaterMaterial>>,
     skies: ResMut<'w, Assets<SkyMaterial>>,
     mists: ResMut<'w, Assets<MistMaterial>>,
+    shafts: ResMut<'w, Assets<ShaftMaterial>>,
     rains: ResMut<'w, Assets<RainMaterial>>,
     banners: ResMut<'w, Assets<BannerMaterial>>,
     smokes: ResMut<'w, Assets<SmokeMaterial>>,
@@ -140,7 +142,7 @@ impl Plugin for Render3dPlugin {
             SoldierAnimPlugin,
             SoldierModelPlugin,
             SmokePlugin,
-            (BannerPlugin, SkyPlugin, RainPlugin, MistPlugin),
+            (BannerPlugin, SkyPlugin, RainPlugin, MistPlugin, ShaftPlugin),
             crate::sky_light::SkyLightPlugin,
             crate::resolution::ResolutionPlugin,
         ))
@@ -599,6 +601,7 @@ fn spawn_scene(
         &session.land,
         &palette,
         &sky,
+        mist::Valley::of(&b.setup, t, &sky),
         wetness,
         &land.ground_textures,
         land.traces.image(b, &mut images),
@@ -614,6 +617,7 @@ fn spawn_scene(
     commands.spawn((Mesh3d(meshes.add(Outland::new(t).mesh())), MeshMaterial3d(ground_mat), NotShadowCaster, View3d, ss.clone()));
     spawn_water(&mut commands, &b.setup.map, t, &sky, wetness, &noise, &mut meshes, &mut land.waters);
     mist::spawn_mist(&mut commands, &b.setup, t, &sky, &noise, &mut meshes, &mut land.mists);
+    spawn_shafts(&mut commands, &b.setup, t, look.sun_dir, &mut meshes, &mut land.shafts);
     nature::spawn_box_trees(&mut commands, &b.setup.map, t, &mut meshes, &mut mats);
 
     // Soldiers.

@@ -6,6 +6,7 @@ import bevy_pbr::render::{
 };
 import package::contact::crowded;
 import package::matte_light::{matte_light, sky_light};
+import package::valley::{Valley, in_valley};
 
 struct Land {
     /// Map width and depth, wetness, unused.
@@ -20,6 +21,7 @@ struct Land {
     canopy: vec4<f32>,
     /// The sky at the horizon and overhead, as wet ground reflects it.
     skies: array<vec4<f32>, 2>,
+    valley: Valley,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> land: Land;
@@ -48,7 +50,7 @@ const LITTER = 4;
 const STONES = 5;
 
 // Linear colours.
-const ROAD = vec3(1.55, 1.50, 1.45); // relative to EARTH
+const ROAD = vec3(1.40, 1.42, 1.42); // relative to EARTH
 const RICE = vec3(0.115, 0.185, 0.042);
 const RIPE_RICE = vec3(0.330, 0.225, 0.055);
 const SNOW = vec3(0.60, 0.64, 0.71);
@@ -260,10 +262,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // Footpaths: a tread of bare earth between worn grass.
     let from_path = lie.r * 4.0 + (mid.r - 0.5) * 0.9 + (fine.r - 0.5) * 0.5;
-    let path = smoothstep(1.7, 0.45, from_path) * inside;
+    // In places they are nearly grown over.
+    let used = 0.60 + 0.40 * smoothstep(0.30, 0.62, mid.a * 0.6 + broad * 0.4);
+    let path = smoothstep(2.7, 0.7, from_path) * inside * used;
     if path > 0.0 {
         g.color = mix(g.color, g.color * vec3(0.95, 0.86, 0.70), path);
-        g = cover(g, at, EARTH, 2.8, 1.18 * land.earth.rgb, 0.95 * smoothstep(1.1, 0.35, from_path) * inside);
+        let tread = smoothstep(1.8, 0.4, from_path) * inside * used;
+        g.color = mix(g.color, g.color * vec3(1.05, 0.90, 0.68), 0.6 * tread);
+        g = cover(g, at, EARTH, 2.8, vec3(0.90, 0.95, 0.98) * land.earth.rgb, 0.80 * tread);
     }
 
     // Thousands of feet tread the grass into earth, or into mud when it rains.
@@ -325,15 +331,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // Road: packed earth, two muddy wheel ruts sunk into it, gravel and tufts
     // on the crown, stones thrown to the verge.
-    let verge = smoothstep(-1.6, 0.3, road_in);
-    let road = smoothstep(-0.25, 0.35, road_in);
+    // Its edge is no line: the grass creeps in, and feet and wheels stray.
+    let frayed = road_in + (mid.a - 0.5) * 2.2 + clumps * 2.4;
+    let verge = smoothstep(-3.4, 0.8, frayed);
+    let road = smoothstep(-1.1 - 1.2 * smoothstep(0.05, 0.4, texel), 0.9, frayed) * smoothstep(-2.4, -1.2, road_in);
     let from_rut = road_in - ragged * 0.6 - 2.0;
     let rut = smoothstep(0.55, 0.12, abs(from_rut));
     if verge > 0.0 {
         let earth = layer_color(at, EARTH, 2.8);
         var track = Ground(earth.rgb * ROAD * land.earth.rgb * (0.85 + 0.3 * mid.a), layer_slope(at, EARTH, 2.8) * 0.8);
         let crown = smoothstep(2.7, 3.4, road_in);
-        let thrown = smoothstep(1.3, 0.2, road_in);
+        let thrown = 0.45 * smoothstep(1.6, 0.2, road_in) * smoothstep(0.55, 0.72, mid.r);
         track = cover(track, at, STONES, 2.3, ROAD * 0.95, 0.62 * max(crown * smoothstep(0.35, 0.6, mid.a), thrown) * (1.0 - rut));
         track = cover(track, at, MUD, 2.4, ROAD * 1.15, 0.72 * rut);
         track.color *= 1.0 - 0.10 * rut;
@@ -349,8 +357,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             );
             track.slope -= inward / max(length(inward), 0.02) * sign(from_rut) * sides * 0.55;
         }
-        color = mix(color, mix(color, earth.rgb, 0.6), verge);
-        color = mix(color, track.color, road);
+        // Beside it the grass is trodden short and yellow, with earth showing through.
+        color = mix(color, mix(color * vec3(1.02, 0.90, 0.68), earth.rgb * land.earth.rgb, 0.15 + 0.45 * verge), 0.75 * verge * verge);
+        // Tufts hold out along the edge.
+        let held = 1.0 - 0.7 * smoothstep(0.52, 0.66, near.a) * smoothstep(1.4, 0.2, frayed) * (1.0 - smoothstep(0.03, 0.15, texel));
+        color = mix(color, track.color, road * held);
         slope = mix(slope, track.slope, road);
     }
     roughness = mix(roughness, 0.9, road);
@@ -359,13 +370,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // River bed and the damp bank beside it.
     // From the meadow down: worn grass, a strip of sand and shingle, wet mud.
     let bank_at = river_in + ragged * 1.6 + (mid.a - 0.5) * 5.0;
-    let bed = smoothstep(-5.0, -1.5, bank_at) * inside;
-    if bed > 0.0 || bank_at > -9.0 {
-        color = mix(color, color * vec3(0.86, 0.80, 0.66), 0.8 * smoothstep(-9.0, -4.5, bank_at) * inside);
+    let bed = smoothstep(-7.5, -2.0, bank_at) * inside;
+    if bed > 0.0 || bank_at > -13.0 {
+        color = mix(color, color * vec3(0.86, 0.80, 0.66), 0.8 * smoothstep(-13.0, -6.0, bank_at) * inside);
         let sand = cover(Ground(color, slope), at, EARTH, 2.2, vec3(1.45, 1.42, 1.30), bed);
         let shingle = cover(sand, at, STONES, 2.6, vec3(0.95, 0.95, 0.92), bed * smoothstep(0.36, 0.58, mid.r + 0.25 * (broad - 0.5)));
-        let wet_mud = cover(shingle, at, MUD, 3.0, vec3(0.80), smoothstep(-1.2, 0.8, bank_at) * inside);
-        color = wet_mud.color * (1.0 - 0.38 * smoothstep(-1.8, -0.4, bank_at) * inside);
+        let wet_mud = cover(shingle, at, MUD, 3.0, vec3(0.80), smoothstep(-2.4, 0.8, bank_at) * inside);
+        color = wet_mud.color * (1.0 - 0.42 * smoothstep(-3.2, -0.6, bank_at) * inside);
         slope = wet_mud.slope;
     }
     roughness = mix(roughness, 0.6, bed);
@@ -424,5 +435,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         out.color = vec4(mix(out.color.rgb, mix(land.skies[0].rgb, land.skies[1].rgb, sqrt(max(across, 0.0))), puddle * (0.10 + 0.75 * glance)), 1.0);
         out.color = vec4(out.color.rgb + sky_light(vec3(0.0, 1.0, 0.0)) * mirror * (0.04 + 0.5 * glance), 1.0);
     }
+    out.color = vec4(in_valley(land.valley, out.color.rgb, in.world_position.xyz), 1.0);
     return out;
 }

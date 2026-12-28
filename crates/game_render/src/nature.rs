@@ -8,9 +8,11 @@
 use crate::effects::Effects;
 use crate::ground::matte_light;
 use crate::meshes::{lin, tree, MeshB, Tree};
+use crate::mist::{blurred, Valley};
 use crate::palette::Palette;
 use crate::render3d::{hash01, height_outside, plain_level, w3, Outland, View3d};
 use crate::scenery::{outside, scenery};
+use crate::sky::Sky;
 use crate::traces::Traces;
 use crate::tuning::{LodCounts, LodPlan, RenderTuning};
 use bevy::asset::{embedded_asset, LoadState, RenderAssetUsages};
@@ -50,6 +52,8 @@ pub struct NatureExt {
     /// x: how much snow lies on what looks up.
     #[uniform(102)]
     season: Vec4,
+    #[uniform(103)]
+    valley: Valley,
 }
 
 impl MaterialExtension for NatureExt {
@@ -217,6 +221,11 @@ impl Plant {
         }
     }
 
+    /// Whether it has a crown overhead.
+    pub fn is_tree(self) -> bool {
+        matches!(self, Plant::Cedar | Plant::Pine | Plant::Broadleaf)
+    }
+
     fn box_tree(self) -> Option<Tree> {
         match self {
             Plant::Cedar => Some(Tree::Cedar),
@@ -302,9 +311,13 @@ fn stand(t: &Terrain, level: f32, at: Vec2, lift: f32) -> Vec3 {
 }
 
 /// Everything that grows or lies on a map.
-fn growths(t: &Terrain) -> Vec<Growth> {
+pub(crate) fn growths(t: &Terrain) -> Vec<Growth> {
     let noise = ValueNoise::new(4242);
-    let mut out = Vec::new();
+    let mut out = copses(t);
+    // Share of woods among the cells around each: half-way is their edge.
+    let kinds = |k: TerrainKind| (0..t.cols * t.rows).map(|i| (t.kind_cell(i % t.cols, i / t.cols) == k) as u32 as f32).collect::<Vec<_>>();
+    let wooded = blurred(&kinds(TerrainKind::Forest), t.cols, 3);
+    let deep = blurred(&kinds(TerrainKind::DeepWater), t.cols, 2);
     for cy in 0..t.rows {
         for cx in 0..t.cols {
             let id = (cy * t.cols + cx) as u32;
@@ -337,6 +350,13 @@ fn growths(t: &Terrain) -> Vec<Growth> {
                 TerrainKind::Forest => {
                     // Groves: each stretch of forest favours cedar or mixed wood.
                     let grove = noise.noise(at / 45.0) * 0.5 + 0.5;
+                    // Trees stand in clumps, with glades between them. The edge
+                    // is brush and young trees, the middle tall timber.
+                    let clump = noise.noise(at / 15.0) * 0.65 + noise.noise(at / 6.5 + 31.0) * 0.35;
+                    let inner = ((wooded[cy * t.cols + cx] - 0.45) / 0.5).clamp(0.0, 1.0);
+                    let trees = (0.40 + 0.62 * clump + 0.05 * inner).clamp(0.08, 0.80);
+                    // What isn't a tree is spread over the same numbers as before.
+                    let roll = if roll < trees { roll / trees * 0.42 } else { 0.42 + (roll - trees) / (1.0 - trees) * 0.58 };
                     let plant = match () {
                         _ if roll > 0.88 => continue,
                         _ if roll > 0.874 => Plant::Log,
@@ -345,6 +365,8 @@ fn growths(t: &Terrain) -> Vec<Growth> {
                         _ if roll > 0.64 => Plant::Fern,
                         _ if roll > 0.62 => Plant::Rock,
                         _ if roll > 0.42 => Plant::Bush,
+                        // Broad-leaved trees reach for the light at the edge.
+                        _ if hash01(id, 25) > inner * 1.3 => Plant::Broadleaf,
                         _ if hash01(id, 15) < 0.2 + grove * 0.6 => Plant::Cedar,
                         _ if hash01(id, 16) < 0.4 => Plant::Pine,
                         _ => Plant::Broadleaf,
@@ -354,6 +376,7 @@ fn growths(t: &Terrain) -> Vec<Growth> {
                         match plant {
                             Plant::Rock => 0.3 + 0.5 * size,
                             Plant::Fern => 1.0 + 0.7 * size,
+                            Plant::Cedar | Plant::Pine | Plant::Broadleaf => (0.62 + 0.55 * size) * (0.88 + 0.30 * inner),
                             _ => 0.75 + 0.5 * size,
                         },
                     );
@@ -367,12 +390,31 @@ fn growths(t: &Terrain) -> Vec<Growth> {
                     };
                     let around = [near(-1, 0), near(1, 0), near(0, -1), near(0, 1)];
                     // Fords are left open, so that they show.
-                    if around.contains(&TerrainKind::DeepWater) {
-                        if roll < 0.75 {
-                            grow(Plant::Reeds, 0.8 + size * 0.5);
-                        } else if roll < 0.9 {
+                    // Reeds stand in beds, with shingle between them.
+                    let bank = around.contains(&TerrainKind::DeepWater);
+                    let bed = noise.noise(at / 19.0 + Vec2::new(3.0, 211.0));
+                    let fringe = wooded[cy * t.cols + cx];
+                    if bank || (deep[cy * t.cols + cx] > 0.0 && bed > 0.15) {
+                        if roll < 0.35 + 0.9 * bed {
+                            grow(Plant::Reeds, 0.8 + size * 0.6);
+                            // Close together where the bed is thickest.
+                            if bank && bed > 0.0 {
+                                let beside = at + Vec2::from_angle(roll * 40.0) * (1.1 + 0.9 * size);
+                                if t.kind_at(t.clamp_inside(beside)) == kind {
+                                    out.push(Growth::new(Plant::Reeds, beside, id ^ 0x0800_0000, 0.7 + 0.5 * roll));
+                                }
+                            }
+                        } else if bank && roll > 0.78 {
                             grow(Plant::Rock, 0.2 + size * 0.45);
                         }
+                    } else if fringe > 0.0 && roll < 0.34 * fringe && !around.contains(&TerrainKind::Road) {
+                        // Woods end in brush and a few trees that got ahead.
+                        let plant = match size {
+                            s if s < 0.45 => Plant::Bush,
+                            s if s < 0.72 => Plant::Sapling,
+                            _ => Plant::Broadleaf,
+                        };
+                        grow(plant, 0.55 + 0.45 * hash01(id, 26));
                     } else if roll < 0.0015 {
                         grow(Plant::Rock, 0.25 + size * 0.35);
                     } else {
@@ -396,6 +438,45 @@ fn growths(t: &Terrain) -> Vec<Growth> {
                 }
                 _ => {}
             }
+        }
+    }
+    out
+}
+
+/// Clumps of a few trees out in the open: around a grave or a field shrine, or
+/// where the ground is no good for grass. Far smaller than any woods on the map,
+/// so that nobody takes them for cover.
+fn copses(t: &Terrain) -> Vec<Growth> {
+    /// Metres between places where there may be one.
+    const APART: f32 = 85.0;
+    let mut out = Vec::new();
+    let (nx, ny) = ((t.width() / APART) as u32, (t.depth() / APART) as u32);
+    let open =
+        |p: Vec2| t.clamp_inside(p) == p && matches!(t.kind_at(p), TerrainKind::Grass | TerrainKind::Rough) && t.work_at(p) == Work::None;
+    for id in 0..nx * ny {
+        // Far from the numbers of the cells.
+        let seed = 0x3000_0000 + id * 32;
+        let r = |k: u32, salt| hash01(seed + k, salt);
+        if r(0, 170) > 0.26 {
+            continue;
+        }
+        let mid = (Vec2::new((id % nx) as f32, (id / nx) as f32) + 0.15 + 0.7 * Vec2::new(r(0, 171), r(0, 172))) * APART;
+        // Clear of roads, water, fields and houses, which the armies need.
+        let free = (0..16).all(|k| open(mid + Vec2::from_angle(k as f32 * std::f32::consts::FRAC_PI_4) * if k < 8 { 11.0 } else { 20.0 }));
+        if !free {
+            continue;
+        }
+        let tree = [Plant::Pine, Plant::Broadleaf, Plant::Cedar, Plant::Cedar][(r(0, 173) * 3.999) as usize];
+        let trees = 4 + (r(0, 174) * 5.0) as u32;
+        for k in 0..trees + 9 {
+            let turn = Vec2::from_angle(r(k, 175) * std::f32::consts::TAU);
+            let (plant, off, scale) = match k {
+                0 => (tree, 0.6, 1.05 + 0.25 * r(k, 176)),
+                _ if k < trees => (tree, 2.4 + 4.4 * r(k, 177), 0.75 + 0.45 * r(k, 176)),
+                _ if k < trees + 4 => (Plant::Bush, 2.0 + 4.5 * r(k, 177), 0.55 + 0.5 * r(k, 176)),
+                _ => (Plant::Grass, 2.0 + 5.5 * r(k, 177), 0.7 + 0.5 * r(k, 176)),
+            };
+            out.push(Growth::new(plant, mid + turn * off, seed + k, scale));
         }
     }
     out
@@ -558,9 +639,11 @@ pub(crate) fn plant_models(
     let t = &session.land.shape;
     let level = plain_level(t);
     let clans = [0, 1].map(|side| lin(session.battle.setup.armies[side].color));
+    let setup = &session.battle.setup;
+    let valley = Valley::of(setup, t, &Sky::of(setup.time_of_day, setup.weather));
     let material = materials.add(NatureMaterial {
         base: StandardMaterial { perceptual_roughness: 0.92, reflectance: 0.18, cull_mode: None, ..default() },
-        extension: NatureExt { atlas: models.atlas.clone(), season: Vec4::X * Palette::of(&session.battle.setup.map).snow },
+        extension: NatureExt { atlas: models.atlas.clone(), season: Vec4::X * Palette::of(&setup.map).snow, valley },
     });
     let season = session.battle.setup.map.season;
     for (plant, seed, mesh) in far_woods(t) {
@@ -634,13 +717,16 @@ fn far_woods(t: &Terrain) -> Vec<(Plant, u32, Mesh)> {
         idx: Vec<u32>,
     }
     let land = Outland::new(t);
+    let stands = ValueNoise::new(4244);
     let mut all: Vec<Cards> = (0..FAR_TREES.len() * SECTORS * HUES).map(|_| Cards::default()).collect();
     for id in 0..TRIES {
         let r = |salt| hash01(0x2000_0000 + id, salt);
         let (around, dist) = (r(200), FROM + (TO - FROM) * r(201).powf(1.7));
         let (at, woods) = land.at(around, dist);
-        // Trees stand alone in the open, too, mostly near the plain's edge.
-        if r(202) > (woods * 1.5 - 0.25).max(0.012) {
+        // In the open they stand in clumps, and a few alone.
+        let clump = stands.noise(Vec2::new(at.x, at.z) / 75.0) * 0.7 + stands.noise(Vec2::new(at.x, at.z) / 31.0) * 0.3;
+        let alone = 0.003 + 0.20 * (clump - 0.38).max(0.0);
+        if r(202) > (woods * 1.5 - 0.25 + 0.5 * clump * woods).max(alone) {
             continue;
         }
         // Cedars were planted on the slopes; broad-leaved trees grow in clumps.
@@ -845,6 +931,11 @@ mod tests {
         assert!(count(Plant::Reeds) > 20, "reeds along the river");
         for g in &all {
             assert!(!matches!(t.kind_at(g.at), TerrainKind::Road | TerrainKind::DeepWater | TerrainKind::Paddy), "{g:?}");
+        }
+        let copses = copses(&t);
+        assert!(copses.iter().any(|g| g.plant.is_tree()), "trees in the open");
+        for g in &copses {
+            assert!(matches!(t.kind_at(g.at), TerrainKind::Grass | TerrainKind::Rough), "{g:?}");
         }
     }
 }
