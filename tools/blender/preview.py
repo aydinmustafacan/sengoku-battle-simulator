@@ -51,6 +51,15 @@ def material(clan, color, surface):
     l.new(s.outputs["Color"], sep.inputs["Color"])
     l.new(sep.outputs["Blue"], bsdf.inputs["Roughness"])
     l.new(s.outputs["Alpha"], bsdf.inputs["Metallic"])
+    # Threads, lacing, veins: the slopes that `bump` in soldier_model.wesl adds
+    # to the normal, which is why the blue is 1.
+    slopes, bump = n.new("ShaderNodeCombineColor"), n.new("ShaderNodeNormalMap")
+    slopes.inputs["Blue"].default_value = 1
+    bump.uv_map = "UVMap"
+    l.new(sep.outputs["Red"], slopes.inputs["Red"])
+    l.new(sep.outputs["Green"], slopes.inputs["Green"])
+    l.new(slopes.outputs["Color"], bump.inputs["Color"])
+    l.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
     return mat
 
 
