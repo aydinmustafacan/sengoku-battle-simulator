@@ -35,12 +35,13 @@ impl Plugin for GrassPlugin {
 }
 
 /// Metres from the camera at which the last blade is gone.
-const REACH: f32 = 40.0;
+const REACH: f32 = 62.0;
 /// Side of one patch in metres, and the blades on it.
 const PATCH: f32 = 6.0;
 const BLADES: u32 = 1800;
-/// From this far on a patch is thin enough for a mesh with only half of them.
-const SPARSE_FROM: f32 = 27.0;
+/// From these distances on a patch is thin enough for a mesh with only a half
+/// and a sixth of them. See `far` in grass.wesl.
+const SPARSER_FROM: [f32; 2] = [27.0, 33.0];
 
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
 pub struct GrassExt {
@@ -103,9 +104,9 @@ impl MaterialExtension for GrassExt {
 #[derive(Component)]
 pub(crate) struct Patch(IVec2);
 
-/// The full patch mesh and one with every other blade.
+/// The full patch mesh and those with fewer blades.
 #[derive(Resource)]
-pub(crate) struct PatchMeshes([Handle<Mesh>; 2]);
+pub(crate) struct PatchMeshes([Handle<Mesh>; 3]);
 
 pub fn spawn_grass(
     commands: &mut Commands,
@@ -116,7 +117,7 @@ pub fn spawn_grass(
     materials: &mut Assets<GrassMaterial>,
     corners: &Handle<Image>,
 ) {
-    let patches = [BLADES, BLADES / 2].map(|n| meshes.add(patch_mesh(n)));
+    let patches = [BLADES, BLADES / 2, BLADES / 6].map(|n| meshes.add(patch_mesh(n)));
     let mesh = patches[0].clone();
     commands.insert_resource(PatchMeshes(patches));
     let material = materials.add(GrassMaterial {
@@ -175,8 +176,8 @@ pub(crate) fn follow_camera(
         // Slack for the patch's own size and the slopes.
         let seen = tuning.grass && to.length() < REACH + PATCH && to.dot(ahead) > -PATCH;
         vis.set_if_neq(if seen { Visibility::Inherited } else { Visibility::Hidden });
-        let sparse = to.length() > SPARSE_FROM + PATCH;
-        mesh.set_if_neq(Mesh3d(meshes.0[sparse as usize].clone()));
+        let sparser = SPARSER_FROM.iter().filter(|&&from| to.length() > from + PATCH).count();
+        mesh.set_if_neq(Mesh3d(meshes.0[sparser].clone()));
         tf.set_if_neq(Transform::from_xyz(corner.x, 0.0, corner.y));
     }
 }

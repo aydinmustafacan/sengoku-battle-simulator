@@ -55,9 +55,13 @@ REGIONS = {
     "white": (512, 2816, 128, 128),
     "gilt": (640, 2816, 128, 128),
     "hide": (512, 2944, 128, 128),
+    # Whole trees, for the hills around. FAR_TREES in nature.rs knows where.
+    "far_cedar": (768, 2816, 128, 256),
+    "far_pine": (896, 2816, 128, 128),
+    "far_leaves": (896, 2944, 128, 128),
 }
 # Regions with holes; the others are solid.
-CUT = ("cedar", "pine", "leaves", "maple", "twigs", "fern", "grass", "flowers", "reeds", "blossom", "bamboo", "stars", "coins", "greens")
+CUT = ("cedar", "pine", "leaves", "maple", "twigs", "fern", "grass", "flowers", "reeds", "blossom", "bamboo", "stars", "coins", "greens", "far_cedar", "far_pine", "far_leaves")
 
 
 class Sheet:
@@ -322,6 +326,48 @@ def greens():
     return s
 
 
+def crown(n, seed, tone, masses, trunk):
+    """A whole tree from the side. `masses`: middles, radii and brightness of
+    clumps of leaves, back to front."""
+    s = Sheet(n, seed=seed)
+    s.leaf(0.5, -0.02, np.pi / 2, trunk[0], trunk[1], (0.17, 0.12, 0.085), tip=0.25)
+    for x, y, rx, ry, lift in masses:
+        for _ in range(int(46 + 5200 * rx * ry)):
+            a, r = s.rng.uniform(0, 2 * np.pi), np.sqrt(s.rng.random())
+            dx, dy = np.cos(a) * r, np.sin(a) * r
+            # Lit from above, dark underneath.
+            light = lift * (0.80 + 0.38 * dy + 0.10 * dx)
+            s.leaf(x + dx * rx, y + dy * ry, s.rng.uniform(0, 2 * np.pi), 0.030, 0.017, shaded(s.rng, np.array(tone) * light, 0.35))
+    return s
+
+
+def far_cedar():
+    rng = np.random.default_rng(31)
+    masses = []
+    for k in range(34):
+        f = k / 33
+        reach = 0.215 * min(1, 0.55 + 1.5 * f) * (1 - f ** 1.8) ** 0.8 + 0.012
+        masses.append((0.5 + rng.uniform(-1, 1) * reach * 0.75, 0.13 + 0.83 * f, reach * 0.55 + 0.012, 0.034, rng.uniform(0.60, 1.0) * (0.75 + 0.3 * f)))
+    s = crown(256, 41, (0.182, 0.214, 0.098), masses, (0.5, 0.030))
+    s.color, s.alpha = s.color[:, 64:192], s.alpha[:, 64:192]
+    return s
+
+
+def far_pine():
+    rng = np.random.default_rng(32)
+    masses = [(0.5 + rng.uniform(-0.30, 0.30) * (1.25 - 0.6 * k / 11), 0.40 + 0.50 * k / 11, rng.uniform(0.11, 0.19), 0.050, rng.uniform(0.65, 1.0)) for k in range(12)]
+    return crown(128, 42, (0.200, 0.232, 0.112), masses, (0.85, 0.045))
+
+
+def far_leaves():
+    rng = np.random.default_rng(33)
+    masses = []
+    for k in range(17):
+        a, r = 2.4 * k, 0.29 * np.sqrt(k / 17)
+        masses.append((0.5 + np.cos(a) * r * 1.12, 0.57 + np.sin(a) * r * 0.95, rng.uniform(0.10, 0.15), rng.uniform(0.09, 0.12), rng.uniform(0.62, 0.98)))
+    return crown(128, 43, (0.225, 0.272, 0.110), sorted(masses, key=lambda m: -m[1]), (0.6, 0.050))
+
+
 def castle():
     """A storey of a keep: white plaster with barred windows over black boards."""
     h, w = 256, 512
@@ -518,6 +564,7 @@ def paint():
     """(H, W, 4) in 0..1, sRGB."""
     out = np.ones((H, W, 4))
     cut = {"cedar": cedar(), "pine": pine(), "leaves": leaves(), "maple": maple(), "twigs": twigs(), "fern": fern(), "grass": grass(), "flowers": flowers(), "reeds": reeds(), "blossom": blossom(), "bamboo": bamboo(), "stars": mark("stars"), "coins": mark("coins"), "greens": greens()}
+    cut |= {"far_cedar": far_cedar(), "far_pine": far_pine(), "far_leaves": far_leaves()}
     solid = {
         "bark": bark((0.335, 0.270, 0.215), 256, 512, 17, 2, 21, 0.30, 0.30),
         "pine_bark": bark((0.375, 0.275, 0.205), 256, 512, 8, 12, 31, 0.40),
@@ -538,7 +585,7 @@ def paint():
             edge = s.alpha.copy()
             # What touches the edge of a region shows as a line in the distance.
             edge[:3], edge[-3:], edge[:, :3], edge[:, -3:] = 0, 0, 0, 0
-            if name in ("cedar", "fern", "grass", "flowers", "reeds"):
+            if name in ("cedar", "far_cedar", "far_pine", "far_leaves", "fern", "grass", "flowers", "reeds"):
                 edge[-3:] = s.alpha[-3:]
             out[box] = np.dstack([s.color * a + mean * (1 - a), edge])
         else:

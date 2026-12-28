@@ -75,7 +75,10 @@ fn vertex(packed: Vertex) -> VertexOutput {
     none.position = vec4(0.0, 0.0, -1.0, 1.0);
     // Thinner with distance; none in water and beyond the map.
     let d = distance(view.world_position.xyz, vec3(root.x, ground.x, root.y));
-    let far = 1.0 - smoothstep(params.w * 0.25, params.w, d);
+    // Every sixth blade carries on into the middle distance, where a few broad
+    // ones are enough to break up the flat ground.
+    let last = 0.165 * (1.0 - smoothstep(params.w * 0.62, params.w, d));
+    let far = max(1.0 - smoothstep(10.0, 40.0, d), last);
     let edge = min(min(p.x, p.y), min(params.x - p.x, params.y - p.y));
     // Most blades end here, before any texture is read.
     if far * ground.y <= roll * 0.95 || edge < 0.0 {
@@ -125,7 +128,8 @@ fn vertex(packed: Vertex) -> VertexOutput {
     let flat = smoothstep(0.02, 0.45, wear.r);
     var offset = v.position * vec3(1.0 + 0.9 * flat, height * (1.0 - 0.72 * flat), 1.0 + 0.9 * flat) * grown;
     // The few that are left further off are wider, to cover the same ground.
-    offset *= vec3(1.0 + 1.6 * (1.0 - far), 1.0, 1.0 + 1.6 * (1.0 - far));
+    let broader = 1.0 + 1.6 * (1.0 - far) + 1.7 * smoothstep(26.0, 50.0, d);
+    offset *= vec3(broader, 1.0 + 0.30 * smoothstep(26.0, 50.0, d), broader);
     if rice {
         offset *= vec3(2.6, 1.0, 2.6);
     }
