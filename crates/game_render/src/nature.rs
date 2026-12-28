@@ -23,6 +23,7 @@ use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError};
 use bevy::shader::ShaderRef;
 use game_core::camera::MainCam;
+use game_core::feedback::FenceBroken;
 use game_core::session::BattleSession;
 use game_core::state::AppState;
 use sim_core::mapgen::{Facing, ValueNoise};
@@ -762,6 +763,7 @@ pub(crate) fn break_fences(
     traces: Res<Traces>,
     models: Res<NatureModels>,
     mut wait: Local<f32>,
+    mut broke: MessageWriter<FenceBroken>,
     mut q: Query<(&mut Planted, &Transform, &mut Mesh3d)>,
 ) {
     *wait -= time.delta_secs();
@@ -775,6 +777,7 @@ pub(crate) fn break_fences(
         let flat = |v: Vec3| Vec2::new(v.x, -v.z);
         if traces.worn(flat(at - along), flat(at + along)) >= limit {
             p.shape = broken;
+            broke.write(FenceBroken { pos: flat(at) });
             mesh.0 = models.meshes[p.plant as usize][broken][p.level].clone();
         }
     }

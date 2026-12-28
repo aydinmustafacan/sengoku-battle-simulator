@@ -3,9 +3,11 @@
 //! It knows nothing of Bevy or of battles. Each category has a budget of
 //! voices; when it is used up, a new sound takes the place of the least
 //! important one or isn't played. The game changes gain, position and
-//! muffling while a voice plays, and the mixer glides to the new values. A
-//! limiter keeps the sum from clipping.
+//! muffling while a voice plays, and the mixer glides to the new values. The
+//! voices share one echo, that of the place, and a limiter keeps the sum from
+//! clipping.
 use crate::assets::Clip;
+use crate::space::{Reverb, Room};
 use std::sync::Arc;
 
 /// Frames a second of the mixed stream.
@@ -39,9 +41,17 @@ pub enum Category {
     Melee,
     Gunfire,
     Archery,
+    /// The roar of men fighting or fleeing.
+    Crowd,
+    /// A cry, of one man, many, or a horse.
+    Cry,
+    /// What men do with their hands: loading, lowering spears, breaking fences.
+    Handling,
     Marching,
     Cavalry,
     Ambience,
+    /// Now and then: a crow, a banner, a horn far away.
+    Detail,
     Voice,
     Feedback,
     Signal,
@@ -49,13 +59,17 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 10] = [
+    pub const ALL: [Category; 14] = [
         Category::Melee,
         Category::Gunfire,
         Category::Archery,
+        Category::Crowd,
+        Category::Cry,
+        Category::Handling,
         Category::Marching,
         Category::Cavalry,
         Category::Ambience,
+        Category::Detail,
         Category::Voice,
         Category::Feedback,
         Category::Signal,
@@ -66,23 +80,30 @@ impl Category {
     pub fn budget(self) -> usize {
         match self {
             Category::Melee => 12,
-            Category::Gunfire => 8,
-            Category::Archery => 6,
-            Category::Marching => 6,
+            Category::Gunfire => 10,
+            Category::Archery => 8,
+            Category::Crowd => 4,
+            Category::Cry => 8,
+            Category::Handling => 3,
+            Category::Marching => 8,
             Category::Cavalry => 4,
             Category::Ambience => 4,
+            Category::Detail => 3,
             Category::Voice => 4,
             Category::Feedback => 2,
             Category::Signal => 2,
-            Category::Music => 2,
+            // The layers of a piece, and an accent.
+            Category::Music => 6,
         }
     }
 
     pub fn channel(self) -> Channel {
         match self {
-            Category::Melee | Category::Gunfire | Category::Archery => Channel::Combat,
+            Category::Melee | Category::Gunfire | Category::Archery | Category::Crowd | Category::Cry | Category::Handling => {
+                Channel::Combat
+            }
             Category::Marching | Category::Cavalry => Channel::Movement,
-            Category::Ambience => Channel::Environment,
+            Category::Ambience | Category::Detail => Channel::Environment,
             Category::Voice => Channel::Voices,
             // Horns and drums tell the player something, as the cues do.
             Category::Feedback | Category::Signal => Channel::Feedback,
@@ -103,11 +124,13 @@ pub struct Tone {
     pub cutoff: f32,
     /// Playback speed, which is also pitch.
     pub speed: f32,
+    /// How much of it the place answers, from 0 to 1.
+    pub echo: f32,
 }
 
 impl Default for Tone {
     fn default() -> Self {
-        Tone { gain: 1.0, pan: 0.0, width: 1.0, cutoff: 20_000.0, speed: 1.0 }
+        Tone { gain: 1.0, pan: 0.0, width: 1.0, cutoff: 20_000.0, speed: 1.0, echo: 0.0 }
     }
 }
 
@@ -163,8 +186,9 @@ impl Voice {
         self.priority * (1.0 - 0.8 * played)
     }
 
-    /// Adds a block to `out`; false when the voice has ended.
-    fn render(&mut self, out: &mut [[f32; 2]; BLOCK], bus: f32) -> bool {
+    /// Adds a block to `out`, and what the place hears of it to `sent`; false
+    /// when the voice has ended.
+    fn render(&mut self, out: &mut [[f32; 2]; BLOCK], sent: &mut [[f32; 2]; BLOCK], bus: f32) -> bool {
         let angle = (self.tone.pan.clamp(-1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
         let gain = self.tone.gain * bus * std::f32::consts::SQRT_2;
         let to = (gain * angle.cos(), gain * angle.sin());
@@ -173,6 +197,14 @@ impl Voice {
         let dampen = 1.0 - (-std::f32::consts::TAU * self.tone.cutoff.clamp(20.0, 20_000.0) / RATE as f32).exp();
         let step = self.tone.speed as f64 * self.clip.rate as f64 / RATE as f64;
         let frames = self.clip.frames();
+        // Needn't glide: a step in it is lost in the echo itself.
+        let echo = self.tone.echo;
+        // Layers of the music wait their turn in silence, but keep the beat.
+        if self.looped && self.delay == 0 && !self.leaving() && from == (0.0, 0.0) && to == (0.0, 0.0) {
+            self.fade = (self.fade + self.fade_step * BLOCK as f32).min(1.0);
+            self.at = (self.at + step * BLOCK as f64) % frames as f64;
+            return true;
+        }
         for (i, o) in out.iter_mut().enumerate() {
             if self.delay > 0 {
                 self.delay -= 1;
@@ -195,8 +227,12 @@ impl Voice {
             self.low.0 += dampen * (mid + side - self.low.0);
             self.low.1 += dampen * (mid - side - self.low.1);
             let t = (i + 1) as f32 / BLOCK as f32;
-            o[0] += self.low.0 * (from.0 + (to.0 - from.0) * t) * self.fade;
-            o[1] += self.low.1 * (from.1 + (to.1 - from.1) * t) * self.fade;
+            let l = self.low.0 * (from.0 + (to.0 - from.0) * t) * self.fade;
+            let r = self.low.1 * (from.1 + (to.1 - from.1) * t) * self.fade;
+            o[0] += l;
+            o[1] += r;
+            sent[i][0] += l * echo;
+            sent[i][1] += r * echo;
             self.fade = (self.fade + self.fade_step).min(1.0);
             if self.fade <= 0.0 && self.leaving() {
                 return false;
@@ -218,11 +254,20 @@ pub struct Mixer {
     /// The limiter looks one block ahead, so the stream lags by one.
     ahead: [[f32; 2]; BLOCK],
     limit: f32,
+    reverb: Reverb,
 }
 
 impl Default for Mixer {
     fn default() -> Self {
-        Mixer { voices: Vec::new(), buses: [1.0; Channel::ALL.len()], last_id: 0, frames: 0, ahead: [[0.0; 2]; BLOCK], limit: 1.0 }
+        Mixer {
+            voices: Vec::new(),
+            buses: [1.0; Channel::ALL.len()],
+            last_id: 0,
+            frames: 0,
+            ahead: [[0.0; 2]; BLOCK],
+            limit: 1.0,
+            reverb: Reverb::default(),
+        }
     }
 }
 
@@ -294,6 +339,11 @@ impl Mixer {
         self.buses[channel as usize] = gain;
     }
 
+    /// The place that answers from now on.
+    pub fn set_room(&mut self, room: Room) {
+        self.reverb.set(room);
+    }
+
     /// Voices in a category, without those fading out.
     pub fn playing(&self, category: Category) -> usize {
         self.voices.iter().filter(|v| v.category == category && !v.leaving()).count()
@@ -313,7 +363,9 @@ impl Mixer {
     pub fn render(&mut self, out: &mut [[f32; 2]; BLOCK]) {
         let mut next = [[0.0f32; 2]; BLOCK];
         let buses = self.buses;
-        self.voices.retain_mut(|v| v.render(&mut next, buses[v.category.channel() as usize]));
+        let mut sent = [[0.0f32; 2]; BLOCK];
+        self.voices.retain_mut(|v| v.render(&mut next, &mut sent, buses[v.category.channel() as usize]));
+        self.reverb.render(&sent, &mut next);
         // Both ends of the glide are low enough for the block being sent: its
         // start was already chosen with this block in view.
         let recovered = self.limit + (1.0 - self.limit) * 0.03;
@@ -336,11 +388,16 @@ pub struct Ducker {
     depth: f32,
     hold: f32,
     amount: f32,
+    /// How loud a blast just now was, from 0 to 1; wears off quickly.
+    blast: f32,
 }
 
 impl Ducker {
     const ATTACK: f32 = 0.15;
     const RELEASE: f32 = 3.0;
+    /// How far a blast pushes music and ambience back, and for how long.
+    const BLAST: f32 = 0.45;
+    const BLAST_RELEASE: f32 = 1.2;
 
     /// `amount` 1 is for the gravest news. A lesser one doesn't cut a greater short.
     pub fn duck(&mut self, amount: f32, seconds: f32) {
@@ -350,7 +407,13 @@ impl Ducker {
         }
     }
 
+    /// A volley or a charge close by: what plays in the background makes room.
+    pub fn blast(&mut self, loudness: f32) {
+        self.blast = self.blast.max(loudness.clamp(0.0, 1.0));
+    }
+
     pub fn update(&mut self, dt: f32) {
+        self.blast = (self.blast - dt / Self::BLAST_RELEASE).max(0.0);
         if self.hold > 0.0 {
             self.hold -= dt;
             self.depth = (self.depth + dt / Self::ATTACK).min(1.0);
@@ -366,13 +429,18 @@ impl Ducker {
             Channel::Environment => 0.4,
             Channel::Feedback | Channel::Voices => 1.0,
         };
-        1.0 - (1.0 - floor) * self.amount * self.depth
+        let behind = matches!(channel, Channel::Music | Channel::Environment);
+        let pushed = if behind { 1.0 - Self::BLAST * self.blast } else { 1.0 };
+        (1.0 - (1.0 - floor) * self.amount * self.depth) * pushed
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The reverb is never quite still; see space.rs.
+    const SILENCE: f32 = 1e-20;
 
     /// 400 Hz: whole tenths of a second loop without a seam.
     fn tone(seconds: f32) -> Arc<Clip> {
@@ -418,8 +486,8 @@ mod tests {
                 m.play(Playback { delay: m.voices() as f32 * 0.003, ..request(&clip, c) }).unwrap();
             }
         }
-        assert_eq!(m.voices(), 50);
-        let peak = render(&mut m, 1.2).iter().flatten().fold(0.0f32, |p, s| p.max(s.abs()));
+        assert_eq!(m.voices(), Category::ALL.iter().map(|c| c.budget()).sum::<usize>());
+        let peak = render(&mut m, 1.4).iter().flatten().fold(0.0f32, |p, s| p.max(s.abs()));
         assert!(peak <= CEILING + 1e-4 && peak > 0.5, "peak {peak}");
         assert_eq!(m.voices(), 0, "one-shots end by themselves");
     }
@@ -482,14 +550,49 @@ mod tests {
     }
 
     #[test]
+    fn only_what_is_sent_echoes() {
+        let clip = tone(0.1);
+        let after = |echo| {
+            let mut m = Mixer::default();
+            m.set_room(Room::MOUNTAIN);
+            m.play(Playback { tone: Tone { echo, ..Tone::default() }, ..request(&clip, Category::Melee) });
+            render(&mut m, 0.12);
+            energy(&render(&mut m, 1.0)).0
+        };
+        assert!(after(0.0) < SILENCE);
+        assert!(after(1.0) > 0.01);
+    }
+
+    /// The layers of a piece of music must stay together while some are silent.
+    #[test]
+    fn a_silent_loop_keeps_the_beat() {
+        let clip = tone(0.7);
+        let mut m = Mixer::default();
+        let mut start = |gain| m.play(Playback { looped: true, tone: Tone { gain, ..Tone::default() }, ..request(&clip, Category::Music) });
+        let (loud, silent) = (start(0.5).unwrap(), start(0.0).unwrap());
+        render(&mut m, 5.0);
+        assert!((m.position(loud).unwrap() - m.position(silent).unwrap()).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_blast_pushes_only_the_background_back() {
+        let mut d = Ducker::default();
+        d.blast(1.0);
+        assert!(d.gain(Channel::Music) < 0.6 && d.gain(Channel::Environment) < 0.6);
+        assert_eq!((d.gain(Channel::Combat), d.gain(Channel::Voices)), (1.0, 1.0));
+        d.update(1.3);
+        assert_eq!(d.gain(Channel::Music), 1.0);
+    }
+
+    #[test]
     fn a_muted_bus_is_silent_and_a_delay_waits() {
         let clip = tone(0.5);
         let mut m = Mixer::default();
         m.set_bus(Channel::Combat, 0.0);
         m.play(request(&clip, Category::Melee));
-        assert_eq!(energy(&render(&mut m, 0.2)), (0.0, 0.0));
+        assert!(energy(&render(&mut m, 0.2)).0 < SILENCE);
         m.play(Playback { delay: 0.2, ..request(&clip, Category::Voice) });
-        assert_eq!(energy(&render(&mut m, 0.19)), (0.0, 0.0));
+        assert!(energy(&render(&mut m, 0.19)).0 < SILENCE);
         assert!(energy(&render(&mut m, 0.1)).0 > 0.0);
     }
 

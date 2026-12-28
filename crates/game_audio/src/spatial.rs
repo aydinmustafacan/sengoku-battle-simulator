@@ -1,10 +1,16 @@
 //! Where the player listens from, and how a sound at some place on the field
 //! is heard there: softer and duller with distance, and from its side of the
 //! screen. The listener stands at the camera's focus and rises with the zoom.
+//!
+//! What is loud enough to carry (volleys, charges) is heard from much further
+//! off, late, and through recordings made at a distance.
 use crate::mixer::Tone;
 use bevy::prelude::*;
 use game_core::camera::{Cam2d, CamRig};
 use game_core::state::ViewMode;
+
+/// Metres a second.
+const SPEED_OF_SOUND: f32 = 340.0;
 
 #[derive(Resource, Clone, Copy, Debug)]
 pub struct Listener {
@@ -41,15 +47,45 @@ impl Listener {
     pub fn hear(&self, pos: Vec2) -> Tone {
         let to = pos - self.focus;
         let away = to.length();
-        let height = 1.0 / (1.0 + self.zoom / 300.0);
         let air = (away + self.zoom * 0.6) / 120.0;
         Tone {
-            gain: (1.0 - away / self.hearing()).max(0.0).powf(1.5) * height,
+            gain: (1.0 - away / self.hearing()).max(0.0).powf(1.5) * self.height(),
             pan: (to.dot(self.right) / (away + 8.0 + self.zoom * 0.25)).clamp(-0.9, 0.9),
             width: 0.4 * (1.0 - ramp(10.0, 80.0, away)),
             cutoff: (18_000.0 / (1.0 + air.powf(1.3))).max(700.0),
             speed: 1.0,
+            // Close by, the sound itself drowns its echo.
+            echo: 0.35 + 0.65 * ramp(20.0, 200.0, self.range(pos)),
         }
+    }
+
+    /// What is lost by looking on from above.
+    fn height(&self) -> f32 {
+        1.0 / (1.0 + self.zoom / 300.0)
+    }
+
+    /// From the camera itself to `pos`, in metres.
+    pub fn range(&self, pos: Vec2) -> f32 {
+        pos.distance(self.focus).hypot(self.zoom)
+    }
+
+    /// Seconds that sound takes from `pos` to the camera: smoke first, then the shot.
+    pub fn delay(&self, pos: Vec2) -> f32 {
+        self.range(pos) / SPEED_OF_SOUND
+    }
+
+    /// A volley or a charge at `pos`: how the recording from close by sounds,
+    /// and the one from afar. The one gives way to the other with distance.
+    pub fn hear_loud(&self, pos: Vec2) -> (Tone, Tone) {
+        let tone = self.hear(pos);
+        let far = ramp(110.0, 330.0, self.range(pos));
+        let reach = self.hearing() + 600.0;
+        let carried = (1.0 - pos.distance(self.focus) / reach).max(0.0).powi(2) * self.height();
+        (
+            Tone { gain: tone.gain * (1.0 - far).sqrt(), ..tone },
+            // It was recorded without its high notes; the air takes only a few more.
+            Tone { gain: carried * far.sqrt(), cutoff: (tone.cutoff * 3.0).min(20_000.0), ..tone },
+        )
     }
 
     // What the ear picks out at this zoom, each from 0 to 1.

@@ -1,8 +1,10 @@
 //! The sounds of fighting. Thousands of blows and shots a second become a few
 //! voices: what happens close together within a moment is one group, the
 //! groups are ranked by how well they are heard, and only the best are played.
+//! Deaths are treated the same way: the field cries out, not every man.
 use crate::assets::Sound;
 use crate::engine::{AudioEngine, Cue};
+use crate::mixer::Tone;
 use crate::spatial::Listener;
 use bevy::prelude::*;
 use game_core::session::BattleSession;
@@ -23,6 +25,10 @@ pub enum Kind {
     ArrowHit,
     GroundHit,
     Charge,
+    /// A man struck down.
+    Death,
+    /// A rider, and his horse with him.
+    HorseDown,
 }
 
 impl Kind {
@@ -31,7 +37,8 @@ impl Kind {
         match self {
             Kind::Charge => 3.0,
             Kind::Shot => 1.5,
-            Kind::Blow | Kind::Bow => 1.0,
+            Kind::HorseDown => 1.2,
+            Kind::Blow | Kind::Bow | Kind::Death => 1.0,
             Kind::ArrowHit => 0.6,
             Kind::GroundHit => 0.3,
         }
@@ -41,8 +48,12 @@ impl Kind {
         match self {
             Kind::Blow => 3,
             Kind::Shot => 2,
-            Kind::Bow | Kind::ArrowHit | Kind::GroundHit | Kind::Charge => 1,
+            Kind::Bow | Kind::ArrowHit | Kind::GroundHit | Kind::Charge | Kind::Death | Kind::HorseDown => 1,
         }
+    }
+    /// Heard from afar as well.
+    fn carries(self) -> bool {
+        matches!(self, Kind::Shot | Kind::Charge)
     }
 }
 
@@ -80,7 +91,15 @@ impl Groups {
 
     /// Empties the list, best heard first.
     pub fn take_ranked(&mut self, listener: &Listener) -> Vec<Group> {
-        let score = |g: &Group| listener.hear(g.pos()).gain * g.loudness() * g.kind.importance();
+        let score = |g: &Group| {
+            let gain = if g.kind.carries() {
+                let (near, far) = listener.hear_loud(g.pos());
+                near.gain.max(far.gain)
+            } else {
+                listener.hear(g.pos()).gain
+            };
+            gain * g.loudness() * g.kind.importance()
+        };
         let mut groups = std::mem::take(&mut self.0);
         groups.sort_by(|a, b| score(b).total_cmp(&score(a)));
         groups
@@ -102,13 +121,14 @@ pub(crate) struct CombatSounds {
     groups: Groups,
     timer: f32,
     since_charge: f32,
+    since_death: f32,
     /// The fighting since the last window, and the tick it ended at.
     fierce: f32,
     tick: u64,
 }
 
 pub(crate) fn reset(mut commands: Commands) {
-    commands.insert_resource(CombatSounds { since_charge: 10.0, ..default() });
+    commands.insert_resource(CombatSounds { since_charge: 10.0, since_death: 10.0, ..default() });
     commands.insert_resource(Heat { since_shot: f32::MAX, ..default() });
 }
 
@@ -121,6 +141,22 @@ fn fighter(b: &Battle, pos: Vec2) -> Option<UnitClass> {
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, def)| b.defs.defs[def].class)
 }
+
+/// Whom the player has just seen fall, if he could see it.
+fn fallen(session: &BattleSession, pos: Vec2, side: u8) -> Option<Kind> {
+    let b = &session.battle;
+    // Stragglers are far from the middle of their unit, but another is seldom nearer.
+    let u = b
+        .units
+        .iter()
+        .filter(|u| u.side == side)
+        .min_by(|a, b| (a.centroid.distance(pos) - a.radius).total_cmp(&(b.centroid.distance(pos) - b.radius)))?;
+    let mounted = b.defs.defs[u.def].class.is_cavalry();
+    session.unit_visible(u.id).then_some(if mounted { Kind::HorseDown } else { Kind::Death })
+}
+
+/// Seconds between two cries of the dying, at least; more when few fall.
+const CRY_GAP: f32 = 0.35;
 
 /// Adds the blows being struck now. The simulation reports only a few of the
 /// hits, and no parried blows, but every man who strikes is seen to swing.
@@ -174,6 +210,10 @@ pub(crate) fn play(
             BattleEvent::Impact { pos, kind: MissileKind::Arrow } => (Kind::ArrowHit, pos),
             BattleEvent::Impact { pos, .. } => (Kind::GroundHit, pos),
             BattleEvent::Charge { pos, .. } => (Kind::Charge, pos),
+            BattleEvent::Killed { pos, side } => match fallen(&session, pos, side) {
+                Some(kind) => (kind, pos),
+                None => continue,
+            },
             _ => continue,
         };
         match kind {
@@ -188,6 +228,7 @@ pub(crate) fn play(
     }
     sounds.timer += dt;
     sounds.since_charge += dt;
+    sounds.since_death += dt;
     if sounds.timer < WINDOW {
         return;
     }
@@ -209,8 +250,11 @@ pub(crate) fn play(
             continue;
         }
         played.push(g.kind);
-        let tone = listener.hear(g.pos());
-        let cue = |sound, band: f32| Cue::new(sound).heard(tone).gain(g.loudness() * band).important(g.kind.importance());
+        let voiced = |sound, tone: Tone, band: f32| {
+            Cue::new(sound).heard(&listener, g.pos(), tone).gain(g.loudness() * band).important(g.kind.importance())
+        };
+        let cue = |sound, band: f32| voiced(sound, listener.hear(g.pos()), band);
+        let (near, far) = listener.hear_loud(g.pos());
         match g.kind {
             Kind::Blow => {
                 let class = fighter(b, g.pos());
@@ -221,8 +265,16 @@ pub(crate) fn play(
                     engine.play(cue(sound, listener.units()).delay(delay));
                 }
             }
-            Kind::Shot if g.count >= VOLLEY => drop(engine.play(cue(Sound::MatchlockVolley, listener.volleys()).important(2.0))),
-            Kind::Shot => drop(engine.play(cue(Sound::MatchlockShot, listener.volleys()))),
+            Kind::Shot => {
+                let volley = g.count >= VOLLEY;
+                let sound = if volley { Sound::MatchlockVolley } else { Sound::MatchlockShot };
+                let weight = if volley { 2.0 } else { 1.0 };
+                engine.play(voiced(sound, near, listener.volleys()).important(weight));
+                engine.play(voiced(Sound::MatchlockFar, far, if volley { 1.0 } else { 0.5 }).important(weight));
+                if volley {
+                    engine.ducker.blast(near.gain * g.loudness());
+                }
+            }
             Kind::Bow if g.count >= VOLLEY => drop(engine.play(cue(Sound::ArrowVolley, listener.volleys()).important(2.0))),
             Kind::Bow => {
                 engine.play(cue(Sound::BowShot, listener.units()));
@@ -242,9 +294,27 @@ pub(crate) fn play(
                     continue;
                 }
                 sounds.since_charge = 0.0;
-                engine.play(cue(Sound::WarCry, listener.volleys()));
-                engine.play(cue(Sound::KatanaClash, listener.volleys()));
-                heat.cavalry_charge |= fighter(b, g.pos()).is_some_and(UnitClass::is_cavalry);
+                engine.play(voiced(Sound::WarCry, near, listener.volleys()));
+                engine.play(voiced(Sound::KatanaClash, near, listener.volleys()));
+                engine.play(voiced(Sound::ChargeFar, far, 1.0));
+                engine.ducker.blast(near.gain * g.loudness());
+                if fighter(b, g.pos()).is_some_and(UnitClass::is_cavalry) {
+                    heat.cavalry_charge = true;
+                    engine.play(cue(Sound::HorseCry, listener.units()).delay(0.4));
+                }
+            }
+            // One man in the thick of it cries out for several who don't.
+            Kind::Death | Kind::HorseDown => {
+                let gap = CRY_GAP * (1.0 + 2.0 * engine.chance()) / (g.count as f32).sqrt().min(2.0);
+                if sounds.since_death < gap {
+                    continue;
+                }
+                sounds.since_death = 0.0;
+                let sound = match g.kind {
+                    Kind::HorseDown if engine.chance() < 0.6 => Sound::HorseFall,
+                    _ => Sound::DeathCry,
+                };
+                engine.play(cue(sound, listener.units()));
             }
         }
     }
