@@ -6,7 +6,7 @@ use game_core::symbols::Symbol;
 use sim_core::UnitDef;
 
 const COLUMNS: usize = 5;
-const ROWS: usize = 2;
+const ROWS: usize = 3;
 /// Width of a portrait compared with its height.
 const ASPECT: f32 = 144.0 / 176.0;
 
@@ -60,21 +60,39 @@ fn dyed(p: &[u8], clan: [f32; 3]) -> egui::Color32 {
     egui::Color32::from_rgb(byte(c.red), byte(c.green), byte(c.blue))
 }
 
-/// Where a kind of unit is on the sheet: in the order of `MODELS` in
-/// `tools/blender/soldiers.py`.
+/// The units on the sheet: in the order of `MODELS` in
+/// `tools/blender/soldiers.py`, but with the general where he is there.
+const SHEET: [&str; 14] = [
+    "yari_ashigaru",
+    "yumi_ashigaru",
+    "teppo_ashigaru",
+    "yari_samurai",
+    "katana_samurai",
+    "naginata_samurai",
+    "yumi_samurai",
+    "yari_cavalry",
+    "bow_cavalry",
+    "hatamoto",
+    "naginata_monk",
+    "yumi_monk",
+    "teppo_samurai",
+    "katana_cavalry",
+];
+
+/// Where a unit is on the sheet; one that isn't there borrows a picture of
+/// others with the same weapon.
 fn place(def: &UnitDef) -> usize {
-    match (Symbol::of(def), def.id.ends_with("_samurai")) {
-        (Symbol::Spear, false) => 0,
-        (Symbol::Bow, false) => 1,
-        (Symbol::Gun, _) => 2,
-        (Symbol::Spear, true) => 3,
-        (Symbol::Sword, _) => 4,
-        (Symbol::Naginata, _) => 5,
-        (Symbol::Bow, true) => 6,
-        (Symbol::Lancer, _) => 7,
-        (Symbol::HorseArcher, _) => 8,
-        _ => 9,
-    }
+    SHEET.iter().position(|id| *id == def.id).unwrap_or(match Symbol::of(def) {
+        Symbol::Bow => 1,
+        Symbol::Gun => 2,
+        Symbol::Sword => 4,
+        Symbol::Naginata => 5,
+        Symbol::Lancer => 7,
+        Symbol::HorseArcher => 8,
+        Symbol::General => 9,
+        Symbol::Rider => 13,
+        Symbol::Spear | Symbol::Stars | Symbol::Coins => 0,
+    })
 }
 
 impl Portraits {
@@ -98,7 +116,8 @@ mod tests {
         // But for the crews of guns and mangonels, who look like gunners and archers.
         let mut places: Vec<usize> = DefLibrary::builtin().defs.iter().filter(|d| d.engine.is_none()).map(place).collect();
         places.sort();
-        assert_eq!(places, (0..COLUMNS * ROWS).collect::<Vec<_>>());
+        assert_eq!(places, (0..SHEET.len()).collect::<Vec<_>>());
+        assert!(SHEET.len() <= COLUMNS * ROWS);
     }
 
     #[test]

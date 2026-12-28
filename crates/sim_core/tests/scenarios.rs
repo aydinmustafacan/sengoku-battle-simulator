@@ -50,6 +50,45 @@ fn deterministic_with_same_seed() {
     assert_eq!(run(), run());
 }
 
+/// What the unit panel says about a unit's morale.
+fn cause(b: &Battle, u: usize, why: &str) -> Option<f32> {
+    b.units[u].morale_breakdown.iter().find(|m| m.0 == why).map(|m| m.1)
+}
+
+#[test]
+fn monks_inspire_friends_nearby_but_not_themselves() {
+    const WHY: &str = "Inspired by friends nearby";
+    let mut b = battle(flat_map(), &["yari_ashigaru", "naginata_monk", "yumi_monk", "yari_ashigaru"], &["yari_ashigaru"], 1);
+    b.teleport_unit(0, Vec2::new(400.0, 200.0), Vec2::Y);
+    b.teleport_unit(1, Vec2::new(440.0, 200.0), Vec2::Y);
+    b.teleport_unit(2, Vec2::new(360.0, 200.0), Vec2::Y);
+    b.teleport_unit(3, Vec2::new(700.0, 200.0), Vec2::Y);
+    // An enemy beside them gets nothing.
+    b.teleport_unit(4, Vec2::new(400.0, 250.0), -Vec2::Y);
+    b.run_ticks(20);
+    let gift = b.defs.get("naginata_monk").unwrap().inspires;
+    assert_eq!(cause(&b, 0, WHY), Some(gift), "two inspiring units count once");
+    assert_eq!(cause(&b, 3, WHY), None, "too far away");
+    assert_eq!(cause(&b, 4, WHY), None, "an enemy");
+    b.teleport_unit(2, Vec2::new(100.0, 600.0), Vec2::Y);
+    b.run_ticks(20);
+    assert_eq!(cause(&b, 1, WHY), None, "nobody inspires himself");
+}
+
+#[test]
+fn only_the_fearless_ignore_friends_in_flight() {
+    const WHY: &str = "Allies fleeing";
+    let mut b = battle(flat_map(), &["yari_samurai", "naginata_monk", "yari_ashigaru"], &["yari_cavalry"], 1);
+    b.teleport_unit(0, Vec2::new(380.0, 200.0), Vec2::Y);
+    b.teleport_unit(1, Vec2::new(430.0, 200.0), Vec2::Y);
+    b.teleport_unit(2, Vec2::new(400.0, 230.0), Vec2::Y);
+    b.teleport_unit(3, Vec2::new(400.0, 700.0), -Vec2::Y);
+    b.units[2].morale_state = MoraleState::Routing;
+    b.run_ticks(20);
+    assert_eq!(cause(&b, 0, WHY), Some(-6.0));
+    assert_eq!(cause(&b, 1, WHY), None);
+}
+
 #[test]
 fn braced_spears_beat_frontal_cavalry_charge() {
     let mut wins = 0;

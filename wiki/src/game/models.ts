@@ -21,7 +21,7 @@ export interface UnitModel {
 }
 
 /** The game's own models, at their finest. */
-const files = import.meta.glob<string>('@repo/assets/models/{*_ashigaru,*_samurai,*_cavalry,general}_0.glb', { eager: true, query: '?url', import: 'default' });
+const files = import.meta.glob<string>('@repo/assets/models/{*_ashigaru,*_samurai,*_cavalry,*_monk,general}_0.glb', { eager: true, query: '?url', import: 'default' });
 const { clips } = parseRon(table) as unknown as { clips: Record<string, Clip[]> };
 
 /** Each unit's model, by the unit's id. `tools/blender/wiki.py` says who wears what, as in the pictures. */

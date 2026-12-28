@@ -15,3 +15,4 @@ newer record, not rewritten.
 - [9. Sound has space, layers and many variations](0009-space-layers-and-variations.md)
 - [10. Battles at sea are a game of their own beside the land battles](0010-battles-at-sea-are-a-game-of-their-own.md)
 - [11. Castles are ground, and their pieces stand on it](0011-castles-are-ground.md)
+- [12. What sets a unit apart is a field in its definition](0012-traits-are-fields-of-a-unit.md)

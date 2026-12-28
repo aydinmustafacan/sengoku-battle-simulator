@@ -90,7 +90,9 @@ it. Enter saves a picture to `pictures/`, Space lets the battle go on, P or Esc 
   gives away hidden units.
 - **Morale**: recomputed every half second from about a dozen factors. You can
   see the full breakdown in the unit panel. Units go Steady → Wavering →
-  Routing → Rallied or Shattered, and routs spread to nearby units.
+  Routing → Rallied or Shattered, and routs spread to nearby units. Warrior monks are
+  *fearless* (friends in flight don't shake them) and *inspiring* (friends within 50 m get
+  +6 morale); see [ADR 12](docs/adr/0012-traits-are-fields-of-a-unit.md).
 - **Pace**: how deadly weapons are and how fast nerves go stands under `rules` in
   `assets/data/units.ron`; replays keep the rules they were fought by
   ([why these](docs/adr/0005-slower-fights-and-weaker-missiles.md)).

@@ -96,13 +96,18 @@ fn number(instance: u32) -> u32 {
 fn wears(piece: u32, man: u32) -> bool {
     switch piece {
         // A beard, a straw cape, an iron mask, a surcoat.
-        case 7u: { return (man * 45u + 11u) % 64u < 24u; }
+        // Monks shave.
+        case 7u: { return params.look.x < 2.5 && (man * 45u + 11u) % 64u < 24u; }
         case 8u: { return params.look.z > 0.5 && (man * 51u + 5u) % 64u < 40u; }
         case 9u: { return man % 5u >= 2u; }
         case 10u: { return (man * 19u + 7u) % 64u < 11u; }
         default: {}
     }
     let roll = (man * 37u) % 64u;
+    if params.look.x > 2.5 {
+        // A cowl or a headband.
+        return piece == select(11u, 2u, roll < 15u);
+    }
     if params.look.x < 0.5 {
         // Hat, cap or headband.
         return piece == select(select(1u, 3u, roll < 20u), 2u, roll < 10u);

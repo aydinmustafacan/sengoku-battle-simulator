@@ -231,10 +231,14 @@ pub enum Figure {
     General,
     /// Of the general's mounted bodyguard.
     Hatamoto,
+    NaginataMonk,
+    YumiMonk,
+    TeppoSamurai,
+    KatanaCavalry,
 }
 
 impl Figure {
-    pub const COUNT: usize = 11;
+    pub const COUNT: usize = 15;
     pub const ALL: [Figure; Figure::COUNT] = {
         use Figure::*;
         [
@@ -249,22 +253,30 @@ impl Figure {
             BowCavalry,
             General,
             Hatamoto,
+            NaginataMonk,
+            YumiMonk,
+            TeppoSamurai,
+            KatanaCavalry,
         ]
     };
 
-    /// `samurai` tells the two kinds of spearmen and of archers apart.
-    pub fn of(kind: Kind, samurai: bool) -> Figure {
-        match (kind, samurai) {
-            (Kind::Spear, false) => Figure::YariAshigaru,
-            (Kind::Spear, true) => Figure::YariSamurai,
-            (Kind::Bow, false) => Figure::YumiAshigaru,
-            (Kind::Bow, true) => Figure::YumiSamurai,
-            (Kind::Gun, _) => Figure::TeppoAshigaru,
-            (Kind::Sword, _) => Figure::KatanaSamurai,
-            (Kind::Polearm, _) => Figure::NaginataSamurai,
-            (Kind::CavSpear, _) => Figure::YariCavalry,
-            (Kind::CavBow, _) => Figure::BowCavalry,
-            (Kind::General, _) => Figure::General,
+    /// The model of a unit's men: that named after the unit, or for a unit
+    /// without one the plainest who carry the same weapon.
+    pub fn of(unit: &str, kind: Kind) -> Figure {
+        match kind {
+            // The unit is called after his bodyguard.
+            Kind::General => Figure::General,
+            _ => Figure::ALL.into_iter().find(|f| f.name() == unit).unwrap_or(match kind {
+                Kind::Spear => Figure::YariAshigaru,
+                Kind::Bow => Figure::YumiAshigaru,
+                Kind::Gun => Figure::TeppoAshigaru,
+                Kind::Sword => Figure::KatanaSamurai,
+                Kind::Polearm => Figure::NaginataSamurai,
+                Kind::CavSpear => Figure::YariCavalry,
+                Kind::CavSword => Figure::KatanaCavalry,
+                Kind::CavBow => Figure::BowCavalry,
+                Kind::General => Figure::General,
+            }),
         }
     }
 
@@ -281,19 +293,24 @@ impl Figure {
             "bow_cavalry",
             "general",
             "hatamoto",
+            "naginata_monk",
+            "yumi_monk",
+            "teppo_samurai",
+            "katana_cavalry",
         ][self as usize]
     }
 
     pub fn mounted(self) -> bool {
-        matches!(self, Figure::YariCavalry | Figure::BowCavalry | Figure::General | Figure::Hatamoto)
+        matches!(self, Figure::YariCavalry | Figure::BowCavalry | Figure::KatanaCavalry | Figure::General | Figure::Hatamoto)
     }
 
     /// Which headgear men of this model choose from: 0 what ashigaru wear, 1
-    /// what a samurai's helmet carries, 2 none.
+    /// what a samurai's helmet carries, 2 none, 3 what monks wear.
     fn wardrobe(self) -> f32 {
         match self {
             Figure::YariAshigaru | Figure::YumiAshigaru | Figure::TeppoAshigaru => 0.0,
             Figure::General => 2.0,
+            Figure::NaginataMonk | Figure::YumiMonk => 3.0,
             _ => 1.0,
         }
     }

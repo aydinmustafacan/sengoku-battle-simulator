@@ -30,6 +30,7 @@ pub use systems::engines::{engine_place, Shot};
 pub use systems::fatigue::fatigue_combat;
 pub use systems::melee::armour_factor;
 pub use systems::missiles::Projectile;
+pub use systems::morale::{inspiration, INSPIRING_RANGE};
 pub use systems::siege::HOLD_S;
 pub use world::{Castle, Ladder, Piece, PieceKind, Post, Rect, Step, Storey, Walker};
 pub use world::{MapDef, Season, Terrain, TerrainKind, TimeOfDay, Weather, Work};

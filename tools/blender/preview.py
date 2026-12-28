@@ -116,7 +116,8 @@ def close(out, objects):
     for name, gap, z, far, who in (
         ("ashigaru", 0.9, 1.45, 5.0, [("yari_ashigaru", (1,)), ("yari_ashigaru", (2, 7)), ("teppo_ashigaru", (3, 7)), ("yumi_ashigaru", (1, 8)), ("yari_ashigaru", (2, 8))]),
         ("samurai", 0.9, 1.5, 5.0, [("katana_samurai", (1,)), ("naginata_samurai", (2, 10)), ("yari_samurai", (3,)), ("katana_samurai", (4, 10)), ("yumi_samurai", (5,))]),
-        ("riders", 2.2, 1.7, 11.0, [("general", ()), ("hatamoto", (1,)), ("hatamoto", (4,)), ("yari_cavalry", (3, 10))]),
+        ("monks", 0.9, 1.45, 5.0, [("naginata_monk", (11,)), ("naginata_monk", (2,)), ("yumi_monk", (11,)), ("yumi_monk", (2,)), ("teppo_samurai", (3,))]),
+        ("riders", 2.2, 1.7, 11.0, [("general", ()), ("hatamoto", (1,)), ("hatamoto", (4,)), ("yari_cavalry", (3, 10)), ("katana_cavalry", (2,))]),
         ("face", 0.55, 1.48, 1.7, [("yari_ashigaru", (2, 7)), ("yari_ashigaru", (2,))]),
     ):
         made = []
@@ -180,7 +181,7 @@ def render(out, objects, only=None):
         shot(out / f"{name}_front.png", (0, 0, 1.2), far, 0.12, 0.5, (2000, 900))
         shot(out / f"{name}_back.png", (0, 0, 1.2), far, 0.2, math.pi + 0.6, (2000, 900))
         clear(made)
-    for model in () if only else ("yari_samurai", "general"):
+    for model in () if only else ("yari_samurai", "general", "naginata_monk"):
         made = line([(model, lod, "guard", 0.0, 1) for lod in range(4)], 1.2 if model in foot else 2.4)
         shot(out / f"levels_{model}.png", (0, 0.3, 1.0), 8 if model in foot else 12, 0.15, 0.6, (1800, 900))
         clear(made)

@@ -6,7 +6,7 @@ pub(crate) mod fatigue;
 mod manoeuvre;
 pub(crate) mod melee;
 pub(crate) mod missiles;
-mod morale;
+pub(crate) mod morale;
 pub(crate) mod siege;
 mod steering;
 mod victory;

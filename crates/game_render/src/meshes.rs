@@ -154,37 +154,39 @@ pub enum Kind {
     Bow,
     Gun,
     CavSpear,
+    CavSword,
     CavBow,
     General,
 }
 
 impl Kind {
-    pub fn of(class: sim_core::UnitClass, missile: Option<sim_core::MissileKind>) -> Kind {
+    pub fn of(def: &sim_core::UnitDef) -> Kind {
         use sim_core::UnitClass::*;
-        match class {
+        match def.class {
             SpearInfantry => Kind::Spear,
             SwordInfantry => Kind::Sword,
             PolearmInfantry => Kind::Polearm,
             MissileInfantry => {
-                if missile == Some(sim_core::MissileKind::Bullet) {
+                if def.missile.as_ref().is_some_and(|m| m.kind == sim_core::MissileKind::Bullet) {
                     Kind::Gun
                 } else {
                     Kind::Bow
                 }
             }
+            Cavalry if def.is_mounted_swordsman() => Kind::CavSword,
             Cavalry => Kind::CavSpear,
             MissileCavalry => Kind::CavBow,
             General => Kind::General,
         }
     }
     pub fn mounted(self) -> bool {
-        matches!(self, Kind::CavSpear | Kind::CavBow | Kind::General)
+        matches!(self, Kind::CavSpear | Kind::CavSword | Kind::CavBow | Kind::General)
     }
     /// How the arms move when this soldier fights.
     fn arms(self) -> Part {
         match self {
             Kind::Spear | Kind::CavSpear => Part::Thrust,
-            Kind::Sword | Kind::Polearm | Kind::General => Part::Swing,
+            Kind::Sword | Kind::Polearm | Kind::CavSword | Kind::General => Part::Swing,
             Kind::Gun => Part::Shoot,
             Kind::Bow | Kind::CavBow => Part::Bow,
         }
@@ -217,7 +219,7 @@ pub fn soldier_mesh(kind: Kind, team: [f32; 3], variant: usize) -> Mesh {
 }
 
 fn is_samurai(kind: Kind) -> bool {
-    matches!(kind, Kind::Sword | Kind::Polearm | Kind::General | Kind::CavSpear | Kind::CavBow)
+    matches!(kind, Kind::Sword | Kind::Polearm | Kind::General | Kind::CavSpear | Kind::CavSword | Kind::CavBow)
 }
 
 fn flag_color(kind: Kind, team: [f32; 3]) -> [f32; 3] {
@@ -292,7 +294,7 @@ fn soldier(kind: Kind, team: [f32; 3], variant: usize) -> MeshB {
         Kind::CavSpear => (reins, Vec3::new(0.25, 1.36, -0.3)),
         Kind::Polearm => (Vec3::new(0.22, 1.36, -0.38), Vec3::new(0.25, 1.02, -0.2)),
         Kind::Sword => (Vec3::new(0.2, 0.98, -0.12), Vec3::new(0.25, 0.94, -0.06)),
-        Kind::General => (reins, Vec3::new(0.25, 0.94, -0.06)),
+        Kind::General | Kind::CavSword => (reins, Vec3::new(0.25, 0.94, -0.06)),
         Kind::Bow | Kind::CavBow => (Vec3::new(-0.28, 1.2, -0.42), Vec3::new(-0.05, 1.22, -0.25)),
         Kind::Gun => (Vec3::new(0.13, 1.17, -0.55), Vec3::new(0.15, 1.16, -0.12)),
     };
@@ -308,7 +310,7 @@ fn soldier(kind: Kind, team: [f32; 3], variant: usize) -> MeshB {
             m.add_box(Vec3::new(0.25, y + 1.2, -0.3), Vec3::new(0.02, 1.0, 0.02), Quat::from_rotation_x(-0.5), WOOD);
             m.add_box(Vec3::new(0.25, y + 2.05, -0.75), Vec3::new(0.02, 0.22, 0.04), Quat::from_rotation_x(-0.5), STEEL);
         }
-        Kind::Sword | Kind::General => {
+        Kind::Sword | Kind::General | Kind::CavSword => {
             m.add_box(Vec3::new(0.25, y + 1.1, -0.35), Vec3::new(0.015, 0.03, 0.45), Quat::from_rotation_x(0.5), STEEL)
         }
         Kind::Bow | Kind::CavBow => m.add_box(Vec3::new(-0.28, y + 1.2, -0.45), Vec3::new(0.015, 0.95, 0.03), q, WOOD),
@@ -434,7 +436,9 @@ mod tests {
 
     #[test]
     fn meshes_face_outward() {
-        for kind in [Kind::Spear, Kind::Sword, Kind::Polearm, Kind::Bow, Kind::Gun, Kind::CavSpear, Kind::CavBow, Kind::General] {
+        for kind in
+            [Kind::Spear, Kind::Sword, Kind::Polearm, Kind::Bow, Kind::Gun, Kind::CavSpear, Kind::CavSword, Kind::CavBow, Kind::General]
+        {
             assert_outward(&format!("{kind:?}"), &soldier(kind, [0.7, 0.1, 0.1], 0));
             assert_outward(&format!("{kind:?} far"), &soldier_lod(kind, [0.7, 0.1, 0.1], 0));
             for m in [soldier(kind, [0.7, 0.1, 0.1], 0), soldier_lod(kind, [0.7, 0.1, 0.1], 0)] {

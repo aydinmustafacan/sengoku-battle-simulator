@@ -23,8 +23,12 @@ impl AiCommander {
     pub(super) fn troop<'a>(&self, b: &'a Battle, view: &SideView, e: &Known) -> Troop<'a> {
         let general = view.active().any(|g| g.class == UnitClass::General && g.id != e.id && g.pos.distance(e.pos) < 75.0);
         let fleeing = view.enemies.iter().filter(|r| r.routing && r.visible && r.pos.distance(e.pos) < 100.0).count();
-        let spirit = if general { 12.0 } else { 0.0 } - (fleeing as f32 * 6.0).min(24.0);
-        Troop { spirit, ..Troop::new(&b.defs.defs[b.units[e.id as usize].def], e.alive, &b.defs.rules) }
+        let def_of = |k: &Known| &b.defs.defs[b.units[k.id as usize].def];
+        let inspired = inspiration(e.pos, e.radius, view.active().filter(|f| f.id != e.id).map(|f| (f.pos, def_of(f))));
+        let def = def_of(e);
+        let shaken = if def.fearless { 0.0 } else { (fleeing as f32 * 6.0).min(24.0) };
+        let spirit = if general { 12.0 } else { 0.0 } + inspired - shaken;
+        Troop { spirit, ..Troop::new(def, e.alive, &b.defs.rules) }
     }
 
     fn range_of(b: &Battle, u: &Unit) -> f32 {

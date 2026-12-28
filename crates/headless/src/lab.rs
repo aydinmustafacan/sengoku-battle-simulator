@@ -110,15 +110,34 @@ fn experiments() -> Vec<Experiment> {
         ("yari_cavalry", "katana_samurai"),
         ("yari_cavalry", "yumi_ashigaru"),
         ("katana_samurai", "yari_ashigaru"),
+        ("naginata_monk", "naginata_samurai"),
+        ("naginata_monk", "katana_samurai"),
+        ("naginata_monk", "yari_samurai"),
+        ("naginata_monk", "yari_cavalry"),
+        ("katana_cavalry", "yari_cavalry"),
+        ("katana_cavalry", "katana_samurai"),
+        ("katana_cavalry", "yumi_ashigaru"),
+        ("yumi_monk", "yumi_samurai"),
+        ("yumi_monk", "naginata_monk"),
+        ("teppo_samurai", "teppo_ashigaru"),
+        ("teppo_samurai", "naginata_monk"),
+        ("teppo_samurai", "yari_cavalry"),
+        ("teppo_ashigaru", "yari_cavalry"),
+        ("yumi_samurai", "yari_cavalry"),
+        ("naginata_samurai", "yari_cavalry"),
+        ("yumi_samurai", "naginata_monk"),
+        ("yumi_samurai", "naginata_samurai"),
     ] {
         add("match-up", &format!("{a} v {b}"), 0.0, vec![Man::new(a, 0, X, Y - 40.0, at(1)), Man::new(b, 1, X, Y + 40.0, at(0))]);
     }
-    add(
-        "charge into spears",
-        "yari_cavalry v braced yari_ashigaru",
-        0.0,
-        vec![Man::new("yari_cavalry", 0, X, Y - 60.0, at(1)), Man::new("yari_ashigaru", 1, X, Y + 40.0, Task::Hold)],
-    );
+    for rider in ["yari_cavalry", "katana_cavalry"] {
+        add(
+            "charge into spears",
+            &format!("{rider} v braced yari_ashigaru"),
+            0.0,
+            vec![Man::new(rider, 0, X, Y - 60.0, at(1)), Man::new("yari_ashigaru", 1, X, Y + 40.0, Task::Hold)],
+        );
+    }
     // How long an engaged unit lasts once it is struck, by where from and when.
     for (line, foe) in [("yari_samurai", "yari_samurai"), ("yari_ashigaru", "katana_samurai")] {
         let pair = || vec![Man::new(line, 0, X, Y - 20.0, at(1)), Man::new(foe, 1, X, Y + 20.0, at(0))];
@@ -192,6 +211,14 @@ fn experiments() -> Vec<Experiment> {
                 Man { task: Task::Attack { target: 0, after_s: 6.0, run: false }, pos: first.pos + Vec2::Y * 60.0, ..first },
             ],
         );
+    }
+    // The dear units against about the same price of cheap ones.
+    for unit in ["naginata_monk", "yumi_monk", "teppo_samurai", "katana_cavalry"] {
+        for (cheap, n) in [("yari_ashigaru", 3), ("yumi_ashigaru", 2), ("teppo_ashigaru", 2)] {
+            let mut men = vec![Man::new(unit, 0, X, Y - 60.0, at(1))];
+            men.extend((0..n).map(|i| Man::new(cheap, 1, X + (i as f32 - (n - 1) as f32 / 2.0) * 45.0, Y + 60.0, at(0))));
+            add("same price", &format!("{unit} v {n} {cheap}"), 0.0, men);
+        }
     }
     // Leaving a lost fight.
     for leave_s in [3.0, 6.0, 9.0, 99.0] {

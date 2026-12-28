@@ -377,6 +377,7 @@ fn custom_tab(ui: &mut egui::Ui, m: &mut MenuState, content: &Content, start: &m
                             d.morale, d.walk_speed, d.run_speed,
                             d.missile.as_ref().map(|mm| (mm.range, mm.reload, mm.ammo)).or(d.engine.as_ref().map(|e| (e.range, e.reload, e.ammo)))
                                 .map(|(range, reload, ammo)| format!("\nrange {range:.0} m, reload {reload:.0} s, ammo {ammo}")).unwrap_or_default()
+                                + &d.traits().iter().map(|t| format!("\n{t}")).collect::<String>()
                         ));
                 });
             }

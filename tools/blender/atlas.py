@@ -49,6 +49,9 @@ REGIONS = {
     "horse": (1024, 640, 512, 384),
     "horse_hair": (1536, 768, 256, 128),
     "foot": (832, 896, 192, 128),
+    # Monks.
+    "robe": (128, 896, 256, 128),
+    "cowl": (384, 896, 256, 128),
 }
 
 LACQUER = (0.115, 0.095, 0.092)
@@ -438,6 +441,18 @@ def coat(w, h):
     return p
 
 
+def robe(w, h):
+    """A monk's robe, dyed with ink and faded by the sun."""
+    p = cloth(w, h, (0.150, 0.145, 0.165), 0.0, seed=200)
+    p.lay(0.4 * smooth(0.25, 0.0, p.v + 0.2 * p.noise(6, 20, 201)), DUST, 0.95)
+    return p
+
+
+def cowl(w, h):
+    """Bleached cloth."""
+    return cloth(w, h, (0.80, 0.78, 0.72), 0.0, seed=220, fold=0.7)
+
+
 def cloud(p, seed):
     """Smooth noise in 0..1 at points in space."""
     g = np.random.default_rng(seed).random((32, 32, 32))
@@ -502,6 +517,8 @@ PAINT = {
     "horse": flesh("horse", "animal", "paint", (0.6,) * 3),
     "foot": flesh("foot", "foot", "paint_foot"),
     "horse_hair": horse_hair,
+    "robe": robe,
+    "cowl": cowl,
     "cuirass": cuirass,
     "face": flesh("face", "head", "paint_head"),
     "flag": flag,

@@ -47,6 +47,9 @@ pub(super) fn show(ctx: &egui::Context, session: &mut BattleSession, selection: 
                 "Attack {:.0}  Defence {:.0}  Armour {:.0}  Charge {:.0}",
                 def.melee_attack, def.melee_defence, def.armour, def.charge_bonus
             ));
+            for t in def.traits() {
+                ui.label(t);
+            }
             ui.label(format!(
                 "Terrain: {}  height {:.0} m",
                 session.battle.terrain.label_at(u.centroid),

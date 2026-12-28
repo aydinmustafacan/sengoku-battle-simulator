@@ -12,9 +12,9 @@ use rayon::prelude::*;
 use sim_core::*;
 use std::fmt::Write;
 
-const BOWS: [&str; 3] = ["yumi_ashigaru", "yumi_samurai", "teppo_ashigaru"];
-const FOOT: [&str; 4] = ["yari_ashigaru", "yari_samurai", "katana_samurai", "naginata_samurai"];
-const ALL: [&str; 8] = [
+const BOWS: [&str; 5] = ["yumi_ashigaru", "yumi_samurai", "teppo_ashigaru", "yumi_monk", "teppo_samurai"];
+const FOOT: [&str; 5] = ["yari_ashigaru", "yari_samurai", "katana_samurai", "naginata_samurai", "naginata_monk"];
+const ALL: [&str; 12] = [
     "yari_ashigaru",
     "yari_samurai",
     "katana_samurai",
@@ -23,6 +23,10 @@ const ALL: [&str; 8] = [
     "yumi_samurai",
     "teppo_ashigaru",
     "yari_cavalry",
+    "naginata_monk",
+    "yumi_monk",
+    "teppo_samurai",
+    "katana_cavalry",
 ];
 
 struct Row {

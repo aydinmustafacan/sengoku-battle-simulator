@@ -126,9 +126,21 @@ export function strikesToFell(missile: Missile, target: Unit): number {
 
 export const STEADY_THRESHOLD = 15;
 export const GENERAL_AURA = 70;
+export const INSPIRING_RANGE = 50;
+
+/** What sets a unit apart besides its numbers. */
+export function traitsOf(unit: Unit): string[] {
+  const traits = [];
+  if (unit.fearless) traits.push('Fearless: friends in flight do not shake it.');
+  if (unit.inspires > 0) traits.push(`Inspiring: friends within ${INSPIRING_RANGE} m get +${unit.inspires} morale.`);
+  return traits;
+}
 
 export interface MoraleSituation {
   base: number;
+  fearless: boolean;
+  /** What the best inspiring friend nearby gives. */
+  inspired: number;
   /** Shares from 0 to 1. The recent ones are men who fell in about the last 7 seconds. */
   lost: number;
   recentMelee: number;
@@ -158,8 +170,9 @@ export function moraleModifiers(s: MoraleSituation): MoraleModifier[] {
     { label: 'Attacked from the rear', value: s.struck === 'rear' ? -20 * RULES.flank_morale : 0 },
     { label: 'Attacked in the flank', value: s.struck === 'flank' ? -10 * RULES.flank_morale : 0 },
     { label: 'General nearby', value: s.general === 'near' ? 12 : 0 },
+    { label: 'Inspired by friends nearby', value: s.inspired },
     { label: 'General killed', value: s.general === 'dead' ? -15 : 0 },
-    { label: 'Allies fleeing', value: -Math.min(s.alliesFleeing * 6, 24) },
+    { label: 'Allies fleeing', value: s.fearless ? 0 : -Math.min(s.alliesFleeing * 6, 24) },
     { label: 'Under missile fire', value: s.underFire ? -12 * RULES.missile_morale : 0 },
     { label: 'Exhausted', value: s.fatigue > 0.9 ? -14 : 0 },
     { label: 'Tired', value: s.fatigue > 0.7 && s.fatigue <= 0.9 ? -6 : 0 },

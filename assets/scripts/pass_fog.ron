@@ -2,7 +2,7 @@
 // before the time is up.
 (
     name: "mountain pass in fog",
-    launch: ["--quick", "--spectate", "--seed", "3", "--budget", "3000", "--map", "mountain_pass", "--weather", "fog"],
+    launch: ["--quick", "--spectate", "--seed", "4", "--budget", "3000", "--map", "mountain_pass", "--weather", "fog"],
     window: Some((1600, 900)),
     steps: [
         Require(UiVisible("Fog / Day")),

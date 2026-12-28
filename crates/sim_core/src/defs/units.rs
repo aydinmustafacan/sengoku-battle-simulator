@@ -149,6 +149,12 @@ pub struct UnitDef {
     pub missile: Option<MissileDef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<EngineDef>,
+    /// Doesn't lose heart when friends flee nearby.
+    #[serde(default)]
+    pub fearless: bool,
+    /// Morale it gives to friends nearby. Only the best of several counts.
+    #[serde(default)]
+    pub inspires: f32,
 }
 
 impl UnitDef {
@@ -167,6 +173,22 @@ impl UnitDef {
         } else {
             1.7
         }
+    }
+    /// Horsemen who fight on with the sword after the charge, instead of riding
+    /// off to charge again with the spear.
+    pub fn is_mounted_swordsman(&self) -> bool {
+        self.class == UnitClass::Cavalry && self.reach < 1.6
+    }
+    /// What sets it apart besides its numbers, in words.
+    pub fn traits(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.fearless {
+            out.push("Fearless: friends in flight don't shake it".to_string());
+        }
+        if self.inspires > 0.0 {
+            out.push(format!("Inspiring: friends nearby get +{:.0} morale", self.inspires));
+        }
+        out
     }
     /// Rough fighting value of one soldier, used by AI and army balance.
     pub fn power(&self) -> f32 {
@@ -236,6 +258,10 @@ mod tests {
         assert!(lib.defs.len() >= 10);
         assert!(lib.get("yari_ashigaru").unwrap().can_brace);
         assert!(lib.get("teppo_ashigaru").unwrap().missile.is_some());
+        assert!(lib.get("katana_cavalry").unwrap().is_mounted_swordsman());
+        assert!(!lib.get("yari_cavalry").unwrap().is_mounted_swordsman());
+        assert_eq!(lib.get("naginata_monk").unwrap().traits().len(), 2);
+        assert!(lib.get("naginata_samurai").unwrap().traits().is_empty());
     }
 
     /// Replays carry their unit file: one from before there were rules must be

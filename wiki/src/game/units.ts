@@ -64,6 +64,9 @@ export interface Unit {
   sight: number;
   missile: Missile | null;
   engine: Engine | null;
+  fearless: boolean;
+  /** Morale it gives to friends nearby. */
+  inspires: number;
 }
 
 export interface CombatRules {
@@ -95,6 +98,8 @@ export const UNIT_DEFAULTS = {
   sight: 350,
   missile: null,
   engine: null,
+  fearless: false,
+  inspires: 0,
 };
 
 const ENGINE_DEFAULTS = { min_range: 0 };

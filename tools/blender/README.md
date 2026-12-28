@@ -1,6 +1,6 @@
 # Models made with Blender
 
-`build.py` generates the soldiers and horses: eleven models at five levels of
+`build.py` generates the soldiers and horses: fifteen models at five levels of
 detail, their textures and their animation. `build_nature.py` does the trees,
 bushes, reeds, bamboo and rocks, and the farmhouses, walls, shrine, fences,
 camps, castle and temple on and around the battlefield. Everything is code, so a change can be reviewed
@@ -41,6 +41,6 @@ What the game expects of the files is described in
 they are packed in the second UV channel as `first + 64 * second`, and the
 second one's share. The vertex colour's red is baked occlusion; green marks a
 horse's hair, which the game colours; blue is a sixteenth of the number of a part
-that only some men wear (another helmet or crest, a beard, a cape, a surcoat). `motion.py` holds 28 clips; their order is that of `Clip` in
+that only some men wear (another helmet or crest, a cowl, a beard, a cape, a surcoat). `motion.py` holds 28 clips; their order is that of `Clip` in
 `soldier_model.rs`. Plants and buildings are described in
 `crates/game_render/src/nature.rs`.

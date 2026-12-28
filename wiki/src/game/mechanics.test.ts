@@ -111,6 +111,9 @@ describe('the wiki agrees with the Rust source', () => {
     expectIn('systems/morale', [
       'STEADY_THRESHOLD: f32 = 15.0',
       'GENERAL_AURA: f32 = 70.0',
+      `INSPIRING_RANGE: f32 = ${m.INSPIRING_RANGE}.0`,
+      'p.distance(at) < INSPIRING_RANGE + radius',
+      'if !u.is_routing() && !def.fearless',
       '-lost * 45.0',
       'if rr > 0.1 { 2 } else if fl > 0.15 { 1 }',
       '-20.0 * self.defs.rules.flank_morale',
@@ -169,11 +172,13 @@ describe('formulas', () => {
   it('turn a situation into a morale state', () => {
     const calm: m.MoraleSituation = {
       base: 30, lost: 0, recentMelee: 0, recentShot: 0, armyLost: 0, fatigue: 0, struck: 'front',
-      general: 'away', alliesFleeing: 0, underFire: false, winning: false, rallyCry: false,
+      general: 'away', alliesFleeing: 0, fearless: false, inspired: 0, underFire: false, winning: false, rallyCry: false,
     };
     const total = (s: m.MoraleSituation) => m.moraleModifiers(s).reduce((sum, x) => sum + x.value, 0);
     expect(m.moraleState(total(calm))).toBe('Steady');
     expect(m.moraleState(total({ ...calm, struck: 'rear' }))).toBe('Wavering');
+    expect(total({ ...calm, alliesFleeing: 2, inspired: 6 })).toBe(24);
+    expect(total({ ...calm, alliesFleeing: 2, fearless: true })).toBe(30);
     expect(m.moraleState(total({ ...calm, struck: 'rear', alliesFleeing: 2 }))).toBe('Routing');
   });
 

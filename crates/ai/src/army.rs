@@ -27,14 +27,20 @@ impl ArmyStyle {
                 ("katana_samurai", 10.0),
                 ("naginata_samurai", 5.0),
                 ("yumi_samurai", 6.0),
-                ("yari_cavalry", 11.0),
+                ("naginata_monk", 4.0),
+                ("yumi_monk", 3.0),
+                ("teppo_samurai", 4.0),
+                ("yari_cavalry", 8.0),
+                ("katana_cavalry", 5.0),
                 ("bow_cavalry", 6.0),
             ],
             ArmyStyle::Missile => &[
                 ("yari_ashigaru", 28.0),
                 ("yumi_ashigaru", 22.0),
                 ("teppo_ashigaru", 18.0),
-                ("yumi_samurai", 12.0),
+                ("yumi_samurai", 9.0),
+                ("yumi_monk", 6.0),
+                ("teppo_samurai", 9.0),
                 ("yari_samurai", 8.0),
                 ("bow_cavalry", 8.0),
                 ("yari_cavalry", 4.0),
@@ -44,7 +50,9 @@ impl ArmyStyle {
                 ("katana_samurai", 22.0),
                 ("naginata_samurai", 12.0),
                 ("yari_samurai", 14.0),
-                ("yari_cavalry", 22.0),
+                ("naginata_monk", 12.0),
+                ("yari_cavalry", 14.0),
+                ("katana_cavalry", 12.0),
                 ("bow_cavalry", 8.0),
                 ("yumi_samurai", 8.0),
             ],
@@ -145,4 +153,33 @@ pub fn compose_siege_army(defs: &DefLibrary, budget: u32, attacks: bool, rng: &m
 
 pub fn army_cost(defs: &DefLibrary, units: &[String]) -> u32 {
     units.iter().filter_map(|u| defs.get(u)).map(|d| d.cost).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rand::SeedableRng;
+    use rand_chacha::ChaCha8Rng;
+
+    #[test]
+    fn every_unit_is_fielded_by_some_style() {
+        let defs = DefLibrary::builtin();
+        for d in &defs.defs {
+            let fielded = [ArmyStyle::Balanced, ArmyStyle::Missile, ArmyStyle::Shock].into_iter().any(|style| {
+                (0..60).any(|seed| compose_army(&defs, 9000, style, &mut ChaCha8Rng::seed_from_u64(seed), 20).contains(&d.id))
+            });
+            // Guns and mangonels only go where there are walls.
+            let besieges =
+                d.engine.is_some() && compose_siege_army(&defs, 9000, true, &mut ChaCha8Rng::seed_from_u64(0), 20).contains(&d.id);
+            assert!(fielded || besieges, "nobody fields {}", d.id);
+        }
+    }
+
+    #[test]
+    fn styles_name_units_that_exist() {
+        let defs = DefLibrary::builtin();
+        for style in [ArmyStyle::Balanced, ArmyStyle::Missile, ArmyStyle::Shock] {
+            assert!(style.weights().iter().all(|(id, _)| defs.get(id).is_some()));
+        }
+    }
 }
