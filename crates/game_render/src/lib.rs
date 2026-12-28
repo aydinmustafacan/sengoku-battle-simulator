@@ -12,6 +12,7 @@ mod photo;
 pub mod rain;
 pub mod render2d;
 pub mod render3d;
+mod resolution;
 mod scenery;
 pub mod sky;
 pub mod sky_light;

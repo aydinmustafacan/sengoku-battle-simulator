@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use bevy_egui::egui::{self, Color32, CornerRadius, FontFamily, FontId, Stroke};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
-use game_core::graphics::Graphics;
+use game_core::graphics::{Detail, Graphics, Resolution};
 use game_core::symbols::{self, Symbol};
 use std::sync::Arc;
 
@@ -122,8 +122,30 @@ pub fn icon(ui: &mut egui::Ui, icons: &Icons, symbol: Symbol, size: f32, color: 
 /// The graphics settings, for the main menu and the pause menu.
 pub fn graphics_settings(ui: &mut egui::Ui, graphics: &mut ResMut<Graphics>) {
     let mut picked = **graphics;
+    ui.horizontal(|ui| {
+        ui.label("Quality:");
+        for (name, preset) in Graphics::PRESETS {
+            ui.tselectable_value(&mut picked, preset, name);
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.label("Resolution:").on_hover_text("Of the 3D view. The interface is always sharp.");
+        for (r, hint) in [
+            (Resolution::Fast, "Half as wide and high on a large screen."),
+            (Resolution::Balanced, "Three quarters on a large screen, everything on a small one."),
+            (Resolution::Full, "Every pixel of the window."),
+        ] {
+            ui.tselectable_value(&mut picked.resolution, r, r.label()).on_hover_text(hint);
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.label("Models and shadows:").on_hover_text("How far away they are still drawn finely.");
+        for d in Detail::ALL {
+            ui.tselectable_value(&mut picked.detail, d, d.label());
+        }
+    });
     ui.tcheckbox(&mut picked.bloom, "Bloom").on_hover_text("Glow around the sun, fires and polished iron.");
     ui.tcheckbox(&mut picked.occlusion, "Ambient occlusion")
-        .on_hover_text("Soft shade in corners and under things. Needs a fast graphics card in large battles.");
+        .on_hover_text("Soft shade in corners and under things. The first thing to do without if the game stutters.");
     graphics.set_if_neq(picked);
 }

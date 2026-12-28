@@ -7,7 +7,7 @@
 //!              [--focus X,Y] [--dist M] [--pitch R]   fixed camera, in sim metres
 //!              [--offscreen WxH]   render to an image; works with the screen locked
 //!              [--melee]   with --quick --spectate: armies start face to face and attack
-//!              [--render-bench profile|lods|gate]   see render_bench.rs
+//!              [--render-bench profile|effects|presets|lods|gate]   see render_bench.rs
 //!              [--mute]   no sound at all
 //!              [--audio-capture out.wav]   write the sound to a file instead of playing it
 //!              [--fps]   vsync off; print the mean frame time before the screenshot
