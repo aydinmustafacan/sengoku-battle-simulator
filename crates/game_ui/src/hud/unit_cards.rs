@@ -1,5 +1,6 @@
 //! Bottom strip: one card per unit; click selects, double-click looks there.
 use super::{c32, fatigue_label, View};
+use crate::portraits::Portraits;
 use crate::theme::{icon, Icons, GOLD, PARCHMENT, WELL};
 use crate::uitarget::track;
 use bevy_egui::egui;
@@ -16,11 +17,12 @@ pub(super) fn show(
     selection: &mut Selection,
     view: &mut View,
     icons: Option<&Icons>,
+    portraits: Option<&Portraits>,
 ) -> Option<CommandFeedback> {
     let mut answer = None;
     egui::Panel::bottom("cards").show(root, |ui| {
         egui::ScrollArea::horizontal().show(ui, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_top(|ui| {
                 let ids: Vec<UnitId> = session.battle.units.iter().filter(|u| u.side == session.player).map(|u| u.id).collect();
                 for id in ids {
                     let u = &session.battle.units[id as usize];
@@ -40,40 +42,42 @@ pub(super) fn show(
                         ));
                     let resp = frame
                         .show(ui, |ui| {
-                            ui.set_width(118.0);
-                            ui.vertical(|ui| {
-                                ui.label(egui::RichText::new(&u.name).small().strong());
-                                ui.horizontal(|ui| {
-                                    if let Some(icons) = icons {
-                                        let color = if u.alive == 0 { egui::Color32::DARK_GRAY } else { PARCHMENT };
-                                        icon(ui, icons, Symbol::of(def), 22.0, color);
-                                    }
-                                    ui.vertical(|ui| {
-                                        ui.spacing_mut().item_spacing.y = 2.0;
-                                        ui.label(egui::RichText::new(format!("{}/{}", u.alive, u.initial)).small());
-                                        let morale_f = (u.morale / 60.0).clamp(0.0, 1.0);
-                                        ui.add(
-                                            egui::ProgressBar::new(morale_f)
-                                                .desired_width(84.0)
-                                                .desired_height(6.0)
-                                                .fill(c32(morale_color(u.morale_state))),
-                                        );
-                                    });
-                                });
-                                let mut extra = fatigue_label(u.fatigue).to_string();
-                                if let Some(m) = &def.missile {
-                                    let total = (m.ammo * u.initial).max(1);
-                                    extra +=
-                                        &format!(" | ammo {:.0}%", session.battle.unit_ammo(id as usize) as f32 / total as f32 * 100.0);
+                            ui.set_width(136.0);
+                            ui.horizontal_top(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                if let Some(p) = portraits {
+                                    p.show(ui, u.side, def, 46.0, u.alive > 0);
                                 }
-                                ui.label(
-                                    egui::RichText::new(if u.alive == 0 {
-                                        "Destroyed".to_string()
-                                    } else {
-                                        format!("{} | {extra}", u.morale_state.label())
-                                    })
-                                    .small(),
-                                );
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 2.0;
+                                    ui.add(egui::Label::new(egui::RichText::new(&u.name).small().strong()).truncate());
+                                    ui.horizontal(|ui| {
+                                        if let Some(icons) = icons {
+                                            let color = if u.alive == 0 { egui::Color32::DARK_GRAY } else { PARCHMENT };
+                                            icon(ui, icons, Symbol::of(def), 14.0, color);
+                                        }
+                                        ui.label(egui::RichText::new(format!("{}/{}", u.alive, u.initial)).small());
+                                    });
+                                    let morale_f = (u.morale / 60.0).clamp(0.0, 1.0);
+                                    ui.add(
+                                        egui::ProgressBar::new(morale_f)
+                                            .desired_width(80.0)
+                                            .desired_height(5.0)
+                                            .fill(c32(morale_color(u.morale_state))),
+                                    );
+                                    let small = |text: String| egui::Label::new(egui::RichText::new(text).small()).truncate();
+                                    if u.alive == 0 {
+                                        ui.add(small("Destroyed".into()));
+                                        ui.add(small(String::new()));
+                                        return;
+                                    }
+                                    ui.add(small(u.morale_state.label().into()));
+                                    let ammo = def.missile.as_ref().map(|m| {
+                                        let total = (m.ammo * u.initial).max(1);
+                                        format!(" | ammo {:.0}%", session.battle.unit_ammo(id as usize) as f32 / total as f32 * 100.0)
+                                    });
+                                    ui.add(small(format!("{}{}", fatigue_label(u.fatigue), ammo.unwrap_or_default())));
+                                });
                             });
                         })
                         .response

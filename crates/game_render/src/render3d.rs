@@ -146,6 +146,7 @@ impl Plugin for Render3dPlugin {
         .add_systems(OnExit(ViewMode::ThreeD), despawn_3d)
         .add_systems(OnExit(AppState::Battle), despawn_3d)
         .add_systems(Update, spawn_scene.run_if(in_3d.clone()))
+        .add_systems(Update, crate::photo::take_picture.run_if(in_3d.clone()))
         .add_systems(Update, (camera_3d, cursor_3d).chain().in_set(CursorSet).run_if(in_3d.clone()))
         .add_systems(
             Update,
@@ -164,7 +165,7 @@ impl Plugin for Render3dPlugin {
                 sync_projectiles,
                 (effects::spawn_puffs, effects::move_puffs).chain(),
                 traces::show.after(traces::gather),
-                gizmos_3d,
+                gizmos_3d.run_if(commanding),
             )
                 .after(game_core::session::SimSet)
                 .run_if(in_3d),
@@ -626,11 +627,15 @@ fn camera_3d(
     egui: Res<EguiWantsInput>,
     session: Res<BattleSession>,
     mut rig: ResMut<CamRig>,
+    photo: Res<PhotoMode>,
+    intro: Res<Intro>,
     mut q: Query<&mut Transform, With<MainCam>>,
 ) {
     let dt = time.delta_secs();
     let t = &session.battle.terrain;
-    if !egui.wants_any_keyboard_input() {
+    // A photographer may lie on the ground, and go right up to a face.
+    let ((low, high), (near, far), above) = if photo.on { ((-0.35, 1.5), (1.5, 900.0), 0.35) } else { (CamRig::PITCH, CamRig::DIST, 3.0) };
+    if !egui.wants_any_keyboard_input() && !intro.running() {
         let mut f = 0.0;
         let mut r = 0.0;
         if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) {
@@ -647,7 +652,7 @@ fn camera_3d(
         }
         let fwd = Vec2::new(rig.yaw.sin(), rig.yaw.cos());
         let right = Vec2::new(rig.yaw.cos(), -rig.yaw.sin());
-        let speed = (rig.dist * 1.2).max(25.0);
+        let speed = (rig.dist * 1.2).max(if photo.on { 3.0 } else { 25.0 });
         rig.focus += (fwd * f + right * r) * speed * dt;
         if keys.pressed(KeyCode::KeyQ) {
             rig.yaw -= 1.5 * dt;
@@ -656,26 +661,30 @@ fn camera_3d(
             rig.yaw += 1.5 * dt;
         }
         if keys.pressed(KeyCode::KeyZ) {
-            rig.pitch = (rig.pitch + 0.8 * dt).min(1.45);
+            rig.pitch = (rig.pitch + 0.8 * dt).min(high);
         }
         if keys.pressed(KeyCode::KeyX) {
-            rig.pitch = (rig.pitch - 0.8 * dt).max(0.12);
+            rig.pitch = (rig.pitch - 0.8 * dt).max(low);
+        }
+        if photo.on {
+            let rise = keys.pressed(KeyCode::KeyR) as i32 - keys.pressed(KeyCode::KeyF) as i32;
+            rig.lift = (rig.lift + rise as f32 * (rig.dist * 0.4).max(1.0) * dt).clamp(-1.3, 60.0);
         }
     }
     if mouse.pressed(MouseButton::Middle) {
         rig.yaw += motion.delta.x * 0.005;
-        rig.pitch = (rig.pitch + motion.delta.y * 0.004).clamp(0.12, 1.45);
+        rig.pitch = (rig.pitch + motion.delta.y * 0.004).clamp(low, high);
     }
     if !egui.wants_any_pointer_input() && scroll.delta.y != 0.0 {
-        rig.dist = (rig.dist * (1.0 - scroll.delta.y.clamp(-5.0, 5.0) * 0.1)).clamp(8.0, 900.0);
+        rig.dist = (rig.dist * (1.0 - scroll.delta.y.clamp(-5.0, 5.0) * 0.1)).clamp(near, far);
     }
     rig.focus = rig.focus.clamp(Vec2::ZERO, Vec2::new(t.width(), t.depth()));
-    let focus3 = w3(t, rig.focus, 1.5);
+    let focus3 = w3(t, rig.focus, 1.5 + rig.lift);
     let back = -Vec2::new(rig.yaw.sin(), rig.yaw.cos());
     let horiz = back * rig.dist * rig.pitch.cos();
     let cam_xy = rig.focus + horiz;
     let mut y = focus3.y + rig.dist * rig.pitch.sin();
-    y = y.max(t.height_at(t.clamp_inside(cam_xy)) + 3.0);
+    y = y.max(t.height_at(t.clamp_inside(cam_xy)) + above);
     let pos = Vec3::new(cam_xy.x, y, -cam_xy.y);
     for mut tf in &mut q {
         *tf = Transform::from_translation(pos).looking_at(focus3, Vec3::Y);

@@ -32,7 +32,7 @@ impl Plugin for TutorialPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<TutorialState>()
             .add_systems(OnEnter(AppState::Battle), |mut t: ResMut<TutorialState>| *t = TutorialState::default())
-            .add_systems(EguiPrimaryContextPass, tutorial_ui.run_if(in_state(AppState::Battle)));
+            .add_systems(EguiPrimaryContextPass, tutorial_ui.run_if(in_state(AppState::Battle).and_then(game_core::camera::commanding)));
     }
 }
 

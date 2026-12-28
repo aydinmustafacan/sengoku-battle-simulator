@@ -1,6 +1,7 @@
 /target
 /replays
 /saves
+/pictures
 .DS_Store
 /assets/local
 __pycache__/

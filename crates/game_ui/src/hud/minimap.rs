@@ -5,11 +5,18 @@ use bevy_egui::egui;
 use game_core::session::{BattleSession, Selection};
 use sim_core::Vec2;
 
-pub(super) fn show(ctx: &egui::Context, tex: egui::TextureId, session: &BattleSession, selection: &Selection, view: &mut View) {
+pub(super) fn show(
+    ctx: &egui::Context,
+    tex: egui::TextureId,
+    session: &BattleSession,
+    selection: &Selection,
+    view: &mut View,
+    bottom: f32,
+) {
     let t = &session.battle.terrain;
     let size = 210.0;
     let aspect = t.depth() / t.width();
-    egui::Window::new("Map").anchor(egui::Align2::RIGHT_BOTTOM, [-8.0, -8.0]).resizable(false).collapsible(true).title_bar(false).show(
+    egui::Window::new("Map").anchor(egui::Align2::RIGHT_BOTTOM, [-8.0, bottom]).resizable(false).collapsible(true).title_bar(false).show(
         ctx,
         |ui| {
             let resp = ui.add(

@@ -155,6 +155,11 @@ pub enum Cond {
     Paused(bool),
     Speed(f32),
     View(View),
+    /// Photo mode is on, and how many pictures it has saved.
+    PhotoMode(bool),
+    Pictures(usize),
+    /// The flight before a battle is on.
+    Intro(bool),
     Phase(BattlePhase),
     /// The battle is over with this result.
     Winner(Outcome),
@@ -442,6 +447,8 @@ struct Io<'w, 's> {
     window: Query<'w, 's, (Entity, &'static Window), With<PrimaryWindow>>,
     cams: Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<MainCam>>,
     mode: Option<Res<'w, State<ViewMode>>>,
+    photo: Res<'w, game_core::camera::PhotoMode>,
+    intro: Res<'w, game_core::camera::Intro>,
     app_state: Res<'w, State<AppState>>,
     cursor: ResMut<'w, ScriptCursor>,
     session: Option<ResMut<'w, BattleSession>>,
@@ -786,6 +793,9 @@ impl Io<'_, '_> {
             }
             Cond::Paused(v) => ok(clock.paused == *v, format!("paused = {}", clock.paused)),
             Cond::Speed(v) => ok((clock.speed - v).abs() < 1e-3, format!("speed = {}", clock.speed)),
+            Cond::PhotoMode(v) => ok(self.photo.on == *v, format!("photo mode = {}", self.photo.on)),
+            Cond::Pictures(n) => ok(self.photo.count == *n, format!("{} pictures saved", self.photo.count)),
+            Cond::Intro(v) => ok(self.intro.running() == *v, format!("intro = {}", self.intro.running())),
             Cond::View(v) => {
                 let m = self.mode.as_ref().map(|m| *m.get());
                 let want = match v {

@@ -19,7 +19,7 @@ The `game` crate's `devtools` feature (on by default) adds `--input-script`
 and `--record-script`; `dynamic` links Bevy as a dylib for faster incremental
 builds (dev only; `cargo dev` is an alias for it).
 
-Requires Rust 1.85+ (uses Bevy 0.16).
+Requires Rust 1.97+ (uses Bevy 0.20).
 
 ### Controls
 
@@ -36,8 +36,15 @@ Requires Rust 1.85+ (uses Bevy 0.16).
 | Q/E, Z/X, middle-drag | Rotate and tilt (3D) |
 | Space, + / - | Pause (orders still allowed), game speed |
 | Tab | Switch 2D ⇄ 3D |
+| P | Photo mode (see below) |
 | ` (backquote) | AI debug window |
 | Esc | Pause menu |
+
+A battle that starts in 3D opens with a flight over the field; any key ends it.
+
+**Photo mode** (P) hides the HUD and stops the battle. The camera can go right up to a
+soldier or lie on the ground: WASD, Q/E, Z/X and the wheel as usual, R/F to raise and lower
+it. Enter saves a picture to `pictures/`, Space lets the battle go on, P or Esc goes back.
 
 ## What is simulated
 

@@ -1,7 +1,9 @@
 //! Things drawn over the battlefield that don't take clicks away from it:
 //! battle log, hover tooltip, selection box and mode hints.
 use super::{fatigue_label, HudState};
+use crate::theme::{title, GOLD, PARCHMENT};
 use bevy_egui::egui;
+use game_core::camera::Intro;
 use game_core::input::DragState;
 use game_core::session::{BattleSession, Selection, SimClock};
 use sim_core::Phase;
@@ -73,4 +75,22 @@ pub(super) fn hints(ctx: &egui::Context, session: &BattleSession, clock: &SimClo
             ui.label(egui::RichText::new("RUN MODE (R)").strong().color(egui::Color32::from_rgb(255, 180, 80)));
         });
     }
+}
+
+/// The name of the battle and of its field, during the flight over it.
+pub(super) fn intro(ctx: &egui::Context, session: &BattleSession, time: f32) {
+    let shown = (time / 1.2).min((Intro::SECONDS - time) / 1.2).clamp(0.0, 1.0);
+    egui::Area::new(egui::Id::new("intro")).anchor(egui::Align2::CENTER_BOTTOM, [0.0, -70.0]).interactable(false).show(ctx, |ui| {
+        ui.set_max_width(640.0);
+        ui.set_opacity(shown);
+        egui::Frame::popup(ui.style()).show(ui, |ui| {
+            ui.vertical_centered(|ui| {
+                let map = session.battle.map();
+                ui.label(title(ui, &session.title, 34.0).color(GOLD));
+                ui.label(title(ui, &map.name, 18.0).color(PARCHMENT));
+                ui.label(&map.description);
+                ui.label(egui::RichText::new("Press any key to take command").small().weak());
+            });
+        });
+    });
 }

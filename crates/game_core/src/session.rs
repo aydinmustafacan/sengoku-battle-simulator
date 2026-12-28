@@ -128,6 +128,7 @@ pub const MAX_TICKS_PER_FRAME: u32 = 16;
 
 /// Playback clock: turns frame time into ticks and interpolates between them.
 #[derive(Resource)]
+#[cfg_attr(test, derive(Default))]
 pub struct SimClock {
     pub speed: f32,
     pub paused: bool,

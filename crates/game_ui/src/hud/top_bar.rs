@@ -83,6 +83,9 @@ pub(super) fn show(
                     hs.pause_menu = true;
                     clock.paused = true;
                 }
+                if ui.tbutton("Photo (P)").on_hover_text("Stop the battle and take pictures of it.").clicked() {
+                    view.take_photos(clock);
+                }
                 if !session.replay && phase == Phase::Battle && ui.tbutton("Retreat").clicked() {
                     hs.confirm_retreat = true;
                 }

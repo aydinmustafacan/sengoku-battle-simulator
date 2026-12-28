@@ -8,14 +8,14 @@ use game_core::state::morale_color;
 use sim_core::*;
 
 /// Returns what to confirm if the player gave an order.
-pub(super) fn show(ctx: &egui::Context, session: &mut BattleSession, selection: &Selection) -> Option<CommandFeedback> {
+pub(super) fn show(ctx: &egui::Context, session: &mut BattleSession, selection: &Selection, bottom: f32) -> Option<CommandFeedback> {
     let &id = selection.units.first()?;
     let mut answer = None;
     let u = session.battle.units[id as usize].clone();
     let def = session.battle.defs.defs[u.def].clone();
     egui::Window::new(format!("{}  ", u.name))
         .id(egui::Id::new("details"))
-        .anchor(egui::Align2::LEFT_BOTTOM, [8.0, -8.0])
+        .anchor(egui::Align2::LEFT_BOTTOM, [8.0, bottom])
         .resizable(false)
         .collapsible(true)
         .default_width(270.0)
