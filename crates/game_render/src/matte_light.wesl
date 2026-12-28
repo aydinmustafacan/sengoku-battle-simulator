@@ -26,7 +26,15 @@ fn sky_light(n: vec3<f32>) -> vec3<f32> {
     return vec3(0.0);
 }
 
-fn matte_light(pbr: PbrInput) -> vec4<f32> {
+/// How much light a surface in the shade gets for the way it faces: the sky
+/// above is brighter than the ground below.
+fn shade_from(n: vec3<f32>) -> f32 {
+    return mix(0.62, 1.10, n.y * 0.5 + 0.5);
+}
+
+fn matte_light(surface: PbrInput) -> vec4<f32> {
+    var pbr = surface;
+    pbr.diffuse_occlusion *= shade_from(pbr.N);
     var out = apply_pbr_lighting(pbr);
     out = vec4(out.rgb + pbr.material.base_color.rgb * sky_light(pbr.N) * pbr.diffuse_occlusion, out.a);
     return main_pass_post_lighting_processing(pbr, out);

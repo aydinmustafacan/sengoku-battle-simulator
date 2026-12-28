@@ -16,6 +16,9 @@ import bevy_pbr::render::{
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
 };
 
+@if(!PREPASS_PIPELINE)
+import package::matte_light::shade_from;
+
 @if(PREPASS_PIPELINE)
 @group(0) @binding(1) var<uniform> globals: Globals;
 
@@ -27,7 +30,7 @@ struct Params {
     look: vec4<f32>,
     /// Per clip: first row in the animation, frames, whether it repeats, and
     /// for clips that run on their own their length in seconds, else 0.
-    clips: array<vec4<f32>, 19>,
+    clips: array<vec4<f32>, 25>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> params: Params;
@@ -48,7 +51,7 @@ struct Moment {
 }
 
 fn moment(clip: u32, time: f32) -> Moment {
-    let c = params.clips[min(clip, 18u)];
+    let c = params.clips[min(clip, 24u)];
     // Clips that run on their own use the time to be out of step.
     let at = select(time, fract(time + globals.time / max(c.w, 0.01)), c.w > 0.0);
     if c.z > 0.5 {
@@ -201,7 +204,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             }
         }
     }
-    let clan = params.clans[(tag >> 29u) & 1u].rgb;
+    // Sun and rain have faded some men's cloth more than others'.
+    let faded = f32((man * 29u) % 32u) / 31.0;
+    let dye = params.clans[(tag >> 29u) & 1u].rgb;
+    let clan = mix(dye, vec3(dot(dye, vec3(0.30, 0.55, 0.15))) * 1.15 + 0.015, 0.28 * faded * faded) * (0.84 + 0.30 * f32((man * 13u) % 16u) / 15.0);
+    // Some units' flags show the crest in the clan's colour on white.
+    let flag = within(at, vec4(768.0, 0.0, 256.0, 512.0)) || within(at, vec4(1792.0, 0.0, 256.0, 512.0));
+    if flag && man % 9u == 4u {
+        paint = mix(vec4(0.62, 0.60, 0.53, 0.0), vec4(0.60, 0.60, 0.60, 1.0), 1.0 - paint.a);
+    }
     // Lacquer, cloth and skin differ a little from man to man.
     let shades = array<vec3<f32>, 4>(vec3(1.0), vec3(1.35, 1.0, 0.82), vec3(0.80, 0.84, 0.88), vec3(1.10, 1.14, 1.02));
     let shade = shades[(tag >> 30u) & 3u];
@@ -231,13 +242,24 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         tone = mix(lacquer, shade, smoothstep(0.03, 0.10, max(paint.r, paint.b)));
     }
     let own = mix(tone, coats[(tag >> 30u) & 3u], in.color.g);
-    let color = mix(paint.rgb * own, paint.rgb * clan, paint.a) * (0.65 + 0.35 * open);
+    var color = mix(paint.rgb * own, paint.rgb * clan, paint.a) * (0.65 + 0.35 * open);
+    // Mud and dust from the march: thick on the feet, thinner up to the hips.
+    let world_from_local = mesh_functions::get_world_from_local(in.instance_index);
+    let height = in.world_position.y - world_from_local[3].y;
+    let grime = f32((man * 41u) % 64u) / 63.0;
+    let splash = textureSample(surface_map, color_sampler, uv * 3.0).b - 0.5;
+    var dirt = clamp(smoothstep(0.35 + 0.65 * grime, 0.0, height + splash * 0.25) * (0.45 + 0.45 * grime) + 0.10 * grime, 0.0, 0.85);
+    // Whoever lies on the ground is all at its height, but not all muddy.
+    dirt *= select(1.0, 0.45, (tag & 31u) >= 18u);
+    color = mix(color, vec3(0.135, 0.098, 0.060) * (0.8 + 0.5 * open), dirt);
     pbr.material.base_color = vec4(color, 1.0);
-    pbr.material.perceptual_roughness = clamp(surface.b, 0.089, 1.0);
-    pbr.material.metallic = surface.a;
+    pbr.material.perceptual_roughness = mix(clamp(surface.b, 0.089, 1.0), 0.95, dirt);
+    pbr.material.metallic = surface.a * (1.0 - dirt);
     pbr.diffuse_occlusion *= open;
-    pbr.specular_occlusion *= open;
+    // The flat light in the shade would lay a grey veil over lacquer.
+    pbr.specular_occlusion *= open * 0.30;
     pbr.N = bump(pbr.N, in.world_position.xyz, uv, (surface.rg - 0.5) * 2.0);
+    pbr.diffuse_occlusion *= shade_from(pbr.N);
 
     var out: FragmentOutput;
     out.color = main_pass_post_lighting_processing(pbr, apply_pbr_lighting(pbr));

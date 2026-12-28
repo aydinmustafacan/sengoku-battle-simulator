@@ -3,10 +3,12 @@
 mod dialogs;
 mod minimap;
 mod overlays;
+mod photo;
 mod top_bar;
 mod unit_cards;
 mod unit_details;
 
+use crate::portraits::{self, Portraits};
 use crate::root_ui;
 use crate::theme::{Icons, ThemeSet};
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
@@ -15,9 +17,9 @@ use bevy::prelude::*;
 use bevy_egui::input::EguiWantsInput;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
 use game_audio::AudioSettings;
-use game_core::camera::{Cam2d, CamRig, MapTexture};
+use game_core::camera::{Cam2d, CamRig, Intro, MapTexture, PhotoMode};
 use game_core::feedback::CommandFeedback;
-use game_core::graphics::Quality;
+use game_core::graphics::Graphics;
 use game_core::input::DragState;
 use game_core::session::{BattleSession, Selection, SimClock, SimSet};
 use game_core::state::{AppState, ViewMode};
@@ -38,6 +40,8 @@ impl Plugin for HudPlugin {
         app.init_resource::<HudState>()
             .add_systems(OnEnter(AppState::Battle), |mut hs: ResMut<HudState>| *hs = HudState::default())
             .add_systems(Update, hud_hotkeys.before(SimSet).run_if(in_state(AppState::Battle)))
+            .add_systems(Startup, portraits::load)
+            .add_systems(EguiPrimaryContextPass, portraits::dye.in_set(ThemeSet).run_if(in_state(AppState::Battle)))
             .add_systems(EguiPrimaryContextPass, (hud, drop_keyboard_focus).chain().after(ThemeSet).run_if(in_state(AppState::Battle)));
     }
 }
@@ -61,6 +65,8 @@ struct View<'w> {
     next_mode: ResMut<'w, NextState<ViewMode>>,
     cam2: ResMut<'w, Cam2d>,
     rig: ResMut<'w, CamRig>,
+    photo: ResMut<'w, PhotoMode>,
+    intro: Res<'w, Intro>,
 }
 
 impl View<'_> {
@@ -80,9 +86,38 @@ impl View<'_> {
             ViewMode::ThreeD => ViewMode::TwoD,
         });
     }
+    fn take_photos(&mut self, clock: &mut SimClock) {
+        self.next_mode.set(ViewMode::ThreeD);
+        self.photo.enter(clock);
+    }
 }
 
-fn hud_hotkeys(keys: Res<ButtonInput<KeyCode>>, egui: Res<EguiWantsInput>, mut hs: ResMut<HudState>, mut clock: ResMut<SimClock>) {
+fn hud_hotkeys(
+    keys: Res<ButtonInput<KeyCode>>,
+    egui: Res<EguiWantsInput>,
+    mut hs: ResMut<HudState>,
+    mut clock: ResMut<SimClock>,
+    mut view: View,
+) {
+    // The key that skips the intro does nothing else.
+    if view.intro.running() {
+        return;
+    }
+    if view.photo.on {
+        if keys.any_just_pressed([KeyCode::Escape, KeyCode::KeyP]) {
+            let View { photo, rig, .. } = &mut view;
+            photo.leave(&mut clock, rig);
+        } else if keys.just_pressed(KeyCode::Enter) && view.photo.shutter.is_none() {
+            view.photo.shutter = Some(0);
+        } else if keys.just_pressed(KeyCode::Space) {
+            clock.paused = !clock.paused;
+        }
+        return;
+    }
+    if keys.just_pressed(KeyCode::KeyP) && !hs.pause_menu && !egui.wants_any_keyboard_input() {
+        view.take_photos(&mut clock);
+        return;
+    }
     if keys.just_pressed(KeyCode::Escape) {
         hs.pause_menu = !hs.pause_menu;
         clock.paused = hs.pause_menu;
@@ -106,21 +141,33 @@ fn hud(
     mut next_app: ResMut<NextState<AppState>>,
     mut feedback: MessageWriter<CommandFeedback>,
     mut audio: ResMut<AudioSettings>,
-    mut quality: ResMut<Quality>,
-    icons: Option<Res<Icons>>,
+    mut graphics: ResMut<Graphics>,
+    art: (Option<Res<Icons>>, Option<Res<Portraits>>),
 ) {
     let map_tex = map.map(|m| contexts.add_image(bevy_egui::EguiTextureHandle::Weak(m.0.id())));
     let Ok(ctx) = contexts.ctx_mut() else { return };
     let fps = diags.get(&FrameTimeDiagnosticsPlugin::FPS).and_then(|d| d.smoothed());
 
+    if view.photo.on {
+        photo::show(ctx, &view.photo);
+        return;
+    }
+    if let Some(time) = view.intro.time {
+        overlays::intro(ctx, &session, time);
+        return;
+    }
+    let (icons, portraits) = (art.0.as_deref(), art.1.as_deref());
+
     // Later panels are drawn over earlier ones, and input scripts click the
     // last widget with a given label, so the order matters.
     let mut root = root_ui(ctx);
     top_bar::show(&mut root, &mut session, &mut clock, &mut hs, &mut view, fps);
-    feedback.write_batch(unit_cards::show(&mut root, &session, &mut selection, &mut view, icons.as_deref()));
-    feedback.write_batch(unit_details::show(ctx, &mut session, &selection));
+    feedback.write_batch(unit_cards::show(&mut root, &session, &mut selection, &mut view, icons, portraits));
+    // What stands at the bottom of the screen stands on the cards.
+    let bottom = root.available_rect_before_wrap().bottom() - ctx.content_rect().bottom() - 8.0;
+    feedback.write_batch(unit_details::show(ctx, &mut session, &selection, bottom));
     if let Some(tex) = map_tex {
-        minimap::show(ctx, tex, &session, &selection, &mut view);
+        minimap::show(ctx, tex, &session, &selection, &mut view, bottom);
     }
     overlays::battle_log(ctx, &session);
     overlays::hover_tooltip(ctx, &session, &selection, &drag);
@@ -132,7 +179,7 @@ fn hud(
     if hs.confirm_retreat {
         dialogs::confirm_retreat(ctx, &mut session, &mut hs);
     }
-    if hs.pause_menu && dialogs::pause_menu(ctx, &mut clock, &mut hs, &mut audio, &mut quality) {
+    if hs.pause_menu && dialogs::pause_menu(ctx, &mut clock, &mut hs, &mut audio, &mut graphics) {
         next_app.set(AppState::Menu);
     }
 }

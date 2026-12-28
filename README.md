@@ -19,7 +19,7 @@ The `game` crate's `devtools` feature (on by default) adds `--input-script`
 and `--record-script`; `dynamic` links Bevy as a dylib for faster incremental
 builds (dev only; `cargo dev` is an alias for it).
 
-Requires Rust 1.85+ (uses Bevy 0.16).
+Requires Rust 1.97+ (uses Bevy 0.20).
 
 ### Controls
 
@@ -36,8 +36,15 @@ Requires Rust 1.85+ (uses Bevy 0.16).
 | Q/E, Z/X, middle-drag | Rotate and tilt (3D) |
 | Space, + / - | Pause (orders still allowed), game speed |
 | Tab | Switch 2D ⇄ 3D |
+| P | Photo mode (see below) |
 | ` (backquote) | AI debug window |
 | Esc | Pause menu |
+
+A battle that starts in 3D opens with a flight over the field; any key ends it.
+
+**Photo mode** (P) hides the HUD and stops the battle. The camera can go right up to a
+soldier or lie on the ground: WASD, Q/E, Z/X and the wheel as usual, R/F to raise and lower
+it. Enter saves a picture to `pictures/`, Space lets the battle go on, P or Esc goes back.
 
 ## What is simulated
 
@@ -47,6 +54,9 @@ Requires Rust 1.85+ (uses Bevy 0.16).
 - **Terrain**: a heightmap plus terrain types (grass, forest, road, fords, deep
   water, rough ground, rice paddies). These affect speed, fatigue, melee defence,
   line of sight and missile range. Slope gives the uphill side a melee advantage.
+- **Bridges, palisades and houses**: a bridge carries a road over deep water. Men climb a
+  palisade slowly, horses go round it, and it stops half of the low missiles. Nobody enters a
+  house, and it blocks sight and missiles. See [ADR 8](docs/adr/0008-works-are-a-layer-of-their-own.md).
 - **Melee**: hit chance from attack against defence, with modifiers for flank and
   rear attacks, slope, fatigue, wavering, stun and fighting more than one enemy.
   Armour reduces damage; armour-piercing damage ignores it.
@@ -206,12 +216,12 @@ cargo run --release -p game -- --quick --melee --budget 30000 --3d --spectate --
 
 ### Graphics
 
-The 3D view has two settings, in the main menu and the pause menu or with
-`--graphics standard|high`. **Standard** (the default) is made to draw 8,000
-soldiers at 60 frames a second on an M1 Pro. **High** adds bloom and ambient
-occlusion, which take about 8 ms more a frame there: a battle that size drops to
-50 frames a second. The choice is kept in
-`saves/graphics.txt`.
+As shipped, the 3D view is made to draw 8,000 soldiers at 60 frames a second on
+an M1 Pro. Two effects can be added in the main menu and the pause menu:
+**bloom** takes about 2 ms more a frame there, **ambient occlusion** about 5 ms,
+which is too much for a battle that size. `--graphics` takes `standard`,
+`bloom`, `occlusion` or `high` (both). The choice is kept in
+`saves/graphics.txt`. `tools/perf.sh effects` measures them.
 
 Farms, shrines and camps stand only outside the battlefield, so nothing you see
 there can block a soldier. Trampled ground, blood and lost weapons are for the

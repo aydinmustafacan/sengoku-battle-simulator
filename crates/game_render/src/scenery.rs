@@ -56,9 +56,7 @@ impl Builder<'_> {
     fn put(&mut self, plant: Plant, at: Vec2, facing: Vec2, scale: f32, side: Option<u8>) {
         // Far from the numbers of the map's own plants.
         let seed = 0x4000_0000 + self.out.len() as u32;
-        // Models face north, which is -z.
-        let turn = Some((-facing.x).atan2(facing.y));
-        self.out.push(Growth { plant, at, seed, hue: hash01(seed, 13), scale, turn, side });
+        self.out.push(Growth { side, ..Growth::new(plant, at, seed, scale).facing(facing) });
     }
 
     /// Farmhouses on both sides of a road that leaves the map at `end`.

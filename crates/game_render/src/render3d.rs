@@ -11,7 +11,7 @@ use crate::rain::{spawn_rain, RainMaterial, RainPlugin};
 use crate::sky::{Sky, SkyMaterial, SkyPlugin};
 use crate::smoke::{SmokeMaterial, SmokePlugin};
 use crate::soldier_anim::{Fall, Gait, SoldierAnimPlugin, SoldierExt, SoldierMaterial};
-use crate::soldier_model::{size_of, Doing, Figure, ModelMaterial, Motion, SoldierModelPlugin, SoldierModels, LEVELS};
+use crate::soldier_model::{size_of, Blows, Cause, Doing, Figure, ModelMaterial, Motion, SoldierModelPlugin, SoldierModels, LEVELS};
 use crate::terrain_tex::{grass_color, kind_color};
 use crate::traces::{self, RelicAssets, Traces};
 use crate::tuning::{AntiAlias, LodCounts, RenderTuning, Soldiers};
@@ -37,7 +37,7 @@ use bevy::render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection};
 use bevy::window::PrimaryWindow;
 use bevy_egui::input::EguiWantsInput;
 use game_core::camera::*;
-use game_core::graphics::Quality;
+use game_core::graphics::Graphics;
 use game_core::input::{CursorSet, CursorWorld, DragState, ScriptCursor};
 use game_core::session::*;
 use game_core::state::*;
@@ -117,6 +117,7 @@ struct Scene3d {
     bullet_mat: Handle<StandardMaterial>,
     trail_mesh: Handle<Mesh>,
     trail_mat: Handle<StandardMaterial>,
+    blows: Blows,
     /// Units with something to cheer about, and until which tick.
     cheers: HashMap<UnitId, u64>,
 }
@@ -145,6 +146,7 @@ impl Plugin for Render3dPlugin {
         .add_systems(OnExit(ViewMode::ThreeD), despawn_3d)
         .add_systems(OnExit(AppState::Battle), despawn_3d)
         .add_systems(Update, spawn_scene.run_if(in_3d.clone()))
+        .add_systems(Update, crate::photo::take_picture.run_if(in_3d.clone()))
         .add_systems(Update, (camera_3d, cursor_3d).chain().in_set(CursorSet).run_if(in_3d.clone()))
         .add_systems(
             Update,
@@ -163,7 +165,7 @@ impl Plugin for Render3dPlugin {
                 sync_projectiles,
                 (effects::spawn_puffs, effects::move_puffs).chain(),
                 traces::show.after(traces::gather),
-                gizmos_3d,
+                gizmos_3d.run_if(commanding),
             )
                 .after(game_core::session::SimSet)
                 .run_if(in_3d),
@@ -183,7 +185,16 @@ fn despawn_3d(mut commands: Commands, q: Query<Entity, With<View3d>>, mut scene:
     scene.modelled = false;
     scene.proj_pool = 0;
     scene.cheers.clear();
+    scene.blows = default();
     traces.leave_view();
+}
+
+/// How large a man is. The shader reads his number from the width, so only his
+/// height can vary on its own.
+fn build_of(idx: u32, mounted: bool) -> Vec3 {
+    let size = size_of(idx);
+    let tall = 1.0 + (hash01(idx, 21) - 0.5) * if mounted { 0.03 } else { 0.09 };
+    Vec3::new(size, size * tall, size)
 }
 
 /// Stable pseudo-random number in 0..1 for cosmetic variation. The renderer
@@ -219,7 +230,8 @@ struct Lighting {
     /// Gun smoke on the sunlit and shaded side. Final colours: smoke isn't lit
     /// by the scene, so it has to be told how dark it is.
     smoke: (Color, Color),
-    /// Flat ambient, on top of whatever the atmosphere supplies.
+    /// Light in the shade, from the sky and off the ground.
+    ambient_color: Color,
     ambient: f32,
     ev100: f32,
     temperature: f32,
@@ -232,14 +244,14 @@ impl Lighting {
         use bevy::light::light_consts::lux;
         let clear = weather == Weather::Clear;
         let atmosphere = clear && time != TimeOfDay::Night;
-        let bounce = if time == TimeOfDay::Dusk { 1000.0 } else { 7000.0 };
+        let shade = if time == TimeOfDay::Dusk { 3200.0 } else { 17000.0 };
         let (sun_color, illuminance, ambient) = match time {
-            // The atmosphere tints and dims raw sunlight itself, and lights the shade.
-            // It leaves out the light bouncing off the ground, so shade needs a little more.
-            _ if atmosphere => (Color::WHITE, lux::RAW_SUNLIGHT, bounce),
-            TimeOfDay::Day => (Color::srgb(1.0, 0.97, 0.9), 9000.0, 450.0),
-            TimeOfDay::Dusk => (Color::srgb(1.0, 0.65, 0.4), 3500.0, 250.0),
-            TimeOfDay::Night => (Color::srgb(0.6, 0.7, 1.0), 1100.0, 200.0),
+            // The atmosphere tints and dims raw sunlight itself. What it sends into
+            // the shade is next to nothing, so that has to come from here.
+            _ if atmosphere => (Color::WHITE, lux::RAW_SUNLIGHT, shade),
+            TimeOfDay::Day => (Color::srgb(1.0, 0.97, 0.9), 9000.0, 800.0),
+            TimeOfDay::Dusk => (Color::srgb(1.0, 0.65, 0.4), 3500.0, 420.0),
+            TimeOfDay::Night => (Color::srgb(0.6, 0.7, 1.0), 1100.0, 340.0),
         };
         Lighting {
             atmosphere,
@@ -254,6 +266,12 @@ impl Lighting {
                 (TimeOfDay::Night, _) => (Color::srgb(0.27, 0.31, 0.39), Color::srgb(0.13, 0.16, 0.22)),
             },
             sun_color,
+            ambient_color: match time {
+                // Blue from the sky, green and brown from the ground.
+                TimeOfDay::Day => Color::srgb(0.92, 0.95, 0.93),
+                TimeOfDay::Dusk => Color::srgb(0.82, 0.80, 1.0),
+                TimeOfDay::Night => Color::srgb(0.70, 0.80, 1.0),
+            },
             illuminance: if clear { illuminance } else { illuminance * 0.45 },
             ambient,
             ev100: match time {
@@ -267,7 +285,7 @@ impl Lighting {
             },
             saturation: if clear { 1.05 } else { 0.85 },
             // Contrast pivots on mid-grey, so it would crush dim scenes to black.
-            contrast: if atmosphere { 1.06 } else { 1.0 },
+            contrast: if atmosphere { 1.04 } else { 1.0 },
         }
     }
 
@@ -406,7 +424,14 @@ fn surroundings_mesh(t: &Terrain) -> Mesh {
 }
 
 fn team_rgb(session: &BattleSession, side: u8) -> [f32; 3] {
-    session.battle.setup.armies[side as usize].color
+    dyed(session.battle.setup.armies[side as usize].color)
+}
+
+/// A clan's colour as dyed cloth has it: less pure than on the map and in the
+/// interface, where it only has to stand out.
+pub(crate) fn dyed(color: [f32; 3]) -> [f32; 3] {
+    let grey = color[0] * 0.2126 + color[1] * 0.7152 + color[2] * 0.0722;
+    color.map(|c| (c + (grey - c) * 0.16) * 0.95)
 }
 
 fn spawn_scene(
@@ -465,7 +490,7 @@ fn spawn_scene(
     } else {
         cam.insert(sky.fog(b.setup.weather));
     }
-    commands.insert_resource(GlobalAmbientLight { color: Color::srgb(0.75, 0.8, 1.0), brightness: look.ambient, ..default() });
+    commands.insert_resource(GlobalAmbientLight { color: look.ambient_color, brightness: look.ambient, ..default() });
     commands.spawn((
         DirectionalLight { illuminance: look.illuminance, color: look.sun_color, shadow_maps_enabled: true, ..default() },
         shadow_cascades(&RenderTuning::default()),
@@ -522,7 +547,7 @@ fn spawn_scene(
             MeshMaterial3d(soldier_mat.clone()),
             MeshTag::default(),
             // sync_soldiers only writes position and rotation, so the height stays.
-            Transform::from_translation(w3(t, s.pos, 0.0)).with_scale(Vec3::splat(size_of(i as u32))),
+            Transform::from_translation(w3(t, s.pos, 0.0)).with_scale(build_of(i as u32, kind.mounted())),
             Soldier3d {
                 idx: i,
                 lod: 3,
@@ -602,11 +627,15 @@ fn camera_3d(
     egui: Res<EguiWantsInput>,
     session: Res<BattleSession>,
     mut rig: ResMut<CamRig>,
+    photo: Res<PhotoMode>,
+    intro: Res<Intro>,
     mut q: Query<&mut Transform, With<MainCam>>,
 ) {
     let dt = time.delta_secs();
     let t = &session.battle.terrain;
-    if !egui.wants_any_keyboard_input() {
+    // A photographer may lie on the ground, and go right up to a face.
+    let ((low, high), (near, far), above) = if photo.on { ((-0.35, 1.5), (1.5, 900.0), 0.35) } else { (CamRig::PITCH, CamRig::DIST, 3.0) };
+    if !egui.wants_any_keyboard_input() && !intro.running() {
         let mut f = 0.0;
         let mut r = 0.0;
         if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) {
@@ -623,7 +652,7 @@ fn camera_3d(
         }
         let fwd = Vec2::new(rig.yaw.sin(), rig.yaw.cos());
         let right = Vec2::new(rig.yaw.cos(), -rig.yaw.sin());
-        let speed = (rig.dist * 1.2).max(25.0);
+        let speed = (rig.dist * 1.2).max(if photo.on { 3.0 } else { 25.0 });
         rig.focus += (fwd * f + right * r) * speed * dt;
         if keys.pressed(KeyCode::KeyQ) {
             rig.yaw -= 1.5 * dt;
@@ -632,26 +661,30 @@ fn camera_3d(
             rig.yaw += 1.5 * dt;
         }
         if keys.pressed(KeyCode::KeyZ) {
-            rig.pitch = (rig.pitch + 0.8 * dt).min(1.45);
+            rig.pitch = (rig.pitch + 0.8 * dt).min(high);
         }
         if keys.pressed(KeyCode::KeyX) {
-            rig.pitch = (rig.pitch - 0.8 * dt).max(0.12);
+            rig.pitch = (rig.pitch - 0.8 * dt).max(low);
+        }
+        if photo.on {
+            let rise = keys.pressed(KeyCode::KeyR) as i32 - keys.pressed(KeyCode::KeyF) as i32;
+            rig.lift = (rig.lift + rise as f32 * (rig.dist * 0.4).max(1.0) * dt).clamp(-1.3, 60.0);
         }
     }
     if mouse.pressed(MouseButton::Middle) {
         rig.yaw += motion.delta.x * 0.005;
-        rig.pitch = (rig.pitch + motion.delta.y * 0.004).clamp(0.12, 1.45);
+        rig.pitch = (rig.pitch + motion.delta.y * 0.004).clamp(low, high);
     }
     if !egui.wants_any_pointer_input() && scroll.delta.y != 0.0 {
-        rig.dist = (rig.dist * (1.0 - scroll.delta.y.clamp(-5.0, 5.0) * 0.1)).clamp(8.0, 900.0);
+        rig.dist = (rig.dist * (1.0 - scroll.delta.y.clamp(-5.0, 5.0) * 0.1)).clamp(near, far);
     }
     rig.focus = rig.focus.clamp(Vec2::ZERO, Vec2::new(t.width(), t.depth()));
-    let focus3 = w3(t, rig.focus, 1.5);
+    let focus3 = w3(t, rig.focus, 1.5 + rig.lift);
     let back = -Vec2::new(rig.yaw.sin(), rig.yaw.cos());
     let horiz = back * rig.dist * rig.pitch.cos();
     let cam_xy = rig.focus + horiz;
     let mut y = focus3.y + rig.dist * rig.pitch.sin();
-    y = y.max(t.height_at(t.clamp_inside(cam_xy)) + 3.0);
+    y = y.max(t.height_at(t.clamp_inside(cam_xy)) + above);
     let pos = Vec3::new(cam_xy.x, y, -cam_xy.y);
     for mut tf in &mut q {
         *tf = Transform::from_translation(pos).looking_at(focus3, Vec3::Y);
@@ -722,6 +755,7 @@ fn sync_soldiers(
     // Models move at the battle's pace, whatever its speed.
     let battle_dt = if clock.paused { 0.0 } else { dt * clock.speed };
     let strides = Figure::ALL.map(|f| models.strides(f));
+    scene.blows.follow(b);
     note_cheers(&session, &mut scene.cheers);
     for (mut s3, mut tf, mut vis, mut mesh, mut tag) in &mut q {
         let s = &b.soldiers[s3.idx];
@@ -746,7 +780,6 @@ fn sync_soldiers(
             tag.set_if_neq(if s3.modelled {
                 let u = &b.units[s.unit as usize];
                 let fighting = s.target.is_some() || u.in_melee;
-                let foe = s.target.map(|f| &b.soldiers[f as usize]);
                 let doing = Doing {
                     moved,
                     speed,
@@ -755,7 +788,9 @@ fn sync_soldiers(
                     reload: s.reload - since_tick,
                     hp: s.hp,
                     fighting,
-                    threatened: foe.is_some_and(|f| f.alive() && f.attack_anim > 0.0 && f.target == Some(s3.idx as SoldierId)),
+                    swing: scene.blows.swing(s3.idx),
+                    struck: scene.blows.at(b, s3.idx, since_tick),
+                    stun: s.stun - since_tick,
                     routing: u.is_routing(),
                     cheering: scene.cheers.get(&s.unit).is_some_and(|&until| b.tick < until),
                     now: b.time_s(),
@@ -778,8 +813,13 @@ fn sync_soldiers(
             let fall = Fall::new(s3.idx as u32, age, mounted);
             if s3.modelled {
                 // The clip does the falling.
-                let idx = s3.idx as u32;
-                tag.set_if_neq(s3.motion.die(idx, age, battle_dt));
+                let struck = scene.blows.at(b, s3.idx, since_tick);
+                let cause = match () {
+                    _ if s.stun > 0.6 => Cause::Charge,
+                    _ if struck.is_some() || b.units[s.unit as usize].in_melee => Cause::Blow,
+                    _ => Cause::Shot,
+                };
+                tag.set_if_neq(s3.motion.die(cause, struck, age, battle_dt));
                 pos = w3(t, p, 0.0);
                 rot = Quat::IDENTITY.slerp(slope, fall.tilt()) * rot * fall.turn();
             } else {
@@ -916,23 +956,27 @@ fn apply_tuning(
     }
 }
 
-/// Bloom and ambient occlusion take 8 ms a frame at 1080p on an M1 Pro, so they
-/// are for those who ask for them. Everything carries its own shading without them.
+/// Adds and removes what the player chose under Graphics. Everything carries
+/// its own shading without them.
 fn apply_quality(
-    quality: Res<Quality>,
+    chosen: Res<Graphics>,
     tuning: Res<RenderTuning>,
     mut commands: Commands,
-    cams: Query<(Entity, Has<Bloom>), With<MainCam>>,
+    cams: Query<(Entity, Has<Bloom>, Has<ScreenSpaceAmbientOcclusion>), With<MainCam>>,
 ) {
-    let high = *quality == Quality::High || tuning.high;
-    for (cam, has) in &cams {
-        if high && !has {
-            commands.entity(cam).insert((
-                Bloom { intensity: 0.12, ..Bloom::NATURAL },
-                ScreenSpaceAmbientOcclusion { quality_level: ScreenSpaceAmbientOcclusionQualityLevel::Medium, radius: 0.9, ..default() },
-            ));
-        } else if !high && has {
-            commands.entity(cam).remove::<(Bloom, ScreenSpaceAmbientOcclusion, DepthPrepass, NormalPrepass)>();
+    let want = tuning.effects.unwrap_or(*chosen);
+    for (cam, bloom, occlusion) in &cams {
+        let mut cam = commands.entity(cam);
+        if want.bloom && !bloom {
+            cam.insert(Bloom { intensity: 0.12, ..Bloom::NATURAL });
+        } else if !want.bloom && bloom {
+            cam.remove::<Bloom>();
+        }
+        if want.occlusion && !occlusion {
+            let quality_level = ScreenSpaceAmbientOcclusionQualityLevel::Medium;
+            cam.insert(ScreenSpaceAmbientOcclusion { quality_level, radius: 0.9, ..default() });
+        } else if !want.occlusion && occlusion {
+            cam.remove::<(ScreenSpaceAmbientOcclusion, DepthPrepass, NormalPrepass)>();
         }
     }
 }

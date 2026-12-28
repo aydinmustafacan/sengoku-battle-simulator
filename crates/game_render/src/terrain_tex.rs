@@ -4,7 +4,7 @@ use bevy::image::{ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use sim_core::mapgen::ValueNoise;
-use sim_core::{Terrain, TerrainKind};
+use sim_core::{Terrain, TerrainKind, Work};
 
 /// sRGB colour of a terrain kind.
 pub fn kind_color(k: TerrainKind) -> [f32; 3] {
@@ -40,6 +40,18 @@ fn dry_tint(c: [f32; 3], h: f32, n: f32) -> [f32; 3] {
 
 /// sRGB ground colour at a point (before shading), for the 2D map.
 fn ground_color(t: &Terrain, noise: &ValueNoise, p: sim_core::Vec2) -> [f32; 3] {
+    match t.work_at(p) {
+        Work::Bridge { .. } => return [0.52, 0.38, 0.24],
+        Work::House => return [0.45, 0.36, 0.22],
+        Work::Palisade => {
+            // Stakes, with the grass showing between them.
+            let middle = ((p.y / t.cell).fract() - 0.5).abs() < 0.26 || ((p.x / t.cell).fract() - 0.5).abs() < 0.16;
+            if middle {
+                return [0.30, 0.20, 0.12];
+            }
+        }
+        Work::None => {}
+    }
     let k = t.kind_at(p);
     let mut c = kind_color(k);
     let n = noise.fbm(p / 18.0, 3);

@@ -233,8 +233,72 @@ def stack(detail, seed):
     return m
 
 
+def palisade(detail, seed):
+    """Four metres of umabo-saku along x: stakes lashed to rails, against horses.
+    Its front, where the points lean, is +y."""
+    m = Plant(detail, seed)
+    r = np.random.default_rng(seed + 40)
+    n = m.pick(10, 8, 5, 3)
+    for k in range(n):
+        x = -2.0 + 4.0 * (k + 0.5) / n + r.uniform(-0.05, 0.05)
+        lean, tall = vec(r.uniform(-0.05, 0.05), 0.16, 0), r.uniform(1.62, 1.92)
+        thick = r.uniform(0.045, 0.062) * m.pick(1.0, 1.1, 1.5, 2.2)
+        foot, top = vec(x, 0, -0.35), vec(x, 0, tall) + lean
+        sides = m.pick(6, 5, 4, 3)
+        m.core([(foot, thick, thick), (top, thick * 0.85, thick * 0.85), (top + Z * 0.17, 0.0, 0.0)], "beam", sides, 0, 0, 1.35, leaf=0)
+    for z, y in ((0.55, 0.12), (1.22, 0.19)):
+        rail = m.pick(1.0, 1.0, 1.4, 2.0)
+        m.block(vec(0, y, z), X * 2.08, Y * 0.045 * rail, Z * 0.05 * rail, "planks", shade=(0.7, 1.1))
+    if m.detail < 3:
+        # Props behind, that take the weight of a horse.
+        for x in (-1.1, 1.1):
+            foot, top = vec(x, -1.05, -0.2), vec(x, 0.08, 1.30)
+            d = top - foot
+            m.block((foot + top) / 2, X * 0.05, np.cross(X, d) / np.linalg.norm(d) * 0.05, d / 2, "beam", shade=(0.6, 0.9))
+    if m.detail < 2:
+        # Rope where the stakes cross the rails.
+        for k in range(0, n, 2):
+            x = -2.0 + 4.0 * (k + 0.5) / n
+            for z, y in ((0.55, 0.08), (1.22, 0.15)):
+                m.block(vec(x, y, z), X * 0.075, Y * 0.085, Z * 0.045, "thatch", shade=(0.6, 0.9))
+    return m
+
+
+def bridge(detail, seed):
+    """Two metres of a wooden bridge along y and four wide: the middle of it, or
+    (`seed` 2) its right edge with the rail. The deck lies at 0."""
+    m = Plant(detail, seed)
+    r = np.random.default_rng(seed + 60)
+    n = m.pick(6, 6, 2, 1)
+    for k in range(n):
+        y, half = -1 + (k + 0.5) * 2 / n, 1.0 / n
+        drop = r.uniform(0, 0.025) if detail < 2 else 0
+        m.block(vec(0, y, -0.06 - drop), X * 2.0, Y * (half - (0.012 if detail < 2 else 0)), Z * 0.06, "planks", shade=(0.55, r.uniform(0.85, 1.0)), bottom=detail < 3)
+    for x in (-1.3, 1.3):
+        m.block(vec(x, 0, -0.29), X * 0.13, Y * 1.03, Z * 0.17, "beam", shade=(0.5, 0.7), bottom=detail < 3)
+    if seed == 2:
+        m.block(vec(1.9, 0, 0.09), X * 0.10, Y * 1.02, Z * 0.09, "beam", shade=(0.6, 0.95))
+        m.block(vec(1.9, 0, 0.95), X * 0.07, Y * 1.03, Z * 0.06, "vermilion", shade=(0.7, 0.95), bottom=True)
+        m.block(vec(1.9, 0, 0.55), X * 0.045, Y * 1.03, Z * 0.04, "vermilion", shade=(0.7, 0.9), bottom=detail < 2)
+        m.block(vec(1.9, 0, 0.5), X * 0.085, Y * 0.085, Z * 0.55, "vermilion", shade=(0.65, 0.95))
+        if m.detail < 2:
+            m.core([(vec(1.9, 0, 1.05), 0.10, 0.10), (vec(1.9, 0, 1.14), 0.12, 0.12), (vec(1.9, 0, 1.24), 0.07, 0.07), (vec(1.9, 0, 1.32), 0.0, 0.0)], "dark", m.pick(8, 6), 0, 0, 1.0, leaf=0)
+    return m
+
+
+def pier(detail, seed):
+    """Posts and a crossbeam under a bridge, four metres of its width along x.
+    Its top is at 0."""
+    m = Plant(detail, seed)
+    for x in (-1.3, 1.3):
+        m.core([(vec(x, 0, -5.0), 0.17, 0.17), (vec(x, 0, -0.45), 0.16, 0.16)], "bark", m.pick(8, 6, 4, 3), 0, 0, 0.7, leaf=0)
+    m.block(vec(0, 0, -0.58), X * 2.05, Y * 0.15, Z * 0.14, "beam", shade=(0.5, 0.7), bottom=detail < 3)
+    return m
+
+
 # Continues PLANTS in nature.py.
 BUILDINGS = {
     "farmhouse": (farmhouse, 2), "shrine": (shrine, 1), "torii": (torii, 1), "fence": (fence, 1), "curtain": (curtain, 2),
     "lantern": (lantern, 1), "campfire": (campfire, 1), "stack": (stack, 1),
+    "palisade": (palisade, 2), "bridge": (bridge, 2), "pier": (pier, 1),
 }

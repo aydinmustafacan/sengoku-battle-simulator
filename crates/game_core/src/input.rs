@@ -1,5 +1,5 @@
 //! Player input shared by both views: selection, orders, hotkeys.
-use crate::camera::MainCam;
+use crate::camera::{commanding, MainCam};
 use crate::feedback::CommandFeedback;
 use crate::session::*;
 use crate::state::*;
@@ -70,7 +70,10 @@ impl Plugin for InputPlugin {
             .init_resource::<DragState>()
             .init_resource::<ScriptCursor>()
             .configure_sets(Update, CursorSet.before(InputSet))
-            .add_systems(Update, (mouse_orders, hotkeys, update_hover).chain().in_set(InputSet).run_if(in_state(AppState::Battle)));
+            .add_systems(
+                Update,
+                (mouse_orders, hotkeys, update_hover).chain().in_set(InputSet).run_if(in_state(AppState::Battle).and_then(commanding)),
+            );
     }
 }
 

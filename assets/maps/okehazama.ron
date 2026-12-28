@@ -16,4 +16,10 @@
     ],
     paddies: [(x: 360.0, y: 600.0, w: 180.0, h: 120.0)],
     roads: [(points: [(450.0, 1000.0), (440.0, 500.0), (460.0, 0.0)], width: 6.0)],
+    houses: [
+        (x: 424.0, y: 752.0, facing: East),
+        (x: 472.0, y: 764.0, facing: West),
+        (x: 420.0, y: 780.0, facing: East),
+        (x: 474.0, y: 566.0, facing: West),
+    ],
 )

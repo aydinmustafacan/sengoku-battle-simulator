@@ -1,9 +1,9 @@
 """Builds soldiers and horses: models, textures and animation.
 
-    blender -b --factory-startup -P tools/blender/build.py [-- --preview DIR]
+    blender -b --factory-startup -P tools/blender/build.py [-- --preview DIR [--only defend,death3]]
 
-Writes assets/models/<model>_<level>.glb, assets/textures/soldiers_*
-and assets/models/soldiers.ron. With --preview it also renders the models in
+Writes assets/models/<model>_<level>.glb, assets/textures/soldiers_*,
+assets/models/soldiers.ron and the portraits on the unit cards. With --preview it also renders the models in
 several poses to DIR, and saves an .blend file to look around in.
 """
 import math
@@ -166,10 +166,13 @@ def main():
     write_textures()
     print("animation texture:", write_animation())
     reach_report()
+    import portraits
+
+    portraits.render(ASSETS / "textures/portraits.png", objects)
     if "--preview" in args:
         import preview
 
-        preview.render(Path(args[args.index("--preview") + 1]), objects)
+        preview.render(Path(args[args.index("--preview") + 1]), objects, args[args.index("--only") + 1].split(",") if "--only" in args else None)
 
 
 main()

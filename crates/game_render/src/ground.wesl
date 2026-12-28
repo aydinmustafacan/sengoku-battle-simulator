@@ -1,6 +1,7 @@
 // Paints the battlefield ground. See ground.rs for the inputs.
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
+    mesh_view_bindings::globals,
     pbr_fragment::pbr_input_from_standard_material,
 };
 import package::matte_light::{matte_light, sky_light};
@@ -117,6 +118,18 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     g = cover(g, at, DRY_GRASS, 3.1, vec3(0.85), dry);
     let lush = smoothstep(0.55, 0.20, broad * 0.5 + mid.a * 0.5);
     g.color = mix(g.color, g.color * vec3(0.62, 0.78, 0.66), 0.7 * lush);
+    // Tufts, which stay in sight long after single blades are too small. Two
+    // samples a hand's breadth apart along the view give them height: a tuft
+    // hides what lies behind it.
+    let flat_eye = pbr.V.xz * vec2(1.0, -1.0) / max(pbr.V.y, 0.12);
+    let tall = textureSampleGrad(noise, noise_sampler, turned.p / 5.3, turned.dx / 5.3, turned.dy / 5.3).r;
+    let behind = textureSampleGrad(noise, noise_sampler, (turned.p - vec2(0.86 * flat_eye.x - 0.51 * flat_eye.y, 0.51 * flat_eye.x + 0.86 * flat_eye.y) * 0.16) / 5.3, turned.dx / 5.3, turned.dy / 5.3).r;
+    let tufts = 1.0 - smoothstep(0.25, 1.1, texel);
+    g.color *= 1.0 + tufts * (0.45 + 0.75 * mid.r) * (0.38 * (tall - 0.5) + clamp(1.15 * (tall - behind), -0.22, 0.22));
+    // Gusts run over the grass and show its paler underside, most when looking along it.
+    let gust = textureSample(noise, noise_sampler, (p - globals.time * vec2(5.0, 3.1)) / vec2(150.0, 95.0)).a;
+    let along = 1.0 - pbr.V.y;
+    g.color *= 1.0 + smoothstep(0.52, 0.74, gust) * along * along * vec3(0.30, 0.27, 0.24);
     var roughness = 0.95;
     let grass = g.color;
 
@@ -163,14 +176,25 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let blur = max(texel, 0.1);
         let bank = smoothstep(-blur, blur, bank_in);
         let growth = 0.25 + 0.6 * hash(floor(plot));
-        // Seedling rows, blended to their average once they get too small to see.
-        let rows = smoothstep(0.25, 0.75, 0.5 + 0.5 * sin(p.x * 7.0));
-        let seen = 1.0 - smoothstep(0.10, 0.45, texel);
-        let rice = growth * mix(1.0, 0.20 + 1.3 * rows * (0.6 + 0.8 * fine.r), seen);
-        let field = mix(PADDY_WATER, RICE * (0.75 + 0.5 * mid.r), clamp(rice, 0.0, 1.0));
-        let bank_color = mix(layer_color(at, EARTH, 2.8).rgb, grass, 0.5);
-        color = mix(color, mix(field, bank_color, bank), paddy);
-        open_water = (1.0 - bank) * (1.0 - clamp(rice, 0.0, 1.0)) * paddy;
+        // Hills of rice along rows, blended to their average once they get too
+        // small to see. The plants spread as they grow, until the water is hidden.
+        let row = 0.5 + 0.5 * sin(p.x * 7.0 + (fine.g - 0.5) * 2.2);
+        let hill = 0.5 + 0.5 * sin(p.y * 13.0 + floor(p.x * 7.0 / 6.2831853 + 0.25) * 2.4 + (fine.b - 0.5) * 3.0);
+        let plants = smoothstep(1.05 - growth, 1.45 - 0.7 * growth, row * (0.72 + 0.35 * hill) + (fine.r - 0.5) * 0.5);
+        let seen = 1.0 - smoothstep(0.05, 0.20, texel);
+        let rice = clamp(mix(growth * 0.85 + (mid.r - 0.5) * 0.5, plants, seen), 0.0, 1.0);
+        let ripe = hash(floor(plot) + 7.0);
+        let leaf = mix(RICE, RICE * vec3(1.55, 1.12, 0.95), ripe * ripe) * (0.70 + 0.35 * mid.r + 0.35 * fine.r);
+        // Mud shows through the shallow water.
+        let floor_ = mix(PADDY_WATER, PADDY_WATER * vec3(1.9, 1.45, 1.1), smoothstep(0.35, 0.7, mid.a * 0.6 + mid.r * 0.4));
+        let field = mix(floor_, leaf, rice);
+        let weeds = smoothstep(0.35, 0.60, mid.r * 0.5 + fine.r * 0.5);
+        // Banks are trodden on top and grow grass on their sides.
+        let crest = smoothstep(0.30, 0.62, bank_in);
+        let bank_color = mix(layer_color(at, EARTH, 2.8).rgb * 0.85, grass, mix(0.92, 0.35, crest) * (0.55 + 0.45 * weeds));
+        let foot = 1.0 - 0.45 * smoothstep(-0.45, 0.0, bank_in) * (1.0 - bank);
+        color = mix(color, mix(field * foot, bank_color * mix(0.72, 1.0, smoothstep(0.0, 0.35, bank_in)), bank), paddy);
+        open_water = (1.0 - bank) * (1.0 - rice) * paddy;
         roughness = mix(roughness, 0.22, open_water);
         slope *= 1.0 - paddy * mix(0.4, 0.97, open_water);
     }
@@ -209,11 +233,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     open_water *= 1.0 - road;
 
     // River bed and the damp bank beside it.
-    let bed = smoothstep(-5.0, -1.5, river_in + ragged) * inside;
-    let shore = cover(Ground(color, slope), at, MUD, 3.0, vec3(1.0), bed);
-    let pebbles = cover(shore, at, STONES, 4.0, vec3(0.7), bed * smoothstep(0.45, 0.65, mid.r));
-    color = pebbles.color;
-    slope = pebbles.slope;
+    // From the meadow down: worn grass, a strip of sand and shingle, wet mud.
+    let bank_at = river_in + ragged * 1.6 + (mid.a - 0.5) * 5.0;
+    let bed = smoothstep(-5.0, -1.5, bank_at) * inside;
+    if bed > 0.0 || bank_at > -9.0 {
+        color = mix(color, color * vec3(0.86, 0.80, 0.66), 0.8 * smoothstep(-9.0, -4.5, bank_at) * inside);
+        let sand = cover(Ground(color, slope), at, EARTH, 2.2, vec3(1.45, 1.42, 1.30), bed);
+        let shingle = cover(sand, at, STONES, 2.6, vec3(0.95, 0.95, 0.92), bed * smoothstep(0.36, 0.58, mid.r + 0.25 * (broad - 0.5)));
+        let wet_mud = cover(shingle, at, MUD, 3.0, vec3(0.80), smoothstep(-1.2, 0.8, bank_at) * inside);
+        color = wet_mud.color * (1.0 - 0.38 * smoothstep(-1.8, -0.4, bank_at) * inside);
+        slope = wet_mud.slope;
+    }
     roughness = mix(roughness, 0.6, bed);
 
     // Blood soaks in: dark, in ragged patches, washed out by water.

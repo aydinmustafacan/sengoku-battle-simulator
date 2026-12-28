@@ -4,6 +4,7 @@ use crate::battle::{Battle, BattleEvent};
 use crate::combat::armour_factor;
 use crate::defs::MissileKind;
 use crate::math::*;
+use crate::terrain::Work;
 use crate::{DT, GRAVITY};
 use rand::RngExt;
 
@@ -17,6 +18,11 @@ pub struct Projectile {
     pub unit: UnitId,
     pub ttl: f32,
 }
+
+/// Seconds after which a missile is given up.
+const FLIGHT: f32 = 10.0;
+/// Share of the low missiles that a palisade stops.
+const PALISADE_STOPS: f32 = 0.5;
 
 /// Launch velocity to hit `to` from `from` at `speed`; `high` picks the lofted arc.
 pub fn launch_velocity(from: Vec3, to: Vec3, speed: f32, high: bool) -> Option<Vec3> {
@@ -199,7 +205,7 @@ impl Battle {
                     damage: m.damage,
                     ap: m.ap_damage,
                     unit: ui as UnitId,
-                    ttl: 10.0,
+                    ttl: FLIGHT,
                 });
                 fired = true;
             }
@@ -225,6 +231,7 @@ impl Battle {
             let len = seg.length();
             let n = (len / 0.8).ceil().max(1.0) as usize;
             let mut done = false;
+            let mut fenced = self.terrain.in_the_way(p0) == Work::Palisade;
             for k in 1..=n {
                 let q = p0 + seg * (k as f32 / n as f32);
                 let q2 = q.truncate();
@@ -239,6 +246,23 @@ impl Battle {
                     }
                     done = true;
                     break;
+                }
+                if !self.terrain.works.is_empty() {
+                    let was_fenced = fenced;
+                    let work = self.terrain.in_the_way(q);
+                    fenced = work == Work::Palisade;
+                    // A company standing right behind a palisade shoots through its gaps.
+                    let flown = (FLIGHT - p.ttl) * p.vel.truncate().length();
+                    let stopped = match work {
+                        Work::House => true,
+                        Work::Palisade if !was_fenced && flown > 16.0 => self.rng.random::<f32>() < PALISADE_STOPS,
+                        _ => false,
+                    };
+                    if stopped {
+                        self.events.push(BattleEvent::Impact { pos: q2, kind: p.kind });
+                        done = true;
+                        break;
+                    }
                 }
                 if q.z > ground + 3.0 {
                     continue;

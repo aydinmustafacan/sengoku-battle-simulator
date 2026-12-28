@@ -76,7 +76,7 @@ fn water_mesh(map: &MapDef, t: &Terrain) -> Option<Mesh> {
     /// The stored level lies almost at the top of the banks. This far below it,
     /// the visible shore is close to the edge the simulation uses.
     const DROP: f32 = 0.5;
-    let wet = |cx: usize, cy: usize| matches!(t.kind_cell(cx, cy), TerrainKind::ShallowWater | TerrainKind::DeepWater);
+    let wet = |cx: usize, cy: usize| matches!(t.ground_kind(cx, cy), TerrainKind::ShallowWater | TerrainKind::DeepWater);
     // Mean level of the water cells around a corner, and the share that is deep.
     let sheet = |x: usize, y: usize| {
         let (mut sum, mut deep, mut n) = (0.0, 0.0, 0);
@@ -84,7 +84,7 @@ fn water_mesh(map: &MapDef, t: &Terrain) -> Option<Mesh> {
             for cx in x.saturating_sub(REACH + 1)..(x + REACH + 1).min(t.cols) {
                 if wet(cx, cy) {
                     sum += t.water[cy * t.cols + cx];
-                    deep += if t.kind_cell(cx, cy) == TerrainKind::DeepWater { 1.0 } else { 0.0 };
+                    deep += if t.ground_kind(cx, cy) == TerrainKind::DeepWater { 1.0 } else { 0.0 };
                     n += 1;
                 }
             }

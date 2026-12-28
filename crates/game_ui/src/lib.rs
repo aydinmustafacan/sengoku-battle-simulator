@@ -2,6 +2,7 @@
 //! (used by input scripts to click widgets by name).
 pub mod hud;
 pub mod menu;
+mod portraits;
 mod sound;
 mod theme;
 pub mod tutorial;

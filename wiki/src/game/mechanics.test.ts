@@ -33,6 +33,12 @@ describe('the wiki agrees with the Rust source', () => {
     expect(m.TERRAIN).toHaveLength(rust('terrain').match(/pub enum TerrainKind \{([^}]*)\}/)![1]!.split(',').length - 1);
   });
 
+  it('about what people built', () => {
+    const f = (n: number) => n.toFixed(1);
+    expectIn('terrain', [`CLIMBING: f32 = ${f(m.WORKS.climbing)};`, `HOUSE_HEIGHT: f32 = ${f(m.WORKS.houseHeight)};`, `Work::Palisade => ${f(m.WORKS.climbingDefence)},`]);
+    expectIn('missiles', [`PALISADE_STOPS: f32 = ${f(m.WORKS.palisadeStops)};`]);
+  });
+
   it('about weather and sight', () => {
     const factor = (fn: string, kind: string, part = 0) => {
       const source = rust('setup').split(`fn ${fn}(`)[part + 1]!.split('} }')[0]!;

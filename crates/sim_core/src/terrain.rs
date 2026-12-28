@@ -61,6 +61,47 @@ impl TerrainKind {
     }
 }
 
+/// What people have built on a cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Work {
+    None,
+    /// The deck of this index, over ground of this kind.
+    Bridge {
+        deck: u8,
+        over: TerrainKind,
+    },
+    /// Men on foot climb over it slowly; horses can't. It stops some missiles.
+    Palisade,
+    /// Nobody gets in, and it blocks sight and missiles.
+    House,
+}
+
+/// Height up to which a palisade or a house is in the way.
+const PALISADE_HEIGHT: f32 = 1.7;
+pub const HOUSE_HEIGHT: f32 = 5.0;
+/// Speed while climbing over a palisade.
+const CLIMBING: f32 = 0.2;
+
+/// The roadway of a bridge, from bank to bank.
+#[derive(Clone, Copy, Debug)]
+pub struct Deck {
+    pub from: Vec2,
+    pub to: Vec2,
+    /// At its two ends.
+    pub heights: (f32, f32),
+}
+
+impl Deck {
+    /// How far the middle rises above the ends.
+    const ARCH: f32 = 0.5;
+
+    pub fn height_at(&self, p: Vec2) -> f32 {
+        let along = self.to - self.from;
+        let t = ((p - self.from).dot(along) / along.length_squared()).clamp(0.0, 1.0);
+        self.heights.0 + (self.heights.1 - self.heights.0) * t + Self::ARCH * 4.0 * t * (1.0 - t)
+    }
+}
+
 /// Grid terrain: a heightmap on cell corners plus a terrain kind per cell.
 #[derive(Clone, Debug)]
 pub struct Terrain {
@@ -72,6 +113,9 @@ pub struct Terrain {
     pub kinds: Vec<TerrainKind>,
     /// Water surface height per cell (only meaningful for water cells).
     pub water: Vec<f32>,
+    /// What is built on each cell; empty on maps where nothing is.
+    pub works: Vec<Work>,
+    pub decks: Vec<Deck>,
 }
 
 impl Terrain {
@@ -87,6 +131,9 @@ impl Terrain {
     }
     #[inline]
     pub fn height_at(&self, p: Vec2) -> f32 {
+        if let Work::Bridge { deck, .. } = self.work_at(p) {
+            return self.decks[deck as usize].height_at(p);
+        }
         let fx = (p.x / self.cell).clamp(0.0, self.cols as f32 - 0.0001);
         let fy = (p.y / self.cell).clamp(0.0, self.rows as f32 - 0.0001);
         let ix = fx as usize;
@@ -129,8 +176,71 @@ impl Terrain {
             None => TerrainKind::Grass,
         }
     }
+    #[inline]
+    pub fn work_cell(&self, cx: usize, cy: usize) -> Work {
+        self.works.get(cy * self.cols + cx).copied().unwrap_or(Work::None)
+    }
+    #[inline]
+    pub fn work_at(&self, p: Vec2) -> Work {
+        if self.works.is_empty() {
+            return Work::None;
+        }
+        self.cell_of(p).map_or(Work::None, |(x, y)| self.work_cell(x, y))
+    }
+    /// The kind of the ground itself, which a bridge hides from those who cross.
+    pub fn ground_kind(&self, cx: usize, cy: usize) -> TerrainKind {
+        match self.work_cell(cx, cy) {
+            Work::Bridge { over, .. } => over,
+            _ => self.kind_cell(cx, cy),
+        }
+    }
+    pub fn label_at(&self, p: Vec2) -> &'static str {
+        match self.work_at(p) {
+            Work::Bridge { .. } => "Bridge",
+            Work::Palisade => "Palisade",
+            _ => self.kind_at(p).label(),
+        }
+    }
+    /// Good ground to stand on. A palisade isn't, though men can climb it.
     pub fn passable(&self, p: Vec2) -> bool {
-        self.in_bounds(p) && self.kind_at(p).passable()
+        self.in_bounds(p) && self.kind_at(p).passable() && !matches!(self.work_at(p), Work::Palisade | Work::House)
+    }
+    /// Whether a soldier can get there at all.
+    pub fn can_enter(&self, p: Vec2, cavalry: bool) -> bool {
+        self.passable(p) || !cavalry && self.work_at(p) == Work::Palisade
+    }
+    /// Movement speed multiplier at a point.
+    pub fn speed_factor(&self, p: Vec2, cavalry: bool) -> f32 {
+        match self.work_at(p) {
+            Work::Palisade if !cavalry => CLIMBING,
+            _ => self.kind_at(p).speed_factor(cavalry),
+        }
+    }
+    /// Melee defence multiplier at a point.
+    pub fn defence_factor(&self, p: Vec2) -> f32 {
+        match self.work_at(p) {
+            Work::Palisade => 0.6,
+            _ => self.kind_at(p).defence_factor(),
+        }
+    }
+    /// Whether such a work stands between two points, not counting the cells
+    /// they are in: someone on a palisade is not behind it.
+    pub fn between(&self, a: Vec2, b: Vec2, work: Work) -> bool {
+        if self.works.is_empty() {
+            return false;
+        }
+        let n = a.distance(b).ceil().max(1.0) as usize;
+        let ends = [self.cell_of(a), self.cell_of(b)];
+        (1..n).map(|i| a.lerp(b, i as f32 / n as f32)).any(|p| self.work_at(p) == work && !ends.contains(&self.cell_of(p)))
+    }
+    /// Whether a missile low enough to be stopped by it is at such a work.
+    pub fn in_the_way(&self, p: Vec3) -> Work {
+        let above = |h: f32| p.z > self.height_at(p.truncate()) + h;
+        match self.work_at(p.truncate()) {
+            Work::House if !above(HOUSE_HEIGHT) => Work::House,
+            Work::Palisade if !above(PALISADE_HEIGHT) => Work::Palisade,
+            _ => Work::None,
+        }
     }
     pub fn cell_center(&self, cx: usize, cy: usize) -> Vec2 {
         Vec2::new((cx as f32 + 0.5) * self.cell, (cy as f32 + 0.5) * self.cell)
@@ -160,7 +270,7 @@ impl Terrain {
             let p = a2.lerp(b2, t);
             let line_h = a.z + (b.z - a.z) * t;
             let ground = self.height_at(p);
-            if ground > line_h {
+            if ground > line_h || self.in_the_way(p.extend(line_h)) == Work::House {
                 return false;
             }
             // Forest blocks once the ray has passed through a deep belt of trees

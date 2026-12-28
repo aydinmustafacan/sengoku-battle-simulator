@@ -19,6 +19,7 @@ use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
 use game_core::state::Content;
 use serde::Deserialize;
+use sim_core::{Battle, SoldierId};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -89,20 +90,29 @@ pub enum Clip {
     Cheer,
     FidgetA,
     FidgetB,
+    /// Against a blow from above.
+    ParryB,
+    Dodge,
+    /// Bowled over and up again; a horse rears.
+    Knockdown,
     /// Everything from here on is a death.
     DeathBack,
     DeathFront,
     DeathSide,
     DeathKnees,
+    /// Thrown back through the air.
+    DeathFlung,
+    DeathSpin,
+    DeathSlump,
 }
 
 impl Clip {
-    const COUNT: usize = 19;
+    const COUNT: usize = 25;
     const ALL: [Clip; Clip::COUNT] = {
         use Clip::*;
         [
-            Stand, Guard, Walk, Run, Attack, AttackB, AttackC, Parry, Hit, Shoot, Reload, Rout, Cheer, FidgetA, FidgetB, DeathBack,
-            DeathFront, DeathSide, DeathKnees,
+            Stand, Guard, Walk, Run, Attack, AttackB, AttackC, Parry, Hit, Shoot, Reload, Rout, Cheer, FidgetA, FidgetB, ParryB, Dodge,
+            Knockdown, DeathBack, DeathFront, DeathSide, DeathKnees, DeathFlung, DeathSpin, DeathSlump,
         ]
     };
 
@@ -123,10 +133,16 @@ impl Clip {
             "cheer",
             "fidget_a",
             "fidget_b",
+            "parry_b",
+            "dodge",
+            "knockdown",
             "death_back",
             "death_front",
             "death_side",
             "death_knees",
+            "death_flung",
+            "death_spin",
+            "death_slump",
         ][self as usize]
     }
 
@@ -259,9 +275,9 @@ impl Figure {
     /// ahead, and riders fall beside their horse.
     pub fn bounds(self) -> Aabb {
         let (min, max) = if self.mounted() {
-            (Vec3::new(-3.0, -0.3, -4.0), Vec3::new(1.8, 5.0, 2.6))
+            (Vec3::new(-3.0, -0.3, -4.0), Vec3::new(1.8, 5.0, 3.0))
         } else {
-            (Vec3::new(-1.5, -0.3, -3.6), Vec3::new(1.5, 4.4, 1.9))
+            (Vec3::new(-1.5, -0.3, -3.6), Vec3::new(1.5, 4.4, 3.2))
         };
         Aabb::from_min_max(min, max)
     }
@@ -349,7 +365,10 @@ const FADE_TIME: f32 = 0.2;
 /// A man standing about may shift his feet once in this many seconds.
 const FIDGET_EVERY: f32 = 13.0;
 const FIDGET_TIME: f32 = 3.4;
-const PARRY_TIME: f32 = 0.4;
+/// Seconds into an attack at which every blow lands, and every defence meets it.
+const LANDS: f32 = 0.225;
+/// Stunned for longer than this, a man may have been knocked off his feet.
+const FLOORED: f32 = 0.75;
 /// Speeds in m/s between walking and running; the gap avoids flicker.
 const RUN_ABOVE: f32 = 2.4;
 const WALK_BELOW: f32 = 1.9;
@@ -367,13 +386,91 @@ pub struct Doing {
     pub hp: f32,
     /// In hand-to-hand fighting, or next to it.
     pub fighting: bool,
-    /// His opponent is striking at him.
-    pub threatened: bool,
+    /// How many times he has struck, for `attack_clip`.
+    pub swing: u32,
+    /// The latest blow aimed at him, while it lasts.
+    pub struck: Option<Blow>,
+    /// Seconds before he recovers from a charge.
+    pub stun: f32,
     /// His unit is running away, or has something to cheer about.
     pub routing: bool,
     pub cheering: bool,
     /// Seconds since the battle began.
     pub now: f32,
+}
+
+/// A blow in progress, as its victim sees it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Blow {
+    pub by: u32,
+    /// Which of the attacker's blows this is.
+    pub swing: u32,
+    /// Seconds until the attacker is done.
+    pub left: f32,
+    /// He sees it coming.
+    pub front: bool,
+}
+
+/// Which way a man strikes, the same for himself and for whoever wards it off.
+fn attack_clip(idx: u32, swing: u32) -> Clip {
+    match hash01(idx.wrapping_add(swing.wrapping_mul(7919)), 51) {
+        r if r < 0.40 => Clip::Attack,
+        r if r < 0.72 => Clip::AttackB,
+        _ => Clip::AttackC,
+    }
+}
+
+/// Who strikes at whom. The simulation settles a blow at the moment it starts,
+/// and may forget its target right after.
+#[derive(Default)]
+pub struct Blows {
+    /// By attacker: `attack_anim` in the last frame, and blows struck so far.
+    swings: Vec<(f32, u32)>,
+    /// By victim: the attacker and his blow.
+    struck: Vec<Option<(SoldierId, u32)>>,
+}
+
+impl Blows {
+    /// To be called once a frame, before asking for anything.
+    pub fn follow(&mut self, b: &Battle) {
+        if self.swings.len() != b.soldiers.len() {
+            *self = Blows { swings: b.soldiers.iter().map(|s| (s.attack_anim, 0)).collect(), struck: vec![None; b.soldiers.len()] };
+        }
+        for (i, s) in b.soldiers.iter().enumerate() {
+            let (before, count) = &mut self.swings[i];
+            if s.attack_anim > *before {
+                *count += 1;
+                if let Some(t) = s.target {
+                    self.struck[t as usize] = Some((i as SoldierId, *count));
+                }
+            }
+            *before = s.attack_anim;
+        }
+    }
+
+    pub fn swing(&self, i: usize) -> u32 {
+        self.swings[i].1
+    }
+
+    /// The blow aimed at the `i`th man, `since_tick` seconds after the last tick.
+    pub fn at(&self, b: &Battle, i: usize, since_tick: f32) -> Option<Blow> {
+        let (by, swing) = self.struck[i]?;
+        let (foe, s) = (&b.soldiers[by as usize], &b.soldiers[i]);
+        let left = foe.attack_anim - since_tick;
+        (left > 0.0 && self.swing(by as usize) == swing).then(|| {
+            let front = s.facing.dot((foe.pos - s.pos).normalize_or_zero()) > 0.3;
+            Blow { by, swing, left, front }
+        })
+    }
+}
+
+/// What killed a man, which decides how he falls.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Cause {
+    Blow,
+    /// A horse at the gallop, or a man at a run.
+    Charge,
+    Shot,
 }
 
 /// Steps of a man's size. The shader reads it back as his number, by which he
@@ -397,19 +494,21 @@ pub struct Motion {
     /// Smoothed speed, and position in the stride.
     speed: f32,
     phase: f32,
-    /// Seconds left of reeling from a blow.
+    /// Seconds until he feels a blow, and left of reeling from it.
+    pain_in: f32,
     reeling: f32,
     hp: f32,
     /// Seconds the reload in progress takes in all; 0 before the first shot.
     reload: f32,
     last_reload: f32,
-    /// Blows struck, and which attack the latest is.
-    blows: u32,
-    attack: Clip,
-    last_attack: f32,
-    /// Seconds left of a parry.
-    parrying: f32,
-    was_threatened: bool,
+    /// The latest blow aimed at him, and how he answers it.
+    met: Option<(u32, u32)>,
+    defence: Option<Clip>,
+    /// Seconds he lies on the ground in all; 0 while he keeps his feet.
+    floored: f32,
+    stun: f32,
+    /// How he died, and seconds before the deadly blow lands.
+    felled: Option<(Clip, f32)>,
     idx: u32,
     /// Keeps the ranks out of step with each other.
     offset: f32,
@@ -432,38 +531,50 @@ impl Motion {
             self.speed *= (-10.0 * dt).exp();
         }
         // The simulation doesn't report blows received or how long a reload
-        // takes; both show in what changes.
-        self.reeling = if d.hp < self.hp - 0.5 { HIT_TIME } else { (self.reeling - dt).max(0.0) };
+        // takes; both show in what changes. A blow counts as soon as it starts,
+        // but hurts when it lands.
+        let hurt = d.hp < self.hp - 0.5;
+        if hurt {
+            self.reeling = HIT_TIME;
+            self.pain_in = d.struck.map_or(0.0, |b| (b.left - (ATTACK_TIME - LANDS)).max(0.0));
+        } else if self.pain_in > 0.0 {
+            self.pain_in -= dt;
+        } else {
+            self.reeling = (self.reeling - dt).max(0.0);
+        }
         self.hp = d.hp;
         if d.reload > self.last_reload + 0.5 {
             self.reload = d.reload;
         }
         self.last_reload = d.reload;
 
-        if d.attack > self.last_attack + 0.02 {
-            self.blows += 1;
-            self.attack = match hash01(self.idx.wrapping_add(self.blows * 7919), 51) {
-                r if r < 0.40 => Clip::Attack,
-                r if r < 0.72 => Clip::AttackB,
-                _ => Clip::AttackC,
-            };
+        // A blow that did no harm was turned aside or dodged, if he saw it.
+        let blow = d.struck.map(|b| (b.by, b.swing));
+        if blow != self.met {
+            self.met = blow;
+            let sees = d.struck.filter(|b| b.front && !hurt && !d.routing && d.stun <= 0.0);
+            self.defence = sees.and_then(|b| self.answer(b));
         }
-        self.last_attack = d.attack;
-        // A blow that did no harm was often turned aside.
-        self.parrying = (self.parrying - dt).max(0.0);
-        if d.threatened && !self.was_threatened && self.reeling == 0.0 && hash01(self.idx.wrapping_add(self.phase_of(d.now)), 52) < 0.6 {
-            self.parrying = PARRY_TIME;
+        // A charge throws many off their feet, the harder the more.
+        if d.stun > self.stun + 0.1 {
+            let thrown = d.stun > FLOORED && hash01(self.idx.wrapping_add((d.now * 10.0) as u32), 54) < (d.stun - 0.5) * 0.9;
+            self.floored = if thrown { d.stun } else { 0.0 };
+            self.reeling = HIT_TIME;
+            self.pain_in = 0.0;
         }
-        self.was_threatened = d.threatened;
+        self.stun = d.stun;
 
-        let (clip, time) = if d.attack > 0.0 {
-            (self.attack, 1.0 - d.attack / ATTACK_TIME)
+        let (clip, time) = if d.stun > 0.0 && self.floored > 0.0 {
+            (Clip::Knockdown, 1.0 - d.stun / self.floored)
+        } else if d.attack > 0.0 {
+            (attack_clip(self.idx, d.swing), 1.0 - d.attack / ATTACK_TIME)
         } else if d.fire > 0.0 {
             (Clip::Shoot, 1.0 - d.fire / FIRE_TIME)
-        } else if self.reeling > 0.0 {
+        } else if self.reeling > 0.0 && self.pain_in <= 0.0 {
             (Clip::Hit, 1.0 - self.reeling / HIT_TIME)
-        } else if self.parrying > 0.0 && !d.routing {
-            (Clip::Parry, 1.0 - self.parrying / PARRY_TIME)
+        } else if let (Some(defence), Some(blow)) = (self.defence, d.struck) {
+            // On the attacker's clock, so that the weapons meet.
+            (defence, 1.0 - blow.left / ATTACK_TIME)
         } else if self.speed > if d.fighting { 0.9 } else { 0.25 } {
             let fast = d.routing || self.speed > if self.clip == Clip::Run { WALK_BELOW } else { RUN_ABOVE };
             // By the distance actually covered, so that feet don't slide.
@@ -491,6 +602,18 @@ impl Motion {
         self.tag()
     }
 
+    /// How he wards off a blow, if he does: by where it comes from.
+    fn answer(&self, blow: Blow) -> Option<Clip> {
+        let roll = hash01(self.idx.wrapping_mul(31).wrapping_add(blow.swing * 104_729 + blow.by), 52);
+        match attack_clip(blow.by, blow.swing) {
+            _ if roll > 0.85 => None,
+            _ if roll > 0.68 => Some(Clip::Dodge),
+            Clip::AttackB => Some(Clip::ParryB),
+            Clip::AttackC if roll > 0.40 => Some(Clip::Dodge),
+            _ => Some(Clip::Parry),
+        }
+    }
+
     /// Which stretch of `FIDGET_EVERY` seconds this is for him.
     fn phase_of(&self, now: f32) -> u32 {
         (now / FIDGET_EVERY + self.offset) as u32
@@ -504,15 +627,22 @@ impl Motion {
         (roll < 0.24 && since < FIDGET_TIME).then_some((clip, since / FIDGET_TIME))
     }
 
-    /// The same for a man who died `age` seconds ago.
-    pub fn die(&mut self, idx: u32, age: f32, dt: f32) -> MeshTag {
-        let clip = match hash01(idx, 10) {
-            r if r < 0.30 => Clip::DeathBack,
-            r if r < 0.54 => Clip::DeathFront,
-            r if r < 0.78 => Clip::DeathSide,
-            _ => Clip::DeathKnees,
-        };
-        self.enter(clip, (age / (1.1 + 0.4 * hash01(idx, 9))).min(1.0), dt);
+    /// The same for a man who died `age` seconds ago. The first call settles
+    /// how; `struck` is the blow that did it, if it is still on its way.
+    pub fn die(&mut self, cause: Cause, struck: Option<Blow>, age: f32, dt: f32) -> MeshTag {
+        let (clip, wait) = *self.felled.get_or_insert_with(|| {
+            use Clip::*;
+            let ways: &[(f32, Clip)] = match cause {
+                Cause::Blow => &[(0.20, DeathBack), (0.40, DeathFront), (0.60, DeathSide), (0.82, DeathKnees), (1.0, DeathSlump)],
+                Cause::Charge => &[(0.65, DeathFlung), (0.85, DeathBack), (1.0, DeathSide)],
+                Cause::Shot => &[(0.26, DeathSpin), (0.50, DeathSlump), (0.72, DeathBack), (0.86, DeathFront), (1.0, DeathSide)],
+            };
+            let roll = hash01(self.idx, 10);
+            let way = ways.iter().find(|w| roll <= w.0).unwrap_or(&ways[0]).1;
+            (way, struck.map_or(0.0, |b| (age + b.left - (ATTACK_TIME - LANDS)).max(0.0)))
+        });
+        let pace = if clip == Clip::DeathFlung { 1.0 } else { 1.1 + 0.4 * hash01(self.idx, 9) };
+        self.enter(clip, ((age - wait) / pace).clamp(0.0, 1.0), dt);
         self.tag()
     }
 
@@ -595,11 +725,63 @@ mod tests {
             seen.iter().map(|&c| Clip::ALL[c as usize]).collect::<Vec<_>>()
         };
         let strike = Doing { attack: 0.4, ..default() };
-        assert_eq!(all(&|m, _| m.advance(strike, STRIDES, DT)), [Clip::Attack, Clip::AttackB, Clip::AttackC]);
-        let struck_at = Doing { threatened: true, fighting: true, ..default() };
-        assert_eq!(all(&|m, _| m.advance(struck_at, STRIDES, DT)), [Clip::Guard, Clip::Parry]);
+        assert_eq!(all(&|m, idx| m.advance(Doing { swing: idx, ..strike }, STRIDES, DT)), [Clip::Attack, Clip::AttackB, Clip::AttackC]);
+        let struck_at = |by| Doing { struck: Some(Blow { by, swing: 1, left: 0.4, front: true }), fighting: true, ..default() };
+        assert_eq!(all(&|m, idx| m.advance(struck_at(idx + 1), STRIDES, DT)), [Clip::Guard, Clip::Parry, Clip::ParryB, Clip::Dodge]);
         assert_eq!(all(&|m, _| m.advance(Doing { now: 40.0, ..default() }, STRIDES, DT)), [Clip::Stand, Clip::FidgetA, Clip::FidgetB]);
-        assert_eq!(all(&|m, idx| m.die(idx, 0.5, DT)).len(), 4, "ways to die");
+        for (cause, ways) in [(Cause::Blow, 5), (Cause::Charge, 3), (Cause::Shot, 5)] {
+            assert_eq!(all(&|m, _| m.die(cause, None, 0.5, DT)).len(), ways, "ways to die of a {cause:?}");
+        }
+    }
+
+    /// Runs a whole blow of the `by`th man against the `idx`th one, and returns
+    /// what the victim does as it lands and right after.
+    fn receive(by: u32, idx: u32, harm: f32) -> [(Clip, u32); 2] {
+        let mut m = Motion::new(idx, 0, 0);
+        let calm = Doing { hp: 100.0, fighting: true, ..default() };
+        m.advance(calm, STRIDES, DT);
+        let mut at = |left: f32| {
+            let tag = m.advance(Doing { hp: 100.0 - harm, struck: Some(Blow { by, swing: 1, left, front: true }), ..calm }, STRIDES, DT);
+            (clip(&tag), tag.value >> 5 & 1023)
+        };
+        let mut left = ATTACK_TIME;
+        while left - DT > ATTACK_TIME - LANDS {
+            at(left);
+            left -= DT;
+        }
+        [at(left), at(left - 2.0 * DT)]
+    }
+
+    #[test]
+    fn defences_meet_the_blow_and_wounds_wait_for_it() {
+        let mut met = 0;
+        for idx in 0..60 {
+            let [landing, _] = receive(1000 + idx, idx, 0.0);
+            if matches!(landing.0, Clip::Parry | Clip::ParryB | Clip::Dodge) {
+                met += 1;
+                assert!((470..=530).contains(&landing.1), "half way through as the blow lands: {landing:?}");
+            }
+            let [before, after] = receive(1000 + idx, idx, 30.0);
+            assert_ne!(before.0, Clip::Hit, "it has not landed yet");
+            assert_eq!(after.0, Clip::Hit);
+        }
+        assert!(met > 40, "{met} of 60 defend themselves");
+    }
+
+    #[test]
+    fn a_charge_bowls_men_over_until_their_stun_ends() {
+        let stunned = |stun| Doing { hp: 100.0, stun, now: 5.0, ..default() };
+        let mut down = 0;
+        for idx in 0..100 {
+            let mut m = Motion::new(idx, 0, 0);
+            m.advance(stunned(0.0), STRIDES, DT);
+            if clip(&m.advance(stunned(1.4), STRIDES, DT)) == Clip::Knockdown {
+                down += 1;
+                assert_eq!(m.advance(stunned(0.7), STRIDES, DT).value >> 5 & 1023, 512);
+            }
+            assert_ne!(clip(&m.advance(stunned(0.0), STRIDES, DT)), Clip::Knockdown);
+        }
+        assert!((60..=95).contains(&down), "{down} of 100 go down");
     }
 
     #[test]
@@ -620,11 +802,12 @@ mod tests {
     fn the_dead_come_to_rest() {
         for idx in 0..50 {
             let mut m = Motion::new(idx, 0, 0);
-            assert!(!Motion::is_settled(&m.die(idx, 0.0, DT)));
+            let mut die = |age| m.die(Cause::Blow, None, age, DT);
+            assert!(!Motion::is_settled(&die(0.0)));
             for k in 0..200 {
-                m.die(idx, k as f32 * DT, DT);
+                die(k as f32 * DT);
             }
-            assert!(Motion::is_settled(&m.die(idx, 4.0, DT)));
+            assert!(Motion::is_settled(&die(4.0)));
         }
     }
 }

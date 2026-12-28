@@ -3,6 +3,7 @@ use crate::army::*;
 use crate::battle::{Battle, BattleEvent};
 use crate::math::*;
 use crate::movement::fatigue_combat;
+use crate::terrain::Work;
 use crate::DT;
 use rand::RngExt;
 
@@ -53,7 +54,7 @@ impl Battle {
                 } else {
                     6.0
                 };
-                if !ts.alive() || d > leash {
+                if !ts.alive() || d > leash || !self.can_get_at(i, t as usize) {
                     self.soldiers[i].target = None;
                 }
             }
@@ -75,7 +76,7 @@ impl Battle {
                     let d = pos.distance_squared(me);
                     if d < search * search && best.is_none_or(|b| d < b.0) {
                         let o = &soldiers[j as usize];
-                        if o.side != side && o.alive() {
+                        if o.side != side && o.alive() && self.can_get_at(i, j as usize) {
                             best = Some((d, j));
                         }
                     }
@@ -139,6 +140,20 @@ impl Battle {
         for (ui, u) in self.units.iter_mut().enumerate() {
             u.in_melee = u.alive > 0 && fighting[ui] as f32 >= (u.alive as f32 * 0.08).max(1.0);
         }
+    }
+
+    /// Whether nothing built keeps a man from fighting another: a spear reaches
+    /// over a palisade, and men on foot climb it if they have been sent.
+    fn can_get_at(&self, i: usize, foe: usize) -> bool {
+        if self.terrain.works.is_empty() {
+            return true;
+        }
+        let (a, b) = (&self.soldiers[i], &self.soldiers[foe]);
+        let u = &self.units[a.unit as usize];
+        let (def, foe_def) = (&self.defs.defs[u.def], &self.defs.defs[self.units[b.unit as usize].def]);
+        let in_reach = a.pos.distance(b.pos) <= def.radius + foe_def.radius + def.reach * 0.5 + 0.5;
+        let climbs = u.engage && !def.class.is_cavalry();
+        !self.terrain.between(a.pos, b.pos, Work::House) && (in_reach || climbs || !self.terrain.between(a.pos, b.pos, Work::Palisade))
     }
 
     fn charge_impact(&mut self, ai: usize, ti: usize, speed: f32) {
@@ -211,7 +226,7 @@ impl Battle {
         if t_cav {
             atk += adef.bonus_vs_cavalry;
         }
-        let mut def = tdef.melee_defence * fatigue_combat(t_unit.fatigue) * self.terrain.kind_at(t.pos).defence_factor();
+        let mut def = tdef.melee_defence * fatigue_combat(t_unit.fatigue) * self.terrain.defence_factor(t.pos);
         let to_attacker = safe_norm(a.pos - t.pos, Vec2::X);
         let cosang = t.facing.dot(to_attacker);
         if t.target.is_some_and(|x| x as usize != ai) || t.target.is_none() {

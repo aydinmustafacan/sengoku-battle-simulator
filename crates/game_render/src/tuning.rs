@@ -1,6 +1,7 @@
 //! Knobs of the 3D view for `--render-bench`. The defaults are what the game
 //! ships with; nothing else changes them.
 use bevy::prelude::*;
+use game_core::graphics::Graphics;
 
 #[derive(Resource, Clone, PartialEq, Debug)]
 pub struct RenderTuning {
@@ -16,8 +17,8 @@ pub struct RenderTuning {
     pub anti_alias: AntiAlias,
     /// Shadow maps, each for a further stretch of the view.
     pub cascades: usize,
-    /// Bloom and ambient occlusion, whatever the player's setting.
-    pub high: bool,
+    /// Bloom and ambient occlusion; None for the player's own choice.
+    pub effects: Option<Graphics>,
 }
 
 impl Default for RenderTuning {
@@ -31,7 +32,7 @@ impl Default for RenderTuning {
             plants: true,
             anti_alias: AntiAlias::Smaa,
             cascades: 3,
-            high: false,
+            effects: None,
         }
     }
 }

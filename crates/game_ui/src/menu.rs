@@ -1,12 +1,12 @@
 //! Main menu: custom battles, historical scenarios, tutorial and replays;
 //! plus the results screen.
-use crate::theme::{graphics_setting, rule, title, ThemeSet, GOLD, VERMILION};
+use crate::theme::{graphics_settings, rule, title, ThemeSet, GOLD, VERMILION};
 use crate::uitarget::{track, UiExt};
 use ai::{army_cost, compose_army, ArmyStyle, Difficulty, Personality};
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
 use game_audio::AudioSettings;
-use game_core::graphics::Quality;
+use game_core::graphics::Graphics;
 use game_core::session::*;
 use game_core::state::*;
 use game_session::{save_replay, scenario_generals, start_battle, start_replay, StartArgs};
@@ -120,7 +120,7 @@ fn menu_ui(
     mut next: ResMut<NextState<AppState>>,
     mut next_view: ResMut<NextState<ViewMode>>,
     mut audio: ResMut<AudioSettings>,
-    mut quality: ResMut<Quality>,
+    mut graphics: ResMut<Graphics>,
 ) {
     let Ok(ctx) = contexts.ctx_mut() else { return };
     let mut start: Option<StartArgs> = None;
@@ -221,8 +221,8 @@ fn menu_ui(
             }
             Tab::Graphics => {
                 heading(ui, "Graphics of the 3D view");
-                graphics_setting(ui, &mut quality);
-                ui.label(egui::RichText::new(quality.description()).italics());
+                graphics_settings(ui, &mut graphics);
+                ui.label(egui::RichText::new("Without ambient occlusion, large battles run smoothly on a laptop too.").italics());
             }
         }
         if !m.status.is_empty() {

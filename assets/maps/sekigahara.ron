@@ -18,4 +18,13 @@
     paddies: [(x: 420.0, y: 460.0, w: 260.0, h: 110.0)],
     rivers: [(points: [(0.0, 600.0), (400.0, 560.0), (800.0, 600.0), (1200.0, 580.0)], width: 8.0, deep: false)],
     roads: [(points: [(0.0, 520.0), (600.0, 520.0), (1200.0, 520.0)], width: 7.0)],
+    houses: [
+        (x: 340.0, y: 502.0, facing: North),
+        (x: 366.0, y: 498.0, facing: North),
+        (x: 352.0, y: 540.0, facing: South),
+        (x: 384.0, y: 538.0, facing: South),
+        (x: 744.0, y: 502.0, facing: North),
+        (x: 772.0, y: 538.0, facing: South),
+        (x: 798.0, y: 500.0, facing: North),
+    ],
 )

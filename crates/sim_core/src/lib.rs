@@ -40,7 +40,7 @@ pub use movement::fatigue_combat;
 pub use orders::{Command, CommandError, LoggedCommand, StatReload};
 pub use rules::CombatRules;
 pub use setup::{army_budget, max_units, ArmySetup, BattleSetup, ScenarioDef, TimeOfDay, Weather, ATTACKER_MORE, TIME_LIMIT_S};
-pub use terrain::{Terrain, TerrainKind};
+pub use terrain::{Terrain, TerrainKind, Work};
 
 /// Simulation ticks per second.
 pub const TICK_HZ: u32 = 20;

@@ -28,6 +28,9 @@ export const TERRAIN: TerrainKind[] = [
   { id: 'DeepWater', name: 'Deep water', foot: 0, horse: 0, fatigue: 1, defence: 1, note: 'Nobody can cross it.' },
 ];
 
+/** Bridges, palisades and houses. */
+export const WORKS = { climbing: 0.2, climbingDefence: 0.6, palisadeStops: 0.5, houseHeight: 5 };
+
 /** Share of its speed that a unit keeps when it climbs `rise` metres per metre. */
 export const slopeSpeed = (rise: number): number => 1 - clamp(rise * 1.5, -0.1, 0.45);
 /** What the slope adds to melee attack; `rise` is positive when striking uphill. */
