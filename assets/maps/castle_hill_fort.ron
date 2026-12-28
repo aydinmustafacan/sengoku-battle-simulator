@@ -1,7 +1,7 @@
 (
     name: "Hill Fort",
     description: "A small castle of two storeys on a wooded rise. One gate looks down the road; the woods on either side come close to the walls.",
-    width: 800.0, depth: 800.0, seed: 41, season: Autumn,
+    width: 800.0, depth: 800.0, seed: 41, season: Autumn, deploy_depth: 260.0,
     base_height: 10.0, noise_amp: 5.0, noise_scale: 200.0,
     hills: [
         (x: 400.0, y: 640.0, radius: 230.0, height: 16.0),

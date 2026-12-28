@@ -88,6 +88,61 @@ pub fn compose_army(defs: &DefLibrary, budget: u32, style: ArmyStyle, rng: &mut 
     out
 }
 
+/// An army to storm a castle with, or to hold one.
+pub fn compose_siege_army(defs: &DefLibrary, budget: u32, attacks: bool, rng: &mut impl RngExt, max_units: usize) -> Vec<String> {
+    let (always, more): (&[&str], &[(&str, f32)]) = if attacks {
+        (
+            &["hatamoto", "ozutsu", "yari_ashigaru", "yumi_ashigaru", "katana_samurai", "mangonel", "yari_ashigaru", "teppo_ashigaru"],
+            &[
+                ("yari_ashigaru", 26.0),
+                ("katana_samurai", 20.0),
+                ("naginata_samurai", 10.0),
+                ("yari_samurai", 12.0),
+                ("yumi_ashigaru", 12.0),
+                ("teppo_ashigaru", 6.0),
+                ("yumi_samurai", 5.0),
+                ("ozutsu", 4.0),
+                ("yari_cavalry", 3.0),
+            ],
+        )
+    } else {
+        (
+            &["hatamoto", "yari_ashigaru", "yumi_ashigaru", "teppo_ashigaru", "yari_ashigaru", "yumi_ashigaru"],
+            &[
+                ("yari_ashigaru", 24.0),
+                ("yumi_ashigaru", 18.0),
+                ("teppo_ashigaru", 14.0),
+                ("yumi_samurai", 10.0),
+                ("yari_samurai", 14.0),
+                ("naginata_samurai", 12.0),
+                ("katana_samurai", 8.0),
+            ],
+        )
+    };
+    let mut left = budget as i64;
+    let mut out = Vec::new();
+    let cost = |id: &str| defs.get(id).map(|d| d.cost as i64);
+    for id in always {
+        if let Some(c) = cost(id).filter(|&c| c <= left && out.len() < max_units) {
+            left -= c;
+            out.push(id.to_string());
+        }
+    }
+    while out.len() < max_units {
+        let can: Vec<(&str, f32, i64)> = more.iter().filter_map(|&(id, w)| cost(id).map(|c| (id, w, c))).filter(|w| w.2 <= left).collect();
+        let mut r = rng.random::<f32>() * can.iter().map(|w| w.1).sum::<f32>();
+        let Some(pick) = can.iter().find(|w| {
+            r -= w.1;
+            r <= 0.0
+        }) else {
+            break;
+        };
+        out.push(pick.0.to_string());
+        left -= pick.2;
+    }
+    out
+}
+
 pub fn army_cost(defs: &DefLibrary, units: &[String]) -> u32 {
     units.iter().filter_map(|u| defs.get(u)).map(|d| d.cost).sum()
 }

@@ -406,7 +406,7 @@ impl Battle {
             for (j, q) in castle.pieces.iter().enumerate() {
                 let far = p.cells.distance(q.cells.centre()) - (q.cells.x1 - q.cells.x0) as f32 * self.terrain.cell * 0.5;
                 if j != i && far < 5.0 {
-                    sparks[j] += 0.008 * p.fire * SLOW;
+                    sparks[j] += p.fire * SLOW * if p.has_parapet() { 0.001 } else { 0.003 };
                 }
             }
         }

@@ -1,7 +1,7 @@
 (
     name: "Fushimi Castle",
     description: "Three storeys of stone above the Uji river, with a great keep. Every gate lies out of line with the one before, and the ground between them is swept from the walls above.",
-    width: 1000.0, depth: 1000.0, seed: 52, season: Summer,
+    width: 1000.0, depth: 1000.0, seed: 52, season: Summer, deploy_depth: 380.0,
     base_height: 12.0, noise_amp: 4.0, noise_scale: 240.0,
     hills: [
         (x: 500.0, y: 820.0, radius: 330.0, height: 8.0),

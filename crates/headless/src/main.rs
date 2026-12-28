@@ -9,6 +9,7 @@
 //!   headless balance --try "RULES; RULES" [--seeds N] [--csv FILE]
 //!   headless matchup [--ai v4:hard] [--seeds N] [--budget N]   # melee against missile armies
 //!   headless evaluate [--a hard] [--b v4:hard] [--seeds N] [--only NAME]
+//!   headless siege [--battles N] [--map STEM] [--budget B] [--trace]   # AIs around castles
 //!   headless scenarios [--battles N] [--a ...] [--b ...]
 //!
 //! `--rules missile_lethality=0.7,rally_time=2` plays by other combat rules than
@@ -30,6 +31,7 @@ mod lab;
 mod learn;
 mod matchup;
 mod regret;
+mod siege;
 mod stats;
 mod tune;
 
@@ -162,7 +164,8 @@ fn main() {
     duel::attacker_more();
     let cmd = args.command();
     let assets = find_assets_dir();
-    let maps = load_maps(&assets);
+    // Castles have a command of their own; all others are about open fields.
+    let (castles, maps): (Vec<_>, Vec<_>) = load_maps(&assets).into_iter().partition(|(_, m)| m.castle.is_some());
     let (mut defs, units_ron) = load_units(&assets);
     if let Some(file) = args.get("--units") {
         let read = std::fs::read_to_string(file).map_err(|e| e.to_string()).and_then(|t| DefLibrary::from_ron(&t));
@@ -522,7 +525,7 @@ fn main() {
             let n: u64 = args.num("--battles", 20);
             let (da, db) = (difficulty(args.get("--a")), difficulty(args.get("--b")));
             for (stem, sc) in load_scenarios(&assets).into_iter().filter(|(_, sc)| !sc.tutorial) {
-                let map = &maps.iter().find(|(m, _)| *m == sc.map).expect("the scenario's map").1;
+                let map = &maps.iter().chain(&castles).find(|(m, _)| *m == sc.map).expect("the scenario's map").1;
                 let outcomes: Vec<Outcome> = (0..n)
                     .into_par_iter()
                     .map(|seed| {
@@ -547,6 +550,7 @@ fn main() {
                 );
             }
         }
+        "siege" => siege::run(&castles, &defs, &args),
         other => unreachable!("{other} is in cli::COMMANDS but not here"),
     }
 }

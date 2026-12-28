@@ -1,7 +1,7 @@
 (
     name: "The Great Castle",
     description: "Four storeys, twelve metres of wall around the third and two main gates below. It takes guns, ladders and a great many men.",
-    width: 1200.0, depth: 1200.0, seed: 63, season: Spring,
+    width: 1200.0, depth: 1200.0, seed: 63, season: Spring, deploy_depth: 480.0,
     base_height: 10.0, noise_amp: 4.0, noise_scale: 280.0,
     hills: [
         (x: 600.0, y: 960.0, radius: 420.0, height: 8.0),
