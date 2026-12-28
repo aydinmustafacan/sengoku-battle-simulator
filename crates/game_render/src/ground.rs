@@ -29,6 +29,7 @@ pub struct GroundPlugin;
 impl Plugin for GroundPlugin {
     fn build(&self, app: &mut App) {
         load_shader_library!(app, "matte_light.wesl");
+        load_shader_library!(app, "contact.wesl");
         embedded_asset!(app, "ground.wesl");
         app.add_plugins(MaterialPlugin::<GroundMaterial>::default()).init_resource::<GroundTextures>();
     }
@@ -62,6 +63,9 @@ pub struct GroundExt {
     /// A: how lush (0) or dry (1) the grass is. See `lie_image`.
     #[texture(109)]
     pub(crate) lie: Handle<Image>,
+    /// Where men stand, see contact.rs.
+    #[texture(110)]
+    pub(crate) contact: Handle<Image>,
 }
 
 #[derive(ShaderType, Clone, Debug)]
@@ -138,6 +142,7 @@ pub fn ground_material(
     wetness: f32,
     textures: &GroundTextures,
     wear: Handle<Image>,
+    contact: Handle<Image>,
     images: &mut Assets<Image>,
 ) -> GroundMaterial {
     let t = &land.shape;
@@ -159,6 +164,7 @@ pub fn ground_material(
             colors: textures.colors.clone(),
             normals: textures.normals.clone(),
             wear,
+            contact,
         },
     }
 }

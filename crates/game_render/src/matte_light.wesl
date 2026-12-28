@@ -35,7 +35,7 @@ fn sky_light(n: vec3<f32>) -> vec3<f32> {
 /// How much light a surface in the shade gets for the way it faces: the sky
 /// above is brighter than the ground below.
 fn shade_from(n: vec3<f32>) -> f32 {
-    return mix(0.62, 1.10, n.y * 0.5 + 0.5);
+    return mix(0.56, 1.10, n.y * 0.5 + 0.5);
 }
 
 /// Whether lanterns, fires or shots shine here.

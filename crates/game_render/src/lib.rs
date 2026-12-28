@@ -1,5 +1,6 @@
 //! 2D and 3D battle views.
 pub mod banner;
+mod contact;
 pub mod effects;
 mod grass;
 pub mod ground;

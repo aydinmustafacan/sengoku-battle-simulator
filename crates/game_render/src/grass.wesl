@@ -10,6 +10,7 @@ import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
     mesh_view_bindings::{globals, view},
 };
+import package::contact::crowded;
 import package::matte_light::matte_light;
 
 /// Map width and depth, terrain cell size, distance at which the grass ends.
@@ -28,6 +29,7 @@ import package::matte_light::matte_light;
 @group(constants::MATERIAL_BIND_GROUP) @binding(109) var<uniform> straw_tint: vec4<f32>;
 /// Snow, fallen leaves, and rice from green over ripe to stubble.
 @group(constants::MATERIAL_BIND_GROUP) @binding(110) var<uniform> season: vec4<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(111) var contact_map: texture_2d<f32>;
 
 // As in ground.wesl: the distance between rows of rice, and a plot's size.
 const ROW = 0.8975979;
@@ -142,6 +144,7 @@ fn vertex(packed: Vertex) -> VertexOutput {
         color = mix(vec3(0.125, 0.215, 0.045), vec3(0.330, 0.235, 0.070), min(season.z, 1.0));
     }
     color = mix(color, vec3(0.080, 0.011, 0.007), 0.75 * smoothstep(0.25, 0.65, wear.g + (chance - 0.5) * 0.3));
+    color *= 1.0 - 0.78 * crowded(contact_map, noise_sampler, out.world_position.xyz);
     out.color = vec4(color * mix(0.55, 1.35, tip) * (0.8 + 0.4 * hash(floor(p * 31.0))), 1.0);
 @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = i;
