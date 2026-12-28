@@ -177,8 +177,8 @@ def grass():
     s = Sheet(seed=19)
     for k in range(190):
         x = s.rng.uniform(0.05, 0.95)
-        dry = s.rng.random() < 0.40
-        color = (0.42, 0.375, 0.19) if dry else (0.245, 0.29, 0.105)
+        dry = s.rng.random() < 0.18
+        color = (0.36, 0.335, 0.165) if dry else (0.215, 0.272, 0.098)
         s.leaf(x, -0.02, np.pi / 2 + s.rng.normal(0, 0.17), s.rng.uniform(0.28, 0.80), 0.012, shaded(s.rng, np.array(color) * (0.75 + 0.3 * k / 190), 0.4), tip=0.45)
     for k in range(16):
         x, lean, length = s.rng.uniform(0.12, 0.88), np.pi / 2 + s.rng.normal(0, 0.13), s.rng.uniform(0.62, 0.84)
@@ -196,7 +196,7 @@ def flowers():
         x, lean, length = s.rng.uniform(0.10, 0.90), np.pi / 2 + s.rng.normal(0, 0.14), s.rng.uniform(0.40, 0.84)
         s.leaf(x, 0, lean, length, 0.008, (0.24, 0.29, 0.11), tip=0.3)
         px, py = x + np.cos(lean) * length * 0.95, np.sin(lean) * length * 0.95
-        color, size = ((0.74, 0.60, 0.13), 0.034) if k % 3 else ((0.74, 0.73, 0.68), 0.040)
+        color, size = ((0.60, 0.48, 0.11), 0.034) if k % 3 else ((0.56, 0.55, 0.51), 0.036)
         if k % 5 == 0:
             color, size = (0.46, 0.36, 0.62), 0.036
         for petal in range(6):

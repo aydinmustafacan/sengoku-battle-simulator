@@ -278,6 +278,23 @@ fn growths(t: &Terrain) -> Vec<Growth> {
                         }
                     } else if roll < 0.0015 {
                         grow(Plant::Rock, 0.25 + size * 0.35);
+                    } else {
+                        // Tall grass where nobody mows or treads it: in stretches
+                        // of the meadow, and along woods, fields and banks.
+                        let edge = around.iter().any(|k| matches!(k, TerrainKind::Forest | TerrainKind::Paddy | TerrainKind::ShallowWater));
+                        let beside = around.contains(&TerrainKind::Road);
+                        let wild = noise.noise(at / 34.0 + Vec2::new(71.0, 13.0)) + 0.4 * noise.noise(at / 9.0);
+                        let bloom = noise.noise(at / 26.0 + Vec2::new(5.0, 157.0));
+                        let share = match () {
+                            _ if edge => 0.55,
+                            _ if beside => 0.0,
+                            _ => ((wild - 0.30) * 2.2).clamp(0.0, 0.65),
+                        };
+                        if roll < share {
+                            grow(Plant::Grass, 0.65 + size * 0.5);
+                        } else if roll > 1.0 - ((bloom - 0.32) * 1.6).clamp(0.0, 0.45) && !beside {
+                            grow(Plant::Flowers, 0.7 + size * 0.5);
+                        }
                     }
                 }
                 _ => {}

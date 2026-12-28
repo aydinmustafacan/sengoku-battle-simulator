@@ -50,6 +50,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let foam = clamp(edge * 0.45 + streaks, 0.0, 1.0) * near;
     pbr.material.base_color = vec4(mix(in.color.rgb, vec3(0.62, 0.66, 0.64), foam), 1.0);
     pbr.material.perceptual_roughness = mix(mix(0.24, 0.11, near), 0.8, foam);
+    // The flat light in the shade would turn the whole surface to milk.
+    pbr.diffuse_occlusion *= 0.55;
+    pbr.specular_occlusion *= 0.30;
     var out: FragmentOutput;
     let lit = apply_pbr_lighting(pbr);
     // Looking down you see the bed, looking across only the sky's reflection.
