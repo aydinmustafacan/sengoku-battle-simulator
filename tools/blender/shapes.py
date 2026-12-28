@@ -7,6 +7,10 @@ import numpy as np
 from atlas import H, REGIONS, W
 
 
+# Texels between a sculpt's layout and the edge of its region.
+EDGE = 2
+
+
 def vec(*v):
     return np.array(v, float)
 
@@ -16,20 +20,28 @@ def unit(v):
 
 
 class Shape:
-    def __init__(self, detail):
-        self.detail = detail
+    def __init__(self, level):
+        """`level`: 0 has everything. `detail` says which parts and how round,
+        for four of the levels; level 2 is level 1 made of fewer pieces."""
+        self.level, self.detail = level, (0, 1, 1, 2, 3)[level]
         self.points, self.faces, self.uvs, self.skins, self.regions = [], [], [], [], []
         self.region = None
+        # Of sculpted parts, which know better than their triangles.
+        self.normals = {}
         # Headgear that only some men wear: 0 for what everyone has. See PARTS in soldiers.py.
         self.part, self.parts = 0, []
 
     def pick(self, *choices):
         """One value per level of detail."""
-        return choices[min(self.detail, len(choices) - 1)]
+        c = choices[min(self.detail, len(choices) - 1)]
+        return max(round(c * 0.62), 5) if self.level == 2 and type(c) is int and c > 7 else c
 
-    def uv(self, region, u, v):
+    def uv(self, region, u, v, exact=False):
         self.region = region
         x, y, w, h = REGIONS[region]
+        if exact:
+            # A layout of its own that fills the region.
+            return (x + EDGE + u * (w - 2 * EDGE)) / W, 1 - (y + EDGE + (1 - v) * (h - 2 * EDGE)) / H
         pad = 6
         # Far off, neighbours in the atlas bleed into each other. The simple
         # models stay near the middle of their region.
@@ -49,6 +61,17 @@ class Shape:
         self.regions.append(self.region)
         self.parts.append(self.part)
         return len(self.points) - 1
+
+    def join(self, other):
+        """Adds everything in another model."""
+        n = len(self.points)
+        self.points += other.points
+        self.uvs += other.uvs
+        self.skins += other.skins
+        self.regions += other.regions
+        self.parts += other.parts
+        self.faces += [tuple(i + n for i in f) for f in other.faces]
+        self.normals.update({i + n: v for i, v in other.normals.items()})
 
     def loft(self, rings, region, n, skin=None, caps=(False, False), turn=0.0, u0=0.0, u1=1.0):
         """Skin over a row of ellipses. A ring: (centre, x axis, y axis, v) and

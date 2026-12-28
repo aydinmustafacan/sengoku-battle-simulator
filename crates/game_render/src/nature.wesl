@@ -89,6 +89,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let tint = unpack4x8unorm(tag);
     var pbr = pbr_input_from_standard_material(in, true);
     var color = paint.rgb * mix(vec3(1.0), tint.rgb * 2.0, leaf);
+    // Fire blackens a house from the eaves up, in patches.
+    if (tag & 0xffffffu) == 0u && tint.a > 0.0 {
+        let licked = smoothstep(0.0, 0.45, tint.a * 1.5 - 0.5 * paint.g - 0.25 * in.color.r);
+        color *= mix(vec3(1.0), vec3(0.24, 0.215, 0.20), licked);
+    }
     // Rock is warmer and paler out in the weather than in the atlas.
     color *= mix(vec3(1.0), vec3(1.55, 1.42, 1.22), in.color.b);
     // Moss and grass grow on top of rocks; only those have any.

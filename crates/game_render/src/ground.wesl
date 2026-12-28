@@ -99,7 +99,10 @@ fn cover(under: Ground, at: Place, layer: i32, size: f32, tint: vec3<f32>, amoun
         return under;
     }
     let c = layer_color(at, layer, size);
-    let k = smoothstep(0.2, 0.8, amount * 2.0 - 1.0 + c.a);
+    // From afar its stones and tufts are too small to see, and only a slow
+    // change from one to the other looks like ground.
+    let soft = 0.42 * smoothstep(0.03, 0.30, at.texel);
+    let k = smoothstep(0.2 - soft, 0.8 + soft, amount * 2.0 - 1.0 + mix(c.a, 0.5, soft));
     return Ground(mix(under.color, c.rgb * tint, k), mix(under.slope, layer_slope(at, layer, size), k));
 }
 
@@ -166,8 +169,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Bare earth: worn spots, more of it where the slope is steep.
     let up = normalize(in.world_normal).y;
     let steep = smoothstep(0.965, 0.90, up) * inside;
-    let worn = smoothstep(0.62, 0.77, mid.r * 0.35 + mid.a * 0.25 + broad * 0.4 + steep * 0.22 + (fine.r - 0.5) * 0.12);
-    g = cover(g, at, EARTH, 2.8, 0.92 * land.earth.rgb, 0.85 * worn);
+    // Grass gets short and yellow before it gives way, and some of it holds out
+    // in clumps.
+    let wear_out = mid.r * 0.35 + mid.a * 0.25 + broad * 0.4 + steep * 0.22;
+    let clumps = (textureSample(noise, noise_sampler, turned.p / 11.0).a - 0.5) * 0.30 + (fine.r - 0.5) * 0.16;
+    let thin = smoothstep(0.50, 0.72, wear_out + 0.5 * clumps);
+    g.color = mix(g.color, mix(g.color, land.straw.rgb * vec3(0.235, 0.200, 0.092), 0.62) * vec3(1.02, 0.98, 0.94), 0.75 * thin);
+    let worn = smoothstep(0.58, 0.88, wear_out + clumps);
+    g = cover(g, at, EARTH, 2.8, 0.88 * land.earth.rgb, 0.80 * worn);
 
     // Watercourses: rank grass on their banks, washed earth and stones in them.
     let gully = lie.g * inside;
@@ -180,7 +189,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Steep slopes shed their soil: scree, and ledges of rock in it. The same
     // stones at two sizes don't look like a pattern.
     let bare = lie.b * inside;
-    let rocky = smoothstep(0.34, 0.62, bare * 0.85 + (mid.a - 0.5) * 0.85 + (mid.r - 0.5) * 0.45 + (fine.r - 0.5) * 0.15) * smoothstep(0.02, 0.2, bare);
+    let rocky = smoothstep(0.30, 0.74, bare * 0.85 + (mid.a - 0.5) * 0.85 + (mid.r - 0.5) * 0.45 + (fine.r - 0.5) * 0.15) * smoothstep(0.02, 0.2, bare);
     if rocky > 0.0 {
         g = cover(g, at, EARTH, 3.3, 0.88 * land.earth.rgb, 0.9 * rocky);
         g = cover(g, turned, STONES, 9.0, land.rock.rgb * vec3(0.98, 0.90, 0.78) * (0.62 + 0.5 * mid.r), rocky * smoothstep(0.55, 0.85, mid.a + 0.45 * bare));
@@ -228,10 +237,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var sheltered = 0.45 * forest;
     // Beyond the map the hills are wooded, more so the higher they rise.
     if outside > 60.0 {
-        let wild = (broad - 0.5) * 0.5 + (mid.a - 0.5) * 0.22 + (mid.r - 0.5) * 0.10;
-        let woods = smoothstep(0.02, 0.09, in.color.a * 1.6 + wild - 0.06);
-        g.color = mix(g.color, land.canopy.rgb * (0.55 + 0.9 * mid.r), woods * smoothstep(60.0, 260.0, outside));
-        sheltered = 0.50 * woods * smoothstep(60.0, 260.0, outside);
+        // How much so is in the mesh, since the trees themselves stand there
+        // too; see `Outland`.
+        let woods = smoothstep(0.30, 0.80, in.color.a / 0.3 + (mid.r - 0.5) * 0.35 + (broad - 0.5) * 0.2);
+        g.color = mix(g.color, land.canopy.rgb * (0.50 + 0.7 * mid.r), woods);
+        sheltered = 0.50 * woods;
     }
     var color = g.color;
     var slope = g.slope;

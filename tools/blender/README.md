@@ -1,6 +1,6 @@
 # Models made with Blender
 
-`build.py` generates the soldiers and horses: eleven models at four levels of
+`build.py` generates the soldiers and horses: eleven models at five levels of
 detail, their textures and their animation. `build_nature.py` does the trees,
 bushes, reeds, bamboo and rocks, and the farmhouses, walls, shrine, fences,
 camps, castle and temple on and around the battlefield. Everything is code, so a change can be reviewed
@@ -18,7 +18,9 @@ blender -b --factory-startup -P tools/blender/build_nature.py               # th
 |---|---|
 | `skeleton.py` | names and resting places of the bones |
 | `soldiers.py` | who there is and what he wears, for every level of detail |
-| `horse.py` | the horse and its tack |
+| `sculpt.py` | shapes blended from distance fields, meshed at any number of triangles |
+| `man_body.py`, `horse_body.py` | heads, hands, feet and the horse, sculpted, and how their skin and coat are painted |
+| `horse.py` | the horse's hair and its tack |
 | `atlas.py` | paints their textures; the clan's colour is a mask, so both armies share them |
 | `motion.py` | the clips, as functions of time; `mount` seats a standing pose on the horse |
 | `shapes.py` | tubes, lofts, boxes and sheets that know their bones and texture |

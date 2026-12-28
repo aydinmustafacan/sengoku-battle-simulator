@@ -1,6 +1,7 @@
 //! Gun smoke, muzzle flashes, dust, splashes and flames, and the light that
 //! fires throw at night.
 use crate::banner::{Banner3d, LANTERN};
+use crate::burning::{Blazes, House};
 use crate::render3d::{hash01, w3, View3d};
 use crate::smoke::{puff_tag, PuffKind, SmokeMaterial};
 use bevy::light::NotShadowCaster;
@@ -12,9 +13,9 @@ use game_core::state::AppState;
 use sim_core::{BattleEvent, MissileKind, TerrainKind, TimeOfDay, Weather};
 
 /// Most puffs in the air at once.
-const MANY: usize = 700;
+const MANY: usize = 900;
 /// Most banks of old smoke, which are large and cover much of the picture.
-const BANKS: usize = 110;
+const BANKS: usize = 170;
 
 #[derive(Component)]
 pub struct Puff {
@@ -31,9 +32,23 @@ pub struct Puff {
 #[derive(Component)]
 pub struct Flame;
 
-/// A camp fire, for the light it gives.
+/// A camp fire or a burning house, for the light it gives; 1 for the former.
 #[derive(Component)]
-pub struct Fire;
+pub struct Fire(f32);
+
+/// A part of a burning house: a flame of this size when it burns best, or
+/// the light of it all.
+#[derive(Component)]
+pub struct HouseFire {
+    pub house: usize,
+    size: Vec2,
+    /// From the middle of the house, while the roof stands.
+    off: Vec3,
+    /// Metres above the ground, likewise.
+    seat: f32,
+    /// How far the fire must have grown to get here, 0 to 1.
+    late: f32,
+}
 
 /// One of a few lights that go wherever fires burn near the camera.
 #[derive(Component)]
@@ -63,7 +78,7 @@ impl Effects {
     /// Three tongues of flame over a fire.
     pub fn spawn_fire(&self, commands: &mut Commands, at: Vec3, seed: u32) {
         let scene = (View3d, DespawnOnExit(AppState::Battle));
-        commands.spawn((Transform::from_translation(at + Vec3::Y * 0.9), Fire, scene.clone()));
+        commands.spawn((Transform::from_translation(at + Vec3::Y * 0.9), Fire(1.0), scene.clone()));
         for k in 0..3 {
             let r = |salt| hash01(seed * 3 + k, salt);
             let off = Vec3::new(r(70) - 0.5, 0.0, r(71) - 0.5) * 0.4;
@@ -79,18 +94,54 @@ impl Effects {
         }
     }
 
+    /// Flames on the roof and out of the walls of a house, none of them lit
+    /// yet. `at` is where it stands; `big` is its second shape in `farmhouse`
+    /// in buildings.py.
+    pub fn spawn_house_fire(&self, commands: &mut Commands, at: &Transform, big: bool, house: usize) {
+        let scene = (View3d, DespawnOnExit(AppState::Battle));
+        let light = HouseFire { house, size: Vec2::ZERO, off: Vec3::ZERO, seat: 5.0, late: 0.0 };
+        commands.spawn((Transform::from_translation(at.translation + Vec3::Y * 5.0), Fire(0.0), light, scene.clone()));
+        // Half the length and depth of the roof, its eaves and its ridge.
+        let (w, d, eave, ridge) = if big { (6.3, 4.5, 2.75, 7.0) } else { (5.0, 4.0, 2.5, 5.9) };
+        const FLAMES: u32 = 24;
+        for k in 0..FLAMES {
+            let r = |salt| hash01(house as u32 * 64 + k, salt);
+            // On the slopes, more of them near the ridge; the last few under the eaves.
+            let up = if k < 18 { 1.0 - 0.95 * r(220) * r(221).sqrt() } else { -0.25 };
+            let across = if k % 2 == 0 { 1.0 } else { -1.0 } * (d + 0.25) * (1.0 - up).min(1.0);
+            let along = (2.0 * r(222) - 1.0) * (w - 0.45 * w * up.max(0.0));
+            let seat = eave + (ridge - eave) * up;
+            let off = at.rotation * Vec3::new(along, 0.0, across);
+            let size = Vec2::new(1.1 + 0.7 * r(223), 1.5 + 1.5 * r(224)) * if k < 18 { 1.0 } else { 0.75 };
+            commands.spawn((
+                Mesh3d(self.mesh.clone()),
+                MeshMaterial3d(self.material.clone()),
+                puff_tag(0.5, (r(225) * 255.0) as u8, PuffKind::Blaze),
+                Transform::from_translation(at.translation + off).with_scale(Vec3::ZERO),
+                Flame,
+                // It starts at the ridge and eats its way down.
+                HouseFire { house, size, off, seat, late: 0.75 * (1.0 - up.max(0.0)) * (0.6 + 0.4 * r(226)) },
+                NotShadowCaster,
+                scene.clone(),
+            ));
+        }
+    }
+
     fn puff(&mut self, commands: &mut Commands, pos: Vec3, kind: PuffKind, drift: Vec3) {
         self.count = self.count.wrapping_add(1);
         let seed = (hash01(self.count, 5) * 256.0) as u8;
         let (life, size) = match kind {
-            PuffKind::Smoke => (8.0, (0.35, 3.5)),
+            PuffKind::Smoke => (9.0, (0.40, 3.9)),
             PuffKind::Dust => (2.5, (0.6, 2.3)),
             PuffKind::Splash => (0.60, (0.25, 0.70)),
             PuffKind::Flash => (0.10, (0.45, 0.35)),
-            PuffKind::Flame => (1.0, (0.5, 0.0)),
+            PuffKind::Flame | PuffKind::Blaze => (1.0, (0.5, 0.0)),
             PuffKind::Bank => (26.0, (1.8, 6.0)),
             PuffKind::Ring => (1.5, (0.2, 1.5)),
             PuffKind::Kick => (0.9, (0.12, 0.6)),
+            PuffKind::Cloud => (6.5, (1.0, 3.6)),
+            PuffKind::Soot => (17.0, (1.6, 7.5)),
+            PuffKind::Ember => (2.6, (1.0, 1.6)),
         };
         commands.spawn((
             Mesh3d(self.mesh.clone()),
@@ -141,9 +192,14 @@ pub fn spawn_puffs(
             fx.puff(&mut commands, muzzle, PuffKind::Flash, ahead * 2.0);
             fx.puff(&mut commands, muzzle + ahead * 0.35, PuffKind::Smoke, drift);
             count += 2;
+            // The shot blows a second one well clear of the barrel.
+            if count < MANY / 2 {
+                fx.puff(&mut commands, muzzle + ahead * 1.1, PuffKind::Smoke, drift * 1.3 + ahead * 2.2);
+                count += 1;
+            }
         }
         // What several guns leave behind runs together into a bank of smoke.
-        if banks < BANKS && hash01(fx.count.wrapping_add(i as u32), 15) < 0.30 {
+        if banks < BANKS && hash01(fx.count.wrapping_add(i as u32), 15) < 0.48 {
             let r = |salt| hash01(fx.count, salt) - 0.5;
             let at = muzzle + ahead * (1.5 + 2.0 * r(16)) + Vec3::new(r(17), 0.2 + 0.4 * r(18), r(19)) * 2.0;
             fx.puff(&mut commands, at, PuffKind::Bank, ahead * 1.2);
@@ -174,6 +230,13 @@ pub fn spawn_puffs(
                 fx.puff(&mut commands, w3(t, pos, 0.4) + away * 1.6, PuffKind::Dust, drift);
                 count += 1;
             }
+            if count < MANY {
+                let r = |salt| hash01(fx.count, salt) - 0.5;
+                let away = Vec3::new(r(11), 0.0, r(12));
+                fx.puff(&mut commands, w3(t, pos, 0.3) + away * 2.0, PuffKind::Kick, away * 3.0 + Vec3::Y * 1.6);
+                fx.puff(&mut commands, w3(t, pos, 1.0) + away * 3.0, PuffKind::Cloud, away * 2.0 + Vec3::Y * 0.4);
+                count += 2;
+            }
         }
     }
     fx.dust_timer -= time.delta_secs() * clock.speed.min(2.0);
@@ -186,7 +249,7 @@ pub fn spawn_puffs(
         let mounted = b.defs.defs[u.def].class.is_cavalry();
         // A few men stand for the whole unit; more in water, where all splash.
         let wading = b.terrain.kind_at(u.centroid) == TerrainKind::ShallowWater;
-        for k in 0..if mounted { 3 } else { 2 } * if wading { 4 } else { 1 } {
+        for k in 0..if mounted { 5 } else { 2 } * if wading { 4 } else { 1 } {
             let pick = (hash01(fx.count.wrapping_add(k * 77), 61 + u.id) * u.soldiers.len() as f32) as usize;
             let Some(&sid) = u.soldiers.get(pick) else { continue };
             let s = &b.soldiers[sid as usize];
@@ -205,7 +268,65 @@ pub fn spawn_puffs(
                 fx.puff(&mut commands, at - Vec3::Y * 0.10, PuffKind::Ring, Vec3::ZERO);
             } else if !wet && ground != TerrainKind::Paddy && ground != TerrainKind::Forest && speed > if mounted { 5.0 } else { 2.2 } {
                 fx.puff(&mut commands, foot + back * 0.8 + Vec3::Y * 0.35, PuffKind::Dust, back * 0.4 + Vec3::Y * 0.3);
+                // Galloping horses draw a cloud behind them, and throw up turf.
+                if mounted && k < 3 {
+                    fx.puff(&mut commands, foot + back * 2.2 + Vec3::Y * 0.9, PuffKind::Cloud, back * 0.6 + Vec3::Y * 0.35);
+                    fx.puff(&mut commands, foot + back * 0.6 + Vec3::Y * 0.2, PuffKind::Kick, back * 1.6 + Vec3::Y * 1.3);
+                }
             }
+        }
+    }
+}
+
+/// Flames, sparks and black smoke of the houses that burn.
+pub fn burn_houses(
+    mut commands: Commands,
+    time: Res<Time>,
+    clock: Res<SimClock>,
+    session: Res<BattleSession>,
+    blazes: Res<Blazes>,
+    mut fx: ResMut<Effects>,
+    mut wait: Local<f32>,
+    mut parts: Query<(&HouseFire, &mut Transform, Option<&mut Fire>)>,
+) {
+    let t = &session.land.shape;
+    for (part, mut tf, light) in &mut parts {
+        let Some(house) = blazes.houses.get(part.house) else { continue };
+        let strength = house.flames();
+        let size = ((strength - part.late) / 0.25).clamp(0.0, 1.0);
+        if let Some(mut light) = light {
+            light.0 = 16.0 * strength;
+            continue;
+        }
+        let base = w3(t, house.at, 0.0);
+        let seat = if house.fallen() { 0.5 + 0.14 * part.seat } else { part.seat };
+        // In the ruin all of them burn, ever lower.
+        let size = if house.fallen() { strength * 1.1 } else { size };
+        tf.scale = Vec3::new(part.size.x, part.size.y, 1.0) * size;
+        // They stand on their lower edge.
+        // The roof falls inwards.
+        let off = part.off * if house.fallen() { 0.62 } else { 1.0 };
+        tf.translation = base + off + Vec3::Y * (seat + part.size.y * size * 0.75);
+    }
+    if clock.paused {
+        return;
+    }
+    *wait -= time.delta_secs() * clock.speed.min(2.0);
+    if *wait > 0.0 {
+        return;
+    }
+    *wait = 0.30;
+    let smoking: Vec<House> = blazes.houses.iter().copied().filter(|h| h.burning.is_some()).collect();
+    for h in smoking {
+        let r = |k: u32| hash01(fx.count, 230 + k);
+        let height = if h.fallen() { 1.8 } else { 5.0 };
+        let at = w3(t, h.at, height) + Vec3::new(r(0) - 0.5, 0.0, r(1) - 0.5) * 4.0;
+        let (dark, sparks) = (r(2) < h.smoke(), r(3) < h.flames());
+        if dark {
+            fx.puff(&mut commands, at, PuffKind::Soot, Vec3::Y * 2.2);
+        }
+        if sparks {
+            fx.puff(&mut commands, at + Vec3::Y, PuffKind::Ember, Vec3::Y * 3.0);
         }
     }
 }
@@ -235,6 +356,10 @@ pub fn move_puffs(
             PuffKind::Smoke | PuffKind::Dust => wind,
             // Cold smoke no longer rises.
             PuffKind::Bank => Vec3::new(0.75, 0.05, -0.30),
+            PuffKind::Cloud => Vec3::new(0.6, 0.10, -0.24),
+            // Hot smoke climbs, slower as it cools, and leans with the wind.
+            PuffKind::Soot => Vec3::new(1.5 * f.sqrt() + 0.3, 2.3 * (1.0 - 0.6 * f), -0.6 * f.sqrt()),
+            PuffKind::Ember => Vec3::new(0.8, 2.4, -0.3),
             _ => Vec3::ZERO,
         };
         tf.translation += (p.drift * (-p.age * 1.6).exp() + blown) * dt;
@@ -273,7 +398,7 @@ pub fn move_lamps(
     time: Res<Time>,
     mut fx: ResMut<Effects>,
     cam: Single<&GlobalTransform, With<MainCam>>,
-    fires: Query<&Transform, (With<Fire>, Without<Lamp>)>,
+    fires: Query<(&Transform, &Fire), Without<Lamp>>,
     banners: Query<(&GlobalTransform, &Visibility), With<Banner3d>>,
     mut lamps: Query<(&Lamp, &mut Transform, &mut PointLight)>,
 ) {
@@ -285,11 +410,13 @@ pub fn move_lamps(
     }
     let eye = cam.translation();
     let lanterns = banners.iter().filter(|(_, v)| **v != Visibility::Hidden).map(|(tf, _)| tf.transform_point(LANTERN));
-    let mut burning: Vec<Vec3> = fires.iter().map(|tf| tf.translation).chain(lanterns).collect();
-    burning.sort_by(|a, b| a.distance_squared(eye).total_cmp(&b.distance_squared(eye)));
+    let hot = fires.iter().filter(|(_, fire)| fire.0 > 0.0).map(|(tf, fire)| (tf.translation, fire.0));
+    let mut burning: Vec<(Vec3, f32)> = hot.chain(lanterns.map(|at| (at, 1.0))).collect();
+    burning.sort_by(|a, b| a.0.distance_squared(eye).total_cmp(&b.0.distance_squared(eye)));
     for (Lamp(i), mut tf, mut light) in &mut lamps {
-        let spot = if *i < LAMPS { burning.get(*i).map(|&p| (p, 0.0)) } else { fx.flashes.iter().rev().nth((i - LAMPS) * 5).copied() };
-        let Some((at, age)) = spot else {
+        let spot = if *i < LAMPS { burning.get(*i).copied() } else { fx.flashes.iter().rev().nth((i - LAMPS) * 5).copied() };
+        // How bright a fire is, or how old a flash.
+        let Some((at, much)) = spot else {
             light.intensity = 0.0;
             continue;
         };
@@ -298,9 +425,10 @@ pub fn move_lamps(
             // Fades with distance, so that no light pops when others come closer.
             let near = 1.0 - ((at.distance(eye) - 60.0) / 60.0).clamp(0.0, 1.0);
             let s = time.elapsed_secs() * 7.0 + at.x;
-            GLOW * near * (0.86 + 0.09 * s.sin() + 0.05 * (s * 2.7).sin())
+            light.range = (26.0 * much.max(1.0).sqrt()).min(70.0);
+            GLOW * much * near * (0.86 + 0.09 * s.sin() + 0.05 * (s * 2.7).sin())
         } else {
-            FLASH * (1.0 - age / 0.12)
+            FLASH * (1.0 - much / 0.12)
         };
     }
 }

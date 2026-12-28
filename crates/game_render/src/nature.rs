@@ -9,16 +9,17 @@ use crate::effects::Effects;
 use crate::ground::matte_light;
 use crate::meshes::{lin, tree, MeshB, Tree};
 use crate::palette::Palette;
-use crate::render3d::{hash01, height_outside, plain_level, w3, View3d};
+use crate::render3d::{hash01, height_outside, plain_level, w3, Outland, View3d};
 use crate::scenery::{outside, scenery};
 use crate::traces::Traces;
 use crate::tuning::{LodCounts, LodPlan, RenderTuning};
-use bevy::asset::{embedded_asset, LoadState};
+use bevy::asset::{embedded_asset, LoadState, RenderAssetUsages};
 use bevy::gltf::GltfAssetLabel;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{MeshTag, MeshVertexBufferLayoutRef};
 use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline};
 use bevy::prelude::*;
+use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError};
 use bevy::shader::ShaderRef;
 use game_core::camera::MainCam;
@@ -98,6 +99,8 @@ pub enum Plant {
     Grass,
     Flowers,
     Farmhouse,
+    /// What is left of one after a fire; as many shapes as there are houses.
+    Ruin,
     Shrine,
     Torii,
     Fence,
@@ -136,12 +139,12 @@ pub enum Plant {
 }
 
 impl Plant {
-    pub const ALL: [Plant; 37] = {
+    pub const ALL: [Plant; 38] = {
         use Plant::*;
         [
-            Cedar, Pine, Broadleaf, Bush, Reeds, Rock, Cherry, Bamboo, Fern, Sapling, Log, Stump, Grass, Flowers, Farmhouse, Shrine, Torii,
-            Fence, Curtain, Lantern, Campfire, Stack, Palisade, Bridge, Pier, Crag, Maple, Bare, Wall, Storehouse, Well, Cart, Garden,
-            Command, Nobori, Castle, Temple,
+            Cedar, Pine, Broadleaf, Bush, Reeds, Rock, Cherry, Bamboo, Fern, Sapling, Log, Stump, Grass, Flowers, Farmhouse, Ruin, Shrine,
+            Torii, Fence, Curtain, Lantern, Campfire, Stack, Palisade, Bridge, Pier, Crag, Maple, Bare, Wall, Storehouse, Well, Cart,
+            Garden, Command, Nobori, Castle, Temple,
         ]
     };
 
@@ -162,6 +165,7 @@ impl Plant {
             "grass",
             "flowers",
             "farmhouse",
+            "ruin",
             "shrine",
             "torii",
             "fence",
@@ -191,7 +195,7 @@ impl Plant {
     pub fn shapes(self) -> usize {
         match self {
             Plant::Rock | Plant::Cedar | Plant::Pine | Plant::Broadleaf | Plant::Crag | Plant::Bare => 3,
-            Plant::Cherry | Plant::Maple | Plant::Sapling | Plant::Farmhouse | Plant::Curtain | Plant::Bridge => 2,
+            Plant::Cherry | Plant::Maple | Plant::Sapling | Plant::Farmhouse | Plant::Ruin | Plant::Curtain | Plant::Bridge => 2,
             // The last one is broken.
             Plant::Fence | Plant::Garden | Plant::Nobori => 2,
             Plant::Palisade => 3,
@@ -226,8 +230,8 @@ impl Plant {
 pub const LEVELS: usize = 4;
 
 /// Distances at which trees get simpler. Low plants use a share of them.
-const TREE_LODS: LodPlan = LodPlan([22.0, 60.0, 150.0]);
-const LOW_LODS: LodPlan = LodPlan([12.0, 32.0, 80.0]);
+const TREE_LODS: LodPlan<{ LEVELS - 1 }> = LodPlan([22.0, 60.0, 150.0]);
+const LOW_LODS: LodPlan<{ LEVELS - 1 }> = LodPlan([12.0, 32.0, 80.0]);
 
 #[derive(Resource)]
 pub struct NatureModels {
@@ -248,6 +252,10 @@ impl FromWorld for NatureModels {
 }
 
 impl NatureModels {
+    pub(crate) fn mesh(&self, p: &Planted) -> Handle<Mesh> {
+        self.meshes[p.plant as usize][p.shape][p.level].clone()
+    }
+
     fn ready(&self, assets: &AssetServer) -> bool {
         let loaded = |id| matches!(assets.load_state(id), LoadState::Loaded);
         loaded(self.atlas.id().untyped()) && self.meshes.iter().flatten().flatten().all(|m| loaded(m.id().untyped()))
@@ -492,11 +500,11 @@ fn works(map: &MapDef, t: &Terrain) -> Vec<Growth> {
 /// A plant in the scene.
 #[derive(Component)]
 pub(crate) struct Planted {
-    plant: Plant,
-    shape: usize,
+    pub plant: Plant,
+    pub shape: usize,
     level: usize,
     /// Around the map, where the camera may back into it.
-    outside: bool,
+    pub outside: bool,
 }
 
 /// Trees of boxes, until the models have loaded.
@@ -533,6 +541,7 @@ pub(crate) fn plant_models(
     assets: Res<AssetServer>,
     session: Res<BattleSession>,
     mut materials: ResMut<Assets<NatureMaterial>>,
+    mut meshes: ResMut<Assets<Mesh>>,
     effects: Res<Effects>,
     mut commands: Commands,
     boxes: Query<Entity, With<BoxTrees>>,
@@ -553,6 +562,16 @@ pub(crate) fn plant_models(
         extension: NatureExt { atlas: models.atlas.clone(), season: Vec4::X * Palette::of(&session.battle.setup.map).snow },
     });
     let season = session.battle.setup.map.season;
+    for (plant, seed, mesh) in far_woods(t) {
+        commands.spawn((
+            Mesh3d(meshes.add(mesh)),
+            MeshMaterial3d(material.clone()),
+            MeshTag::new(tint(&Growth::new(plant, sim_core::Vec2::ZERO, seed, 1.0), season)),
+            NotShadowCaster,
+            View3d,
+            DespawnOnExit(AppState::Battle),
+        ));
+    }
     let around = scenery(&session.battle.setup.map, t);
     let inside = growths(t).into_iter().chain(works(&session.battle.setup.map, t));
     for (g, outside) in inside.map(|g| (g, false)).chain(around.into_iter().map(|g| (g, true))) {
@@ -587,6 +606,82 @@ pub(crate) fn plant_models(
     }
 }
 
+/// Where the far trees are painted in the atlas, as left, top, width and height
+/// in texels, and how high and wide they are in metres. See foliage.py.
+const FAR_TREES: [(Plant, [f32; 4], Vec2); 3] = [
+    (Plant::Cedar, [768.0, 2816.0, 128.0, 256.0], Vec2::new(5.2, 10.4)),
+    (Plant::Pine, [896.0, 2816.0, 128.0, 128.0], Vec2::new(6.2, 6.4)),
+    (Plant::Broadleaf, [896.0, 2944.0, 128.0, 128.0], Vec2::new(6.6, 6.2)),
+];
+
+/// Woods on the hills around, too far off for single trees to matter: pictures
+/// of trees on crossed cards, merged into a few dozen meshes.
+fn far_woods(t: &Terrain) -> Vec<(Plant, u32, Mesh)> {
+    const TRIES: u32 = 90_000;
+    const SECTORS: usize = 10;
+    const HUES: usize = 3;
+    /// Where single plants end, and where trees are smaller than a pixel or two.
+    const FROM: f32 = 120.0;
+    const TO: f32 = 2600.0;
+    #[derive(Default)]
+    struct Cards {
+        pos: Vec<[f32; 3]>,
+        nor: Vec<[f32; 3]>,
+        uv: Vec<[f32; 2]>,
+        sway: Vec<[f32; 2]>,
+        col: Vec<[f32; 4]>,
+        idx: Vec<u32>,
+    }
+    let land = Outland::new(t);
+    let mut all: Vec<Cards> = (0..FAR_TREES.len() * SECTORS * HUES).map(|_| Cards::default()).collect();
+    for id in 0..TRIES {
+        let r = |salt| hash01(0x2000_0000 + id, salt);
+        let (around, dist) = (r(200), FROM + (TO - FROM) * r(201).powf(1.7));
+        let (at, woods) = land.at(around, dist);
+        // Trees stand alone in the open, too, mostly near the plain's edge.
+        if r(202) > (woods * 1.5 - 0.25).max(0.012) {
+            continue;
+        }
+        // Cedars were planted on the slopes; broad-leaved trees grow in clumps.
+        let kind = match r(203) + 0.25 * (at.x / 90.0).sin() * (at.z / 70.0).cos() {
+            k if k < 0.42 => 0,
+            k if k < 0.66 => 1,
+            _ => 2,
+        };
+        let (_, [left, top, w, h], size) = FAR_TREES[kind];
+        // Fewer stand for more, further out.
+        let size = size * (0.75 + 0.55 * r(204)) * (1.0 + dist / 2200.0);
+        let sector = (around * SECTORS as f32) as usize % SECTORS;
+        let m = &mut all[(kind * SECTORS + sector) * HUES + (r(205) * HUES as f32) as usize % HUES];
+        for k in 0..3 {
+            let side = Vec2::from_angle(r(206) * 3.0 + k as f32 * std::f32::consts::PI / 3.0) * size.x * 0.5;
+            let base = m.pos.len() as u32;
+            for (s, y) in [(-1.0, 0.0), (1.0, 0.0), (1.0, 1.0), (-1.0, 1.0)] {
+                m.pos.push([at.x + side.x * s, at.y - 0.4 + size.y * y, at.z + side.y * s]);
+                // Lit as a round crown, not as a card.
+                m.nor.push(Vec3::new(side.x * s, size.x * (0.20 + 0.45 * y), side.y * s).normalize().to_array());
+                m.uv.push([(left + 5.0 + (w - 10.0) * (0.5 + 0.5 * s)) / 1024.0, (top + 5.0 + (h - 8.0) * (1.0 - y)) / 3072.0]);
+                // Drawn for the camera only, and too far to see the wind in.
+                m.sway.push([1.0, 0.0]);
+                m.col.push([0.45 + 0.55 * y, 1.0, 0.0, 1.0]);
+            }
+            m.idx.extend([0, 1, 2, 0, 2, 3].map(|i| base + i));
+        }
+    }
+    let made = all.into_iter().enumerate().filter(|(_, m)| !m.idx.is_empty());
+    made.map(|(i, m)| {
+        let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, m.pos)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, m.nor)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, m.uv)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, m.sway)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, m.col)
+            .with_inserted_indices(Indices::U32(m.idx));
+        (FAR_TREES[i / (SECTORS * HUES)].0, i as u32, mesh)
+    })
+    .collect()
+}
+
 /// What has become of a plant at this time of year; nothing, for some.
 fn in_season(season: Season, g: Growth) -> Option<Growth> {
     let roll = hash01(g.seed, 21);
@@ -605,6 +700,11 @@ fn in_season(season: Season, g: Growth) -> Option<Growth> {
 }
 
 /// Cloth in a clan's colour, in the same format as `tint`.
+/// Scorched, from 0 to 1. No colour at all is what tells the shader.
+pub(crate) fn burnt_tint(how: f32) -> MeshTag {
+    MeshTag::new(((how.clamp(0.0, 1.0) * 255.0) as u32) << 24)
+}
+
 fn clan_tint(c: [f32; 4]) -> u32 {
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u32;
     // The cloth itself is not quite white.
@@ -637,6 +737,8 @@ fn tint(g: &Growth, season: Season) -> u32 {
         }
         (Season::Autumn, Plant::Grass | Plant::Reeds | Plant::Fern) => Vec3::new(1.9, 1.35, 0.75) * (0.85 + 0.3 * pick),
         (Season::Winter, Plant::Grass | Plant::Reeds | Plant::Bush | Plant::Sapling) => Vec3::new(1.9, 1.40, 1.0) * (0.75 + 0.3 * pick),
+        // Under a blue sky needles look bluer than they are.
+        (_, Plant::Cedar | Plant::Pine) => c * Vec3::new(1.14, 1.02, 0.66),
         (Season::Spring, Plant::Broadleaf | Plant::Bush | Plant::Grass | Plant::Sapling) => c * Vec3::new(1.10, 1.14, 0.85),
         _ => c,
     };

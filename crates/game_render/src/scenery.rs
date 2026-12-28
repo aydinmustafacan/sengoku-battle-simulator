@@ -215,7 +215,7 @@ impl Builder<'_> {
             let r = |salt| hash01(id, salt);
             let at = (UVec2::new(id % cells.x, id / cells.x).as_vec2() + Vec2::new(r(121), r(122))) * STEP - BELT;
             let out = outside(self.size, at);
-            if !(MARGIN..BELT).contains(&out) || noise.noise(at / 70.0) < 0.22 || r(123) > 0.62 {
+            if !(MARGIN..BELT).contains(&out) || noise.noise(at / 70.0) < 0.12 || r(123) > 0.70 {
                 continue;
             }
             let plant = match r(124) {

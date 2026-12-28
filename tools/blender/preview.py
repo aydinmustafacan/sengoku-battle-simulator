@@ -13,7 +13,7 @@ CLANS = [(0.62, 0.035, 0.025), (0.03, 0.07, 0.42)]
 
 
 def image(name, pixels, srgb):
-    img = bpy.data.images.new(name, atlas.W, atlas.H, alpha=True, float_buffer=False)
+    img = bpy.data.images.new(name, atlas.W * atlas.FINE, atlas.H * atlas.FINE, alpha=True, float_buffer=False)
     img.colorspace_settings.name = "sRGB" if srgb else "Non-Color"
     img.alpha_mode = "CHANNEL_PACKED"
     img.pixels.foreach_set(np.asarray(pixels[::-1], np.float32).ravel())

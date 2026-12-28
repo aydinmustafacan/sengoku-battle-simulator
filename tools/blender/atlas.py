@@ -8,6 +8,9 @@ surface.ktx2: RG = normal, B = roughness, A = metal.
 import numpy as np
 
 W, H = 2048, 1024
+# The texture is this much finer than the coordinates here, which the game's
+# shader also uses.
+FINE = 2
 # Left, top, width, height in texels.
 REGIONS = {
     "cuirass": (0, 0, 512, 384),
@@ -45,6 +48,7 @@ REGIONS = {
     "gold_flag": (1792, 512, 256, 512),
     "horse": (1024, 640, 512, 384),
     "horse_hair": (1536, 768, 256, 128),
+    "foot": (832, 896, 192, 128),
 }
 
 LACQUER = (0.115, 0.095, 0.092)
@@ -157,12 +161,19 @@ def lames(w, h):
 def cloth(w, h, color, clan, threads=64, seed=0):
     p = Patch(w, h, color, 0.92)
     p.clan += clan
-    weave = np.sin(p.u * np.pi * threads * w / h) * np.sin(p.v * np.pi * threads)
-    p.height += 0.5 * weave
+    # Threads over and under one another, uneven as hand-spun ones are.
+    threads = threads * 1.75
+    x, y = p.u * threads * w / h, p.v * threads
+    over = np.where((np.floor(x) + np.floor(y)) % 2, np.sin((x % 1) * np.pi), np.sin((y % 1) * np.pi))
+    weave = (over * 2 - 1) * (0.6 + 0.8 * p.noise(60, 60, seed + 5))
+    p.height += 0.55 * weave
     folds = p.noise(5, 12, seed + 7) * 0.6 + p.noise(9, 26, seed + 8) * 0.4
-    p.height += 16 * folds
-    p.shade((0.68 + 0.55 * folds) * (0.95 + 0.05 * weave))
-    p.shade(0.88 + 0.24 * p.noise(18, 18, seed + 9))
+    # The large folds are in the model; these are the creases between them.
+    crease = (1 - np.abs(2 * p.noise(14, 9, seed + 3) - 1)) ** 5 * 0.6 + (1 - np.abs(2 * p.noise(9, 22, seed + 4) - 1)) ** 6 * 0.4
+    p.height += 9 * folds - 5 * crease
+    p.shade((0.86 + 0.22 * folds) * (1 - 0.14 * crease) * (0.95 + 0.06 * weave))
+    p.shade(0.91 + 0.18 * p.noise(18, 18, seed + 9))
+    p.shade(0.96 + 0.08 * p.noise(150, 4, seed + 10))
     return p
 
 
@@ -190,53 +201,6 @@ def splints(w, h):
     p.lay(bar * smooth(0.66, 0.8, p.noise(30, 40, 61)) * 0.7, IRON, 0.5, 0.7)
     ties = np.maximum(smooth(0.045, 0.035, np.abs(p.v - 0.93)), smooth(0.045, 0.035, np.abs(p.v - 0.06)))
     p.lay(ties, (0.72,) * 3, 0.9, 0.0, 0.9)
-    return p
-
-
-def face_u(t):
-    """Where the angle t (-pi..pi, 0 forward) lies across a face region: the
-    front gets more of the texels than the back of the head."""
-    s = np.asarray(t) / np.pi
-    return 0.5 + 0.5 * (1.6 * s - 0.6 * s * np.abs(s))
-
-
-def face_angle(u):
-    q = np.clip((u - 0.5) * 2, -1, 1)
-    return np.pi * np.sign(q) * (1.6 - np.sqrt(2.56 - 2.4 * np.abs(q))) / 1.2
-
-
-def face(w, h):
-    """u = 0.5 faces forward; the eyes lie half way up the skull."""
-    p = Patch(w, h, SKIN, 0.62)
-    p.shade(0.90 + 0.2 * p.noise(10, 14, 80))
-    x = face_angle(p.u)
-    eye_v = 0.12 + 0.88 * (0.098 + 0.012) / 0.21
-    dot = lambda cx, cy, rx, ry: np.exp(-(((x - cx) / rx) ** 2 + ((p.v - cy) / ry) ** 2))
-    for s in (1, -1):
-        p.shade(1 - 0.42 * dot(s * 0.40, eye_v + 0.005, 0.26, 0.055))
-        lid = smooth(1.0, 0.6, ((x - s * 0.40) / 0.17) ** 2 + ((p.v - eye_v) / 0.020) ** 2)
-        p.lay(lid, (0.62, 0.58, 0.52), 0.35)
-        p.lay(smooth(1.0, 0.7, ((x - s * 0.39) / 0.075) ** 2 + ((p.v - eye_v) / 0.024) ** 2), (0.05, 0.035, 0.03), 0.3)
-        # The upper lid's shadow, and the crease above it.
-        lash = np.exp(-(((x - s * 0.40) / 0.19) ** 4) - ((p.v - eye_v - 0.020 + 0.35 * (x - s * 0.40) ** 2) / 0.0065) ** 2)
-        p.lay(0.85 * lash, (0.07, 0.045, 0.04), 0.6)
-        p.shade(1 - 0.20 * np.exp(-(((x - s * 0.42) / 0.2) ** 4) - ((p.v - eye_v - 0.036) / 0.006) ** 2))
-        # Red in the cheeks and grey round the eyes; lines of a hard life.
-        p.lay(0.16 * dot(s * 0.70, eye_v - 0.10, 0.28, 0.07), (0.72, 0.36, 0.26))
-        p.shade(1 - 0.16 * np.exp(-(((x - s * (0.26 + 0.9 * (eye_v - 0.13 - p.v))) / 0.035) ** 2) - ((p.v - eye_v + 0.185) / 0.05) ** 2))
-        brow = smooth(1.0, 0.5, ((x - s * 0.42) / 0.24) ** 2 + ((p.v - eye_v - 0.062 + 0.10 * (np.abs(x) - 0.42) ** 2) / 0.016) ** 2)
-        p.lay(brow * 0.9, (0.07, 0.055, 0.05), 0.8)
-        p.shade(1 + 0.12 * dot(s * 0.62, eye_v - 0.13, 0.25, 0.07))
-        p.shade(1 - 0.22 * dot(s * 0.20, eye_v - 0.17, 0.10, 0.10))
-    mouth_v = eye_v - 0.225
-    p.lay(0.8 * dot(0, mouth_v, 0.24, 0.018), (0.42, 0.22, 0.18), 0.5)
-    p.shade(1 - 0.25 * dot(0, mouth_v - 0.045, 0.22, 0.02))
-    # Stubble and moustache; the hair starts at the temples.
-    beard = smooth(1.35, 0.9, np.abs(x)) * smooth(eye_v - 0.10, eye_v - 0.18, p.v) * smooth(0.06, 0.16, p.v)
-    p.lay(beard * (0.25 + 0.3 * p.noise(60, 90, 81)), (0.16, 0.12, 0.10), 0.8)
-    hair = np.maximum(smooth(1.45, 1.6, np.abs(x)) * smooth(0.30, 0.36, p.v), smooth(0.80, 0.84, p.v))
-    p.lay(hair, (0.045, 0.04, 0.04), 0.6)
-    p.height += 4 * hair * p.noise(4, 120, 82)
     return p
 
 
@@ -382,25 +346,6 @@ def laced(w, h):
     return p
 
 
-def menpo(w, h):
-    """The face with an iron half mask, u = 0.5 forward as in `face`."""
-    p = face(w, h)
-    x = face_angle(p.u)
-    eye_v = 0.12 + 0.88 * (0.098 + 0.012) / 0.21
-    mask = smooth(1.75, 1.65, np.abs(x)) * smooth(eye_v - 0.075, eye_v - 0.09, p.v - 0.05 * np.exp(-((x / 0.22) ** 2)))
-    p.lay(mask, (0.24, 0.055, 0.04), 0.30, 0.1)
-    wrinkle = np.sin((p.v * 70 + np.abs(x) * 9)) * mask * smooth(0.25, 0.5, np.abs(x))
-    p.height += 3 * wrinkle + 5 * mask
-    p.shade(1 + 0.25 * wrinkle)
-    mouth = np.exp(-((x / 0.42) ** 2 + ((p.v - eye_v + 0.27) / 0.045) ** 2))
-    p.lay(smooth(0.45, 0.6, mouth), (0.02, 0.01, 0.01), 0.7)
-    teeth = smooth(0.45, 0.6, mouth) * smooth(0.018, 0.012, np.abs(p.v - eye_v + 0.245)) * (np.sin(x * 40) > -0.6)
-    p.lay(teeth, (0.72, 0.60, 0.32), 0.4, 0.5)
-    hair = smooth(0.030, 0.015, np.abs(p.v - eye_v + 0.205 + 0.05 * np.abs(x))) * smooth(0.75, 0.6, np.abs(x)) * smooth(0.05, 0.10, np.abs(x))
-    p.lay(hair, (0.62, 0.58, 0.50), 0.9)
-    return p
-
-
 def samurai_flag(w, h):
     """A pale bar down the middle tells samurai from ashigaru."""
     p = cloth(w, h, (0.88,) * 3, 1.0, threads=110, seed=140)
@@ -432,12 +377,47 @@ def coat(w, h):
     return p
 
 
-def horse(w, h):
-    """Short hair in a neutral tone that the game tints; darker towards v = 0."""
-    p = Patch(w, h, (0.66, 0.64, 0.62), 0.55)
-    p.shade(0.86 + 0.20 * p.noise(5, 7, 170) + 0.10 * p.noise(90, 40, 171))
-    p.height += 1.2 * p.noise(120, 50, 172)
-    return p
+def cloud(p, seed):
+    """Smooth noise in 0..1 at points in space."""
+    g = np.random.default_rng(seed).random((32, 32, 32))
+    i = np.floor(p).astype(int)
+    f = p - i
+    f = f * f * (3 - 2 * f)
+    out = 0
+    for x in (0, 1):
+        for y in (0, 1):
+            for z in (0, 1):
+                w = (f[:, 0] if x else 1 - f[:, 0]) * (f[:, 1] if y else 1 - f[:, 1]) * (f[:, 2] if z else 1 - f[:, 2])
+                out = out + w * g[(i[:, 0] + x) % 32, (i[:, 1] + y) % 32, (i[:, 2] + z) % 32]
+    return out
+
+
+def sculpted(region, body, paint, base, metal=None):
+    """Paints a sculpt by where each texel lies on it. `paint` returns colour,
+    clan share, height and roughness for points."""
+
+    def of(w, h):
+        p = Patch(w, h, base, 0.6)
+        where, chart = body().paint(region, w, h)
+        on = chart >= 0
+        color, clan, height, rough = paint(where[on], cloud)
+        p.color[on], p.clan[on], p.height[on], p.rough[on] = color, clan, height, rough
+        p.chart = chart
+        return p
+
+    return of
+
+
+def flesh(region, body, paint, base=SKIN):
+    def of(w, h):
+        import horse as model
+        import horse_body
+        import man_body
+
+        made = model.animal if body == "animal" else getattr(man_body, body)
+        return sculpted(region, made, getattr(horse_body if body == "animal" else man_body, paint), base)(w, h)
+
+    return of
 
 
 def horse_hair(w, h):
@@ -454,14 +434,15 @@ PAINT = {
     "leather": plain((0.17, 0.095, 0.06), 0.5, mottle=0.6),
     "odoshi": odoshi,
     "laced": laced,
-    "menpo": menpo,
+    "menpo": flesh("menpo", "mask", "paint_mask", (0.18, 0.06, 0.045)),
     "samurai_flag": samurai_flag,
     "coat": coat,
     "gold_flag": gold_flag,
-    "horse": horse,
+    "horse": flesh("horse", "animal", "paint", (0.6,) * 3),
+    "foot": flesh("foot", "foot", "paint_foot"),
     "horse_hair": horse_hair,
     "cuirass": cuirass,
-    "face": face,
+    "face": flesh("face", "head", "paint_head"),
     "flag": flag,
     "coins": coins,
     "lames": lames,
@@ -470,7 +451,7 @@ PAINT = {
     "hemp": hemp,
     "splints": splints,
     "straw": straw,
-    "hand": plain(SKIN, 0.65, mottle=0.2),
+    "hand": flesh("hand", "fist", "paint_fist"),
     "cord": cord,
     "scabbard": plain((0.10, 0.06, 0.055), 0.25, mottle=0.5),
     "steel": plain((0.68, 0.69, 0.71), 0.22, 1.0, 0.15),
@@ -485,15 +466,27 @@ PAINT = {
 }
 
 
-def paint():
-    """(color, surface), each (H, W, 4) in 0..1; colour is sRGB."""
-    color, surface = np.zeros((H, W, 4)), np.zeros((H, W, 4))
+def paint(only=None):
+    """(color, surface), each (H, W, 4) times FINE in 0..1; colour is sRGB."""
+    from sculpt import spread
+
+    color, surface = np.zeros((H * FINE, W * FINE, 4)), np.zeros((H * FINE, W * FINE, 4))
     color[..., :3], surface[...] = 0.2, (0.5, 0.5, 0.8, 0)
     for name, (x, y, w, h) in REGIONS.items():
+        x, y, w, h = x * FINE, y * FINE, w * FINE, h * FINE
         p = PAINT[name](w, h)
         dy, dx = np.gradient(p.height)
-        # Rows run down the image, the normal's y up it.
-        n = np.dstack([-dx, dy, np.full((h, w), 2.2)])
+        chart = getattr(p, "chart", None)
+        if chart is not None:
+            # Across the border of a chart lies some other part of the body.
+            for by, axis in ((1, 0), (-1, 0), (1, 1), (-1, 1)):
+                edge = np.roll(chart, by, axis) != chart
+                (dy if axis == 0 else dx)[edge] = 0
+            spread([p.color, p.clan, p.rough, p.metal], chart >= 0)
+        # Rows run down the image, the normal's y up it. Heights are in units of
+        # REGIONS, except that sculpts count the fine texels.
+        fine = FINE if chart is None else 1
+        n = np.dstack([-dx * fine, dy * fine, np.full((h, w), 2.2)])
         n /= np.linalg.norm(n, axis=2, keepdims=True)
         box = np.s_[y : y + h, x : x + w]
         color[box] = np.clip(np.dstack([p.color, p.clan]), 0, 1)

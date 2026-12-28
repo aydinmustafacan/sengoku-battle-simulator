@@ -55,9 +55,13 @@ REGIONS = {
     "white": (512, 2816, 128, 128),
     "gilt": (640, 2816, 128, 128),
     "hide": (512, 2944, 128, 128),
+    # Whole trees, for the hills around. FAR_TREES in nature.rs knows where.
+    "far_cedar": (768, 2816, 128, 256),
+    "far_pine": (896, 2816, 128, 128),
+    "far_leaves": (896, 2944, 128, 128),
 }
 # Regions with holes; the others are solid.
-CUT = ("cedar", "pine", "leaves", "maple", "twigs", "fern", "grass", "flowers", "reeds", "blossom", "bamboo", "stars", "coins", "greens")
+CUT = ("cedar", "pine", "leaves", "maple", "twigs", "fern", "grass", "flowers", "reeds", "blossom", "bamboo", "stars", "coins", "greens", "far_cedar", "far_pine", "far_leaves")
 
 
 class Sheet:
@@ -96,50 +100,55 @@ WOOD = (0.20, 0.13, 0.08)
 
 
 def cedar():
-    """A bough of sugi: rope-like shoots of short needles, which part into more
-    shoots and turn up at their ends."""
+    """A bough of sugi: many short, rope-like shoots that hang in tufts from a
+    few twigs, with light between them."""
     s = Sheet(512, seed=3)
-    s.leaf(0.5, 0.0, np.pi / 2, 0.90, 0.020, WOOD)
     ropes = []
-    for k in range(13):
-        t = k / 12
+    s.leaf(0.5, 0.0, np.pi / 2, 0.80, 0.014, WOOD)
+    for k in range(11):
+        t = k / 10
         for side in (1, -1):
-            a = np.pi / 2 - side * (1.05 - 0.55 * t) * s.rng.uniform(0.85, 1.1)
-            length = 0.44 * (1 - 0.62 * t) * s.rng.uniform(0.70, 1.12)
-            y = 0.05 + 0.76 * t + s.rng.uniform(-0.02, 0.02)
-            ropes.append((0.5, y, a, length, side))
-            for f in (0.30, 0.50, 0.70):
-                for turn in (1, -1):
-                    if s.rng.random() < 0.85:
-                        b = a + turn * s.rng.uniform(0.45, 0.80)
-                        ropes.append((0.5 + np.cos(a) * length * f, y + np.sin(a) * length * f, b, length * s.rng.uniform(0.28, 0.48), side))
-    ropes.append((0.5, 0.76, np.pi / 2, 0.21, 1))
+            a = np.pi / 2 - side * (1.15 - 0.60 * t) * s.rng.uniform(0.80, 1.15)
+            length = 0.40 * (1 - 0.55 * t) * s.rng.uniform(0.65, 1.15)
+            y = 0.04 + 0.74 * t + s.rng.uniform(-0.03, 0.03)
+            s.leaf(0.5, y, a, length * 0.9, 0.007, WOOD)
+            for i in range(int(6 + 15 * length)):
+                f = 0.18 + 0.82 * s.rng.random()
+                b = a + s.rng.normal(0, 0.62)
+                ropes.append((0.5 + np.cos(a) * length * f, y + np.sin(a) * length * f, b, s.rng.uniform(0.050, 0.115) * (1.15 - 0.35 * f), side))
+    for i in range(12):
+        ropes.append((0.5 + s.rng.normal(0, 0.03), 0.74 + 0.12 * s.rng.random(), np.pi / 2 + s.rng.normal(0, 0.55), s.rng.uniform(0.06, 0.11), 1))
     s.rng.shuffle(ropes)
-    for x, y, a, length, side in ropes:
-        lift, n = s.rng.uniform(0.72, 1.12), max(int(length * 150), 5)
+    for j, (x, y, a, length, side) in enumerate(ropes):
+        lift, n = (0.58 + 0.50 * j / len(ropes)) * s.rng.uniform(0.85, 1.15), max(int(length * 210), 6)
         for i in range(n):
             f = i / n
-            bend = a + 0.35 * f * side
+            bend = a + 0.5 * f * side
             px, py = x + np.cos(bend) * length * f, y + np.sin(bend) * length * f
             for turn in (1, -1):
-                tone = np.array((0.160, 0.215, 0.105)) * lift * (0.62 + 0.62 * f)
-                s.leaf(px, py, bend + turn * s.rng.uniform(0.30, 0.75), 0.030 * (1.15 - 0.45 * f), 0.0075, shaded(s.rng, tone, 0.35))
+                tone = np.array((0.182, 0.214, 0.098)) * lift * (0.60 + 0.65 * f)
+                s.leaf(px, py, bend + turn * s.rng.uniform(0.25, 0.60), 0.020 * (1.2 - 0.5 * f), 0.0058, shaded(s.rng, tone, 0.35))
     return s
 
 
 def pine():
-    """Tufts of long needles at the ends of a forked twig, spread like fans."""
+    """Tufts of needles at the ends of forked twigs, with gaps between them."""
     s = Sheet(512, seed=5)
-    for k in range(8):
-        s.leaf(0.5, 0.5, k / 8 * 2 * np.pi + 0.2, 0.36, 0.014, (0.24, 0.15, 0.10))
-    for k in range(52):
-        a, r = s.rng.uniform(0, 2 * np.pi), 0.38 * np.sqrt(s.rng.random())
-        cx, cy = 0.5 + np.cos(a) * r, 0.5 + np.sin(a) * r
-        out = np.arctan2(cy - 0.5, cx - 0.5)
-        lift = 0.55 + 0.55 * k / 51
-        for _ in range(58):
-            tone = np.array((0.180, 0.232, 0.125)) * lift
-            s.leaf(cx, cy, out + s.rng.normal(0, 0.95), s.rng.uniform(0.060, 0.105), 0.0046, shaded(s.rng, tone, 0.45))
+    tufts = []
+    for k in range(9):
+        a, length = k / 9 * 2 * np.pi + s.rng.normal(0, 0.12), s.rng.uniform(0.30, 0.40)
+        s.leaf(0.5, 0.5, a, length, 0.010, (0.24, 0.15, 0.10))
+        for i in range(15):
+            f, b = 0.15 + 0.85 * s.rng.random(), a + s.rng.normal(0, 0.55)
+            x, y, out = 0.5 + np.cos(a) * length * f, 0.5 + np.sin(a) * length * f, s.rng.uniform(0.02, 0.09)
+            s.leaf(x, y, b, out, 0.005, (0.26, 0.17, 0.11))
+            tufts.append((x + np.cos(b) * out, y + np.sin(b) * out, b))
+    s.rng.shuffle(tufts)
+    for k, (cx, cy, out) in enumerate(tufts):
+        lift = (0.52 + 0.55 * k / len(tufts)) * s.rng.uniform(0.85, 1.15)
+        for _ in range(34):
+            tone = np.array((0.200, 0.232, 0.112)) * lift
+            s.leaf(cx, cy, out + s.rng.normal(0, 0.80), s.rng.uniform(0.032, 0.058), 0.0036, shaded(s.rng, tone, 0.45))
     return s
 
 
@@ -232,9 +241,9 @@ def grass():
         x = s.rng.uniform(0.05, 0.95)
         dry = s.rng.random() < 0.18
         color = (0.36, 0.335, 0.165) if dry else (0.215, 0.272, 0.098)
-        s.leaf(x, -0.02, np.pi / 2 + s.rng.normal(0, 0.17), s.rng.uniform(0.28, 0.80), 0.012, shaded(s.rng, np.array(color) * (0.75 + 0.3 * k / 190), 0.4), tip=0.45)
+        s.leaf(x, -0.02, np.pi / 2 + s.rng.normal(0, 0.17), s.rng.uniform(0.28, 0.80) * (1 - 0.72 * abs(2 * x - 1) ** 2.5), 0.012, shaded(s.rng, np.array(color) * (0.75 + 0.3 * k / 190), 0.4), tip=0.45)
     for k in range(16):
-        x, lean, length = s.rng.uniform(0.12, 0.88), np.pi / 2 + s.rng.normal(0, 0.13), s.rng.uniform(0.62, 0.84)
+        x, lean, length = s.rng.uniform(0.25, 0.75), np.pi / 2 + s.rng.normal(0, 0.13), s.rng.uniform(0.62, 0.84)
         s.leaf(x, 0, lean, length, 0.007, (0.40, 0.36, 0.20), tip=0.3)
         s.leaf(x + np.cos(lean) * length * 0.86, np.sin(lean) * length * 0.86, lean, 0.13, 0.020, shaded(s.rng, (0.50, 0.42, 0.26), 0.25))
     return s
@@ -244,7 +253,8 @@ def flowers():
     """Wild flowers among low grass: yellow, white and violet."""
     s = Sheet(seed=23)
     for k in range(130):
-        s.leaf(s.rng.uniform(0.05, 0.95), -0.02, np.pi / 2 + s.rng.normal(0, 0.24), s.rng.uniform(0.22, 0.52), 0.014, shaded(s.rng, (0.215, 0.285, 0.10), 0.45), tip=0.5)
+        x = s.rng.uniform(0.05, 0.95)
+        s.leaf(x, -0.02, np.pi / 2 + s.rng.normal(0, 0.24), s.rng.uniform(0.22, 0.52) * (1 - 0.7 * abs(2 * x - 1) ** 2.5), 0.014, shaded(s.rng, (0.215, 0.285, 0.10), 0.45), tip=0.5)
     for k in range(34):
         x, lean, length = s.rng.uniform(0.10, 0.90), np.pi / 2 + s.rng.normal(0, 0.14), s.rng.uniform(0.40, 0.84)
         s.leaf(x, 0, lean, length, 0.008, (0.24, 0.29, 0.11), tip=0.3)
@@ -316,6 +326,48 @@ def greens():
     return s
 
 
+def crown(n, seed, tone, masses, trunk):
+    """A whole tree from the side. `masses`: middles, radii and brightness of
+    clumps of leaves, back to front."""
+    s = Sheet(n, seed=seed)
+    s.leaf(0.5, -0.02, np.pi / 2, trunk[0], trunk[1], (0.17, 0.12, 0.085), tip=0.25)
+    for x, y, rx, ry, lift in masses:
+        for _ in range(int(46 + 5200 * rx * ry)):
+            a, r = s.rng.uniform(0, 2 * np.pi), np.sqrt(s.rng.random())
+            dx, dy = np.cos(a) * r, np.sin(a) * r
+            # Lit from above, dark underneath.
+            light = lift * (0.80 + 0.38 * dy + 0.10 * dx)
+            s.leaf(x + dx * rx, y + dy * ry, s.rng.uniform(0, 2 * np.pi), 0.030, 0.017, shaded(s.rng, np.array(tone) * light, 0.35))
+    return s
+
+
+def far_cedar():
+    rng = np.random.default_rng(31)
+    masses = []
+    for k in range(34):
+        f = k / 33
+        reach = 0.215 * min(1, 0.55 + 1.5 * f) * (1 - f ** 1.8) ** 0.8 + 0.012
+        masses.append((0.5 + rng.uniform(-1, 1) * reach * 0.75, 0.13 + 0.83 * f, reach * 0.55 + 0.012, 0.034, rng.uniform(0.60, 1.0) * (0.75 + 0.3 * f)))
+    s = crown(256, 41, (0.182, 0.214, 0.098), masses, (0.5, 0.030))
+    s.color, s.alpha = s.color[:, 64:192], s.alpha[:, 64:192]
+    return s
+
+
+def far_pine():
+    rng = np.random.default_rng(32)
+    masses = [(0.5 + rng.uniform(-0.30, 0.30) * (1.25 - 0.6 * k / 11), 0.40 + 0.50 * k / 11, rng.uniform(0.11, 0.19), 0.050, rng.uniform(0.65, 1.0)) for k in range(12)]
+    return crown(128, 42, (0.200, 0.232, 0.112), masses, (0.85, 0.045))
+
+
+def far_leaves():
+    rng = np.random.default_rng(33)
+    masses = []
+    for k in range(17):
+        a, r = 2.4 * k, 0.29 * np.sqrt(k / 17)
+        masses.append((0.5 + np.cos(a) * r * 1.12, 0.57 + np.sin(a) * r * 0.95, rng.uniform(0.10, 0.15), rng.uniform(0.09, 0.12), rng.uniform(0.62, 0.98)))
+    return crown(128, 43, (0.225, 0.272, 0.110), sorted(masses, key=lambda m: -m[1]), (0.6, 0.050))
+
+
 def castle():
     """A storey of a keep: white plaster with barred windows over black boards."""
     h, w = 256, 512
@@ -371,14 +423,19 @@ def mark(name):
 
 
 def thatch():
-    """Bundles of straw in courses, v up the roof."""
+    """Straw laid down the slope, v up the roof: ends of bundles in ragged
+    courses, weathered grey and dark where rain runs."""
     n = 256
     v = 1 - (np.arange(n) + 0.5)[:, None] / n
-    straw = noise(n, n, (10, 120), 61) * 0.6 + noise(n, n, (20, 200), 62) * 0.4
-    course = (v * 7 + 0.25 * noise(n, n, (3, 26), 63)) % 1
-    c = opaque((0.36, 0.295, 0.20), np.clip((straw - 0.5) * 2 + 0.5, 0, 1), 0.7) * (0.70 + 0.36 * smooth(0, 0.30, course))[..., None]
-    moss = smooth(0.58, 0.75, noise(n, n, (7, 7), 64) * 0.7 + noise(n, n, (40, 40), 65) * 0.3)
-    return c * (1 - 0.45 * moss[..., None]) + np.array((0.17, 0.20, 0.09)) * 0.45 * moss[..., None]
+    straw = noise(n, n, (7, 150), 61) * 0.55 + noise(n, n, (16, 250), 62) * 0.45
+    ragged = 0.55 * noise(n, n, (2, 90), 63) + 0.45 * noise(n, n, (2, 17), 66)
+    course = (v * 4 + 0.42 * ragged) % 1
+    ends = smooth(0, 0.10, course) * (1 - 0.18 * course)
+    c = opaque((0.335, 0.290, 0.215), np.clip((straw - 0.5) * 1.8 + 0.5, 0, 1), 0.75) * (0.66 + 0.40 * ends)[..., None]
+    grey = noise(n, n, (3, 22), 67)[..., None]
+    c = c * (1 - 0.35 * grey) + c.mean(axis=2, keepdims=True) * 0.35 * grey
+    moss = smooth(0.58, 0.78, noise(n, n, (5, 7), 64) * 0.7 + noise(n, n, (40, 60), 65) * 0.3)
+    return c * (1 - 0.38 * moss[..., None]) + np.array((0.17, 0.19, 0.09)) * 0.38 * moss[..., None]
 
 
 def planks(n=256, boards=9, color=(0.27, 0.205, 0.15), seed=71):
@@ -505,8 +562,10 @@ def dense():
 
 def paint():
     """(H, W, 4) in 0..1, sRGB."""
-    out = np.ones((H, W, 4))
+    # Where nothing is painted, nothing may shine through in the distance.
+    out = np.ones((H, W, 4)) * (0.20, 0.24, 0.12, 0.0)
     cut = {"cedar": cedar(), "pine": pine(), "leaves": leaves(), "maple": maple(), "twigs": twigs(), "fern": fern(), "grass": grass(), "flowers": flowers(), "reeds": reeds(), "blossom": blossom(), "bamboo": bamboo(), "stars": mark("stars"), "coins": mark("coins"), "greens": greens()}
+    cut |= {"far_cedar": far_cedar(), "far_pine": far_pine(), "far_leaves": far_leaves()}
     solid = {
         "bark": bark((0.335, 0.270, 0.215), 256, 512, 17, 2, 21, 0.30, 0.30),
         "pine_bark": bark((0.375, 0.275, 0.205), 256, 512, 8, 12, 31, 0.40),
@@ -527,11 +586,12 @@ def paint():
             edge = s.alpha.copy()
             # What touches the edge of a region shows as a line in the distance.
             edge[:3], edge[-3:], edge[:, :3], edge[:, -3:] = 0, 0, 0, 0
-            if name in ("cedar", "fern", "grass", "flowers", "reeds"):
+            if name in ("cedar", "far_cedar", "far_pine", "far_leaves", "fern", "grass", "flowers", "reeds"):
                 edge[-3:] = s.alpha[-3:]
             out[box] = np.dstack([s.color * a + mean * (1 - a), edge])
         else:
             out[box][..., :3] = solid[name]
+            out[box][..., 3] = 1
     return np.clip(out, 0, 1)
 
 

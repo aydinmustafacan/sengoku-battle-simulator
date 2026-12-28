@@ -58,9 +58,17 @@ pub enum PuffKind {
     Ring,
     /// Earth thrown up by a bullet.
     Kick,
+    /// What a charge leaves in the air.
+    Cloud,
+    /// Black smoke of a burning house.
+    Soot,
+    /// Sparks that a fire throws up.
+    Ember,
+    /// A great ragged flame, one of many on a burning house.
+    Blaze,
 }
 
-/// Bits: 0-11 age (0..1), 12-19 seed, 20-22 kind. Must match `smoke.wesl`.
+/// Bits: 0-11 age (0..1), 12-19 seed, 20-23 kind. Must match `smoke.wesl`.
 pub fn puff_tag(age: f32, seed: u8, kind: PuffKind) -> MeshTag {
     MeshTag::new((age.clamp(0.0, 1.0) * 4095.0) as u32 | (seed as u32) << 12 | (kind as u32) << 20)
 }
@@ -74,6 +82,6 @@ mod tests {
         assert_eq!(puff_tag(2.0, 0, PuffKind::Smoke).value, 0xfff);
         assert_eq!(puff_tag(0.0, 255, PuffKind::Smoke).value, 0xff000);
         assert_eq!(puff_tag(0.0, 0, PuffKind::Flame).value, 0x400000);
-        assert!(PuffKind::Kick as u32 <= 7, "three bits");
+        assert!(PuffKind::Blaze as u32 <= 15, "four bits");
     }
 }

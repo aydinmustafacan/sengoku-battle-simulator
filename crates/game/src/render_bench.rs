@@ -17,7 +17,7 @@ use game_core::args::CliArgs;
 use game_core::graphics::Graphics;
 use game_core::session::{BattleSession, SimClock};
 use game_core::state::AppState;
-use game_render::tuning::{AntiAlias, LodCounts, LodPlan, RenderTuning, Soldiers};
+use game_render::tuning::{AntiAlias, LodCounts, LodPlan, RenderTuning, Soldiers, SOLDIER_LODS};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::Instant;
@@ -116,7 +116,8 @@ fn cases(which: &str) -> Vec<Case> {
             ("culling on both sides", RenderTuning { gpu_culling: false, ..base() }),
             ("no anti-aliasing", RenderTuning { anti_alias: AntiAlias::None, ..base() }),
             ("FXAA", RenderTuning { anti_alias: AntiAlias::Fxaa, ..base() }),
-            ("MSAA", RenderTuning { anti_alias: AntiAlias::Msaa, ..base() }),
+            // Ambient occlusion doesn't work with it.
+            ("MSAA, no occlusion", RenderTuning { anti_alias: AntiAlias::Msaa, occlusion: false, ..base() }),
             ("no plants", RenderTuning { plants: false, ..base() }),
             ("no grass", RenderTuning { grass: false, ..base() }),
         ],
@@ -141,8 +142,9 @@ fn cases(which: &str) -> Vec<Case> {
             ("everyone at level 1", lods(LodPlan::only(1))),
             ("everyone at level 2", lods(LodPlan::only(2))),
             ("everyone at level 3", lods(LodPlan::only(3))),
-            ("half the distances", lods(LodPlan(LodPlan::GAME.0.map(|d| d * 0.5)))),
-            ("twice the distances", lods(LodPlan(LodPlan::GAME.0.map(|d| d * 2.0)))),
+            ("everyone at level 4", lods(LodPlan::only(4))),
+            ("half the distances", lods(LodPlan(SOLDIER_LODS.0.map(|d| d * 0.5)))),
+            ("twice the distances", lods(LodPlan(SOLDIER_LODS.0.map(|d| d * 2.0)))),
         ],
         other => {
             eprintln!("--render-bench takes 'profile', 'effects', 'presets', 'lods' or 'gate', not '{other}'");

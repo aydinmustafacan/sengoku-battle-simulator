@@ -23,7 +23,7 @@ struct Smoke {
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var noise: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var noise_sampler: sampler;
 
-const DUST = vec3(0.56, 0.42, 0.24);
+const DUST = vec3(0.74, 0.59, 0.39);
 const SPRAY = vec3(1.75, 1.85, 1.9);
 
 // As `PuffKind` in smoke.rs.
@@ -34,6 +34,10 @@ const IS_FLAME = 4u;
 const IS_BANK = 5u;
 const IS_RING = 6u;
 const IS_KICK = 7u;
+const IS_CLOUD = 8u;
+const IS_SOOT = 9u;
+const IS_EMBER = 10u;
+const IS_BLAZE = 11u;
 
 /// Fire from white-hot to dark red. Adds light and hides next to nothing.
 fn fire(heat: f32, in: VertexOutput) -> vec4<f32> {
@@ -51,9 +55,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let tag = mesh_functions::get_tag(in.instance_index);
     let age = f32(tag & 0xfffu) / 4095.0;
     let seed = f32((tag >> 12u) & 0xffu) / 256.0;
-    let kind = (tag >> 20u) & 7u;
-    let dust = kind == IS_DUST || kind == IS_KICK;
-    let bank = kind == IS_BANK;
+    let kind = (tag >> 20u) & 15u;
+    let soot = kind == IS_SOOT;
+    let cloud = kind == IS_CLOUD;
+    let dust = kind == IS_DUST || kind == IS_KICK || cloud;
+    let bank = kind == IS_BANK || cloud || soot;
     if kind == IS_RING {
         // Two ripples, broken up, on the water.
         let r = sqrt(r2);
@@ -74,6 +80,28 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let width = 0.62 * pow(max(1.0 - up, 0.0), 0.6) * smoothstep(-0.10, 0.14, up);
         return fire(smoothstep(width, width * 0.15, abs(x)) * (1.1 - 0.6 * up) * (0.85 + 0.5 * lick), in);
     }
+    if kind == IS_BLAZE {
+        // Sheets of fire torn into tongues by noise that rushes upwards.
+        let up = 1.0 - in.uv.y;
+        let t = globals.time;
+        let slow = textureSampleLevel(noise, noise_sampler, vec2(p.x * 0.11 + seed, in.uv.y * 0.16 + t * 0.24 + seed * 3.0), 0.0).a;
+        let quick = textureSampleLevel(noise, noise_sampler, vec2(p.x * 0.27 - seed, in.uv.y * 0.27 + t * 0.52 + seed * 7.0), 0.0).a;
+        let torn = slow * 0.62 + quick * 0.38 - 0.5;
+        let x = p.x + (slow - 0.5) * 0.9 * up;
+        let body = 1.0 - x * x * 1.25 - up * 1.05 + torn * (1.6 + 1.8 * up);
+        let heat = smoothstep(0.08, 0.85, body) * smoothstep(0.0, 0.10, up) * smoothstep(1.0, 0.80, abs(p.x)) * smoothstep(1.0, 0.85, up);
+        return fire(heat * (1.0 - 0.45 * up), in) * vec4(vec3(0.75), 1.0);
+    }
+    if kind == IS_EMBER {
+        // A handful of sparks, each on its own way out.
+        var heat = 0.0;
+        for (var k = 0u; k < 7u; k++) {
+            let way = seed * 40.0 + f32(k) * 2.4;
+            let spark = vec2(cos(way), sin(way * 1.7)) * (0.15 + 0.75 * age) * fract(seed * 9.7 + f32(k) * 0.618);
+            heat += smoothstep(0.042, 0.0, distance(p, spark)) * (0.6 + 0.4 * sin(globals.time * 19.0 + way));
+        }
+        return fire(heat * (1.0 - age), in);
+    }
     if kind == IS_FLASH {
         let rays = 0.55 + 0.45 * sin(atan2(p.y, p.x) * 5.0 + seed * 40.0);
         return fire((1.0 - smoothstep(0.05, 0.35 + 0.65 * rays, sqrt(r2))) * (1.0 - age) * 1.2, in);
@@ -89,9 +117,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     var alpha = smoothstep(0.0, 0.6, (1.0 - r2) * 1.25 - (1.0 - n) * (select(0.95, 1.45, bank) + 0.3 * age));
     if bank {
         // Thin and ragged: it gathers slowly and is long in going.
-        alpha *= smoothstep(0.0, 0.14, age) * (1.0 - smoothstep(0.35, 1.0, age)) * 0.50;
+        alpha *= smoothstep(0.0, select(0.14, 0.05, soot || cloud), age) * (1.0 - smoothstep(0.35, 1.0, age)) * select(select(0.62, 0.44, cloud), 0.80, soot);
     } else {
-        alpha *= smoothstep(0.0, 0.03, age) * (1.0 - age) * (1.0 - age) * select(0.78, 0.42, dust);
+        alpha *= smoothstep(0.0, 0.03, age) * (1.0 - age) * (1.0 - age) * select(0.88, 0.42, dust);
     }
     if kind == IS_SPLASH {
         // Droplets rather than a cloud.
@@ -120,6 +148,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         light = 1.0;
     }
     var color = mix(smoke.shade.rgb, smoke.lit.rgb, light) * select(select(vec3(1.0), SPRAY, kind == IS_SPLASH), DUST, dust);
+    if soot {
+        // Black over the flames, greyer the further it has drifted.
+        color *= mix(vec3(0.055, 0.050, 0.048), vec3(0.26, 0.26, 0.27), smoothstep(0.0, 0.8, age));
+        color += vec3(0.55, 0.16, 0.03) * smoothstep(0.10, 0.0, age);
+    }
 @if(DISTANCE_FOG)
     color = apply_fog(fog, vec4(color, 1.0), in.world_position.xyz, view.world_position, in.position.xy).rgb;
     return vec4(color * alpha, alpha);

@@ -180,45 +180,58 @@ def turned(a, z=0.0):
 
 
 def cedar(detail, seed):
-    """Sugi: a tall cone of many small boughs, uneven and open in places."""
+    """Sugi: a tall crown with a rounded top, made of boughs whose foliage hangs
+    in separate masses, open in places."""
     m = Plant(detail, seed)
     m.rough_phase = seed
     # Slim, full, and one that lost its lower boughs in a dense wood.
-    top, low, wide = [(9.4, 1.3, 1.55), (8.4, 0.9, 1.95), (9.8, 3.4, 1.60)][(seed - 1) % 3]
-    lean = turned(seed * 2.0) * 0.12
+    top, low, wide = [(9.6, 1.4, 1.50), (8.6, 0.9, 1.90), (10.0, 3.6, 1.55)][(seed - 1) % 3]
+    lean = turned(seed * 2.0) * 0.16
     stem = lambda z: lean * math.sin(z / top * 2.4)
     m.trunk([stem(z) + Z * z for z in (-0.3, 0.3, 1.6, 3.2, 5.2, top - 0.8)], [0.32, 0.23, 0.185, 0.155, 0.10, 0.02], "bark")
-    uneven = lambda a, z: 1 + 0.13 * math.sin(2 * a + 1.9 * z + seed) + 0.10 * math.sin(3 * a - 2.7 * z)
-    reach = lambda z: wide * min(1.0, 0.62 + 0.5 * (z - low)) * max(1 - (z - low) / (top - low), 0) ** 0.72 + 0.08
+    # Widest a third of the way up; a blunt top.
+    reach = lambda f: wide * min(1.0, 0.66 + 1.15 * f) * max(1 - f ** 1.9, 0) ** 0.80 + 0.10
     n = m.pick(9, 7, 6, 5)
-    heights = [low + (top - low) * f for f in m.pick((0.03, 0.16, 0.42, 0.70, 0.96), (0.03, 0.18, 0.50, 0.96), (0.0, 0.16, 0.97), (0.0, 0.14, 1.0))]
-    for passes, grow in ((SEEN, m.pick(0.42, 0.50, 0.66, 0.84)), (SHADOW, 0.80)):
-        rings = [(stem(z) + Z * z, max(reach(z) * grow, 0.02) * e, max(reach(z) * grow, 0.02) * e) for z, e in zip(heights, [0.1] + [1] * (len(heights) - 2) + [0.1])]
-        m.core(rings, "dense", n, passes, 0.5, m.pick(0.42, 0.48, 0.66, 0.80), heart=Z * (low + 1), rough=0.10)
-    rows, per, size = m.pick(27, 16, 9, 6), m.pick(9, 7, 6, 5), m.pick(0.82, 1.08, 1.45, 1.9)
-    for k in range(rows):
-        f = (k + 0.5) / rows
-        for i in range(per if f < 0.75 else max(per - 3, 3)):
-            z = low + (top - low) * min(f ** 1.10 + m.rng.uniform(-0.5, 0.5) / rows, 0.97)
-            a = math.tau * (i + 0.5 * (k % 2)) / per + m.rng.uniform(-0.35, 0.35)
-            out = turned(a)
-            length = reach(z) * uneven(a, z) * m.rng.uniform(0.80, 1.16) * m.pick(1.08, 1.10, 1.15, 1.25)
-            half = np.cross(Z, out) * (length * 0.40 * size + 0.16)
-            half = half + Z * np.linalg.norm(half) * m.rng.uniform(-0.75, 0.75)
-            # Boughs start inside the crown, and rise more towards the top.
-            root = stem(z) + Z * (z + 0.10) + out * length * 0.18
-            along = out * length * 0.86 + Z * length * (0.02 + 0.75 * f + m.rng.uniform(-0.12, 0.12))
-            lit = (0.66 + 0.34 * f) * m.rng.uniform(0.86, 1.06)
-            m.card(root, along, half, "cedar", stem(z) + Z * (z - 1.3), 0.7, lit, droop=length * m.rng.uniform(0.38, 0.62), shadow=m.pick(0.6, 0.6, 0))
+    steps = m.pick((0.05, 0.16, 0.28, 0.40, 0.52, 0.64, 0.76, 0.86), (0.05, 0.20, 0.36, 0.52, 0.68, 0.84), (0.03, 0.25, 0.50, 0.75, 0.93), (0.02, 0.35, 0.70, 0.96))
+    for passes, grow in ((SEEN, m.pick(0.30, 0.36, 0.48, 0.56)), (SHADOW, 0.80)):
+        rings = []
+        for k, f in enumerate(steps):
+            # The inside is as lumpy as the boughs around it.
+            r = 0.02 if k in (0, len(steps) - 1) else reach(f) * grow * (1.12 if k % 2 else 0.84)
+            rings.append((stem(low + (top - low) * f) + Z * (low + (top - low) * f), r, r))
+        m.core(rings, "dense", n, passes, 0.5, m.pick(0.34, 0.40, 0.58, 0.74), heart=Z * (low + 1), rough=0.20)
+    # Masses of foliage up the stem in a spiral; each is a few cards that hang
+    # and cross, so that it has depth from every side.
+    masses, cards, size = m.pick(84, 58, 34, 20), m.pick(5, 3, 2, 2), m.pick(1.10, 1.30, 1.62, 2.15)
+    golden = math.pi * (3 - math.sqrt(5))
+    for i in range(masses):
+        f = ((i + 0.5) / masses) ** 1.12
+        z, a = low + (top - low) * f * 0.97, golden * i + m.rng.uniform(-0.3, 0.3)
+        out, r = turned(a), reach(f) * m.rng.uniform(0.70, 1.15)
+        middle = stem(z) + Z * (z + 0.22 * r - 0.10) + out * r * 0.62
+        heart = stem(z) + Z * (z - 0.9)
+        big = size * (0.42 + 0.62 * r / wide) * m.rng.uniform(0.85, 1.15)
+        if m.detail == 0 and f < 0.8:
+            m.limb([stem(z) + Z * z, middle], [0.035, 0.012], "bark", 3, SEEN, (0.1, 0.5), (0.5, 0.6))
+        for k in range(cards):
+            turn = a + (k - (cards - 1) / 2) * m.pick(0.55, 0.75, 1.0) + m.rng.uniform(-0.25, 0.25)
+            along = unit(turned(turn) + Z * (m.rng.uniform(-0.55, 0.30) + 0.75 * f * f)) * big * 1.12
+            # Some lie level and more hang on edge: a crown is seen from the side.
+            roll = m.rng.choice((1, -1)) * m.rng.uniform(0.35, 1.45)
+            level = np.cross(unit(along), Z)
+            side = (unit(level) * math.cos(roll) + np.cross(unit(along), unit(level)) * math.sin(roll)) * big * 0.52
+            at = middle - along * 0.52 + m.rng.normal(0, 0.10, 3) * big
+            lit = (0.62 + 0.38 * f) * (0.80 + 0.20 * min(r / reach(f), 1.1)) * m.rng.uniform(0.88, 1.08)
+            m.card(at, along, side, "cedar", heart, 0.7, lit, droop=big * m.rng.uniform(0.20, 0.45), shadow=m.pick(0.55, 0.55, 0) if k < 2 else 0)
     if m.detail < 2:
         # Dead stubs under the crown.
         for i in range(m.pick(7, 3)):
             z, a = low * m.rng.uniform(0.55, 1.05) + 0.4, m.rng.uniform(0, math.tau)
             root = stem(z) + Z * z
             m.limb([root, root + turned(a, 0.12) * m.rng.uniform(0.35, 0.7)], [0.028, 0.008], "bark", 3, SEEN)
-    # The leader.
-    for a in (0.3, 0.3 + math.pi / 2)[: m.pick(2, 2, 1, 1)]:
-        m.card(stem(top) + Z * (top - 1.3), Z * 1.6, turned(a) * 0.36, "cedar", Z * 4, 1.0, 1.0)
+    # The leader, blunt with short shoots.
+    for a in (0.3, 0.3 + math.pi / 2):
+        m.card(stem(top) + Z * (top - 0.95), Z * 1.0, turned(a) * 0.38, "cedar", Z * 4, 1.0, 1.0)
     return m
 
 
@@ -240,16 +253,16 @@ def pine(detail, seed):
     line = foot + [turned(a0) * 0.32 * bent + Z * 1.5 * tall, turned(a0) * 0.36 * bent + Z * 2.4 * tall, turned(a0 + 0.8) * 0.12 * bent + Z * 3.6 * tall, turned(a0 + 2.5) * 0.32 * bent + Z * 5.0 * tall]
     m.trunk(line, [0.32, 0.23, 0.18, 0.155, 0.12, 0.05], "pine_bark")
     pads = [(line[5] + Z * 0.30, 1.10), (line[5] + turned(a0 + 3.3) * 0.95 - Z * 0.25, 0.85)]
-    for i in range(6):
-        a, z = a0 + 2.4 * i + m.rng.uniform(-0.3, 0.3), (2.75 + 0.33 * i) * tall
-        pads.append((turned(a) * (1.62 - 0.13 * i) * m.rng.uniform(0.85, 1.15) + Z * z, m.rng.uniform(0.70, 1.0)))
+    for i in range(8):
+        a, z = a0 + 2.4 * i + m.rng.uniform(-0.3, 0.3), (2.70 + 0.28 * i) * tall
+        pads.append((turned(a) * (1.66 - 0.12 * i) * m.rng.uniform(0.85, 1.15) + Z * z, m.rng.uniform(0.62, 0.98)))
     # Far off, neighbouring pads are one.
     pads = pads if m.detail < 2 else [(c, r * 1.22) for c, r in pads[:1] + pads[2::2] + pads[3:4]]
     for c, r in pads:
         stem = line[3] + (line[4] - line[3]) * min(max((c[2] - line[3][2]) / (line[4][2] - line[3][2]) - 0.25, 0), 1)
         bough(m, stem, c - Z * 0.18, 0.055, "pine_bark")
         m.ball(c, r * m.pick(0.52, 0.60, 0.80, 0.98), 0.26, m.pick(0.38, 0.45, 0.66, 0.85))
-        m.clump(c, r * 0.94, 0.32, m.pick(17, 10, 5, 4), r * m.pick(0.90, 1.12, 1.6, 1.9), "pine", 1.0, c - Z * r * 0.6, flat=0.50)
+        m.clump(c, r * 0.94, 0.32, m.pick(20, 11, 5, 4), r * m.pick(0.86, 1.10, 1.6, 1.9), "pine", 1.0, c - Z * r * 0.6, flat=0.42)
     return m
 
 
@@ -352,22 +365,26 @@ def tuft(m, region, tall, wide, n):
     """Cards of upright stems that cross each other at all angles."""
     for i in range(n):
         a = math.pi * i / n + m.rng.uniform(-0.25, 0.25)
-        at = turned(m.rng.uniform(0, math.tau)) * m.rng.uniform(0.15, 0.95) * wide
-        lean = turned(m.rng.uniform(0, math.tau)) * tall * 0.12
-        m.card(at - Z * 0.06, Z * tall * m.rng.uniform(0.8, 1.15) + lean, turned(a) * wide * m.rng.uniform(0.30, 0.42), region, vec(0, 0, -3), 1.0, 1.0)
+        # Dense and tall in the middle, thinning out to single low blades, so
+        # that a stand has no edge.
+        far = m.rng.random() ** 0.75 * 1.45
+        at = turned(m.rng.uniform(0, math.tau)) * far * wide * vec(1.25, 0.80, 0)
+        lean = turned(m.rng.uniform(0, math.tau)) * tall * 0.16
+        high = tall * (1.12 - 0.50 * far) * m.rng.uniform(0.75, 1.20)
+        m.card(at - Z * 0.06, Z * high + lean, turned(a) * wide * m.rng.uniform(0.20, 0.34) * (1.15 - 0.35 * far), region, vec(0, 0, -3), 1.0, 1.0 - 0.10 * far)
 
 
 def grass(detail, seed):
     """A stand of knee-high meadow grass, about four metres across."""
     m = Plant(detail, seed)
-    tuft(m, "grass", 0.85, 1.6, m.pick(24, 15, 8, 4))
+    tuft(m, "grass", 0.85, 1.6, m.pick(34, 20, 10, 5))
     return m
 
 
 def flowers(detail, seed):
     """Wild flowers in a meadow."""
     m = Plant(detail, seed)
-    tuft(m, "flowers", 0.55, 1.5, m.pick(20, 13, 7, 4))
+    tuft(m, "flowers", 0.50, 1.6, m.pick(28, 17, 8, 4))
     return m
 
 

@@ -36,11 +36,12 @@ fn ground_textures_load() {
 
 #[test]
 fn soldier_textures_load() {
-    for (name, format) in [("soldiers_color.ktx2", TextureFormat::Bc3RgbaUnormSrgb), ("soldiers_surface.ktx2", TextureFormat::Rgba8Unorm)] {
+    for (name, format) in [("soldiers_color.ktx2", TextureFormat::Bc3RgbaUnormSrgb), ("soldiers_surface.ktx2", TextureFormat::Bc3RgbaUnorm)]
+    {
         let d = texture(name, format.is_srgb()).texture_descriptor;
         assert_eq!(
             (d.format, d.size.width, d.size.height, d.mip_level_count),
-            (format, 2048, 1024, 6),
+            (format, 4096, 2048, 7),
             "{name}: smaller mips would mix the parts of the atlas"
         );
     }
@@ -123,8 +124,8 @@ impl Models {
 
 /// Most triangles per level, on foot and on horseback. `tools/perf.sh` shows
 /// what they cost.
-const ON_FOOT: [usize; LEVELS] = [5600, 1750, 350, 200];
-const MOUNTED: [usize; LEVELS] = [7700, 2500, 560, 330];
+const ON_FOOT: [usize; LEVELS] = [38000, 5600, 3200, 430, 210];
+const MOUNTED: [usize; LEVELS] = [66000, 11200, 5800, 820, 380];
 
 #[test]
 fn soldier_models_load_and_keep_to_their_budget() {
@@ -142,7 +143,7 @@ fn soldier_models_load_and_keep_to_their_budget() {
     }
 }
 
-const PLANTS: [usize; nature::LEVELS] = [2650, 1700, 450, 360];
+const PLANTS: [usize; nature::LEVELS] = [2900, 1750, 520, 430];
 
 #[test]
 fn plant_models_load_and_keep_to_their_budget() {
