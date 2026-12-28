@@ -1,6 +1,6 @@
 //! A* pathfinding over terrain cells with string-pulling.
 use crate::math::Vec2;
-use crate::terrain::Terrain;
+use crate::terrain::{Terrain, Work};
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
@@ -22,9 +22,14 @@ impl PartialOrd for Node {
 }
 
 fn cell_cost(t: &Terrain, cx: usize, cy: usize, cavalry: bool) -> f32 {
+    /// A company takes its time over a palisade: a short way round is better.
+    const PALISADE: f32 = 10.0;
     let k = t.kind_cell(cx, cy);
-    if !k.passable() {
-        return f32::INFINITY;
+    match t.work_cell(cx, cy) {
+        Work::House => return f32::INFINITY,
+        Work::Palisade => return if cavalry { f32::INFINITY } else { PALISADE },
+        _ if !k.passable() => return f32::INFINITY,
+        _ => {}
     }
     1.0 / k.speed_factor(cavalry).max(0.05)
 }
@@ -119,7 +124,10 @@ pub fn find_path(t: &Terrain, from: Vec2, to: Vec2, cavalry: bool) -> Vec<Vec2> 
                 }
             }
             let step = if dx != 0 && dy != 0 { std::f32::consts::SQRT_2 } else { 1.0 };
-            let climb = (t.vertex_h(nx as usize, ny as usize) - h_here).max(0.0) / t.cell;
+            // Bridges are level, unlike the river bed below.
+            let bridge = matches!(t.work_cell(nx as usize, ny as usize), Work::Bridge { .. })
+                || matches!(t.work_cell(x as usize, y as usize), Work::Bridge { .. });
+            let climb = if bridge { 0.0 } else { (t.vertex_h(nx as usize, ny as usize) - h_here).max(0.0) / t.cell };
             let ng = g[i] + step * c * (1.0 + climb * 3.0);
             if ng < g[j] {
                 g[j] = ng;

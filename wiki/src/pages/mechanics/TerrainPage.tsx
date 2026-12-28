@@ -5,7 +5,7 @@ import { Columns, Page, Prose, Section } from '../../components/Page';
 import { Panel } from '../../components/Panel';
 import { labFight } from '../../data/reports';
 import { percent, range, round, share, signed } from '../../format';
-import { FOREST_SPOT_RANGE, slopeAttack, slopeSpeed, TERRAIN, TIMES_OF_DAY, WEATHER } from '../../game/mechanics';
+import { FOREST_SPOT_RANGE, slopeAttack, slopeSpeed, TERRAIN, TIMES_OF_DAY, WEATHER, WORKS } from '../../game/mechanics';
 import { UNIT_DEFAULTS } from '../../game/units';
 
 const crossable = TERRAIN.filter((t) => t.foot > 0);
@@ -47,6 +47,16 @@ export default function TerrainPage() {
         <Prose sx={{ mt: 2.5 }}>
           <ul>
             {TERRAIN.filter((t) => t.id !== 'Grass').map((t) => <li key={t.id}><strong>{t.name}.</strong> {t.note}</li>)}
+          </ul>
+        </Prose>
+      </Section>
+
+      <Section title="What people built" intro="Five of the seven maps have a bridge, lines of stakes or a village. Roads and water leave gaps in the stakes.">
+        <Prose>
+          <ul>
+            <li><strong>Bridge.</strong> A road over water that nobody can cross otherwise. A company files over it, so it arrives in pieces.</li>
+            <li><strong>Palisade.</strong> Men on foot climb it at {share(WORKS.climbing)} of their speed, and defend themselves with {share(WORKS.climbingDefence)} of their skill meanwhile. Horses have to go round. A spear reaches over it. It stops {share(WORKS.palisadeStops)} of the low missiles, except those of a company that stands right behind it.</li>
+            <li><strong>House.</strong> Nobody gets in. It blocks sight and missiles up to {WORKS.houseHeight} m.</li>
           </ul>
         </Prose>
       </Section>

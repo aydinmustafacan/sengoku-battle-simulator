@@ -20,7 +20,7 @@ use bevy::shader::ShaderRef;
 use game_core::camera::MainCam;
 use game_core::session::BattleSession;
 use game_core::state::AppState;
-use sim_core::{Terrain, TerrainKind};
+use sim_core::{Terrain, TerrainKind, Work};
 
 pub type GrassMaterial = ExtendedMaterial<StandardMaterial, GrassExt>;
 
@@ -203,7 +203,8 @@ fn patch_mesh(count: u32) -> Mesh {
 
 /// Per terrain corner: height, and how much grass grows there (0..1).
 pub fn corner_image(t: &Terrain) -> Image {
-    let grows = |cx: usize, cy: usize| match t.kind_cell(cx, cy) {
+    let grows = |cx: usize, cy: usize| match t.ground_kind(cx, cy) {
+        _ if t.work_cell(cx, cy) == Work::House => 0.0,
         TerrainKind::ShallowWater | TerrainKind::DeepWater => 0.0,
         TerrainKind::Rough => 0.4,
         // The masks deal with the rest, more finely.

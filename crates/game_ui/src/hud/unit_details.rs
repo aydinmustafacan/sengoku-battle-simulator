@@ -42,7 +42,7 @@ pub(super) fn show(ctx: &egui::Context, session: &mut BattleSession, selection: 
             ));
             ui.label(format!(
                 "Terrain: {}  height {:.0} m",
-                session.battle.terrain.kind_at(u.centroid).label(),
+                session.battle.terrain.label_at(u.centroid),
                 session.battle.terrain.height_at(u.centroid)
             ));
             ui.separator();

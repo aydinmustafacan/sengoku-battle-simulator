@@ -168,7 +168,7 @@ fn coverage(t: &Terrain, kind: TerrainKind) -> Vec<f32> {
     // Roads and rivers cut through areas; the shader draws them on top, so they
     // must not open a gap underneath.
     let has = |x: i32, y: i32| {
-        let k = t.kind_cell(x.clamp(0, cols - 1) as usize, y.clamp(0, rows - 1) as usize);
+        let k = t.ground_kind(x.clamp(0, cols - 1) as usize, y.clamp(0, rows - 1) as usize);
         match k {
             _ if k == kind => Some(1.0),
             TerrainKind::Road | TerrainKind::ShallowWater | TerrainKind::DeepWater => None,

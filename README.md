@@ -47,6 +47,9 @@ Requires Rust 1.85+ (uses Bevy 0.16).
 - **Terrain**: a heightmap plus terrain types (grass, forest, road, fords, deep
   water, rough ground, rice paddies). These affect speed, fatigue, melee defence,
   line of sight and missile range. Slope gives the uphill side a melee advantage.
+- **Bridges, palisades and houses**: a bridge carries a road over deep water. Men climb a
+  palisade slowly, horses go round it, and it stops half of the low missiles. Nobody enters a
+  house, and it blocks sight and missiles. See [ADR 8](docs/adr/0008-works-are-a-layer-of-their-own.md).
 - **Melee**: hit chance from attack against defence, with modifiers for flank and
   rear attacks, slope, fatigue, wavering, stun and fighting more than one enemy.
   Armour reduces damage; armour-piercing damage ignores it.

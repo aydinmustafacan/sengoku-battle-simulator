@@ -22,8 +22,8 @@ use bevy::shader::ShaderRef;
 use game_core::camera::MainCam;
 use game_core::session::BattleSession;
 use game_core::state::AppState;
-use sim_core::mapgen::ValueNoise;
-use sim_core::{MapDef, Terrain, TerrainKind};
+use sim_core::mapgen::{Facing, ValueNoise};
+use sim_core::{MapDef, Terrain, TerrainKind, Work};
 
 pub type NatureMaterial = ExtendedMaterial<StandardMaterial, NatureExt>;
 
@@ -101,14 +101,20 @@ pub enum Plant {
     Lantern,
     Campfire,
     Stack,
+    /// Four metres of stakes.
+    Palisade,
+    /// Four metres by two of a deck: its middle, then its right edge.
+    Bridge,
+    /// What holds a bridge up.
+    Pier,
 }
 
 impl Plant {
-    pub const ALL: [Plant; 22] = {
+    pub const ALL: [Plant; 25] = {
         use Plant::*;
         [
             Cedar, Pine, Broadleaf, Bush, Reeds, Rock, Cherry, Bamboo, Fern, Sapling, Log, Stump, Grass, Flowers, Farmhouse, Shrine, Torii,
-            Fence, Curtain, Lantern, Campfire, Stack,
+            Fence, Curtain, Lantern, Campfire, Stack, Palisade, Bridge, Pier,
         ]
     };
 
@@ -136,6 +142,9 @@ impl Plant {
             "lantern",
             "campfire",
             "stack",
+            "palisade",
+            "bridge",
+            "pier",
         ][self as usize]
     }
 
@@ -143,7 +152,7 @@ impl Plant {
     pub fn shapes(self) -> usize {
         match self {
             Plant::Rock | Plant::Cedar | Plant::Pine | Plant::Broadleaf => 3,
-            Plant::Cherry | Plant::Sapling | Plant::Farmhouse | Plant::Curtain => 2,
+            Plant::Cherry | Plant::Sapling | Plant::Farmhouse | Plant::Curtain | Plant::Palisade | Plant::Bridge => 2,
             _ => 1,
         }
     }
@@ -214,6 +223,20 @@ pub(crate) struct Growth {
     /// Its direction, if that matters, and whose colours it has.
     pub turn: Option<f32>,
     pub side: Option<u8>,
+    /// Which of its shapes, if that matters, and metres above the ground.
+    pub shape: Option<usize>,
+    pub lift: f32,
+}
+
+impl Growth {
+    pub fn new(plant: Plant, at: sim_core::Vec2, seed: u32, scale: f32) -> Growth {
+        Growth { plant, at, seed, hue: hash01(seed, 13), scale, turn: None, side: None, shape: None, lift: 0.0 }
+    }
+
+    /// Models face north, which is -z.
+    pub fn facing(self, front: sim_core::Vec2) -> Growth {
+        Growth { turn: Some((-front.x).atan2(front.y)), ..self }
+    }
 }
 
 /// Where it stands in the scene; `level` is that of the plain around the map.
@@ -234,8 +257,15 @@ fn growths(t: &Terrain) -> Vec<Growth> {
             let id = (cy * t.cols + cx) as u32;
             let jitter = Vec2::new(hash01(id, 11) - 0.5, hash01(id, 12) - 0.5) * t.cell * 0.9;
             let at = t.cell_center(cx, cy) + jitter;
-            let (roll, hue, size) = (hash01(id, 10), hash01(id, 13), hash01(id, 14));
-            let mut grow = |plant, scale| out.push(Growth { plant, at, seed: id, hue, scale, turn: None, side: None });
+            let (roll, size) = (hash01(id, 10), hash01(id, 14));
+            let mut grow = |plant, scale| out.push(Growth::new(plant, at, id, scale));
+            let planks = |dx: i32, dy: i32| {
+                let p = t.cell_center(cx, cy) + Vec2::new(dx as f32, dy as f32) * t.cell;
+                matches!(t.work_at(p), Work::Bridge { .. })
+            };
+            if t.work_cell(cx, cy) != Work::None || (-1..=1).any(|dy| (-1..=1).any(|dx| planks(dx, dy))) {
+                continue;
+            }
             match t.kind_cell(cx, cy) {
                 TerrainKind::Forest => {
                     // Groves: each stretch of forest favours cedar or mixed wood.
@@ -266,7 +296,7 @@ fn growths(t: &Terrain) -> Vec<Growth> {
                 TerrainKind::Grass | TerrainKind::Rough => {
                     let near = |dx: i32, dy: i32| {
                         let (x, y) = (cx as i32 + dx, cy as i32 + dy);
-                        t.kind_cell(x.clamp(0, t.cols as i32 - 1) as usize, y.clamp(0, t.rows as i32 - 1) as usize)
+                        t.ground_kind(x.clamp(0, t.cols as i32 - 1) as usize, y.clamp(0, t.rows as i32 - 1) as usize)
                     };
                     let around = [near(-1, 0), near(1, 0), near(0, -1), near(0, 1)];
                     // Fords are left open, so that they show.
@@ -304,6 +334,84 @@ fn growths(t: &Terrain) -> Vec<Growth> {
     out
 }
 
+/// What people built on the field, and what makes a farm of a house.
+fn works(map: &MapDef, t: &Terrain) -> Vec<Growth> {
+    let mut out: Vec<Growth> = Vec::new();
+    // Far from the numbers of plants and scenery.
+    let mut add = |plant, at: Vec2, scale, front| {
+        let g = Growth::new(plant, at, 0x5000_0000 + out.len() as u32, scale).facing(front);
+        out.push(g);
+        out.len() - 1
+    };
+    let mut trimmed = Vec::new();
+    for (work, cy, cx) in (0..t.rows).flat_map(|y| (0..t.cols).map(move |x| (t.work_cell(x, y), y, x))) {
+        if work == Work::Palisade {
+            let fenced = |dx: i32| t.work_cell((cx as i32 + dx).clamp(0, t.cols as i32 - 1) as usize, cy) == Work::Palisade;
+            // Stakes lean towards the nearer army's enemy.
+            let at = t.cell_center(cx, cy);
+            let ahead = if at.y < t.depth() * 0.5 { Vec2::Y } else { Vec2::NEG_Y };
+            add(Plant::Palisade, at, 1.0, if fenced(-1) || fenced(1) { ahead } else { Vec2::X });
+        }
+    }
+    for (k, b) in map.bridges.iter().enumerate() {
+        let (from, to) = (Vec2::from(b.from), Vec2::from(b.to));
+        let ahead = (to - from).normalize();
+        let right = Vec2::new(ahead.y, -ahead.x);
+        let lanes = (b.width / 4.0).round().max(1.0) as i32;
+        let n = (from.distance(to) / 2.0).round() as i32;
+        for i in 0..n {
+            let along = from + ahead * (2.0 * i as f32 + 1.0);
+            // On land the road goes on without planks.
+            let near_water = |d: f32| matches!(t.work_at(along + ahead * d), Work::Bridge { .. });
+            if ![-2.5, 0.0, 2.5].into_iter().any(near_water) {
+                continue;
+            }
+            for lane in 0..lanes {
+                let at = along + right * (4.0 * lane as f32 - 2.0 * (lanes - 1) as f32);
+                let deck = t.decks[k].height_at(at) - t.height_at(at) + 0.02;
+                // The left rail is the right one, turned round.
+                let edge = lane == 0 || lane == lanes - 1;
+                let g = add(Plant::Bridge, at, 1.0, if lane == 0 { -ahead } else { ahead });
+                trimmed.push((g, edge as usize, deck));
+                if i % 3 == 1 {
+                    trimmed.push((add(Plant::Pier, at, 1.0, ahead), 0, deck));
+                }
+            }
+        }
+    }
+    for h in &map.houses {
+        let (min, max) = h.footprint(t.cell);
+        let at = (min + max) * 0.5;
+        let front = match h.facing {
+            Facing::North => Vec2::Y,
+            Facing::East => Vec2::X,
+            Facing::South => Vec2::NEG_Y,
+            Facing::West => Vec2::NEG_X,
+        };
+        let id = (h.x * 7.0 + h.y) as u32;
+        trimmed.push((add(Plant::Farmhouse, at, 1.0, front), (hash01(id, 130) < 0.6) as usize, 0.0));
+        let right = Vec2::new(front.y, -front.x);
+        // Things men can walk past, clear of the road.
+        let free = |p: Vec2| t.passable(p) && !matches!(t.kind_at(p), TerrainKind::Road | TerrainKind::Paddy);
+        for (plant, x, y, share) in [
+            (Plant::Stack, 8.0, 2.0, 0.8),
+            (Plant::Cherry, -9.0, -2.0, 0.6),
+            (Plant::Bush, 5.0, -6.5, 0.7),
+            (Plant::Bamboo, -3.0, -7.5, 0.6),
+        ] {
+            let p = at + right * x + front * y;
+            if hash01(id, 131 + plant as u32) < share && free(p) {
+                add(plant, p, 0.8 + 0.3 * hash01(id, 160 + plant as u32), front);
+            }
+        }
+    }
+    for (g, shape, lift) in trimmed {
+        out[g].shape = Some(shape);
+        out[g].lift = lift;
+    }
+    out
+}
+
 /// A plant in the scene.
 #[derive(Component)]
 pub(crate) struct Planted {
@@ -329,7 +437,7 @@ pub fn spawn_box_trees(
     let level = plain_level(t);
     const CHUNK: f32 = 128.0;
     let mut chunks = std::collections::BTreeMap::<(i32, i32), MeshB>::new();
-    for g in growths(t).into_iter().chain(scenery(map, t)) {
+    for g in growths(t).into_iter().chain(works(map, t)).chain(scenery(map, t)) {
         if let Some(kind) = g.plant.box_tree() {
             let m = chunks.entry(((g.at.x / CHUNK) as i32, (g.at.y / CHUNK) as i32)).or_default();
             tree(m, kind, stand(t, level, g.at, -0.2), g.scale, g.hue);
@@ -368,14 +476,17 @@ pub(crate) fn plant_models(
         extension: NatureExt { atlas: models.atlas.clone() },
     });
     let around = scenery(&session.battle.setup.map, t);
-    for (g, outside) in growths(t).into_iter().map(|g| (g, false)).chain(around.into_iter().map(|g| (g, true))) {
+    for (g, outside) in
+        growths(t).into_iter().chain(works(&session.battle.setup.map, t)).map(|g| (g, false)).chain(around.into_iter().map(|g| (g, true)))
+    {
         let shape = match (g.plant, g.side) {
             // By crest: coins, then stars.
             (Plant::Curtain, Some(side)) => 1 - side as usize,
+            _ if g.shape.is_some() => g.shape.unwrap(),
             _ => (hash01(g.seed, 17) * g.plant.shapes() as f32) as usize,
         };
         let turn = Quat::from_rotation_y(g.turn.unwrap_or(hash01(g.seed, 18) * std::f32::consts::TAU));
-        let at = stand(t, level, g.at, 0.0);
+        let at = stand(t, level, g.at, g.lift);
         if g.plant == Plant::Campfire {
             effects.spawn_fire(&mut commands, at, g.seed);
         }

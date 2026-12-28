@@ -1,6 +1,6 @@
 //! Procedural map construction from a small declarative description.
 use crate::math::{dist_to_polyline, Vec2};
-use crate::terrain::{Terrain, TerrainKind};
+use crate::terrain::{Deck, Terrain, TerrainKind, Work};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -50,6 +50,42 @@ pub struct Road {
     pub width: f32,
 }
 
+/// Leads over a river; its ends should lie on firm ground.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Bridge {
+    pub from: (f32, f32),
+    pub to: (f32, f32),
+    pub width: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Facing {
+    North,
+    East,
+    South,
+    West,
+}
+
+/// A farmhouse of three cells by two.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct House {
+    pub x: f32,
+    pub y: f32,
+    pub facing: Facing,
+}
+
+impl House {
+    /// Corners of its ground, on the grid.
+    pub fn footprint(&self, cell: f32) -> (Vec2, Vec2) {
+        let size = match self.facing {
+            Facing::North | Facing::South => Vec2::new(3.0, 2.0),
+            Facing::East | Facing::West => Vec2::new(2.0, 3.0),
+        } * cell;
+        let min = ((Vec2::new(self.x, self.y) - size * 0.5) / cell).round() * cell;
+        (min, min + size)
+    }
+}
+
 fn d_cell() -> f32 {
     4.0
 }
@@ -91,6 +127,13 @@ pub struct MapDef {
     pub rivers: Vec<River>,
     #[serde(default)]
     pub roads: Vec<Road>,
+    #[serde(default)]
+    pub bridges: Vec<Bridge>,
+    /// Lines of stakes, best along the grid. Roads and water leave gaps in them.
+    #[serde(default)]
+    pub palisades: Vec<Vec<(f32, f32)>>,
+    #[serde(default)]
+    pub houses: Vec<House>,
     /// Depth of each side's deployment zone from its map edge.
     #[serde(default = "d_deploy")]
     pub deploy_depth: f32,
@@ -119,6 +162,9 @@ impl MapDef {
             paddies: vec![],
             rivers: vec![],
             roads: vec![],
+            bridges: vec![],
+            palisades: vec![],
+            houses: vec![],
             deploy_depth: 160.0,
         }
     }
@@ -173,11 +219,31 @@ impl MapDef {
             carve
         };
 
+        let decks: Vec<Deck> = self
+            .bridges
+            .iter()
+            .map(|b| {
+                let (from, to) = (Vec2::from(b.from), Vec2::from(b.to));
+                Deck { from, to, heights: (base_h(from), base_h(to)) }
+            })
+            .collect();
+        // Banks of earth lead up to the bridges.
+        let embanked = |p: Vec2, h: f32| -> f32 {
+            let in_river = self.rivers.iter().zip(&river_pts).any(|(r, rp)| dist_to_polyline(p, rp) < r.width * 0.5 - cell * 0.8);
+            if in_river {
+                return h;
+            }
+            self.bridges.iter().zip(&decks).fold(h, |h, (b, d)| {
+                let aside = dist_to_polyline(p, &[d.from, d.to]) - b.width * 0.5;
+                h.max(d.height_at(p) - 0.1 - aside.max(0.0) * 0.6)
+            })
+        };
+
         let mut heights = Vec::with_capacity((cols + 1) * (rows + 1));
         for iy in 0..=rows {
             for ix in 0..=cols {
                 let p = Vec2::new(ix as f32 * cell, iy as f32 * cell);
-                heights.push(base_h(p) - river_carve(p));
+                heights.push(embanked(p, base_h(p) - river_carve(p)));
             }
         }
 
@@ -218,7 +284,46 @@ impl MapDef {
                 kinds[cy * cols + cx] = k;
             }
         }
-        Terrain { cols, rows, cell, heights, kinds, water }
+        let works = self.build_works(cols, rows, &mut kinds);
+        Terrain { cols, rows, cell, heights, kinds, water, works, decks }
+    }
+
+    /// Puts up what people built. Bridges turn water into road.
+    fn build_works(&self, cols: usize, rows: usize, kinds: &mut [TerrainKind]) -> Vec<Work> {
+        if self.bridges.is_empty() && self.palisades.is_empty() && self.houses.is_empty() {
+            return Vec::new();
+        }
+        let cell = self.cell;
+        let mut works = vec![Work::None; cols * rows];
+        let is_way = |k: TerrainKind| matches!(k, TerrainKind::Road | TerrainKind::ShallowWater | TerrainKind::DeepWater);
+        for line in &self.palisades {
+            for (a, b) in line.iter().zip(line.iter().skip(1)).map(|(a, b)| (Vec2::from(*a), Vec2::from(*b))) {
+                let n = (a.distance(b) / cell * 4.0).ceil().max(1.0) as usize;
+                for p in (0..=n).map(|i| a.lerp(b, i as f32 / n as f32) / cell) {
+                    let (cx, cy) = (p.x as usize, p.y as usize);
+                    if cx < cols && cy < rows && !is_way(kinds[cy * cols + cx]) {
+                        works[cy * cols + cx] = Work::Palisade;
+                    }
+                }
+            }
+        }
+        for cy in 0..rows {
+            for cx in 0..cols {
+                let (i, p) = (cy * cols + cx, Vec2::new(cx as f32 + 0.5, cy as f32 + 0.5) * cell);
+                let inside = |(min, max): (Vec2, Vec2)| p.cmpgt(min).all() && p.cmplt(max).all();
+                if self.houses.iter().any(|h| inside(h.footprint(cell))) {
+                    works[i] = Work::House;
+                }
+                let on = |b: &Bridge| dist_to_polyline(p, &[b.from.into(), b.to.into()]) <= b.width * 0.5;
+                if let Some(deck) = self.bridges.iter().position(on) {
+                    if matches!(kinds[i], TerrainKind::ShallowWater | TerrainKind::DeepWater) {
+                        works[i] = Work::Bridge { deck: deck as u8, over: kinds[i] };
+                        kinds[i] = TerrainKind::Road;
+                    }
+                }
+            }
+        }
+        works
     }
 }
 

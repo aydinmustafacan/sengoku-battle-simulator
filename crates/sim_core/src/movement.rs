@@ -4,7 +4,7 @@ use crate::battle::Battle;
 use crate::defs::UnitDef;
 use crate::math::*;
 use crate::pathfind::{find_path, path_length};
-use crate::terrain::TerrainKind;
+use crate::terrain::{Terrain, TerrainKind, Work};
 use crate::DT;
 use rayon::prelude::*;
 
@@ -82,8 +82,12 @@ impl Battle {
             TerrainKind::DeepWater => TerrainKind::ShallowWater,
             kind => kind,
         };
-        let mut speed =
-            base_speed(def, run, u.fatigue) * kind.speed_factor(def.class.is_cavalry()) * self.terrain.slope_factor(u.anchor, dir);
+        let cavalry = def.class.is_cavalry();
+        let ground = match self.terrain.work_at(u.anchor) {
+            Work::Palisade => self.terrain.speed_factor(u.anchor, cavalry),
+            _ => kind.speed_factor(cavalry),
+        };
+        let mut speed = base_speed(def, run, u.fatigue) * ground * self.terrain.slope_factor(u.anchor, dir);
         if u.cohesion_err > 2.5 {
             speed *= (2.5 / u.cohesion_err).clamp(0.25, 1.0);
         }
@@ -188,7 +192,7 @@ impl Battle {
                             let goal = tpos + safe_norm(u.centroid - tpos, u.facing) * range * 0.8;
                             self.approach(ui, goal, run);
                         }
-                    } else if gap > 25.0 || !seen {
+                    } else if gap > 25.0 || !seen || class.is_cavalry() && self.terrain.between(u.centroid, tpos, Work::Palisade) {
                         self.units[ui].engage = false;
                         self.approach(ui, tpos, run);
                     } else {
@@ -293,17 +297,17 @@ impl Battle {
         for ui in 0..self.units.len() {
             let u = &self.units[ui];
             let def = &self.defs.defs[u.def];
+            let cavalry = def.class.is_cavalry();
             let mut worst: Option<(f32, Vec2, Vec2)> = None;
             if u.alive > 0 && !u.is_routing() && !u.engage {
                 for s in u.soldiers.iter().map(|&s| &self.soldiers[s as usize]).filter(|s| s.alive()) {
                     let place = u.anchor + local_to_world(slot_offset(s.slot, u.files, u.alive, def), u.facing);
                     let d = place.distance(s.pos);
-                    if d > worst.map_or(FAR, |(w, ..)| w) && cut_off(&self.terrain, s.pos, place) {
+                    if d > worst.map_or(FAR, |(w, ..)| w) && cut_off(&self.terrain, s.pos, place, cavalry) {
                         worst = Some((d, s.pos, place));
                     }
                 }
             }
-            let cavalry = def.class.is_cavalry();
             self.units[ui].detour = worst.map(|(_, from, to)| find_path(&self.terrain, from, to, cavalry)).unwrap_or_default();
         }
     }
@@ -352,7 +356,9 @@ impl Battle {
                     let d = to.length();
                     let contact = def.radius + tdef.radius + 0.15 + def.reach * 0.3;
                     let n = safe_norm(to, s.facing);
-                    desired = ts.pos - n * contact;
+                    // Whoever holds a palisade stays behind it.
+                    let holds = !u.engage && terrain.between(s.pos, ts.pos, Work::Palisade);
+                    desired = if holds { s.pos } else { ts.pos - n * contact };
                     face_to = Some(n);
                     max_speed =
                         if d > 3.0 { base_speed(def, true, u.fatigue).min(def.walk_speed * 2.5).max(unit_speed) } else { def.walk_speed };
@@ -364,9 +370,9 @@ impl Battle {
                     let off = slot_offset(s.slot, u.files, u.alive, def);
                     desired = u.anchor + local_to_world(off, u.facing);
                     slot_err = desired.distance(s.pos);
-                    if !u.detour.is_empty() && slot_err > 1.5 && cut_off(terrain, s.pos, desired) {
+                    if !u.detour.is_empty() && slot_err > 1.5 && cut_off(terrain, s.pos, desired, cav) {
                         // As far along the way round as he can walk straight to.
-                        let next = u.detour.iter().rev().find(|&&p| !cut_off(terrain, s.pos, p));
+                        let next = u.detour.iter().rev().find(|&&p| !cut_off(terrain, s.pos, p, cav));
                         desired = *next.unwrap_or(&u.detour[0]);
                     }
                     if slot_err > 1.5 {
@@ -375,11 +381,11 @@ impl Battle {
                     }
                 }
 
+                desired = way_round(terrain, s.pos, desired, cav, i);
                 let to = desired - s.pos;
                 let dist = to.length();
                 let dir = safe_norm(to, s.facing);
-                let kind = terrain.kind_at(s.pos);
-                let kind_f = kind.speed_factor(cav).max(0.2);
+                let kind_f = terrain.speed_factor(s.pos, cav).max(0.2);
                 let speed = if dist * 2.5 < max_speed * kind_f * 0.5 {
                     dist * 2.5 // so close that no slope can slow him down
                 } else {
@@ -429,14 +435,14 @@ impl Battle {
                 let mut new_pos = s.pos + vel * DT + corr;
                 if routing {
                     // Routers may leave the map; elsewhere avoid deep water.
-                    if terrain.in_bounds(new_pos) && !terrain.passable(new_pos) {
-                        new_pos = slide(terrain, s.pos, new_pos);
+                    if terrain.in_bounds(new_pos) && !terrain.can_enter(new_pos, cav) {
+                        new_pos = slide(terrain, s.pos, new_pos, cav);
                         vel *= 0.5;
                     }
                 } else {
                     new_pos = terrain.clamp_inside(new_pos);
-                    if !terrain.passable(new_pos) {
-                        new_pos = slide(terrain, s.pos, new_pos);
+                    if !terrain.can_enter(new_pos, cav) {
+                        new_pos = slide(terrain, s.pos, new_pos, cav);
                         vel *= 0.5;
                     }
                 }
@@ -508,19 +514,41 @@ impl Battle {
     }
 }
 
-/// Whether deep water lies on the straight way from `from` to `to`.
-fn cut_off(t: &crate::terrain::Terrain, from: Vec2, to: Vec2) -> bool {
+/// Whether something he can't cross lies on a man's straight way to `to`.
+fn cut_off(t: &Terrain, from: Vec2, to: Vec2, cavalry: bool) -> bool {
     let n = (from.distance(to) / t.cell).ceil().max(1.0) as usize;
-    (1..=n).any(|i| !t.passable(from.lerp(to, i as f32 / n as f32)))
+    (1..=n).any(|i| !t.can_enter(from.lerp(to, i as f32 / n as f32), cavalry))
 }
 
-fn slide(t: &crate::terrain::Terrain, from: Vec2, to: Vec2) -> Vec2 {
+/// Where a man heads who wants to get to `to`: aside, if a building is right
+/// in front of him. Men differ in which side they try first.
+fn way_round(t: &Terrain, from: Vec2, to: Vec2, cavalry: bool, idx: usize) -> Vec2 {
+    /// How far he looks ahead.
+    const AHEAD: f32 = 8.0;
+    let way = to - from;
+    let reach = way.length().min(AHEAD);
+    if t.works.is_empty() || reach < 0.5 {
+        return to;
+    }
+    let ahead = way.normalize() * reach;
+    let steps = reach.ceil() as usize;
+    // Off the map is fine: those who flee are going there.
+    let open = |v: Vec2| (1..=steps).map(|k| from + v * (k as f32 / steps as f32)).all(|p| !t.in_bounds(p) || t.can_enter(p, cavalry));
+    if open(ahead) {
+        return to;
+    }
+    let side = if idx.is_multiple_of(2) { 1.0 } else { -1.0 };
+    let turns = (1..=7).flat_map(|k| [side, -side].map(|s| s * k as f32 * 20f32.to_radians()));
+    turns.map(|a| Vec2::from_angle(a).rotate(ahead)).find(|&v| open(v)).map_or(to, |v| from + v)
+}
+
+fn slide(t: &Terrain, from: Vec2, to: Vec2, cavalry: bool) -> Vec2 {
     let a = Vec2::new(to.x, from.y);
-    if t.passable(a) {
+    if t.can_enter(a, cavalry) {
         return a;
     }
     let b = Vec2::new(from.x, to.y);
-    if t.passable(b) {
+    if t.can_enter(b, cavalry) {
         return b;
     }
     from

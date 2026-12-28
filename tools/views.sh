@@ -27,10 +27,12 @@ meadow      --map open_plains --focus 600,330 --dist 22 --pitch 0.16 --after 5
 melee       --map open_plains --melee --focus 500,500 --dist 45 --pitch 0.35 --after 14
 close       --map open_plains --melee --follow --dist 9 --pitch 0.2 --after 14
 river       --map river_crossing --focus 520,475 --dist 60 --pitch 0.3 --after 5
-bridge      --map river_crossing --focus 640,500 --dist 45 --pitch 0.3 --yaw 0.7 --after 5
+bridge      --map river_crossing --focus 520,478 --dist 34 --pitch 0.25 --yaw 0.9 --after 5
 paddies     --map river_crossing --focus 450,430 --dist 42 --pitch 0.25 --after 5
-nagashino   --map shitara_plain --focus 500,330 --dist 60 --pitch 0.25 --yaw 0.5 --after 5
-village     --map sekigahara --focus 560,520 --dist 70 --pitch 0.35 --after 5
+nagashino   --map shitara_plain --focus 500,340 --dist 45 --pitch 0.22 --yaw 0.5 --after 5
+village     --map sekigahara --focus 362,520 --dist 55 --pitch 0.28 --yaw 0.5 --after 5
+pass        --map mountain_pass --focus 484,446 --dist 50 --pitch 0.25 --yaw 0.4 --after 5
+hamlet      --map okehazama --focus 446,766 --dist 50 --pitch 0.3 --after 5
 dusk        --map open_plains --melee --dusk --focus 500,500 --dist 50 --pitch 0.25 --after 12
 night       --map open_plains --melee --night --focus 500,500 --dist 45 --pitch 0.3 --after 12
 rain        --map open_plains --melee --weather rain --focus 500,500 --dist 45 --pitch 0.3 --after 12
@@ -41,7 +43,8 @@ LIST
 take() { # name flags...
     local name=$1
     shift
-    "$GAME" --quick --3d --spectate --mute --seed 7 --budget 9000 --offscreen 1600x900 "$@" ${VIEWS_FLAGS:-} \
+    # Bevy sometimes hangs while it quits, with the picture already saved.
+    perl -e 'alarm shift; exec @ARGV' 90 "$GAME" --quick --3d --spectate --mute --seed 7 --budget 9000 --offscreen 1600x900 "$@" ${VIEWS_FLAGS:-} \
         --screenshot "$out/$name.png" >"$out/$name.log" 2>&1 </dev/null
     [ -s "$out/$name.png" ] && rm "$out/$name.log" || echo "FAIL $name: see $out/$name.log"
 }
