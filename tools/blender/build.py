@@ -5,7 +5,7 @@
 Writes assets/models/<model>_<level>.glb, assets/textures/soldiers_*,
 assets/models/soldiers.ron and the portraits on the unit cards. With --preview it also renders the models in
 several poses to DIR, --close everybody's head and hands. It and saves an .blend file to look around in.
-With --wiki it writes nothing but the wiki's pictures, to assets/wiki/units.
+With --wiki it writes nothing but the wiki's pictures and the textures of its 3D view, to assets/wiki.
 """
 import math
 import random
@@ -117,6 +117,17 @@ def halve(a):
     return (a[::2, ::2] + a[1::2, ::2] + a[::2, 1::2] + a[1::2, 1::2]) / 4
 
 
+def crisp(a, much=0.6):
+    """Half the size, with the contrast that plain averaging loses. No texel
+    leaves the range of the four it stands for, so nothing rings and no region
+    bleeds into the next."""
+    small = halve(a)
+    padded = np.pad(small, ((1, 1), (1, 1), (0, 0)), mode="edge")
+    around = (padded[:-2, 1:-1] + padded[2:, 1:-1] + padded[1:-1, :-2] + padded[1:-1, 2:]) / 4
+    four = np.stack([a[::2, ::2], a[1::2, ::2], a[::2, 1::2], a[1::2, 1::2]])
+    return np.clip(small + much * (small - around), four.min(0), four.max(0))
+
+
 def write_textures():
     color, surface = atlas.paint()
     color = np.dstack([linear(color[..., :3]), color[..., 3]])
@@ -126,7 +137,8 @@ def write_textures():
         colors.append(bc3(np.dstack([srgb(color[..., :3]), color[..., 3]]) * 255))
         # Normal in alpha and green, which BC3 keeps best; roughness, metal.
         surfaces.append(bc3(surface[..., [2, 1, 3, 0]] * 255))
-        color, surface = halve(color), halve(surface)
+        # Lacing, rivets and splints must survive on men who are small.
+        color, surface = crisp(color), crisp(surface)
     ktx2(ASSETS / "textures/soldiers_color.ktx2", BC3_SRGB, (atlas.W * atlas.FINE, atlas.H * atlas.FINE), colors, 1)
     ktx2(ASSETS / "textures/soldiers_surface.ktx2", BC3_UNORM, (atlas.W * atlas.FINE, atlas.H * atlas.FINE), surfaces, 1)
 
@@ -176,7 +188,7 @@ def main():
     if "--wiki" in args:
         import wiki
 
-        wiki.render(ASSETS / "wiki/units", lambda kind: make_object(kind, build(kind, 0)), only)
+        wiki.render(ASSETS / "wiki", lambda kind: make_object(kind, build(kind, 0)), only)
         return
     (ASSETS / "models").mkdir(exist_ok=True)
     objects = {}

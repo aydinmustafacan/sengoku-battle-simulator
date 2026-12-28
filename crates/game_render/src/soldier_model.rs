@@ -11,7 +11,7 @@ use crate::render3d::hash01;
 use bevy::asset::{embedded_asset, LoadState};
 use bevy::camera::primitives::Aabb;
 use bevy::gltf::GltfAssetLabel;
-use bevy::image::ImageLoaderSettings;
+use bevy::image::{ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::mesh::MeshTag;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
@@ -312,11 +312,16 @@ impl FromWorld for SoldierModels {
             let path = format!("models/{}_{level}.glb", figure.name());
             assets.load(GltfAssetLabel::Primitive { mesh: 0, primitive: 0 }.from_asset(path))
         };
+        // Sleeves, skirts and flanks are mostly seen at a slant. The shader reads
+        // both textures with the sampler of the first.
+        let sharp = |s: &mut ImageLoaderSettings| {
+            s.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor { anisotropy_clamp: 4, ..ImageSamplerDescriptor::linear() });
+        };
         SoldierModels {
             table,
             meshes: Figure::ALL.map(|f| std::array::from_fn(|level| mesh(f, level))),
             animation: assets.load("textures/soldiers_anim.ktx2"),
-            color: assets.load("textures/soldiers_color.ktx2"),
+            color: assets.load_builder().with_settings(sharp).load("textures/soldiers_color.ktx2"),
             // Slopes and roughness, not colours.
             surface: assets
                 .load_builder()

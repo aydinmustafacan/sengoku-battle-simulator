@@ -220,17 +220,18 @@ cargo run --release -p game -- --quick --melee --budget 30000 --3d --spectate --
 ### Graphics
 
 As shipped, the 3D view is made to draw 8,000 soldiers at 60 frames a second on
-an M1 Pro: a frame takes 13 to 15 ms at 3200x1800, the size of the window on a
+an M1 Pro: a frame takes 14 to 16.6 ms at 3200x1800, the size of the window on a
 Retina screen. The main menu and the pause menu offer four presets:
 
-| Preset | 3D view | Models and shadows | Bloom | Ambient occlusion | A frame at 3200x1800 |
+| Preset | 3D view | Models, grass and shadows | Bloom | Ambient occlusion | A frame at 3200x1800 |
 |---|---|---|---|---|---|
-| Low | 1.5 million pixels | near | no | no | 9 ms |
-| **Medium** (default) | 3.25 million pixels | usual | yes | yes | 15 ms |
-| High | every pixel | usual | yes | yes | 20 ms |
-| Ultra | every pixel | far | yes | yes | 25 ms |
+| Low | 1.5 million pixels | near | no | no | 8 ms |
+| **Medium** (default) | 3.25 million pixels | usual | yes | yes | 16 ms |
+| High | every pixel | further | yes | yes | 24 ms |
+| Ultra | every pixel | furthest | yes | yes | 32 ms |
 
-Each part can also be set by itself. With fewer pixels than the window, the
+Each part can also be set by itself. A 3D view with every pixel also keeps finer
+models further out and has thicker grass, because there it shows. With fewer pixels than the window, the
 picture is enlarged with a sharpening filter; the interface, photos and small
 windows are always drawn in full. `--graphics` takes a preset or words such as
 `fast+high-detail+bloom` (`fast`, `balanced`, `full`; `low-detail`,
