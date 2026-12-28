@@ -338,9 +338,329 @@ def pier(detail, seed):
     return m
 
 
+def earth_wall(detail, seed):
+    """Four metres of dobei along x: rammed clay under a little roof of tiles."""
+    m = Plant(detail, seed)
+    m.block(vec(0, 0, 0.0), X * 2.0, Y * 0.30, Z * 0.30, "stone", shade=(0.6, 0.85))
+    m.block(vec(0, 0, 1.0), X * 2.0, Y * 0.21, Z * 0.72, "mud_wall", shade=(0.85, 0.75))
+    for s in (1, -1):
+        m.panel(vec(s * 2.03, s * 0.52, 1.66), vec(-s * 2.03, s * 0.52, 1.66), vec(-s * 2.03, 0, 1.98), vec(s * 2.03, 0, 1.98), "tiles", uv=(0, 0, 1, 0.25))
+        if m.detail < 2:
+            m.panel(vec(-s * 2.03, s * 0.52, 1.64), vec(s * 2.03, s * 0.52, 1.64), vec(s * 2.03, s * 0.2, 1.70), vec(-s * 2.03, s * 0.2, 1.70), "planks", shade=(0.5, 0.4), passes=SEEN)
+        m.panel(vec(s * 2.02, -s * 0.5, 1.66), vec(s * 2.02, s * 0.5, 1.66), vec(s * 2.02, 0.02 * s, 1.97), vec(s * 2.02, -0.02 * s, 1.97), "mud_wall", shade=(0.6, 0.6))
+    if m.detail < 3:
+        m.block(vec(0, 0, 1.99), X * 2.05, Y * 0.10, Z * 0.06, "tiles", shade=(0.8, 1.0))
+    return m
+
+
+def storehouse(detail, seed):
+    """Kura: thick white walls against fire, small and tall."""
+    m = Plant(detail, seed)
+    w, d = 2.9, 2.2
+    m.block(vec(0, 0, 0.1), X * (w + 0.2), Y * (d + 0.2), Z * 0.35, "ishigaki", shade=(0.7, 0.9))
+    walls(m, w, d, 0.4, 1.5, "dark")
+    walls(m, w, d, 1.5, 4.2, "white")
+    rise, out = 5.7, 0.7
+    for s in (1, -1):
+        m.panel(vec(s * (w + 0.5), s * (d + out), 3.95), vec(-s * (w + 0.5), s * (d + out), 3.95), vec(-s * (w + 0.5), 0, rise), vec(s * (w + 0.5), 0, rise), "tiles", uv=(0, 0, 0.6, 0.6))
+        m.panel(vec(s * w, -s * d, 4.2), vec(s * w, s * d, 4.2), vec(s * w, 0.02 * s, rise - 0.15), vec(s * w, -0.02 * s, rise - 0.15), "white", shade=(0.65, 0.6))
+        if m.detail < 3:
+            m.panel(vec(-s * (w + 0.5), s * (d + out), 3.9), vec(s * (w + 0.5), s * (d + out), 3.9), vec(s * (w + 0.5), 0, rise - 0.08), vec(-s * (w + 0.5), 0, rise - 0.08), "white", shade=(0.45, 0.4), passes=SEEN)
+    m.block(vec(0, 0, rise), X * (w + 0.55), Y * 0.16, Z * 0.14, "tiles", shade=(0.7, 0.95))
+    if m.detail < 3:
+        f = d + 0.02
+        m.panel(vec(0.8, f, 0.45), vec(-0.8, f, 0.45), vec(-0.8, f, 2.5), vec(0.8, f, 2.5), "planks", shade=(0.6, 0.5))
+        m.block(vec(0, d + 0.45, 2.75), X * 1.2, Y * 0.5, Z * 0.06, "tiles", shade=(0.6, 0.9), bottom=True)
+        m.block(vec(0, d + 0.02, 3.35), X * 0.40, Y * 0.05, Z * 0.34, "dark")
+    return m
+
+
+def well(detail, seed):
+    """A square of boards round the water, a roof, a rope and a bucket."""
+    m = Plant(detail, seed)
+    for k in range(8 if m.detail < 2 else 0):
+        a = math.tau * k / 8
+        m.block(vec(math.cos(a) * 1.35, math.sin(a) * 1.35, 0.02), X * 0.34, Y * 0.30, Z * 0.06, "stone", shade=(0.7, 0.9))
+    for x, y, long, wide in ((0, 0.68, 0.80, 0.06), (0, -0.68, 0.80, 0.06), (0.68, 0, 0.06, 0.62), (-0.68, 0, 0.06, 0.62)):
+        m.block(vec(x, y, 0.38), X * long, Y * wide, Z * 0.40, "planks", shade=(0.6, 0.95))
+    m.panel(vec(-0.62, -0.62, 0.45), vec(0.62, -0.62, 0.45), vec(0.62, 0.62, 0.45), vec(-0.62, 0.62, 0.45), "dark", passes=SEEN)
+    for x in (-0.78, 0.78):
+        m.block(vec(x, 0, 1.25), X * 0.06, Y * 0.06, Z * 1.25, "beam", shade=(0.6, 0.9))
+    for s in (1, -1):
+        m.panel(vec(s * 1.15, s * 0.95, 2.15), vec(-s * 1.15, s * 0.95, 2.15), vec(-s * 1.15, 0, 2.75), vec(s * 1.15, 0, 2.75), "thatch", uv=(0, 0, 0.6, 0.6))
+        if m.detail < 3:
+            m.panel(vec(-s * 1.15, s * 0.95, 2.10), vec(s * 1.15, s * 0.95, 2.10), vec(s * 1.15, 0, 2.68), vec(-s * 1.15, 0, 2.68), "dark", passes=SEEN)
+    if m.detail < 2:
+        pole(m, vec(-0.8, 0, 2.0), vec(0.8, 0, 2.0), 0.05, "beam")
+        pole(m, vec(0.15, 0, 1.98), vec(0.15, 0, 1.18), 0.018, "straw_rope", 4)
+        m.core([(vec(0.15, 0, 0.92), 0.13, 0.13), (vec(0.15, 0, 1.18), 0.16, 0.16), (vec(0.15, 0, 1.12), 0.0, 0.0)], "planks", 8, 0, 0, 0.9, leaf=0)
+    return m
+
+
+def cart(detail, seed):
+    """Daihachi-guruma: two wheels, a deck, long shafts, and rice in bales."""
+    m = Plant(detail, seed)
+    tilt = lambda y, z: vec(0, y, z - 0.10 * y)
+    deck = 0.78
+    for x in (-0.55, 0.0, 0.55) if m.detail < 3 else (0.0,):
+        a, b = tilt(-1.35, deck), tilt(2.75 if x else 1.35, deck)
+        wide = 0.05 if m.detail < 3 else 0.6
+        m.block((a + b) / 2 + X * x, X * wide, vec(0, 0.02, 1) * 0.045, (b - a) / 2, "beam", shade=(0.7, 0.9), bottom=True)
+    if m.detail < 3:
+        for k in range(m.pick(7, 5, 2)):
+            n = m.pick(7, 5, 2)
+            m.block(tilt(-1.25 + 2.5 * k / (n - 1), deck + 0.06), X * 0.70, Y * m.pick(0.13, 0.2, 0.6), Z * 0.02, "planks", shade=(0.6, 1.0))
+        m.block(tilt(2.7, deck), X * 0.62, Y * 0.04, Z * 0.04, "beam")
+    n = m.pick(16, 10, 8, 6)
+    for x in (-0.86, 0.86):
+        c = vec(x, 0, 0.62)
+        at = lambda a, r, side: c + vec(side, math.cos(a) * r, math.sin(a) * r)
+        for k in range(n):
+            a, b = math.tau * k / n, math.tau * (k + 1) / n
+            m.panel(at(a, 0.62, -0.04), at(b, 0.62, -0.04), at(b, 0.62, 0.04), at(a, 0.62, 0.04), "beam", shade=(0.8, 0.8))
+            for side in (-0.04, 0.04):
+                q = [at(a, 0.62, side), at(b, 0.62, side), at(b, 0.50, side), at(a, 0.50, side)]
+                m.panel(*(q if side < 0 else [q[1], q[0], q[3], q[2]]), "beam", shade=(0.9, 0.75), normal=X * side)
+        if m.detail < 3:
+            for k in range(m.pick(7, 5, 3)):
+                a = math.tau * k / m.pick(7, 5, 3)
+                pole(m, c, at(a, 0.54, 0), 0.026, "beam", 4)
+            pole(m, c - X * 0.10, c + X * 0.10, 0.10, "beam", m.pick(8, 5, 4))
+    # Bales: two below, one on top.
+    for y, x, z in ((-0.55, 0, 0.30), (0.40, 0, 0.30), (-0.08, 0, 0.72))[: 3 if m.detail < 3 else 2]:
+        c = tilt(y, deck + z)
+        m.limb([c - X * 0.52, c - X * 0.45, c + X * 0.45, c + X * 0.52], [0.16, 0.24, 0.24, 0.16], "straw_rope", m.pick(9, 7, 5, 4), 0, (0, 0), (0.85, 0.85))
+        if m.detail < 2:
+            for x in (-0.28, 0, 0.28):
+                m.limb([c + X * (x - 0.02), c + X * (x + 0.02)], [0.255, 0.255], "beam", m.pick(9, 7), 0, (0, 0), (0.9, 0.9))
+    return m
+
+
+def garden(detail, seed):
+    """Five metres by four of earthed-up rows with radishes and greens."""
+    m = Plant(detail, seed)
+    r = np.random.default_rng(seed + 80)
+    for row in range(5):
+        y = -1.7 + 0.85 * row
+        a, b = 0.30, 0.10
+        for s in (1, -1):
+            m.panel(vec(s * 2.5, y + s * a, -0.05), vec(-s * 2.5, y + s * a, -0.05), vec(-s * 2.4, y + s * b, 0.16), vec(s * 2.4, y + s * b, 0.16), "soil", shade=(0.6, 0.95))
+        m.panel(vec(-2.4, y - b, 0.16), vec(2.4, y - b, 0.16), vec(2.4, y + b, 0.16), vec(-2.4, y + b, 0.16), "soil")
+        if m.detail == 3:
+            m.panel(vec(2.3, y, 0.1), vec(-2.3, y, 0.1), vec(-2.3, y, 0.42), vec(2.3, y, 0.42), "dense", leaf=1, passes=SEEN)
+            continue
+        n = m.pick(9, 7, 5)
+        for k in range(n):
+            root = vec(-2.2 + 4.4 * k / (n - 1) + r.uniform(-0.08, 0.08), y + r.uniform(-0.04, 0.04), 0.12)
+            size, a = r.uniform(0.34, 0.50) * m.pick(1, 1.1, 1.3) * (0.75 if row % 2 else 1.0), r.uniform(0, math.pi)
+            for turn in (0, math.pi / 2)[: m.pick(2, 2, 1)]:
+                m.card(root, Z * size, vec(math.cos(a + turn), math.sin(a + turn), 0) * size * 0.62, "greens", root - Z * 0.3, 0.25, 0.95)
+    return m
+
+
+def command(detail, seed):
+    """What stands within a general's curtains: his stool, those of his
+    captains, a table with the map, a drum, spears in a rack, his umbrella."""
+    m = Plant(detail, seed)
+    def stool(x, y, turn=0.0):
+        side, ahead = vec(math.cos(turn), math.sin(turn), 0), vec(-math.sin(turn), math.cos(turn), 0)
+        c = vec(x, y, 0)
+        if m.detail < 2:
+            for s in (1, -1):
+                pole(m, c + side * 0.22 * s - ahead * 0.18, c + side * 0.22 * s + ahead * 0.18 + Z * 0.46, 0.02, "beam", 4)
+                pole(m, c + side * 0.22 * s + ahead * 0.18, c + side * 0.22 * s - ahead * 0.18 + Z * 0.46, 0.02, "beam", 4)
+        m.block(c + Z * 0.47, side * 0.26, ahead * 0.20, Z * 0.025, "cloth", leaf=1.0, shade=(0.7, 0.95))
+    for x, y, a in ((-3.0, 2.4, -0.5), (-3.0, 0.9, -1.3), (3.0, 2.4, 0.5), (3.0, 0.9, 1.3), (0, -2.6, 0)):
+        stool(x, y, a)
+    # The table: a shield laid on trestles.
+    m.block(vec(0, -1.35, 0.62), X * 0.95, Y * 0.50, Z * 0.035, "planks", shade=(0.6, 1.0), bottom=True)
+    if m.detail < 3:
+        for x in (-0.7, 0.7):
+            m.block(vec(x, -1.35, 0.3), X * 0.04, Y * 0.42, Z * 0.30, "beam")
+        m.panel(vec(-0.6, -1.7, 0.665), vec(0.6, -1.7, 0.665), vec(0.6, -1.0, 0.665), vec(-0.6, -1.0, 0.665), "hide", passes=SEEN)
+    # The war drum on its frame.
+    c, n = vec(5.6, 1.6, 1.05), m.pick(14, 10, 7, 5)
+    m.limb([c - Y * 0.42, c - Y * 0.2, c + Y * 0.2, c + Y * 0.42], [0.46, 0.56, 0.56, 0.46], "vermilion", n, 0, (0, 0), (0.9, 0.9))
+    for s in (1, -1):
+        m.disc(c + Y * 0.425 * s, X * 0.46 * s, Z * 0.46, "hide", n)
+    if m.detail < 3:
+        for x in (-0.68, 0.68):
+            m.block(vec(5.6 + x, 1.6, 0.75), X * 0.05, Y * 0.07, Z * 0.80, "beam")
+            m.block(vec(5.6 + x, 1.6, 0.05), X * 0.06, Y * 0.50, Z * 0.06, "beam")
+        m.block(vec(5.6, 1.6, 0.42), X * 0.68, Y * 0.05, Z * 0.05, "beam")
+    # Spears in a rack.
+    for x in (-6.4, -4.6):
+        m.block(vec(x, -1.4, 0.65), X * 0.05, Y * 0.05, Z * 0.70, "beam")
+    m.block(vec(-5.5, -1.4, 1.25), X * 1.0, Y * 0.05, Z * 0.05, "beam")
+    for k in range(m.pick(7, 6, 4, 2)):
+        x = -6.2 + 1.4 * k / max(m.pick(7, 6, 4, 2) - 1, 1)
+        foot, top = vec(x, -1.05, 0), vec(x + 0.03 * (k % 3), -1.62, 3.3)
+        pole(m, foot, top, m.pick(0.022, 0.026, 0.04, 0.07), "vermilion", m.pick(5, 4, 3, 3))
+        if m.detail < 2:
+            pole(m, top, top + vec(0, -0.05, 0.34), 0.022, "white", 4)
+    # The great umbrella that shows where he is.
+    pole(m, vec(1.4, -3.4, 0), vec(1.4, -3.4, 4.3), 0.045, "dark", m.pick(6, 5, 4, 3))
+    k = m.pick(14, 10, 8, 6)
+    m.core([(vec(1.4, -3.4, 3.55), 1.25, 1.25), (vec(1.4, -3.4, 3.95), 1.22, 1.22), (vec(1.4, -3.4, 4.35), 0.05, 0.05)], "cloth", k, 0, 0.1, 0.95, leaf=1)
+    m.core([(vec(1.4, -3.4, 4.35), 0.10, 0.10), (vec(1.4, -3.4, 4.6), 0.16, 0.16), (vec(1.4, -3.4, 4.8), 0.0, 0.0)], "gilt", m.pick(8, 6, 4), 0, 0, 1.0, leaf=0)
+    return m
+
+
+def nobori(detail, seed):
+    """Tall banners in a row beside a camp."""
+    m = Plant(detail, seed)
+    for k in range(5):
+        x = -4.4 + 2.2 * k
+        pole(m, vec(x, 0, -0.2), vec(x, 0, 6.3), 0.05 * m.pick(1, 1, 1.3, 1.8), "culm", m.pick(6, 5, 4, 3))
+        m.block(vec(x + 0.42, 0, 6.05), X * 0.46, Y * 0.02, Z * 0.02, "beam")
+        rows = m.pick(6, 4, 2, 1)
+        at = lambda u, v: vec(x + 0.05 + 0.8 * u, 0.13 * math.sin(3.2 * v + 2.0 * u + k) * u, 1.9 + 4.1 * v)
+        for r in range(rows):
+            v0, v1 = r / rows, (r + 1) / rows
+            m.panel(at(0, v0), at(1, v0), at(1, v1), at(0, v1), "cloth", uv=(0, v0, 1, v1), leaf=1.0 if k % 2 == 0 else 0.0, sway=0.0, shade=(0.9, 0.95), normal=-Y + Z * 0.5)
+        if m.detail < 3:
+            for s in (1, -1):
+                q = [vec(x + 0.1, 0, 4.9), vec(x + 0.8, 0, 4.9), vec(x + 0.8, 0, 5.6), vec(x + 0.1, 0, 5.6)]
+                q = [p + Y * (0.13 * math.sin(3.2 * (p[2] - 1.9) / 4.1 + 2.0 * (p[0] - x) + k) * (p[0] - x) / 0.85 - 0.025 * s) for p in q]
+                m.panel(*(q if s > 0 else [q[1], q[0], q[3], q[2]]), "stars" if seed == 1 else "coins", leaf=0.0 if k % 2 == 0 else 1.0, passes=SEEN, normal=-Y * s + Z * 0.5)
+    return m
+
+
+# What stands far off is modelled at a sixth of its size, and drawn six times
+# larger: the level of detail goes by the distance divided by the scale.
+FAR = 6.0
+
+
+def shrink(m):
+    m.points = [tuple(np.array(p) / FAR) for p in m.points]
+    return m
+
+
+def skirt(m, w, d, z, w1, d1, z1, at=vec(0, 0, 0), region="tiles", lip=0.35):
+    """The roof between two storeys, its corners turned up."""
+    n = m.pick(6, 4, 2, 1)
+    curl = lambda t: 0.75 * abs(2 * t - 1) ** 3
+    for a, b in (((1, 1), (-1, 1)), ((-1, -1), (1, -1)), ((1, -1), (1, 1)), ((-1, 1), (-1, -1))):
+        low = lambda t: at + vec(w * (a[0] + (b[0] - a[0]) * t), d * (a[1] + (b[1] - a[1]) * t), z + curl(t))
+        top = lambda t: at + vec(w1 * (a[0] + (b[0] - a[0]) * t), d1 * (a[1] + (b[1] - a[1]) * t), z1)
+        for k in range(n):
+            t0, t1 = k / n, (k + 1) / n
+            m.panel(low(t0), low(t1), top(t1), top(t0), region, uv=(t0, 0, t1, 0.8))
+            if m.detail < 3:
+                m.panel(low(t0) - Z * lip, low(t1) - Z * lip, low(t1), low(t0), "white", shade=(0.6, 0.75))
+    if m.detail < 3:
+        q = [at + vec(x * w * 0.98, y * d * 0.98, z - lip * 0.6) for x, y in ((-1, 1), (1, 1), (1, -1), (-1, -1))]
+        m.panel(*q, "dark", passes=SEEN)
+
+
+def gable(m, c, front, w, h, deep):
+    """A gable on a slope: `front` is where it looks."""
+    side = np.cross(front, Z)
+    apex = c + Z * h
+    for s in (1, -1):
+        q = [c + side * w * s, c + side * w * s - front * deep, apex - front * deep, apex]
+        m.panel(*(q if s > 0 else q[::-1]), "tiles", uv=(0, 0, 0.4, 0.6), normal=side * s * h + Z * w)
+    q = front * 0.12
+    m.panel(c + side * w * 0.8 - q, c - side * w * 0.8 - q, apex - Z * h * 0.2 - q, apex - Z * h * 0.2 - q, "white", shade=(0.75, 0.6), normal=front)
+
+
+def stone_base(m, w, d, z, w1, d1, z1, at=vec(0, 0, 0)):
+    """Fitted stone that rises ever more steeply."""
+    rows = m.pick(4, 3, 2, 1)
+    size = lambda f: (w1 + (w - w1) * (1 - f) ** 1.8, d1 + (d - d1) * (1 - f) ** 1.8, z + (z1 - z) * f)
+    for a, b in (((1, 1), (-1, 1)), ((-1, -1), (1, -1)), ((1, -1), (1, 1)), ((-1, 1), (-1, -1))):
+        for r in range(rows):
+            (wa, da, za), (wb, db, zb) = size(r / rows), size((r + 1) / rows)
+            p = lambda q, x, y, h: at + vec(q[0] * x, q[1] * y, h)
+            m.panel(p(a, wa, da, za), p(b, wa, da, za), p(b, wb, db, zb), p(a, wb, db, zb), "ishigaki", uv=(0, r / rows, 1, (r + 1) / rows), shade=(0.8 + 0.1 * r / rows, 0.85 + 0.1 * r / rows))
+    m.panel(*(at + vec(x * w1, y * d1, z1) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))), "soil")
+
+
+def keep(m, floors, at, crown=True):
+    """Storeys (half width, half depth, floor, height) under a gabled roof."""
+    for k, (w, d, z, h) in enumerate(floors):
+        walls(m, w, d, z, z + h, "castle", at)
+        if k + 1 < len(floors):
+            w1, d1, z1, _ = floors[k + 1]
+            skirt(m, w + 1.7, d + 1.7, z + h - 0.3, w1, d1, z1 + 0.6, at)
+        else:
+            skirt(m, w + 1.7, d + 1.7, z + h - 0.3, w * 0.78, d * 0.5, z + h + 1.5, at)
+            top = z + h + 1.5
+            for s in (1, -1):
+                m.panel(at + vec(s * w * 0.86, s * d * 0.55, top - 0.1), at + vec(-s * w * 0.86, s * d * 0.55, top - 0.1), at + vec(-s * w * 0.86, 0, top + 2.1), at + vec(s * w * 0.86, 0, top + 2.1), "tiles", uv=(0, 0, 0.8, 0.5))
+                m.panel(at + vec(s * w * 0.78, -s * d * 0.5, top), at + vec(s * w * 0.78, s * d * 0.5, top), at + vec(s * w * 0.78, 0.05 * s, top + 2.0), at + vec(s * w * 0.78, -0.05 * s, top + 2.0), "white", shade=(0.8, 0.6))
+            m.block(at + Z * (top + 2.15), X * w * 0.90, Y * 0.28, Z * 0.28, "tiles", shade=(0.7, 0.9))
+            if crown:
+                # The golden dolphins.
+                for s in (1, -1):
+                    m.block(at + vec(s * w * 0.84, 0, top + 3.0), X * 0.22, Y * 0.18, Z * 0.75, "gilt")
+                    m.block(at + vec(s * w * 0.70, 0, top + 3.55), X * 0.35, Y * 0.14, Z * 0.16, "gilt")
+
+
+def castle(detail, seed):
+    """A keep of four storeys on its stone base, with a turret at the end of a
+    white wall. It stands half a kilometre from most who see it."""
+    m = Plant(detail, seed)
+    stone_base(m, 17.5, 15, -7, 11.2, 9.6, 10)
+    floors = [(10.4, 8.8, 10.0, 4.6), (8.6, 7.1, 16.2, 4.0), (6.6, 5.4, 21.6, 3.7), (4.7, 3.9, 26.7, 3.3)]
+    keep(m, floors, vec(0, 0, 0))
+    if m.detail < 2:
+        for s in (1, -1):
+            gable(m, vec(0, s * 10.0, 14.6), Y * s, 4.2, 3.4, 4.0)
+            gable(m, vec(s * 9.9, 0, 20.1), X * s, 2.8, 2.5, 3.5)
+            gable(m, vec(0, s * 6.6, 25.2), Y * s, 2.4, 2.0, 2.5)
+    # The bailey: a lower wall on both sides, longer to the left.
+    for x, half in ((-31, 21.0), (24, 14.0)):
+        stone_base(m, half + 3.5, 8.0, -7, half, 5.2, 4.2, vec(x, 0, 0))
+        for y in (4.7, -4.7):
+            m.block(vec(x, y, 5.2), X * half, Y * 0.35, Z * 1.05, "white", shade=(0.75, 0.85))
+            for s in (1, -1):
+                m.panel(vec(x + s * half, y + s * 0.95, 6.1), vec(x - s * half, y + s * 0.95, 6.1), vec(x - s * half, y, 6.8), vec(x + s * half, y, 6.8), "tiles", uv=(0, 0, 1, 0.25))
+    keep(m, [(5.0, 4.2, 4.2, 3.6), (3.7, 3.0, 9.2, 3.0)], vec(-46, 0, 0), crown=False)
+    return shrink(m)
+
+
+def temple(detail, seed):
+    """A five-storeyed pagoda beside the great hall of a temple."""
+    m = Plant(detail, seed)
+    at = vec(17, 0, 0)
+    stone_base(m, 7.5, 7.5, -4, 6.2, 6.2, 1.4, at)
+    for k in range(5):
+        w, z = 3.5 - 0.34 * k, 1.4 + 4.7 * k
+        walls(m, w, w, z, z + 3.2, "vermilion", at)
+        for s in (1, -1):
+            for t in (-0.55, 0.0, 0.55) if m.detail < 2 else (0.0,) if m.detail == 2 else ():
+                wide = w * 0.22
+                m.panel(at + vec(s * wide + t * w, s * (w + 0.03), z + 0.3), at + vec(-s * wide + t * w, s * (w + 0.03), z + 0.3), at + vec(-s * wide + t * w, s * (w + 0.03), z + 2.5), at + vec(s * wide + t * w, s * (w + 0.03), z + 2.5), "white", shade=(0.7, 0.6))
+                m.panel(at + vec(s * (w + 0.03), -s * wide + t * w, z + 0.3), at + vec(s * (w + 0.03), s * wide + t * w, z + 0.3), at + vec(s * (w + 0.03), s * wide + t * w, z + 2.5), at + vec(s * (w + 0.03), -s * wide + t * w, z + 2.5), "white", shade=(0.7, 0.6))
+        reach = w + 2.9 - 0.12 * k
+        last = k == 4
+        skirt(m, reach, reach, z + 3.1, 0.25 if last else w - 0.34, 0.25 if last else w - 0.34, z + (6.2 if last else 4.9), at)
+    m.core([(at + Z * 26.2, 0.45, 0.45), (at + Z * 27.0, 0.18, 0.18), (at + Z * 33.0, 0.05, 0.05)], "gilt", 6, 0, 0, 1.0, leaf=0)
+    if m.detail < 2:
+        for k in range(6):
+            m.core([(at + Z * (28 + 0.7 * k), 0.62 - 0.06 * k, 0.62 - 0.06 * k), (at + Z * (28.18 + 0.7 * k), 0.62 - 0.06 * k, 0.62 - 0.06 * k)], "gilt", 7, 0, 0, 0.9, leaf=0)
+    # The hall.
+    hall = vec(-10, 0, 0)
+    stone_base(m, 15.0, 11.5, -4, 13.8, 10.4, 1.3, hall)
+    walls(m, 11.0, 7.6, 1.3, 6.4, "plaster", hall)
+    if m.detail < 3:
+        for x in np.linspace(-11.6, 11.6, m.pick(8, 6, 4)):
+            for y in (8.8, -8.8):
+                m.block(hall + vec(x, y, 3.9), X * 0.28, Y * 0.28, Z * 2.6, "vermilion")
+    skirt(m, 14.4, 11.2, 6.4, 8.6, 4.6, 10.2, hall)
+    for s in (1, -1):
+        m.panel(hall + vec(s * 9.6, s * 5.0, 9.9), hall + vec(-s * 9.6, s * 5.0, 9.9), hall + vec(-s * 9.6, 0, 14.0), hall + vec(s * 9.6, 0, 14.0), "tiles", uv=(0, 0, 1, 0.7))
+        m.panel(hall + vec(s * 8.6, -s * 4.6, 10.1), hall + vec(s * 8.6, s * 4.6, 10.1), hall + vec(s * 8.6, 0.05 * s, 13.8), hall + vec(s * 8.6, -0.05 * s, 13.8), "white", shade=(0.75, 0.6))
+    m.block(hall + Z * 14.1, X * 9.9, Y * 0.35, Z * 0.35, "tiles", shade=(0.7, 0.9))
+    return shrink(m)
+
+
 # Continues PLANTS in nature.py.
 BUILDINGS = {
     "farmhouse": (farmhouse, 2), "shrine": (shrine, 1), "torii": (torii, 1), "fence": (fence, 2), "curtain": (curtain, 2),
     "lantern": (lantern, 1), "campfire": (campfire, 1), "stack": (stack, 1),
     "palisade": (palisade, 3), "bridge": (bridge, 2), "pier": (pier, 1),
+    "wall": (earth_wall, 1), "storehouse": (storehouse, 1), "well": (well, 1), "cart": (cart, 1), "garden": (garden, 2),
+    "command": (command, 1), "nobori": (nobori, 2), "castle": (castle, 1), "temple": (temple, 1),
 }

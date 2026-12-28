@@ -1,15 +1,16 @@
 # Models made with Blender
 
-`build.py` generates the soldiers and horses: ten models at four levels of
+`build.py` generates the soldiers and horses: eleven models at four levels of
 detail, their textures and their animation. `build_nature.py` does the trees,
-bushes, reeds, bamboo and rocks, and the farmhouses, shrine, torii, fences and
-camps that stand around the battlefield. Everything is code, so a change can be reviewed
+bushes, reeds, bamboo and rocks, and the farmhouses, walls, shrine, fences,
+camps, castle and temple on and around the battlefield. Everything is code, so a change can be reviewed
 like any other.
 
 ```sh
 brew install --cask blender     # 5.3 or later
 blender -b --factory-startup -P tools/blender/build.py                      # writes to assets/
 blender -b --factory-startup -P tools/blender/build.py -- --preview /tmp/a  # and renders poses to /tmp/a
+blender -b --factory-startup -P tools/blender/build.py -- --close /tmp/a    # or heads and hands
 blender -b --factory-startup -P tools/blender/build_nature.py               # the same for plants
 ```
 
@@ -22,7 +23,7 @@ blender -b --factory-startup -P tools/blender/build_nature.py               # th
 | `motion.py` | the clips, as functions of time; `mount` seats a standing pose on the horse |
 | `shapes.py` | tubes, lofts, boxes and sheets that know their bones and texture |
 | `nature.py`, `foliage.py` | plants and rocks, and their textures |
-| `buildings.py` | farms, shrine, camps, bridges and palisades; they share the plants' texture |
+| `buildings.py` | farms, shrine, camps, bridges, palisades, castle and temple; they share the plants' texture |
 | `portraits.py` | the pictures on the unit cards; the clan's colour is a mask here too |
 | `export.py` | writes the files |
 | `preview.py` | the renders |
@@ -31,7 +32,7 @@ What the game expects of the files is described in
 `crates/game_render/src/soldier_model.rs`. A vertex follows at most two bones:
 they are packed in the second UV channel as `first + 64 * second`, and the
 second one's share. The vertex colour's red is baked occlusion; green marks a
-horse's hair, which the game colours; blue is a quarter of the number of a part
-that only some men wear (another helmet, another crest). `motion.py` holds 25 clips; their order is that of `Clip` in
+horse's hair, which the game colours; blue is a sixteenth of the number of a part
+that only some men wear (another helmet or crest, a beard, a cape, a surcoat). `motion.py` holds 25 clips; their order is that of `Clip` in
 `soldier_model.rs`. Plants and buildings are described in
 `crates/game_render/src/nature.rs`.

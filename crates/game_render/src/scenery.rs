@@ -71,10 +71,29 @@ impl Builder<'_> {
             if r(k, 112) < 0.25 || !self.place(Plant::Farmhouse, at, front, 7.5, 0.95 + 0.12 * r(k, 113)) {
                 continue;
             }
-            // A garden towards the road.
+            if k == 0 {
+                // Where the village draws its water.
+                self.place(Plant::Well, at + front * 11.5 + ahead * 2.5, front, 1.3, 1.0);
+            }
+            if r(k, 146) < 0.45 {
+                self.place(Plant::Cart, at + front * 11.2 - ahead * 4.5, ahead, 1.6, 1.0);
+            }
+            // The headman and a few others live behind walls, with a storehouse.
+            if k == 1 || r(k, 147) < 0.22 {
+                for x in [-8.0, -4.0, 4.0, 8.0] {
+                    self.put(Plant::Wall, at + front * 9.0 + ahead * x, front, 1.0, None);
+                }
+                for (x, y) in [(-10.0, 7.0), (-10.0, 3.0), (10.0, 7.0), (10.0, 3.0)] {
+                    self.put(Plant::Wall, at + front * y + ahead * x, ahead, 1.0, None);
+                }
+                self.place(Plant::Storehouse, at - front * 12.0 + ahead * 2.0, front, 3.6, 1.0);
+                continue;
+            }
+            // A fence towards the road, vegetables beside the house.
             for x in [-3.1, 3.1] {
                 self.put(Plant::Fence, at + front * 9.0 + ahead * x, front, 1.0, None);
             }
+            self.place(Plant::Garden, at + ahead * 10.0 - front * 3.2, front, 2.4, 1.0);
             self.place(Plant::Stack, at + ahead * 9.5 + front * 2.0, front, 1.3, 0.9 + 0.3 * r(k, 114));
             if r(k, 115) < 0.55 {
                 self.place(Plant::Cherry, at - ahead * 10.5 + front * (3.0 * r(k, 116)), front, 2.5, 0.85 + 0.35 * r(k, 117));
@@ -118,7 +137,45 @@ impl Builder<'_> {
             for (x, y) in [(0.0, 0.5), (-15.0, 5.0), (15.5, 3.0), (-24.0, 1.0), (25.0, 6.0)] {
                 self.put(Plant::Campfire, at + right * x + ahead * y, ahead, 1.0, None);
             }
+            self.put(Plant::Command, at, ahead, 1.0, Some(side));
+            // Banners, tents of the guard and what a camp eats.
+            for x in [-17.0, 17.0] {
+                if self.place(Plant::Nobori, at + right * x - ahead * 4.0, ahead, 4.6, 1.0) {
+                    self.out.last_mut().unwrap().side = Some(side);
+                }
+            }
+            for (x, y) in [(-13.0, -11.0), (13.5, -12.0), (-9.0, -13.0)] {
+                self.place(Plant::Cart, at + right * x + ahead * y, right, 1.6, 1.0);
+            }
             return;
+        }
+    }
+
+    /// The one great building in the land: a castle or a temple beyond the
+    /// farther army, where the camera looks first.
+    fn landmark(&mut self) {
+        const SCALE: f32 = 6.0;
+        let r = |salt| hash01(self.map.seed as u32, salt);
+        let plant = if r(150) < 0.6 { Plant::Castle } else { Plant::Temple };
+        // Near the middle, but clear of roads and rivers that leave the map.
+        let ways: Vec<f32> = self
+            .roads
+            .iter()
+            .flat_map(|(line, _)| line)
+            .chain(&self.river_mouths)
+            .filter(|p| p.y > self.size.y - 60.0)
+            .map(|p| p.x)
+            .collect();
+        let clear = |x: f32| ways.iter().map(|w| (w - x).abs()).fold(130.0, f32::min);
+        let spots = [0.12, 0.88, 0.24, 0.76, 0.36, 0.64].map(|f| self.size.x * (f + 0.05 * (r(151) - 0.5)));
+        let x = spots.into_iter().max_by(|a, b| clear(*a).total_cmp(&clear(*b))).unwrap();
+        let at = Vec2::new(x, self.size.y + 215.0 + 40.0 * r(152));
+        self.put(plant, at, Vec2::new(self.size.x * 0.5 - x, -900.0).normalize(), SCALE, None);
+        // Old trees at its foot.
+        for k in 0..26u32 {
+            let q = |salt| hash01(self.map.seed as u32 ^ k << 8, salt);
+            let off = Vec2::new((q(153) - 0.5) * 150.0, -24.0 - 26.0 * q(154));
+            self.place(if q(155) < 0.7 { Plant::Pine } else { Plant::Cedar }, at + off, Vec2::NEG_Y, 2.2, 0.75 + 0.45 * q(156));
         }
     }
 
@@ -208,6 +265,7 @@ pub fn scenery(map: &MapDef, t: &Terrain) -> Vec<Growth> {
     for (k, &end) in exits.iter().take(6).enumerate() {
         b.hamlet(end, k as u32);
     }
+    b.landmark();
     b.cliffs();
     b.groves();
     b.out
@@ -237,7 +295,9 @@ mod tests {
                     assert!((g.at.y - 300.0).abs() > 4.0, "on the road: {g:?}");
                 }
             }
-            assert_eq!(count(&all, Plant::Curtain), 2);
+            assert_eq!((count(&all, Plant::Curtain), count(&all, Plant::Command)), (2, 2));
+            assert_eq!(count(&all, Plant::Castle) + count(&all, Plant::Temple), 1, "one landmark");
+            assert!(count(&all, Plant::Wall) >= 8 && count(&all, Plant::Well) >= 1);
             assert!(count(&all, Plant::Farmhouse) >= 3 && count(&all, Plant::Shrine) == 1 && count(&all, Plant::Cherry) > 3);
             // Growing on a server or on a second look must give the same.
             assert_eq!(format!("{all:?}"), format!("{:?}", scenery(&map, &t)));

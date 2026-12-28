@@ -118,14 +118,30 @@ pub enum Plant {
     Maple,
     /// A broad-leaved tree without leaves.
     Bare,
+    /// Four metres of a wall of clay with a roof of tiles.
+    Wall,
+    /// A white storehouse.
+    Storehouse,
+    Well,
+    Cart,
+    /// Five metres by four of vegetables.
+    Garden,
+    /// Stools, a drum and spears inside a general's curtains.
+    Command,
+    /// A row of banners; the shape is the clan's crest.
+    Nobori,
+    /// These two are modelled at a sixth of their size.
+    Castle,
+    Temple,
 }
 
 impl Plant {
-    pub const ALL: [Plant; 28] = {
+    pub const ALL: [Plant; 37] = {
         use Plant::*;
         [
             Cedar, Pine, Broadleaf, Bush, Reeds, Rock, Cherry, Bamboo, Fern, Sapling, Log, Stump, Grass, Flowers, Farmhouse, Shrine, Torii,
-            Fence, Curtain, Lantern, Campfire, Stack, Palisade, Bridge, Pier, Crag, Maple, Bare,
+            Fence, Curtain, Lantern, Campfire, Stack, Palisade, Bridge, Pier, Crag, Maple, Bare, Wall, Storehouse, Well, Cart, Garden,
+            Command, Nobori, Castle, Temple,
         ]
     };
 
@@ -159,6 +175,15 @@ impl Plant {
             "crag",
             "maple",
             "bare",
+            "wall",
+            "storehouse",
+            "well",
+            "cart",
+            "garden",
+            "command",
+            "nobori",
+            "castle",
+            "temple",
         ][self as usize]
     }
 
@@ -168,7 +193,7 @@ impl Plant {
             Plant::Rock | Plant::Cedar | Plant::Pine | Plant::Broadleaf | Plant::Crag | Plant::Bare => 3,
             Plant::Cherry | Plant::Maple | Plant::Sapling | Plant::Farmhouse | Plant::Curtain | Plant::Bridge => 2,
             // The last one is broken.
-            Plant::Fence => 2,
+            Plant::Fence | Plant::Garden | Plant::Nobori => 2,
             Plant::Palisade => 3,
             _ => 1,
         }
@@ -181,6 +206,8 @@ impl Plant {
             Plant::Grass | Plant::Log | Plant::Stump => 160.0,
             Plant::Reeds | Plant::Sapling | Plant::Lantern | Plant::Campfire => 220.0,
             Plant::Bush | Plant::Rock | Plant::Fence | Plant::Stack => 420.0,
+            Plant::Well | Plant::Cart | Plant::Garden | Plant::Command => 420.0,
+            Plant::Wall => 900.0,
             _ => f32::INFINITY,
         }
     }
@@ -444,10 +471,14 @@ fn works(map: &MapDef, t: &Terrain) -> Vec<Growth> {
             (Plant::Cherry, -9.0, -2.0, 0.6),
             (Plant::Bush, 5.0, -6.5, 0.7),
             (Plant::Bamboo, -3.0, -7.5, 0.6),
+            (Plant::Garden, 9.5, -4.0, 0.75),
+            (Plant::Cart, -6.5, 10.0, 0.45),
+            (Plant::Well, 8.5, 6.5, 0.45),
         ] {
             let p = at + right * x + front * y;
             if hash01(id, 131 + plant as u32) < share && free(p) {
-                add(plant, p, 0.8 + 0.3 * hash01(id, 160 + plant as u32), front);
+                let size = if matches!(plant, Plant::Cart | Plant::Well) { 0.5 } else { hash01(id, 160 + plant as u32) };
+                add(plant, p, 0.85 + 0.3 * size, front);
             }
         }
     }
@@ -528,7 +559,7 @@ pub(crate) fn plant_models(
         let Some(g) = in_season(season, g) else { continue };
         let shape = match (g.plant, g.side) {
             // By crest: coins, then stars.
-            (Plant::Curtain, Some(side)) => 1 - side as usize,
+            (Plant::Curtain | Plant::Nobori, Some(side)) => 1 - side as usize,
             _ if g.shape.is_some() => g.shape.unwrap(),
             (Plant::Fence, _) => 0,
             _ => (hash01(g.seed, 17) * g.plant.shapes() as f32) as usize,
