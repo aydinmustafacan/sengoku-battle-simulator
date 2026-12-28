@@ -2,6 +2,8 @@
 resolver = "2"
 members = [
     "crates/sim_base",
+    "crates/naval_core",
+    "crates/naval_ai",
     "crates/sim_core",
     "crates/ai",
     "crates/ai_baseline",
@@ -26,6 +28,8 @@ license = "MIT"
 [workspace.dependencies]
 sim_base = { path = "crates/sim_base" }
 sim_core = { path = "crates/sim_core" }
+naval_core = { path = "crates/naval_core" }
+naval_ai = { path = "crates/naval_ai" }
 ai = { path = "crates/ai" }
 ai_baseline = { path = "crates/ai_baseline" }
 ai_baseline_v2 = { path = "crates/ai_baseline_v2" }
@@ -84,6 +88,8 @@ debug = false
 "*" = { opt-level = 0 }
 sim_base = { opt-level = 3 }
 sim_core = { opt-level = 3 }
+naval_core = { opt-level = 3 }
+naval_ai = { opt-level = 3 }
 ai = { opt-level = 3 }
 bitflags = { opt-level = 3 }
 chacha20 = { opt-level = 3 }

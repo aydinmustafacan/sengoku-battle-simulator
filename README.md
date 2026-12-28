@@ -204,6 +204,9 @@ cargo run --release -p headless -- duel-trace --a hard --b easy --seed 3 [--swap
 cargo run --release -p headless -- bench            # ~6,000 soldiers, ms per tick
 cargo run --release -p headless -- replay-check     # record a battle, replay it, compare state hashes
 cargo run --release -p headless -- trace --map open_plains --every 60
+cargo run --release -p headless -- naval --battles 40 --a hard --b normal [--map island_strait] [--budget 4000] [--mirror]   # fleets of the AI against each other
+cargo run --release -p headless -- naval --scenarios --battles 20   # who wins the historical battles at sea
+cargo run --release -p headless -- naval --check --battles 6        # record naval battles, replay them, compare state hashes
 cargo run --release -p game -- --quick --3d --spectate --follow   # watch AI vs AI
 # Repeatable 3D screenshot and frame time; renders offscreen, so it works with the screen locked:
 cargo run --release -p game -- --quick --3d --spectate --mute --focus 400,150 --dist 110 --pitch 0.4 \

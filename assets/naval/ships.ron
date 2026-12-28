@@ -1,0 +1,47 @@
+// Ship types and the rules battles at sea are fought by. Hull and mass are
+// relative to each other; speeds in m/s, times in seconds, ranges in metres.
+(
+    rules: (
+        bow_range: 130.0, bow_reload: 10.0, bow_damage: 45.0, bow_ammo: 45,
+        fire_arrow_reload: 14.0, fire_arrow_ember: 0.008,
+        gun_range: 95.0, gun_reload: 30.0, gun_damage: 110.0, gun_ammo: 30,
+        cannon_range: 210.0, cannon_reload: 45.0, cannon_hull: 46.0,
+        bomb_range: 24.0, bomb_reload: 15.0, bombs: 4, bomb_radius: 2.6, bomb_damage: 58.0, bomb_hull: 7.0, bomb_ember: 0.034,
+        scatter: 0.055,
+        fire_spread: 0.050, fire_douse: 0.0120, fire_hull: 0.0085,
+        ram: 0.42,
+        blade_damage: 46.0, blade_interval: 1.9,
+        fear_losses: 84.0, fear_fire: 42.0, fear_boarded: 34.0, fear_flagship: 13.0,
+        waver: 34.0, flee: 17.0,
+    ),
+    ships: [
+        (
+            id: "kobaya", name: "Kobaya",
+            description: "A light boat: quick, shallow and open to every arrow. Good for finding the enemy, throwing hōroku and swarming big ships.",
+            cost: 100, hull: 110.0, mass: 9.0, speed: 4.6, sail_speed: 2.4, turn: 13.0, gather: 3.0, stamina: 95.0,
+            cover: 0.28, burns: 1.15, armour: 0.0, sight: 620.0,
+            crew: (archers: 5, gunners: 1, blades: 8, bombers: 3),
+        ),
+        (
+            id: "sekibune", name: "Sekibune",
+            description: "The workhorse of every fleet: fast enough to catch, strong enough to board, with shields of oak all round.",
+            cost: 260, hull: 330.0, mass: 45.0, speed: 3.9, sail_speed: 2.6, turn: 8.0, gather: 5.0, stamina: 80.0,
+            cover: 0.52, burns: 1.0, armour: 0.05, sight: 680.0,
+            crew: (archers: 12, gunners: 8, blades: 16, bombers: 3),
+        ),
+        (
+            id: "atakebune", name: "Atakebune",
+            description: "A floating castle with a keep on its deck. Slow, hard to climb and full of guns; it needs smaller ships to guard its sides.",
+            cost: 620, hull: 820.0, mass: 170.0, speed: 2.7, sail_speed: 2.0, turn: 4.6, gather: 9.0, stamina: 60.0,
+            cover: 0.66, burns: 0.85, armour: 0.2, sight: 760.0,
+            crew: (archers: 18, gunners: 26, blades: 28, bombers: 4),
+        ),
+        (
+            id: "tekkosen", name: "Tekkōsen",
+            description: "Oda Nobunaga's iron-clad atakebune, built after his fleet had burned: fire hardly touches it, and it carries heavy guns. Slowest of all.",
+            cost: 1080, hull: 1150.0, mass: 230.0, speed: 2.2, sail_speed: 1.6, turn: 3.6, gather: 11.0, stamina: 50.0,
+            cover: 0.70, burns: 0.22, armour: 0.5, sight: 760.0,
+            crew: (archers: 16, gunners: 40, blades: 32, bombers: 2),
+        ),
+    ],
+)
