@@ -11,7 +11,7 @@ brew install --cask blender     # 5.3 or later
 blender -b --factory-startup -P tools/blender/build.py                      # writes to assets/
 blender -b --factory-startup -P tools/blender/build.py -- --preview /tmp/a  # and renders poses to /tmp/a
 blender -b --factory-startup -P tools/blender/build.py -- --close /tmp/a    # or heads and hands
-blender -b --factory-startup -P tools/blender/build.py -- --wiki            # only the wiki's pictures, to assets/wiki/units
+blender -b --factory-startup -P tools/blender/build.py -- --wiki            # only the wiki's pictures and textures, to assets/wiki
 blender -b --factory-startup -P tools/blender/build_nature.py               # the same for plants
 ```
 
@@ -28,7 +28,7 @@ blender -b --factory-startup -P tools/blender/build_nature.py               # th
 | `nature.py`, `foliage.py` | plants and rocks, and their textures |
 | `buildings.py` | farms, shrine, camps, bridges, palisades, castle and temple; they share the plants' texture |
 | `portraits.py` | the pictures on the unit cards; the clan's colour is a mask here too |
-| `wiki.py` | the pictures of the units in the wiki; run it again when the soldiers change |
+| `wiki.py` | the pictures of the units in the wiki, and the textures of its 3D view; run it again when the soldiers change |
 | `export.py` | writes the files |
 | `preview.py` | the renders |
 

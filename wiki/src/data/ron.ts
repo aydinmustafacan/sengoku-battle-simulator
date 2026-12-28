@@ -1,7 +1,7 @@
 /** Reads the part of RON (Rusty Object Notation) that the game's data files use. */
 export type Ron = string | number | boolean | null | Ron[] | { [key: string]: Ron };
 
-const TOKEN = /\s+|\/\/[^\n]*|"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?|[A-Za-z_]\w*|[()[\]:,]/y;
+const TOKEN = /\s+|\/\/[^\n]*|"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?|[A-Za-z_]\w*|[()[\]{}:,]/y;
 
 function tokenize(text: string): string[] {
   const tokens: string[] = [];
@@ -41,6 +41,14 @@ export function parseRon(text: string): Ron {
   const value = (): Ron => {
     const token = take();
     if (token === '[') return items(']', value);
+    if (token === '{') {
+      const entries = items('}', (): [string, Ron] => {
+        const key = value();
+        take(':');
+        return [String(key), value()];
+      });
+      return Object.fromEntries(entries);
+    }
     if (token === '(') {
       if (tokens[next + 1] !== ':') return items(')', value);
       const fields = items(')', (): [string, Ron] => {

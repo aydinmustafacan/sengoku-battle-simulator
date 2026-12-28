@@ -1,0 +1,62 @@
+{
+  "yari_ashigaru": {
+    "model": "yari_ashigaru",
+    "wears": [
+      1
+    ]
+  },
+  "yumi_ashigaru": {
+    "model": "yumi_ashigaru",
+    "wears": [
+      1,
+      7
+    ]
+  },
+  "teppo_ashigaru": {
+    "model": "teppo_ashigaru",
+    "wears": [
+      3
+    ]
+  },
+  "yari_samurai": {
+    "model": "yari_samurai",
+    "wears": [
+      3
+    ]
+  },
+  "katana_samurai": {
+    "model": "katana_samurai",
+    "wears": [
+      1
+    ]
+  },
+  "naginata_samurai": {
+    "model": "naginata_samurai",
+    "wears": [
+      2,
+      10
+    ]
+  },
+  "yumi_samurai": {
+    "model": "yumi_samurai",
+    "wears": [
+      5
+    ]
+  },
+  "yari_cavalry": {
+    "model": "yari_cavalry",
+    "wears": [
+      2
+    ]
+  },
+  "bow_cavalry": {
+    "model": "bow_cavalry",
+    "wears": [
+      4
+    ]
+  },
+  "hatamoto": {
+    "model": "general",
+    "wears": []
+  }
+}

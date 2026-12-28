@@ -5,7 +5,7 @@
 Writes assets/models/<model>_<level>.glb, assets/textures/soldiers_*,
 assets/models/soldiers.ron and the portraits on the unit cards. With --preview it also renders the models in
 several poses to DIR, --close everybody's head and hands. It and saves an .blend file to look around in.
-With --wiki it writes nothing but the wiki's pictures, to assets/wiki/units.
+With --wiki it writes nothing but the wiki's pictures and the textures of its 3D view, to assets/wiki.
 """
 import math
 import random
@@ -188,7 +188,7 @@ def main():
     if "--wiki" in args:
         import wiki
 
-        wiki.render(ASSETS / "wiki/units", lambda kind: make_object(kind, build(kind, 0)), only)
+        wiki.render(ASSETS / "wiki", lambda kind: make_object(kind, build(kind, 0)), only)
         return
     (ASSETS / "models").mkdir(exist_ok=True)
     objects = {}

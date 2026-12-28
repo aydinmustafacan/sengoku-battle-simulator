@@ -8,6 +8,9 @@ describe('parseRon', () => {
     const text = '// top\n(a: 1.5, b: "x \\"y\\"", c: [Rain, -2,], d: Some((e: true)), f: None, g: (1, 2),)';
     expect(parseRon(text)).toEqual({ a: 1.5, b: 'x "y"', c: ['Rain', -2], d: { e: true }, f: null, g: [1, 2] });
   });
+  it('reads maps', () => {
+    expect(parseRon('{"a": [(x: 1)], "b": [],}')).toEqual({ a: [{ x: 1 }], b: [] });
+  });
   it('rejects broken files', () => {
     expect(() => parseRon('(a: 1')).toThrow();
     expect(() => parseRon('(a: 1) b')).toThrow();
