@@ -115,44 +115,50 @@ impl SeaMap {
         }
     }
 
-    pub fn build(&self) -> Sea {
-        const CELL: f32 = 6.0;
+    /// Height of the ground above the water at any point, also off the map.
+    pub fn relief(&self) -> impl Fn(Vec2) -> f32 + '_ {
         let noise = ValueNoise::new(self.seed);
-        let (cols, rows) = ((self.width / CELL).ceil() as usize, (self.depth / CELL).ceil() as usize);
-        let line = |v: &[(f32, f32)]| v.iter().map(|&(x, y)| Vec2::new(x, y)).collect::<Vec<_>>();
         let shores: Vec<_> = self.shores.iter().map(|s| (line(&s.points), s.width, s.height)).collect();
-        let mut heights = Vec::with_capacity((cols + 1) * (rows + 1));
         let smooth = |t: f32| {
             let t = t.clamp(0.0, 1.0);
             t * t * (3.0 - 2.0 * t)
         };
+        move |p| {
+            let ragged = noise.fbm(p / 55.0, 4);
+            let mut h = SEABED + 3.0 * noise.fbm(p / 210.0, 3);
+            // Land rises steeply from the sea and then levels off, with a
+            // skirt of shallows of about a third of its size.
+            let mut land = |d: f32, size: f32, height: f32| {
+                let t = 1.0 - d / (size * (1.0 + 0.30 * ragged));
+                let up = if t > 0.0 {
+                    1.2 + (height * (1.0 + 0.8 * ragged) - 1.2).max(0.8) * smooth(t * 1.5)
+                } else {
+                    1.2 + (SEABED - 1.2) * smooth(-t * size / (size * 0.32 + 18.0))
+                };
+                h = h.max(up);
+            };
+            for i in &self.islands {
+                land(p.distance(Vec2::new(i.x, i.y)), i.radius, i.height);
+            }
+            for (points, width, height) in &shores {
+                land(dist_to_polyline(p, points), width * 0.5, *height);
+            }
+            for s in &self.shoals {
+                let t = smooth(1.6 * (1.0 - p.distance(Vec2::new(s.x, s.y)) / (s.radius * (1.0 + 0.3 * ragged))));
+                h = h.max(SEABED + (-s.depth + 0.5 * ragged - SEABED) * t);
+            }
+            h
+        }
+    }
+
+    pub fn build(&self) -> Sea {
+        const CELL: f32 = 6.0;
+        let (cols, rows) = ((self.width / CELL).ceil() as usize, (self.depth / CELL).ceil() as usize);
+        let relief = self.relief();
+        let mut heights = Vec::with_capacity((cols + 1) * (rows + 1));
         for j in 0..=rows {
             for i in 0..=cols {
-                let p = Vec2::new(i as f32, j as f32) * CELL;
-                let ragged = noise.fbm(p / 55.0, 4);
-                let mut h = SEABED + 3.0 * noise.fbm(p / 210.0, 3);
-                // Land rises steeply from the sea and then levels off, with a
-                // skirt of shallows of about a third of its size.
-                let mut land = |d: f32, size: f32, height: f32| {
-                    let t = 1.0 - d / (size * (1.0 + 0.30 * ragged));
-                    let up = if t > 0.0 {
-                        1.2 + (height * (1.0 + 0.8 * ragged) - 1.2).max(0.8) * smooth(t * 1.5)
-                    } else {
-                        1.2 + (SEABED - 1.2) * smooth(-t * size / (size * 0.32 + 18.0))
-                    };
-                    h = h.max(up);
-                };
-                for i in &self.islands {
-                    land(p.distance(Vec2::new(i.x, i.y)), i.radius, i.height);
-                }
-                for (points, width, height) in &shores {
-                    land(dist_to_polyline(p, points), width * 0.5, *height);
-                }
-                for s in &self.shoals {
-                    let t = smooth(1.6 * (1.0 - p.distance(Vec2::new(s.x, s.y)) / (s.radius * (1.0 + 0.3 * ragged))));
-                    h = h.max(SEABED + (-s.depth + 0.5 * ragged - SEABED) * t);
-                }
-                heights.push(h);
+                heights.push(relief(Vec2::new(i as f32, j as f32) * CELL));
             }
         }
         Sea {
@@ -167,6 +173,10 @@ impl SeaMap {
             tide: self.tide,
         }
     }
+}
+
+fn line(v: &[(f32, f32)]) -> Vec<Vec2> {
+    v.iter().map(|&(x, y)| Vec2::new(x, y)).collect()
 }
 
 /// The sea of a battle.

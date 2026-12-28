@@ -34,7 +34,7 @@ pub struct Flame;
 
 /// A camp fire or a burning house, for the light it gives; 1 for the former.
 #[derive(Component)]
-pub struct Fire(f32);
+pub struct Fire(pub f32);
 
 /// A part of a burning house: a flame of this size when it burns best, or
 /// the light of it all.
@@ -62,7 +62,7 @@ pub struct Effects {
     mesh: Handle<Mesh>,
     material: Handle<SmokeMaterial>,
     /// Puffs spawned so far, to vary their looks.
-    count: u32,
+    pub count: u32,
     dust_timer: f32,
     /// `fire_anim` of every soldier in the last frame.
     shots: Vec<f32>,
@@ -127,7 +127,18 @@ impl Effects {
         }
     }
 
-    fn puff(&mut self, commands: &mut Commands, pos: Vec3, kind: PuffKind, drift: Vec3) {
+    /// A flame for whoever moves and turns it himself; `kind` is one of the two
+    /// that burn on.
+    pub fn flame(&self, seed: u8, kind: PuffKind) -> impl Bundle {
+        (Mesh3d(self.mesh.clone()), MeshMaterial3d(self.material.clone()), puff_tag(0.5, seed, kind), NotShadowCaster, View3d)
+    }
+
+    /// The light of a shot, for `move_lamps`.
+    pub fn flash(&mut self, at: Vec3) {
+        self.flashes.push((at, 0.0));
+    }
+
+    pub fn puff(&mut self, commands: &mut Commands, pos: Vec3, kind: PuffKind, drift: Vec3) {
         self.count = self.count.wrapping_add(1);
         let seed = (hash01(self.count, 5) * 256.0) as u8;
         let (life, size) = match kind {

@@ -1,11 +1,9 @@
 //! Top-down 2D tactical view.
+use crate::stage::Chart;
 use crate::terrain_tex::terrain_image;
-use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
-use bevy_egui::input::EguiWantsInput;
 use game_core::camera::*;
-use game_core::input::{CursorSet, CursorWorld, DragState, ScriptCursor};
+use game_core::input::{CursorSet, DragState};
 use game_core::plans::{self, Mark};
 use game_core::session::*;
 use game_core::state::*;
@@ -43,7 +41,7 @@ impl Plugin for Render2dPlugin {
             .add_systems(OnExit(ViewMode::TwoD), despawn_2d)
             .add_systems(OnExit(AppState::Battle), despawn_2d)
             .add_systems(Update, spawn_scene.run_if(in_2d.clone()))
-            .add_systems(Update, (camera_2d, cursor_2d).chain().in_set(CursorSet).run_if(in_2d.clone()))
+            .add_systems(Update, (camera_2d, crate::stage::cursor_2d).chain().in_set(CursorSet).run_if(in_2d.clone()))
             .add_systems(
                 Update,
                 (sync_soldiers, sync_projectiles, sync_labels, smoke_2d, gizmos_2d).after(game_core::session::SimSet).run_if(in_2d),
@@ -144,66 +142,9 @@ fn spawn_scene(
     }
 }
 
-fn camera_2d(
-    keys: Res<ButtonInput<KeyCode>>,
-    mouse: Res<ButtonInput<MouseButton>>,
-    motion: Res<AccumulatedMouseMotion>,
-    scroll: Res<AccumulatedMouseScroll>,
-    time: Res<Time>,
-    egui: Res<EguiWantsInput>,
-    session: Res<BattleSession>,
-    mut cam: ResMut<Cam2d>,
-    mut q: Query<(&mut Transform, &mut Projection), With<MainCam>>,
-) {
-    let dt = time.delta_secs();
-    let mut pan = Vec2::ZERO;
-    if !egui.wants_any_keyboard_input() {
-        if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) {
-            pan.y += 1.0;
-        }
-        if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) {
-            pan.y -= 1.0;
-        }
-        if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) {
-            pan.x -= 1.0;
-        }
-        if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) {
-            pan.x += 1.0;
-        }
-    }
-    let s = cam.scale;
-    cam.center += pan * 900.0 * s * dt;
-    if mouse.pressed(MouseButton::Middle) {
-        cam.center += Vec2::new(-motion.delta.x, motion.delta.y) * s;
-    }
-    if !egui.wants_any_pointer_input() && scroll.delta.y != 0.0 {
-        cam.scale = (cam.scale * (1.0 - scroll.delta.y.clamp(-5.0, 5.0) * 0.1)).clamp(0.04, 2.5);
-    }
+fn camera_2d(session: Res<BattleSession>, mut chart: Chart) {
     let t = &session.battle.terrain;
-    cam.center = cam.center.clamp(Vec2::ZERO, Vec2::new(t.width(), t.depth()));
-    for (mut tf, mut proj) in &mut q {
-        tf.translation.x = cam.center.x;
-        tf.translation.y = cam.center.y;
-        if let Projection::Orthographic(o) = &mut *proj {
-            o.scale = cam.scale;
-        }
-    }
-}
-
-fn cursor_2d(
-    windows: Query<&Window, With<PrimaryWindow>>,
-    cams: Query<(&Camera, &GlobalTransform), With<MainCam>>,
-    script: Res<ScriptCursor>,
-    mut cursor: ResMut<CursorWorld>,
-) {
-    cursor.pos = None;
-    cursor.screen = None;
-    let Ok(win) = windows.single() else { return };
-    let Some(sp) = script.screen(win) else { return };
-    cursor.screen = Some(sp);
-    if let Ok((cam, gt)) = cams.single() {
-        cursor.pos = cam.viewport_to_world_2d(gt, sp).ok();
-    }
+    chart.steer(Vec2::new(t.width(), t.depth()));
 }
 
 fn sync_soldiers(

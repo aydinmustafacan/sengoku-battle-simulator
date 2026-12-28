@@ -24,11 +24,15 @@ pub struct Palette {
 
 impl Palette {
     pub fn of(map: &MapDef) -> Palette {
-        let r = |salt| hash01(map.seed as u32, salt);
+        Palette::new(map.seed, map.season)
+    }
+
+    pub fn new(seed: u64, season: Season) -> Palette {
+        let r = |salt| hash01(seed as u32, salt);
         // From red clay over brown loam to dark volcanic soil.
         let soils = [Vec3::new(1.22, 0.94, 0.74), Vec3::new(1.0, 1.0, 1.0), Vec3::new(1.12, 1.04, 0.86), Vec3::new(0.72, 0.70, 0.72)];
         let warm = r(201) - 0.5;
-        let (tint, dryness, canopy, snow, leaves, rice) = match map.season {
+        let (tint, dryness, canopy, snow, leaves, rice) = match season {
             Season::Spring => (Vec3::new(0.98, 1.08, 0.94), -0.30, Vec3::new(0.040, 0.066, 0.024), 0.0, 0.0, 0.0),
             Season::Summer => (Vec3::ONE, 0.0, Vec3::new(0.030, 0.052, 0.020), 0.0, 0.0, 0.0),
             Season::Autumn => (Vec3::new(1.20, 0.93, 0.70), 0.22, Vec3::new(0.082, 0.052, 0.018), 0.0, 1.0, 1.0),

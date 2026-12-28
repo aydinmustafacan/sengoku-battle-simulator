@@ -32,4 +32,6 @@ pub use setup::{fleet_cost, FleetSetup, NavalScenario, NavalSetup, MAX_SHIPS};
 pub use sim_base::conditions::{Season, TimeOfDay, Weather};
 pub use sim_base::math::{Vec2, Vec3};
 pub use sim_base::{math, noise, DT, SLOW_TICKS, TICK_HZ};
+pub use systems::boarding::LEAP_S;
+pub use systems::damage::SINKING_S;
 pub use systems::gunnery::{Shot, ShotKind};

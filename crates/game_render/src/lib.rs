@@ -9,7 +9,7 @@ pub mod meshes;
 pub mod mist;
 pub mod nature;
 pub mod palette;
-mod photo;
+pub mod photo;
 pub mod rain;
 pub mod render2d;
 pub mod render3d;

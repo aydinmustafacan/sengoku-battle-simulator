@@ -111,7 +111,7 @@ impl<const N: usize> LodPlan<N> {
 
     /// The level for a soldier `d` metres away who now has level `now`.
     /// Leaving a level takes a little further than entering it did.
-    pub(crate) fn level(&self, d: f32, now: usize) -> usize {
+    pub fn level(&self, d: f32, now: usize) -> usize {
         let within = |i: usize| if now > i { d < self.0[i] * 0.92 } else { d <= self.0[i] * 1.08 };
         (0..N).find(|&i| within(i)).unwrap_or(N)
     }

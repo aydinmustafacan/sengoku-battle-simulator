@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
-use sim_core::{Season, Terrain, TimeOfDay, Weather};
+use sim_core::{Season, TimeOfDay, Weather};
 
 pub struct RainPlugin;
 
@@ -99,9 +99,12 @@ impl Material for RainMaterial {
     }
 }
 
+/// `size` of the map in metres and that of its cells; `corners` is how high
+/// the ground lies at theirs.
 pub fn spawn_falling(
     commands: &mut Commands,
-    t: &Terrain,
+    size: Vec2,
+    cell: f32,
     season: Season,
     weather: Weather,
     time: TimeOfDay,
@@ -115,7 +118,7 @@ pub fn spawn_falling(
         TimeOfDay::Dusk => 0.75,
         TimeOfDay::Night => 0.32,
     };
-    let params = Vec4::new(t.width(), t.depth(), t.cell, light);
+    let params = Vec4::new(size.x, size.y, cell, light);
     commands.spawn((
         Mesh3d(meshes.add(drops(what.count()))),
         MeshMaterial3d(materials.add(RainMaterial { params, corners: corners.clone(), look: what.color().extend(what as u32 as f32) })),

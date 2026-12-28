@@ -25,6 +25,7 @@ use bevy::window::PrimaryWindow;
 use bevy_egui::input::EguiWantsInput;
 use game_core::camera::*;
 use game_core::input::{CursorWorld, ScriptCursor};
+use game_core::state::{AppState, ViewMode};
 use sim_core::{TimeOfDay, Weather};
 
 pub struct StagePlugin;
@@ -34,7 +35,16 @@ impl Plugin for StagePlugin {
         app.add_plugins((SkyPlugin, RainPlugin, SmokePlugin, crate::sky_light::SkyLightPlugin, crate::resolution::ResolutionPlugin))
             .init_resource::<RenderTuning>()
             .add_systems(Startup, cluster_on_cpu)
-            .add_systems(PreUpdate, follow_choice);
+            .add_systems(PreUpdate, follow_choice)
+            .add_systems(OnExit(ViewMode::ThreeD), clear_view)
+            .add_systems(OnExit(AppState::Battle), clear_view)
+            .add_systems(OnExit(AppState::NavalBattle), clear_view);
+    }
+}
+
+fn clear_view(mut commands: Commands, q: Query<Entity, With<View3d>>) {
+    for e in &q {
+        commands.entity(e).despawn();
     }
 }
 
@@ -372,6 +382,65 @@ impl Steering<'_, '_> {
         for mut tf in &mut self.cams {
             *tf = Transform::from_translation(pos).looking_at(focus3, Vec3::Y);
         }
+    }
+}
+
+/// Moves the camera over the 2D map by keys and mouse.
+#[derive(SystemParam)]
+pub struct Chart<'w, 's> {
+    keys: Res<'w, ButtonInput<KeyCode>>,
+    mouse: Res<'w, ButtonInput<MouseButton>>,
+    motion: Res<'w, AccumulatedMouseMotion>,
+    scroll: Res<'w, AccumulatedMouseScroll>,
+    time: Res<'w, Time>,
+    egui: Res<'w, EguiWantsInput>,
+    cam: ResMut<'w, Cam2d>,
+    cams: Query<'w, 's, (&'static mut Transform, &'static mut Projection), With<MainCam>>,
+}
+
+impl Chart<'_, '_> {
+    /// `size` of the map.
+    pub fn steer(&mut self, size: Vec2) {
+        let (keys, cam) = (&self.keys, &mut self.cam);
+        let mut pan = Vec2::ZERO;
+        if !self.egui.wants_any_keyboard_input() {
+            let held = |a, b| keys.any_pressed([a, b]) as i32 as f32;
+            pan.x = held(KeyCode::KeyD, KeyCode::ArrowRight) - held(KeyCode::KeyA, KeyCode::ArrowLeft);
+            pan.y = held(KeyCode::KeyW, KeyCode::ArrowUp) - held(KeyCode::KeyS, KeyCode::ArrowDown);
+        }
+        let s = cam.scale;
+        cam.center += pan * 900.0 * s * self.time.delta_secs();
+        if self.mouse.pressed(MouseButton::Middle) {
+            cam.center += Vec2::new(-self.motion.delta.x, self.motion.delta.y) * s;
+        }
+        if !self.egui.wants_any_pointer_input() && self.scroll.delta.y != 0.0 {
+            cam.scale = (cam.scale * (1.0 - self.scroll.delta.y.clamp(-5.0, 5.0) * 0.1)).clamp(0.04, 2.5);
+        }
+        cam.center = cam.center.clamp(Vec2::ZERO, size);
+        for (mut tf, mut proj) in &mut self.cams {
+            tf.translation.x = cam.center.x;
+            tf.translation.y = cam.center.y;
+            if let Projection::Orthographic(o) = &mut *proj {
+                o.scale = cam.scale;
+            }
+        }
+    }
+}
+
+/// Finds the place on the 2D map that the cursor points at.
+pub fn cursor_2d(
+    windows: Query<&Window, With<PrimaryWindow>>,
+    cams: Query<(&Camera, &GlobalTransform), With<MainCam>>,
+    script: Res<ScriptCursor>,
+    mut cursor: ResMut<CursorWorld>,
+) {
+    cursor.pos = None;
+    cursor.screen = None;
+    let Ok(win) = windows.single() else { return };
+    let Some(sp) = script.screen(win) else { return };
+    cursor.screen = Some(sp);
+    if let Ok((cam, gt)) = cams.single() {
+        cursor.pos = cam.viewport_to_world_2d(gt, sp).ok();
     }
 }
 

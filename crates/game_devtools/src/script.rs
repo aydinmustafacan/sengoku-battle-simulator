@@ -21,6 +21,7 @@
 //! `report.txt`, the script's screenshots, and a screenshot plus a unit dump
 //! for every failed check. The game exits with code 0 if every check passed,
 //! 1 otherwise (unless `keep_open: true`).
+use crate::naval::{self, ShipCond, ShipRef};
 use crate::validate::{cond_units, Loaded};
 use bevy::input::keyboard::{Key, KeyboardFocusLost, KeyboardInput};
 use bevy::input::mouse::{MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel};
@@ -37,6 +38,7 @@ use game_core::input::ScriptCursor;
 use game_core::session::*;
 use game_core::state::*;
 use game_ui::uitarget::{self, UiTarget};
+use naval_session::NavalSession;
 use serde::{Deserialize, Serialize};
 use sim_core::{MoraleState, Order, Phase, UnitId, DT};
 use std::io::Write as _;
@@ -79,6 +81,9 @@ pub enum Point {
     At(UnitRef),
     /// Offset from the unit's anchor, in metres: (right, forward) relative to its facing.
     Rel(UnitRef, f32, f32),
+    /// The middle of a ship, and a place off her: metres (to starboard, ahead).
+    Ship(ShipRef),
+    OffShip(ShipRef, f32, f32),
     /// The centre of a UI widget, by label.
     Ui(String),
     /// A place on a UI widget, as fractions of its size (0, 0 = top left).
@@ -178,6 +183,9 @@ pub enum Cond {
     UiEnabled(String),
     /// A toggle widget (selectable label, checkbox) is on/off.
     UiSelected(String, bool),
+    /// Something about a ship, in a battle at sea. Of the checks above and below,
+    /// those that name no unit work there too.
+    Ship(ShipRef, ShipCond),
     /// The unit reference resolves (e.g. an enemy is in sight).
     Exists(UnitRef),
     /// Exact sim state, as written at the end of a recording.
@@ -256,7 +264,7 @@ pub enum Step {
     Repeat(u32, Vec<Step>),
     /// Do the steps of another file, `(steps: [...])`, found relative to this one.
     Include(String),
-    /// Print both armies (index, name, position, facing, files, order).
+    /// Print both armies or fleets (index, name, position, facing, order and more).
     DumpUnits,
     /// Print every UI widget drawn last frame.
     DumpUi,
@@ -384,7 +392,7 @@ impl Plugin for ScriptPlugin {
         // The script's launch arguments act like extra command-line flags.
         let mut cli = app.world_mut().resource_mut::<game_core::args::CliArgs>();
         cli.args.extend(script.launch.iter().cloned());
-        let wait_for_battle = cli.args.iter().any(|a| a == "--quick" || a == "--scenario");
+        let wait_for_battle = cli.args.iter().any(|a| matches!(a.as_str(), "--quick" | "--scenario" | "--naval" | "--naval-scenario"));
 
         println!("[script] running '{}' ({} steps) from {path}, output in {}", script.name, script.steps.len(), out_dir.display());
         if script.fixed_time {
@@ -457,6 +465,8 @@ struct Io<'w, 's> {
     cursor: ResMut<'w, ScriptCursor>,
     session: Option<ResMut<'w, BattleSession>>,
     selection: Option<Res<'w, Selection>>,
+    fleets: Option<ResMut<'w, NavalSession>>,
+    chosen: Res<'w, naval_session::Selection>,
     clock: Option<ResMut<'w, SimClock>>,
     cam2: Option<ResMut<'w, Cam2d>>,
     rig: Option<ResMut<'w, CamRig>>,
@@ -486,6 +496,18 @@ impl Io<'_, '_> {
         // Keep window lifecycle messages; drop the input mirrored there.
         let kept: Vec<WindowEvent> = self.ev_window.drain().filter(|e| !is_input_event(e)).collect();
         self.ev_window.write_batch(kept);
+    }
+
+    /// The battle at sea, if that is what is on.
+    fn sea(&self) -> Option<&NavalSession> {
+        let naval = matches!(self.app_state.get(), AppState::NavalBattle | AppState::NavalResults);
+        self.fleets.as_deref().filter(|_| naval || self.session.is_none())
+    }
+
+    /// Tick and hash of whichever battle is on or was the last.
+    fn state(&self) -> Option<(u64, u64)> {
+        let land = || self.session.as_ref().map(|s| (s.battle.tick, s.battle.state_hash()));
+        self.sea().map(|s| (s.battle.tick, s.battle.state_hash())).or_else(land)
     }
 
     fn win(&self) -> Option<(Entity, Vec2)> {
@@ -543,6 +565,14 @@ impl Io<'_, '_> {
 
     /// The battlefield point that `p` names; `Err` explains why there is none.
     fn world(&self, p: &Point) -> Result<Vec2, String> {
+        if let (Some(session), Some(clock)) = (self.sea(), &self.clock) {
+            return match p {
+                Point::World(x, y) => Ok(Vec2::new(*x, *y)),
+                Point::Ship(r) => naval::place(session, clock, r),
+                Point::OffShip(r, right, ahead) => Ok(naval::ship(session, r)?.to_world(Vec2::new(*right, *ahead))),
+                _ => Err(format!("{p:?} is not a place at sea")),
+            };
+        }
         let (Some(session), Some(clock)) = (&self.session, &self.clock) else { return Err("no battle running".into()) };
         let b = &session.battle;
         match p {
@@ -561,7 +591,9 @@ impl Io<'_, '_> {
                 let u = &b.units[self.unit(r)? as usize];
                 Ok(u.anchor + sim_core::math::local_to_world(Vec2::new(*dx, *dy), u.facing))
             }
-            Point::Screen(..) | Point::ScreenFrac(..) | Point::Ui(_) | Point::UiAt(..) => Err(format!("{p:?} is not a battlefield point")),
+            Point::Screen(..) | Point::ScreenFrac(..) | Point::Ui(_) | Point::UiAt(..) | Point::Ship(_) | Point::OffShip(..) => {
+                Err(format!("{p:?} is not a battlefield point"))
+            }
         }
     }
 
@@ -581,11 +613,14 @@ impl Io<'_, '_> {
             }
             _ => {
                 let w = self.world(p)?;
-                let session = self.session.as_ref().ok_or("no battle")?;
                 let mode = self.mode.as_ref().map(|m| *m.get()).unwrap_or(ViewMode::TwoD);
+                let spot = match (self.sea(), mode) {
+                    (Some(_), ViewMode::TwoD) => w.extend(0.0),
+                    (Some(_), ViewMode::ThreeD) => Vec3::new(w.x, 0.5, -w.y),
+                    (None, _) => sim_to_world(mode, &self.session.as_ref().ok_or("no battle")?.land.shape, w, 1.0),
+                };
                 let (cam, gt) = self.cams.single().map_err(|_| "no main camera")?;
-                cam.world_to_viewport(gt, sim_to_world(mode, &session.land.shape, w, 1.0))
-                    .map_err(|e| format!("{p:?} is not visible: {e:?}"))?
+                cam.world_to_viewport(gt, spot).map_err(|e| format!("{p:?} is not visible: {e:?}"))?
             }
         };
         if s.x < 0.0 || s.y < 0.0 || s.x > size.x || s.y > size.y {
@@ -674,7 +709,28 @@ impl Io<'_, '_> {
                 let over = self.egui_wants.as_ref().is_some_and(|e| e.wants_any_pointer_input());
                 return ok(over == *v, format!("over UI = {over}"));
             }
+            Cond::PhotoMode(v) => return ok(self.photo.on == *v, format!("photo mode = {}", self.photo.on)),
+            Cond::Pictures(n) => return ok(self.photo.count == *n, format!("{} pictures saved", self.photo.count)),
+            Cond::Intro(v) => return ok(self.intro.running() == *v, format!("intro = {}", self.intro.running())),
+            Cond::View(v) => {
+                let m = self.mode.as_ref().map(|m| *m.get());
+                let want = match v {
+                    View::TwoD => ViewMode::TwoD,
+                    View::ThreeD => ViewMode::ThreeD,
+                };
+                return ok(m == Some(want), format!("view is {m:?}"));
+            }
+            Cond::Paused(_) | Cond::Speed(_) => {
+                let clock = self.clock.as_ref().ok_or("no battle running")?;
+                return match c {
+                    Cond::Speed(v) => ok((clock.speed - v).abs() < 1e-3, format!("speed = {}", clock.speed)),
+                    _ => ok(matches!(c, Cond::Paused(v) if clock.paused == *v), format!("paused = {}", clock.paused)),
+                };
+            }
             Cond::Not(inner) => {
+                if let (Cond::Ship(r @ ShipRef::OwnShip(_), _), Some(session)) = (&**inner, self.sea()) {
+                    naval::ship(session, r)?;
+                }
                 let mut units = Vec::new();
                 if !matches!(**inner, Cond::Exists(_)) {
                     cond_units(inner, &mut units);
@@ -702,7 +758,10 @@ impl Io<'_, '_> {
             }
             _ => {}
         }
-        let (Some(session), Some(selection), Some(clock)) = (&self.session, &self.selection, &self.clock) else {
+        if let Some(session) = self.sea() {
+            return naval::check(session, &self.chosen, c);
+        }
+        let (Some(session), Some(selection)) = (&self.session, &self.selection) else {
             return Err("no battle running".into());
         };
         let unit = |r: &UnitRef| -> Result<&sim_core::Unit, String> { Ok(&session.battle.units[self.unit(r)? as usize]) };
@@ -801,19 +860,6 @@ impl Io<'_, '_> {
                 let len = selection.groups.get(*g).map_or(0, |v| v.len());
                 ok(len == *n, format!("group {g} has {len} units"))
             }
-            Cond::Paused(v) => ok(clock.paused == *v, format!("paused = {}", clock.paused)),
-            Cond::Speed(v) => ok((clock.speed - v).abs() < 1e-3, format!("speed = {}", clock.speed)),
-            Cond::PhotoMode(v) => ok(self.photo.on == *v, format!("photo mode = {}", self.photo.on)),
-            Cond::Pictures(n) => ok(self.photo.count == *n, format!("{} pictures saved", self.photo.count)),
-            Cond::Intro(v) => ok(self.intro.running() == *v, format!("intro = {}", self.intro.running())),
-            Cond::View(v) => {
-                let m = self.mode.as_ref().map(|m| *m.get());
-                let want = match v {
-                    View::TwoD => ViewMode::TwoD,
-                    View::ThreeD => ViewMode::ThreeD,
-                };
-                ok(m == Some(want), format!("view is {m:?}"))
-            }
             Cond::Phase(p) => {
                 let want = match p {
                     BattlePhase::Deployment => Phase::Deployment,
@@ -838,11 +884,15 @@ impl Io<'_, '_> {
                 let now = format!("{:016x}", session.battle.state_hash());
                 ok(now == h.to_lowercase(), format!("hash is {now} (tick {})", session.battle.tick))
             }
+            Cond::Ship(..) => Err("no battle at sea is running".into()),
             _ => unreachable!(),
         }
     }
 
     fn dump_units(&mut self) -> Vec<String> {
+        if let Some(session) = self.sea() {
+            return naval::dump(&session.battle, session.player);
+        }
         let mut out = Vec::new();
         let Some(session) = self.session.as_ref() else { return vec!["(no battle)".into()] };
         let rows: Vec<(String, UnitId)> = {
@@ -1022,7 +1072,9 @@ fn drive_script(mut run: ResMut<ScriptRunner>, mut io: Io) {
     if !run.script.immediate && run.started.is_none_or(|s| s < 0.5) {
         // Start once the battle (or the menu) is on screen and has settled.
         let ready = if run.wait_for_battle {
-            io.session.is_some() && !io.cams.is_empty() && *io.app_state.get() == AppState::Battle
+            let land = io.session.is_some() && *io.app_state.get() == AppState::Battle;
+            let sea = io.fleets.is_some() && *io.app_state.get() == AppState::NavalBattle;
+            !io.cams.is_empty() && (land || sea)
         } else {
             io.win().is_some()
         };
@@ -1063,7 +1115,7 @@ fn drive_script(mut run: ResMut<ScriptRunner>, mut io: Io) {
 }
 
 fn record(run: &mut ScriptRunner, io: &mut Io, pass: bool, what: String) {
-    let tick = io.session.as_ref().map_or(0, |b| b.battle.tick);
+    let tick = io.state().map_or(0, |s| s.0);
     let section = if run.section.is_empty() { String::new() } else { format!(" in \"{}\"", run.section) };
     let line = format!(
         "[script] {} {}{section} (step {}, frame {}, tick {tick}): {what}",
@@ -1107,13 +1159,8 @@ fn note(run: &mut ScriptRunner, what: String) {
 }
 
 fn finish(run: &mut ScriptRunner, io: &mut Io) {
-    if let Some(session) = io.session.as_ref() {
-        let l = format!(
-            "[script] end state: tick {} hash {:016x} after {} frames",
-            session.battle.tick,
-            session.battle.state_hash(),
-            run.frames_total
-        );
+    if let Some((tick, hash)) = io.state() {
+        let l = format!("[script] end state: tick {tick} hash {hash:016x} after {} frames", run.frames_total);
         println!("{l}");
         run.lines.push(l);
     }
@@ -1345,6 +1392,9 @@ fn exec(run: &mut ScriptRunner, io: &mut Io, step: &Step, dt: f32) -> Flow {
             if let Some(session) = io.session.as_mut() {
                 session.cmd_errors.clear();
             }
+            if let Some(session) = io.fleets.as_mut() {
+                session.cmd_errors.clear();
+            }
             Flow::Next
         }
         Step::SetSpeed(v) => {
@@ -1420,14 +1470,15 @@ fn exec(run: &mut ScriptRunner, io: &mut Io, step: &Step, dt: f32) -> Flow {
 /// Hands the sim whole ticks through its clock, stopped so that no frame time
 /// gets in, until the target tick.
 fn run_ticks(run: &mut ScriptRunner, io: &mut Io, n: u32) -> Flow {
-    let (Some(session), Some(clock)) = (&io.session, &mut io.clock) else {
+    let land = || io.session.as_ref().map(|s| (s.battle.tick, s.battle.phase == Phase::Battle));
+    let now = io.sea().map(|s| (s.battle.tick, s.battle.phase == naval_core::Phase::Battle)).or_else(land);
+    let (Some((tick, running)), Some(clock)) = (now, &mut io.clock) else {
         record(run, io, false, "RunTicks: no battle running".into());
         return Flow::Next;
     };
-    let (tick, phase) = (session.battle.tick, session.battle.phase);
     let (target, speed) = *run.run_ticks.get_or_insert((tick + n as u64, clock.speed));
     let left = target.saturating_sub(tick) as u32;
-    if left > 0 && phase == Phase::Battle && !clock.paused {
+    if left > 0 && running && !clock.paused {
         clock.speed = 0.0;
         // Half a tick extra, so that rounding can't lose the last one.
         clock.acc = (left.min(MAX_TICKS_PER_FRAME) as f32 + 0.5) * DT;
@@ -1436,7 +1487,7 @@ fn run_ticks(run: &mut ScriptRunner, io: &mut Io, n: u32) -> Flow {
     clock.speed = speed;
     clock.acc = 0.0;
     if left > 0 {
-        let why = if clock.paused { "the game is paused".into() } else { format!("the phase is {phase:?}") };
+        let why = if clock.paused { "the game is paused" } else { "there is no fighting" };
         record(run, io, false, format!("RunTicks({n}): {left} ticks left, but {why}"));
     }
     Flow::Next

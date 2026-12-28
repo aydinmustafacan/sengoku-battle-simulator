@@ -11,7 +11,7 @@ use game_core::session::BattleSession;
 use sim_core::{Battle, BattleEvent, MissileKind, UnitClass};
 
 /// How long events are gathered before they are played.
-const WINDOW: f32 = 0.09;
+pub const WINDOW: f32 = 0.09;
 /// Shots of one group that sound as a volley.
 const VOLLEY: u32 = 5;
 /// One in this many men is looked at for blows; each stands for the others.
@@ -44,7 +44,7 @@ impl Kind {
         }
     }
     /// Most groups of the kind played per window.
-    fn most(self) -> usize {
+    pub fn most(self) -> usize {
         match self {
             Kind::Blow => 3,
             Kind::Shot => 2,
@@ -72,6 +72,54 @@ impl Group {
     /// A crowd is louder than a man, but not by as much as it has men.
     fn loudness(&self) -> f32 {
         (0.6 + 0.12 * (self.count as f32).log2()).min(1.2)
+    }
+
+    fn voiced(&self, listener: &Listener, sound: Sound, tone: Tone, band: f32) -> Cue {
+        Cue::new(sound).heard(listener, self.pos(), tone).gain(self.loudness() * band).important(self.kind.importance())
+    }
+    /// As it is heard from here. `band`: what the ear picks out at this zoom.
+    pub fn cue(&self, listener: &Listener, sound: Sound, band: f32) -> Cue {
+        self.voiced(listener, sound, listener.hear(self.pos()), band)
+    }
+    /// What carries far, as recorded from close by.
+    pub fn cue_near(&self, listener: &Listener, sound: Sound, band: f32) -> Cue {
+        self.voiced(listener, sound, listener.hear_loud(self.pos()).0, band)
+    }
+    /// The same, as recorded from afar.
+    pub fn cue_far(&self, listener: &Listener, sound: Sound, band: f32) -> Cue {
+        self.voiced(listener, sound, listener.hear_loud(self.pos()).1, band)
+    }
+
+    /// Blades and spears of men of this class.
+    pub fn play_blows(&self, engine: &mut AudioEngine, listener: &Listener, class: Option<UnitClass>) {
+        // Two voices for a crowd, a little apart.
+        for i in 0..if self.count >= 5 { 2 } else { 1 } {
+            let sound = blow(class, engine.chance(), listener.men() > 0.5);
+            let delay = i as f32 * engine.chance() * WINDOW;
+            engine.play(self.cue(listener, sound, listener.units()).delay(delay));
+        }
+    }
+
+    pub fn play_shots(&self, engine: &mut AudioEngine, listener: &Listener) {
+        let volley = self.count >= VOLLEY;
+        let sound = if volley { Sound::MatchlockVolley } else { Sound::MatchlockShot };
+        let weight = if volley { 2.0 } else { 1.0 };
+        engine.play(self.cue_near(listener, sound, listener.volleys()).important(weight));
+        engine.play(self.cue_far(listener, Sound::MatchlockFar, if volley { 1.0 } else { 0.5 }).important(weight));
+        if volley {
+            engine.ducker.blast(listener.hear_loud(self.pos()).0.gain * self.loudness());
+        }
+    }
+
+    pub fn play_bows(&self, engine: &mut AudioEngine, listener: &Listener) {
+        if self.count >= VOLLEY {
+            engine.play(self.cue(listener, Sound::ArrowVolley, listener.volleys()).important(2.0));
+            return;
+        }
+        engine.play(self.cue(listener, Sound::BowShot, listener.units()));
+        if engine.chance() < 0.3 {
+            engine.play(self.cue(listener, Sound::ArrowFlyby, listener.men()).delay(0.25));
+        }
     }
 }
 
@@ -116,6 +164,16 @@ pub struct Heat {
     pub cavalry_charge: bool,
 }
 
+impl Heat {
+    /// Rises within a second or two, falls over ten. `fierce` counts the blows
+    /// and shots of the last `seconds`.
+    pub fn follow(&mut self, fierce: f32, seconds: f32) {
+        let now = 1.0 - (-fierce / seconds / 60.0).exp();
+        let slow = if now > self.level { 1.5 } else { 10.0 };
+        self.level += (now - self.level) * (seconds / slow).min(1.0);
+    }
+}
+
 #[derive(Resource, Default)]
 pub(crate) struct CombatSounds {
     groups: Groups,
@@ -156,7 +214,7 @@ fn fallen(session: &BattleSession, pos: Vec2, side: u8) -> Option<Kind> {
 }
 
 /// Seconds between two cries of the dying, at least; more when few fall.
-const CRY_GAP: f32 = 0.35;
+pub const CRY_GAP: f32 = 0.35;
 
 /// Adds the blows being struck now. The simulation reports only a few of the
 /// hits, and no parried blows, but every man who strikes is seen to swing.
@@ -238,10 +296,7 @@ pub(crate) fn play(
         sounds.fierce += gather_blows(b, &mut sounds.groups, reach) as f32 * 0.5;
         sounds.tick = b.tick;
     }
-    // Rises within a second or two, falls over ten.
-    let now = 1.0 - (-sounds.fierce / sounds.timer / 60.0).exp();
-    let slow = if now > heat.level { 1.5 } else { 10.0 };
-    heat.level += (now - heat.level) * (sounds.timer / slow).min(1.0);
+    heat.follow(sounds.fierce, sounds.timer);
     sounds.fierce = 0.0;
     sounds.timer = 0.0;
     let mut played: Vec<Kind> = Vec::new();
@@ -250,38 +305,12 @@ pub(crate) fn play(
             continue;
         }
         played.push(g.kind);
-        let voiced = |sound, tone: Tone, band: f32| {
-            Cue::new(sound).heard(&listener, g.pos(), tone).gain(g.loudness() * band).important(g.kind.importance())
-        };
-        let cue = |sound, band: f32| voiced(sound, listener.hear(g.pos()), band);
-        let (near, far) = listener.hear_loud(g.pos());
+        let cue = |sound, band: f32| g.cue(&listener, sound, band);
+        let near = listener.hear_loud(g.pos()).0;
         match g.kind {
-            Kind::Blow => {
-                let class = fighter(b, g.pos());
-                // Two voices for a crowd, a little apart.
-                for i in 0..if g.count >= 5 { 2 } else { 1 } {
-                    let sound = blow(class, engine.chance(), listener.men() > 0.5);
-                    let delay = i as f32 * engine.chance() * WINDOW;
-                    engine.play(cue(sound, listener.units()).delay(delay));
-                }
-            }
-            Kind::Shot => {
-                let volley = g.count >= VOLLEY;
-                let sound = if volley { Sound::MatchlockVolley } else { Sound::MatchlockShot };
-                let weight = if volley { 2.0 } else { 1.0 };
-                engine.play(voiced(sound, near, listener.volleys()).important(weight));
-                engine.play(voiced(Sound::MatchlockFar, far, if volley { 1.0 } else { 0.5 }).important(weight));
-                if volley {
-                    engine.ducker.blast(near.gain * g.loudness());
-                }
-            }
-            Kind::Bow if g.count >= VOLLEY => drop(engine.play(cue(Sound::ArrowVolley, listener.volleys()).important(2.0))),
-            Kind::Bow => {
-                engine.play(cue(Sound::BowShot, listener.units()));
-                if engine.chance() < 0.3 {
-                    engine.play(cue(Sound::ArrowFlyby, listener.men()).delay(0.25));
-                }
-            }
+            Kind::Blow => g.play_blows(&mut engine, &listener, fighter(b, g.pos())),
+            Kind::Shot => g.play_shots(&mut engine, &listener),
+            Kind::Bow => g.play_bows(&mut engine, &listener),
             Kind::ArrowHit => {
                 // Most arrows end in the ground.
                 let near_men = b.units.iter().any(|u| u.alive > 0 && u.centroid.distance(g.pos()) < u.radius);
@@ -294,9 +323,9 @@ pub(crate) fn play(
                     continue;
                 }
                 sounds.since_charge = 0.0;
-                engine.play(voiced(Sound::WarCry, near, listener.volleys()));
-                engine.play(voiced(Sound::KatanaClash, near, listener.volleys()));
-                engine.play(voiced(Sound::ChargeFar, far, 1.0));
+                engine.play(g.cue_near(&listener, Sound::WarCry, listener.volleys()));
+                engine.play(g.cue_near(&listener, Sound::KatanaClash, listener.volleys()));
+                engine.play(g.cue_far(&listener, Sound::ChargeFar, 1.0));
                 engine.ducker.blast(near.gain * g.loudness());
                 if fighter(b, g.pos()).is_some_and(UnitClass::is_cavalry) {
                     heat.cavalry_charge = true;

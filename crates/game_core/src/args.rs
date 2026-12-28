@@ -22,6 +22,8 @@ const FLAGS: &[(&str, bool)] = &[
     ("--melee", false),
     ("--intro", false),
     ("--mute", false),
+    ("--naval", false),
+    ("--naval-scenario", true),
     ("--night", false),
     ("--offscreen", true),
     ("--pitch", true),

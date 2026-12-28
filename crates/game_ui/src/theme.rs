@@ -94,6 +94,22 @@ pub fn title(ui: &egui::Ui, text: impl Into<String>, size: f32) -> egui::RichTex
     egui::RichText::new(text).font(FontId::new(size, if there { family } else { FontFamily::Proportional }))
 }
 
+/// The title of a part of a screen.
+pub fn heading(ui: &mut egui::Ui, text: &str) {
+    ui.label(title(ui, text, 19.0).color(GOLD));
+}
+
+/// Who won, at the top of the results.
+pub fn outcome(ui: &mut egui::Ui, winner: Option<u8>, player: u8) {
+    let (text, color) = match winner {
+        Some(w) if w == player => ("VICTORY", Color32::from_rgb(120, 220, 120)),
+        Some(_) => ("DEFEAT", Color32::from_rgb(230, 80, 60)),
+        None => ("DRAW", Color32::LIGHT_GRAY),
+    };
+    ui.label(title(ui, text, 44.0).color(color));
+    rule(ui, 420.0);
+}
+
 /// A line of gold that fades towards both ends.
 pub fn rule(ui: &mut egui::Ui, width: f32) {
     let (area, _) = ui.allocate_exact_size(egui::vec2(width, 7.0), egui::Sense::hover());

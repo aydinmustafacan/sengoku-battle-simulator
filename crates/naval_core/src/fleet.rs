@@ -119,6 +119,10 @@ impl Ship {
     pub fn afloat(&self) -> bool {
         !matches!(self.fate, Fate::Sunk | Fate::Escaped)
     }
+    /// What is left of her way round islands to where she is told to go.
+    pub fn way_round(&self) -> &[Vec2] {
+        &self.path
+    }
     /// Still in her own side's hands.
     pub fn in_the_fight(&self) -> bool {
         self.fate == Fate::Afloat

@@ -185,6 +185,10 @@ def main():
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete()
     only = args[args.index("--only") + 1].split(",") if "--only" in args else None
+    if "--motion" in args:
+        print("animation texture:", write_animation())
+        reach_report()
+        return
     if "--wiki" in args:
         import wiki
 

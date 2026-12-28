@@ -1,0 +1,268 @@
+//! The surface of the sea: one sheet that follows the camera, bent by its
+//! shader. It is opaque; how the bottom shows through shallows is painted.
+use crate::foam::FoamMap;
+use crate::waves::{Waves, COUNT};
+use bevy::asset::{embedded_asset, RenderAssetUsages};
+use bevy::camera::visibility::NoFrustumCulling;
+use bevy::image::{ImageSampler, ImageSamplerDescriptor};
+use bevy::light::NotShadowCaster;
+use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::prelude::*;
+use bevy::render::mesh::{Indices, PrimitiveTopology};
+use bevy::render::render_resource::{AsBindGroup, Extent3d, ShaderType, TextureDimension, TextureFormat};
+use bevy::shader::{load_shader_library, ShaderRef};
+use game_core::camera::CamRig;
+use game_render::sky::Sky;
+use game_render::stage::View3d;
+use naval_core::{NavalBattle, Weather};
+
+pub type SeaMaterial = ExtendedMaterial<StandardMaterial, SeaExt>;
+
+pub struct SeaPlugin;
+
+impl Plugin for SeaPlugin {
+    fn build(&self, app: &mut App) {
+        load_shader_library!(app, "waves.wesl");
+        embedded_asset!(app, "sea.wesl");
+        app.add_plugins(MaterialPlugin::<SeaMaterial>::default());
+    }
+}
+
+const SHADER: &str = "embedded://naval_render/sea.wesl";
+
+/// Bindings start at 100, clear of the standard material's.
+#[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
+pub struct SeaExt {
+    #[uniform(100)]
+    params: SeaParams,
+    /// Tiling noise, as for the ground on land.
+    #[texture(101)]
+    #[sampler(102)]
+    noise: Handle<Image>,
+    /// Depth of the water, and the current in x and z at flood tide.
+    #[texture(103)]
+    #[sampler(104)]
+    chart: Handle<Image>,
+    /// Where ships have churned the water, see foam.rs.
+    #[texture(105)]
+    foam: Handle<Image>,
+}
+
+#[derive(ShaderType, Clone, Debug)]
+struct SeaParams {
+    waves: [Vec4; COUNT],
+    /// The sky at the horizon and overhead.
+    skies: [Vec4; 2],
+    /// Which way the wind blows in x and z, how hard, and how hard it rains.
+    weather: Vec4,
+    /// Corner of the chart in x and z, and its size.
+    chart: Vec4,
+    /// x: how the tide runs, -1 to 1, y: 1 under clouds, which leave no glitter.
+    tide: Vec4,
+}
+
+impl MaterialExtension for SeaExt {
+    fn vertex_shader() -> ShaderRef {
+        SHADER.into()
+    }
+    fn fragment_shader() -> ShaderRef {
+        SHADER.into()
+    }
+    fn prepass_vertex_shader() -> ShaderRef {
+        SHADER.into()
+    }
+}
+
+/// Metres around the map that the chart and the coasts reach.
+pub const MARGIN: f32 = 700.0;
+
+#[derive(Component)]
+pub struct Surface;
+
+/// The heights the scene is built from: the map's, and on beyond its edges.
+pub struct Relief {
+    pub corner: Vec2,
+    pub cell: f32,
+    pub cols: usize,
+    pub rows: usize,
+    pub heights: Vec<f32>,
+}
+
+impl Relief {
+    pub fn of(b: &NavalBattle) -> Relief {
+        let cell = 8.0;
+        let corner = Vec2::splat(-MARGIN);
+        let size = b.sea.size + 2.0 * MARGIN;
+        let (cols, rows) = ((size.x / cell).ceil() as usize, (size.y / cell).ceil() as usize);
+        let at = b.map().relief();
+        let heights =
+            (0..(cols + 1) * (rows + 1)).map(|i| at(corner + Vec2::new((i % (cols + 1)) as f32, (i / (cols + 1)) as f32) * cell)).collect();
+        Relief { corner, cell, cols, rows, heights }
+    }
+    pub fn at(&self, i: usize, j: usize) -> f32 {
+        self.heights[j.min(self.rows) * (self.cols + 1) + i.min(self.cols)]
+    }
+    pub fn place(&self, i: usize, j: usize) -> Vec2 {
+        self.corner + Vec2::new(i as f32, j as f32) * self.cell
+    }
+    pub fn height(&self, p: Vec2) -> f32 {
+        let q = ((p - self.corner) / self.cell).clamp(Vec2::ZERO, Vec2::new(self.cols as f32, self.rows as f32) - 0.001);
+        let (i, j, f) = (q.x as usize, q.y as usize, q.fract());
+        let low = self.at(i, j).lerp(self.at(i + 1, j), f.x);
+        low.lerp(self.at(i, j + 1).lerp(self.at(i + 1, j + 1), f.x), f.y)
+    }
+
+    /// Depth and current, for the shader; its rows run north to south as z does.
+    fn chart(&self, b: &NavalBattle) -> Image {
+        let mut data = Vec::with_capacity((self.cols + 1) * (self.rows + 1) * 8);
+        for j in (0..=self.rows).rev() {
+            for i in 0..=self.cols {
+                let p = self.place(i, j);
+                let c = b.sea.current_at(b.sea.clamp_inside(p), 0.0);
+                for v in [-self.at(i, j), c.x, -c.y, 0.0] {
+                    data.extend(half(v).to_le_bytes());
+                }
+            }
+        }
+        let size = Extent3d { width: self.cols as u32 + 1, height: self.rows as u32 + 1, depth_or_array_layers: 1 };
+        let mut image = Image::new(size, TextureDimension::D2, data, TextureFormat::Rgba16Float, RenderAssetUsages::RENDER_WORLD);
+        image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor::linear());
+        image
+    }
+}
+
+/// A number at half precision; what is too small for it becomes nought.
+fn half(v: f32) -> u16 {
+    let bits = v.to_bits();
+    let sign = (bits >> 16 & 0x8000) as u16;
+    let exponent = (bits >> 23 & 0xff) as i32 - 112;
+    match exponent {
+        e if e <= 0 => sign,
+        e if e >= 31 => sign | 0x7bff,
+        e => sign | (e as u16) << 10 | (bits >> 13 & 0x3ff) as u16,
+    }
+}
+
+pub fn spawn_sea(
+    commands: &mut Commands,
+    b: &NavalBattle,
+    relief: &Relief,
+    waves: &Waves,
+    sky: &Sky,
+    noise: &Handle<Image>,
+    foam: &FoamMap,
+    images: &mut Assets<Image>,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<SeaMaterial>,
+) {
+    let map = b.map();
+    let wind = Vec2::new(map.wind.0, -map.wind.1);
+    let rain = if b.setup.weather == Weather::Rain && !map.season.snows(b.setup.weather) { 1.0 } else { 0.0 };
+    let size = Vec2::new(relief.cols as f32, relief.rows as f32) * relief.cell;
+    // Texels lie at the corners of the cells.
+    let half = relief.cell * 0.5;
+    let chart = Vec4::new(relief.corner.x - half, -(relief.corner.y + size.y) - half, size.x + 2.0 * half, size.y + 2.0 * half);
+    let material = SeaMaterial {
+        base: StandardMaterial { reflectance: 0.5, perceptual_roughness: 0.2, ..default() },
+        extension: SeaExt {
+            params: SeaParams {
+                waves: waves.0,
+                skies: sky.reflected(),
+                weather: wind.normalize_or(Vec2::X).extend(wind.length().max(map.swell)).extend(rain),
+                chart,
+                tide: Vec4::new(1.0, if b.setup.weather == Weather::Clear { 0.0 } else { 1.0 }, 0.0, 0.0),
+            },
+            noise: noise.clone(),
+            chart: images.add(relief.chart(b)),
+            foam: foam.0.clone(),
+        },
+    };
+    commands.spawn((
+        Mesh3d(meshes.add(sheet())),
+        MeshMaterial3d(materials.add(material)),
+        Transform::default(),
+        (NoFrustumCulling, NotShadowCaster),
+        Surface,
+        View3d,
+    ));
+}
+
+/// Metres between the vertices in the middle of the sheet.
+const STEP: f32 = 2.2;
+
+/// A square of vertices, close together in the middle and ever further apart
+/// towards the horizon.
+fn sheet() -> Mesh {
+    const HALF: i32 = 120;
+    let at = |k: i32| {
+        let t = k.abs() as f32;
+        // Even for the first hundred metres.
+        let far = (t - 45.0).max(0.0);
+        (k.signum() as f32) * (STEP * t + 0.012 * far.powi(3))
+    };
+    let n = (2 * HALF + 1) as u32;
+    let mut pos = Vec::with_capacity((n * n) as usize);
+    for j in -HALF..=HALF {
+        for i in -HALF..=HALF {
+            pos.push([at(i), 0.0, at(j)]);
+        }
+    }
+    let mut idx = Vec::with_capacity(((n - 1) * (n - 1) * 6) as usize);
+    for j in 0..n - 1 {
+        for i in 0..n - 1 {
+            let a = j * n + i;
+            idx.extend([a, a + n, a + n + 1, a, a + n + 1, a + 1]);
+        }
+    }
+    let count = pos.len();
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; count])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0, 0.0]; count])
+        .with_inserted_indices(Indices::U32(idx))
+}
+
+/// Keeps the fine middle of the sheet where the camera looks. In whole steps,
+/// so that its vertices stay where they are on the water.
+pub fn follow_camera(rig: Res<CamRig>, mut q: Single<&mut Transform, With<Surface>>) {
+    let at = (Vec2::new(rig.focus.x, -rig.focus.y) / STEP).round() * STEP;
+    q.set_if_neq(Transform::from_xyz(at.x, 0.0, at.y));
+}
+
+/// Tells the shader how the tide runs, now and then.
+pub fn turn_tide(
+    session: Res<naval_session::NavalSession>,
+    q: Query<&MeshMaterial3d<SeaMaterial>, With<Surface>>,
+    mut materials: ResMut<Assets<SeaMaterial>>,
+    mut last: Local<f32>,
+) {
+    let tide = session.battle.sea.tide_at(session.battle.time_s());
+    if (tide - *last).abs() < 0.02 {
+        return;
+    }
+    for m in &q {
+        if let Some(mut m) = materials.get_mut(&m.0) {
+            m.extension.params.tide.x = tide;
+            *last = tide;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn halves() {
+        for (v, bits) in [(0.0, 0), (1.0, 0x3c00), (-2.0, 0xc000), (0.5, 0x3800), (1e6, 0x7bff)] {
+            assert_eq!(half(v), bits, "{v}");
+        }
+    }
+
+    #[test]
+    fn the_sheet_reaches_the_horizon() {
+        let mesh = sheet();
+        let Some(bevy::mesh::VertexAttributeValues::Float32x3(p)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!() };
+        assert!(p[0][0] < -4500.0, "{:?}", p[0]);
+    }
+}

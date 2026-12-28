@@ -25,6 +25,11 @@ game_session.workspace = true
 game_audio.workspace = true
 game_render.workspace = true
 game_ui.workspace = true
+naval_core.workspace = true
+naval_session.workspace = true
+naval_render.workspace = true
+naval_audio.workspace = true
+naval_ui.workspace = true
 game_devtools = { workspace = true, optional = true }
 bevy.workspace = true
 bevy_egui.workspace = true

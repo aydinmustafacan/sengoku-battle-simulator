@@ -2732,6 +2732,11 @@ dependencies = [
  "game_render",
  "game_session",
  "game_ui",
+ "naval_audio",
+ "naval_core",
+ "naval_render",
+ "naval_session",
+ "naval_ui",
  "sim_core",
 ]
 
@@ -2767,6 +2772,8 @@ dependencies = [
  "bevy_egui",
  "game_core",
  "game_ui",
+ "naval_core",
+ "naval_session",
  "ron",
  "serde",
  "sim_core",
@@ -3688,6 +3695,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "naval_audio"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "game_audio",
+ "game_core",
+ "naval_core",
+ "naval_session",
+]
+
+[[package]]
 name = "naval_core"
 version = "0.1.0"
 dependencies = [
@@ -3696,6 +3714,44 @@ dependencies = [
  "ron",
  "serde",
  "sim_base",
+]
+
+[[package]]
+name = "naval_render"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_egui",
+ "game_core",
+ "game_render",
+ "naval_core",
+ "naval_session",
+]
+
+[[package]]
+name = "naval_session"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_egui",
+ "game_core",
+ "naval_core",
+]
+
+[[package]]
+name = "naval_ui"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_egui",
+ "game_audio",
+ "game_core",
+ "game_ui",
+ "naval_ai",
+ "naval_core",
+ "naval_session",
+ "ron",
+ "serde",
 ]
 
 [[package]]

@@ -2,12 +2,17 @@
 use super::HudState;
 use crate::uitarget::UiExt;
 use ai::AiCommander;
-use bevy::prelude::ResMut;
 use bevy_egui::egui;
-use game_audio::AudioSettings;
-use game_core::graphics::Graphics;
-use game_core::session::{BattleSession, SimClock};
+use game_core::session::BattleSession;
 use game_session::Commanders;
+
+/// For the pause menu.
+pub(super) const CONTROLS: &str = "Left-click / drag: select   Right-click: move / attack   Right-drag: form line\n\
+                 Double right-click or R: run/charge   H: halt   F: fire at will   G: general's rally\n\
+                 Ctrl+1-9: set group, 1-9: select group, Ctrl+A: select all\n\
+                 WASD/arrows: pan   wheel: zoom   Q/E or middle-drag: rotate (3D)\n\
+                 Ctrl+right-click or drag: queue the order   hold Space: show where units are headed\n\
+                 B: pause   +/-: speed   Tab: 2D/3D   `: AI debug";
 
 pub(super) fn ai_debug(ctx: &egui::Context, session: &mut BattleSession, commanders: &Commanders) {
     egui::Window::new("AI commander (`)").anchor(egui::Align2::RIGHT_TOP, [-8.0, 40.0]).show(ctx, |ui| {
@@ -75,46 +80,4 @@ pub(super) fn confirm_retreat(ctx: &egui::Context, session: &mut BattleSession, 
             }
         });
     });
-}
-
-/// True when the player quits to the menu.
-pub(super) fn pause_menu(
-    ctx: &egui::Context,
-    clock: &mut SimClock,
-    hs: &mut HudState,
-    audio: &mut AudioSettings,
-    graphics: &mut ResMut<Graphics>,
-) -> bool {
-    let mut quit = false;
-    egui::Window::new("Paused").anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).collapsible(false).resizable(false).show(ctx, |ui| {
-        ui.vertical_centered(|ui| {
-            if ui.tbutton(egui::RichText::new("Resume").size(18.0)).clicked() {
-                hs.pause_menu = false;
-                clock.paused = false;
-            }
-            if ui.tbutton(egui::RichText::new("Quit to menu").size(18.0)).clicked() {
-                hs.pause_menu = false;
-                clock.paused = false;
-                quit = true;
-            }
-            ui.add_space(6.0);
-            ui.separator();
-            crate::sound::volumes(ui, audio);
-            ui.separator();
-            crate::theme::graphics_settings(ui, graphics);
-            ui.separator();
-            ui.label(
-                egui::RichText::new(
-                    "Left-click / drag: select   Right-click: move / attack   Right-drag: form line\n\
-                 Double right-click or R: run/charge   H: halt   F: fire at will   G: general's rally\n\
-                 Ctrl+1-9: set group, 1-9: select group, Ctrl+A: select all\n\
-                 WASD/arrows: pan   wheel: zoom   Q/E or middle-drag: rotate (3D)\n\
-                 Ctrl+right-click or drag: queue the order   hold Space: show where units are headed\n\
-                 B: pause   +/-: speed   Tab: 2D/3D   `: AI debug",
-                )
-                .small(),
-            );
-        });
-    });
-    quit
 }

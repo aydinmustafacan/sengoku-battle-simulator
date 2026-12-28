@@ -267,15 +267,40 @@ impl NatureModels {
         self.meshes[p.plant as usize][p.shape][p.level].clone()
     }
 
-    fn ready(&self, assets: &AssetServer) -> bool {
+    pub fn ready(&self, assets: &AssetServer) -> bool {
         let loaded = |id| matches!(assets.load_state(id), LoadState::Loaded);
         loaded(self.atlas.id().untyped()) && self.meshes.iter().flatten().flatten().all(|m| loaded(m.id().untyped()))
+    }
+
+    /// What everything that grows is made of. `snow`: how much of it lies on top.
+    pub fn material(&self, snow: f32, valley: Valley) -> NatureMaterial {
+        NatureMaterial {
+            base: StandardMaterial { perceptual_roughness: 0.92, reflectance: 0.18, cull_mode: None, ..default() },
+            extension: NatureExt { atlas: self.atlas.clone(), season: Vec4::X * snow, valley },
+        }
+    }
+
+    /// A plant at a place in the scene, as it is at this time of year.
+    /// `plant_levels` gives it the detail for its distance.
+    pub fn grow(&self, g: &Growth, at: Vec3, season: Season, material: &Handle<NatureMaterial>) -> Option<impl Bundle> {
+        let g = in_season(season, *g)?;
+        let shape = g.shape.unwrap_or((hash01(g.seed, 17) * g.plant.shapes() as f32) as usize);
+        let turn = Quat::from_rotation_y(g.turn.unwrap_or(hash01(g.seed, 18) * std::f32::consts::TAU));
+        let level = LEVELS - 1;
+        Some((
+            Mesh3d(self.meshes[g.plant as usize][shape][level].clone()),
+            MeshMaterial3d(material.clone()),
+            MeshTag::new(tint(&g, season)),
+            Transform::from_translation(at).with_rotation(turn).with_scale(Vec3::splat(g.scale)),
+            Planted { plant: g.plant, shape, level, outside: false },
+            View3d,
+        ))
     }
 }
 
 /// Where a plant stands and what it looks like.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Growth {
+pub struct Growth {
     pub plant: Plant,
     pub at: sim_core::Vec2,
     /// Differs from plant to plant; everything random about it follows from it.
@@ -582,7 +607,7 @@ fn works(map: &MapDef, t: &Terrain) -> Vec<Growth> {
 
 /// A plant in the scene.
 #[derive(Component)]
-pub(crate) struct Planted {
+pub struct Planted {
     pub plant: Plant,
     pub shape: usize,
     level: usize,
@@ -642,10 +667,7 @@ pub(crate) fn plant_models(
     let clans = [0, 1].map(|side| lin(session.battle.setup.armies[side].color));
     let setup = &session.battle.setup;
     let valley = Valley::of(setup, t, &Sky::of(setup.time_of_day, setup.weather));
-    let material = materials.add(NatureMaterial {
-        base: StandardMaterial { perceptual_roughness: 0.92, reflectance: 0.18, cull_mode: None, ..default() },
-        extension: NatureExt { atlas: models.atlas.clone(), season: Vec4::X * Palette::of(&setup.map).snow, valley },
-    });
+    let material = materials.add(models.material(Palette::of(&setup.map).snow, valley));
     let season = session.battle.setup.map.season;
     for (plant, seed, mesh) in far_woods(t) {
         commands.spawn((
@@ -871,7 +893,7 @@ pub(crate) fn break_fences(
 }
 
 /// Gives every plant the level of detail for its distance.
-pub(crate) fn plant_levels(
+pub fn plant_levels(
     models: Res<NatureModels>,
     tuning: Res<RenderTuning>,
     mut counts: ResMut<LodCounts>,

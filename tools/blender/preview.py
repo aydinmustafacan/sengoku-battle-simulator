@@ -195,6 +195,7 @@ def render(out, objects, only=None):
                 "defend": [("parry", 0.45), ("parry_b", 0.45), ("dodge", 0.5)] + [("knockdown", t) for t in (0.14, 0.32, 0.62, 0.80)],
                 "death2": [(c, t) for c in ("death_side", "death_knees") for t in (0.26, 0.55, 1.0)],
                 "act2": [(c, t) for c in ("attack_b", "attack_c") for t in (0.3, 0.5)] + [("parry", 0.4)],
+                "sea": [(c, t) for c in ("row", "swim", "tumble") for t in (0.0, 0.25, 0.75)],
                 "mood": [("rout", 0.1), ("rout", 0.45), ("cheer", 0.0), ("cheer", 0.25), ("fidget_a", 0.35), ("fidget_b", 0.3)]}
         if moves.removeprefix("cav_") in ("yumi", "teppo"):
             rows["shoot"] = [("shoot", t) for t in (0.0, 0.45)] + [("reload", t) for t in (0.05, 0.22, 0.42, 0.63, 0.85)]

@@ -142,8 +142,8 @@ impl Plugin for Render3dPlugin {
         .init_resource::<burning::Blazes>()
         .init_resource::<ContactMap>()
         .add_systems(Update, (traces::gather, burning::spread).after(game_core::session::SimSet).run_if(in_state(AppState::Battle)))
-        .add_systems(OnExit(ViewMode::ThreeD), despawn_3d)
-        .add_systems(OnExit(AppState::Battle), despawn_3d)
+        .add_systems(OnExit(ViewMode::ThreeD), forget_scene)
+        .add_systems(OnExit(AppState::Battle), forget_scene)
         .add_systems(Update, spawn_scene.run_if(in_3d.clone()))
         .add_systems(Update, crate::photo::take_picture.run_if(in_3d.clone()))
         .add_systems(Update, (camera_3d, cursor_3d).chain().in_set(CursorSet).run_if(in_3d.clone()))
@@ -179,10 +179,8 @@ pub(crate) fn w3(t: &Terrain, p: Vec2, lift: f32) -> Vec3 {
     Vec3::new(p.x, t.height_at(p) + lift, -p.y)
 }
 
-fn despawn_3d(mut commands: Commands, q: Query<Entity, With<View3d>>, mut scene: ResMut<Scene3d>, mut traces: ResMut<Traces>) {
-    for e in &q {
-        commands.entity(e).despawn();
-    }
+/// `StagePlugin` clears the view; this is so that it can be built again.
+fn forget_scene(mut scene: ResMut<Scene3d>, mut traces: ResMut<Traces>) {
     scene.spawned = false;
     scene.modelled = false;
     scene.proj_pool = 0;
@@ -483,7 +481,17 @@ fn spawn_scene(
     land.effects.begin(smoke, &mut meshes);
     effects::spawn_lamps(&mut commands, b.setup.time_of_day);
     let (season, weather) = (b.setup.map.season, b.setup.weather);
-    spawn_falling(&mut commands, t, season, weather, b.setup.time_of_day, &corners, &mut meshes, &mut land.rains);
+    spawn_falling(
+        &mut commands,
+        Vec2::new(t.width(), t.depth()),
+        t.cell,
+        season,
+        weather,
+        b.setup.time_of_day,
+        &corners,
+        &mut meshes,
+        &mut land.rains,
+    );
 }
 
 /// 1 in the rain. Snow stays dry.

@@ -88,6 +88,11 @@ pub struct Valley {
 }
 
 impl Valley {
+    /// No mist at all.
+    pub fn clear() -> Valley {
+        Valley { mist: Vec4::ZERO, glow: Vec4::ZERO, lie: Vec4::ONE }
+    }
+
     pub fn of(setup: &BattleSetup, t: &Terrain, sky: &Sky) -> Valley {
         let density = match (setup.weather, setup.time_of_day) {
             // The distance fog hides the hills already.

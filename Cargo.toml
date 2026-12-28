@@ -16,6 +16,10 @@ members = [
     "crates/game_audio",
     "crates/game_render",
     "crates/game_ui",
+    "crates/naval_session",
+    "crates/naval_render",
+    "crates/naval_audio",
+    "crates/naval_ui",
     "crates/game_devtools",
     "crates/game",
 ]
@@ -40,6 +44,10 @@ game_session = { path = "crates/game_session" }
 game_audio = { path = "crates/game_audio" }
 game_render = { path = "crates/game_render" }
 game_ui = { path = "crates/game_ui" }
+naval_session = { path = "crates/naval_session" }
+naval_render = { path = "crates/naval_render" }
+naval_audio = { path = "crates/naval_audio" }
+naval_ui = { path = "crates/naval_ui" }
 game_devtools = { path = "crates/game_devtools" }
 glam = { version = "0.33", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }

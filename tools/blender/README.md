@@ -12,6 +12,7 @@ blender -b --factory-startup -P tools/blender/build.py                      # wr
 blender -b --factory-startup -P tools/blender/build.py -- --preview /tmp/a  # and renders poses to /tmp/a
 blender -b --factory-startup -P tools/blender/build.py -- --close /tmp/a    # or heads and hands
 blender -b --factory-startup -P tools/blender/build.py -- --wiki            # only the wiki's pictures and textures, to assets/wiki
+blender -b --factory-startup -P tools/blender/build.py -- --motion          # only the animation
 blender -b --factory-startup -P tools/blender/build_nature.py               # the same for plants
 ```
 
@@ -37,6 +38,6 @@ What the game expects of the files is described in
 they are packed in the second UV channel as `first + 64 * second`, and the
 second one's share. The vertex colour's red is baked occlusion; green marks a
 horse's hair, which the game colours; blue is a sixteenth of the number of a part
-that only some men wear (another helmet or crest, a beard, a cape, a surcoat). `motion.py` holds 25 clips; their order is that of `Clip` in
+that only some men wear (another helmet or crest, a beard, a cape, a surcoat). `motion.py` holds 28 clips; their order is that of `Clip` in
 `soldier_model.rs`. Plants and buildings are described in
 `crates/game_render/src/nature.rs`.

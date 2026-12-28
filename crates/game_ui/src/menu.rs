@@ -1,6 +1,6 @@
 //! Main menu: custom battles, historical scenarios, tutorial and replays;
 //! plus the results screen.
-use crate::theme::{graphics_settings, rule, title, ThemeSet, GOLD, VERMILION};
+use crate::theme::{graphics_settings, heading, outcome, rule, title, ThemeSet, VERMILION};
 use crate::uitarget::{track, UiExt};
 use ai::{army_cost, compose_army, ArmyStyle, Difficulty, Personality};
 use bevy::prelude::*;
@@ -17,9 +17,19 @@ use std::path::PathBuf;
 
 pub struct MenuPlugin;
 
+/// Draws the menu.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MenuSet;
+
+/// Where the page about battles at sea goes while the player looks at it. The
+/// menu leaves it empty: those who know ships fill it, after [`MenuSet`].
+#[derive(Resource, Default)]
+pub struct NavalPage(pub Option<egui::Rect>);
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Custom,
+    Naval,
     Historical,
     Replays,
     Sound,
@@ -91,8 +101,9 @@ impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<MenuState>()
             .init_resource::<SavedReplay>()
+            .init_resource::<NavalPage>()
             .add_systems(OnEnter(AppState::Menu), (refresh_replays, menu_camera))
-            .add_systems(EguiPrimaryContextPass, menu_ui.after(ThemeSet).run_if(in_state(AppState::Menu)))
+            .add_systems(EguiPrimaryContextPass, menu_ui.in_set(MenuSet).after(ThemeSet).run_if(in_state(AppState::Menu)))
             .add_systems(OnEnter(AppState::Results), (menu_camera, |mut s: ResMut<SavedReplay>| s.0 = None))
             .add_systems(EguiPrimaryContextPass, results_ui.after(ThemeSet).run_if(in_state(AppState::Results)));
     }
@@ -103,16 +114,7 @@ fn menu_camera(mut commands: Commands, state: Res<State<AppState>>) {
 }
 
 fn refresh_replays(mut m: ResMut<MenuState>) {
-    let mut v: Vec<PathBuf> = std::fs::read_dir(saves_dir("replays"))
-        .map(|rd| rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|e| e == "ron")).collect())
-        .unwrap_or_default();
-    v.sort();
-    v.reverse();
-    m.replays = v;
-}
-
-fn heading(ui: &mut egui::Ui, t: &str) {
-    ui.label(title(ui, t, 19.0).color(GOLD));
+    m.replays = saved_replays(false);
 }
 
 fn menu_ui(
@@ -124,7 +126,9 @@ fn menu_ui(
     mut next_view: ResMut<NextState<ViewMode>>,
     mut audio: ResMut<AudioSettings>,
     mut graphics: ResMut<Graphics>,
+    mut naval_page: ResMut<NavalPage>,
 ) {
+    naval_page.0 = None;
     let Ok(ctx) = contexts.ctx_mut() else { return };
     let mut start: Option<StartArgs> = None;
     let mut replay: Option<PathBuf> = None;
@@ -136,8 +140,9 @@ fn menu_ui(
             rule(ui, 620.0);
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.add_space((ui.available_width() - 560.0).max(0.0) * 0.5);
+                ui.add_space((ui.available_width() - 680.0).max(0.0) * 0.5);
                 ui.tselectable_value(&mut m.tab, Tab::Custom, egui::RichText::new("Custom Battle").size(16.0));
+                ui.tselectable_value(&mut m.tab, Tab::Naval, egui::RichText::new("Naval Battle").size(16.0));
                 ui.tselectable_value(&mut m.tab, Tab::Historical, egui::RichText::new("Historical & Tutorial").size(16.0));
                 ui.tselectable_value(&mut m.tab, Tab::Replays, egui::RichText::new("Replays").size(16.0));
                 ui.tselectable_value(&mut m.tab, Tab::Sound, egui::RichText::new("Sound").size(16.0));
@@ -147,6 +152,10 @@ fn menu_ui(
         ui.separator();
         match m.tab {
             Tab::Custom => custom_tab(ui, &mut m, &content, &mut start),
+            Tab::Naval => {
+                naval_page.0 = Some(ui.available_rect_before_wrap());
+                return;
+            }
             Tab::Historical => {
                 heading(ui, "Scenarios");
                 for (_, sc) in &content.scenarios {
@@ -483,13 +492,7 @@ fn results_ui(
     let mut watch = None;
     egui::CentralPanel::default().show(&mut crate::root_ui(ctx), |ui| {
         ui.vertical_centered(|ui| {
-            let (outcome, col) = match r.winner {
-                Some(w) if w == player => ("VICTORY", egui::Color32::from_rgb(120, 220, 120)),
-                Some(_) => ("DEFEAT", egui::Color32::from_rgb(230, 80, 60)),
-                None => ("DRAW", egui::Color32::LIGHT_GRAY),
-            };
-            ui.label(title(ui, outcome, 44.0).color(col));
-            rule(ui, 420.0);
+            outcome(ui, r.winner, player);
             ui.label(egui::RichText::new(&session.title).size(18.0));
             ui.tlabel(format!("{} - battle lasted {}:{:02}", r.reason, (r.duration_s / 60.0) as u32, (r.duration_s % 60.0) as u32));
         });

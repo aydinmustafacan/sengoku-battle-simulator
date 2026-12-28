@@ -16,6 +16,11 @@ impl NavalBattle {
             [false, true] => (Some(1), format!("{} has no ship left that fights", name(0))),
             [false, false] => (None, "Neither fleet has a ship left that fights".into()),
         };
+        self.finish(winner, reason);
+    }
+
+    /// Ends the battle; also for a player who gives up.
+    pub fn finish(&mut self, winner: Option<u8>, reason: String) {
         self.phase = Phase::Ended;
         self.events.push(NavalEvent::BattleEnded { winner });
         let ships = self

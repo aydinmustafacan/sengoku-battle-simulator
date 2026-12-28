@@ -78,20 +78,20 @@ impl Mood {
 
 /// The battle as the player knows it.
 #[derive(Clone, Copy, Debug)]
-struct Situation {
+pub struct Situation {
     /// Share of the player's strength still in the fight, and of the enemy's.
-    ours: f32,
-    theirs: f32,
-    /// Share of the player's fighting units that are in melee.
-    in_melee: f32,
-    since_shot: f32,
+    pub ours: f32,
+    pub theirs: f32,
+    /// Share of the player's units (or ships) that are in melee.
+    pub in_melee: f32,
+    pub since_shot: f32,
     /// Share of the enemies in sight that are fleeing.
-    enemy_fleeing: f32,
-    heat: f32,
+    pub enemy_fleeing: f32,
+    pub heat: f32,
 }
 
 impl Situation {
-    fn mood(&self) -> Mood {
+    pub fn mood(&self) -> Mood {
         if self.ours < 0.6 && self.ours < self.theirs - 0.15 {
             Mood::Losing
         } else if self.enemy_fleeing > 0.4 && self.ours > self.theirs {
@@ -102,7 +102,7 @@ impl Situation {
     }
 
     /// How fierce the music should be, from 0 to 1. Nothing until the first shot.
-    fn fury(&self) -> f32 {
+    pub fn fury(&self) -> f32 {
         if self.in_melee > 0.12 {
             0.6 + 0.4 * self.heat
         } else if self.since_shot < 12.0 {
@@ -188,7 +188,7 @@ fn begin(engine: &mut AudioEngine, mood: Mood, gains: &[f32], fade: f32, offset:
     Some(Piece { mood, voices, since: 0.0, at: offset, passes: 0 })
 }
 
-pub(crate) fn play(
+pub fn play(
     time: Res<Time<Real>>,
     app: Res<State<AppState>>,
     session: Option<Res<BattleSession>>,

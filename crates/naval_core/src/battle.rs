@@ -404,14 +404,12 @@ impl NavalBattle {
 
     /// What a side still has to fight with, in the cost of its ships.
     pub fn strength(&self, side: u8) -> f32 {
-        self.ships
-            .iter()
-            .filter(|s| s.side == side && s.active())
-            .map(|s| {
-                let fit = 0.6 * s.crew as f32 / s.crew_max.max(1) as f32 + 0.4 * (s.hull / s.hull_max).max(0.0);
-                self.lib.defs[s.def].cost as f32 * fit
-            })
-            .sum()
+        self.ships.iter().filter(|s| s.side == side && s.active()).map(|s| self.worth(s)).sum()
+    }
+    /// What a ship still has to fight with, in the same money.
+    pub fn worth(&self, s: &Ship) -> f32 {
+        let fit = 0.6 * s.crew as f32 / s.crew_max.max(1) as f32 + 0.4 * (s.hull / s.hull_max).max(0.0);
+        self.lib.defs[s.def].cost as f32 * fit
     }
     pub fn strength_at_start(&self, side: u8) -> f32 {
         self.strength_max[side as usize]
