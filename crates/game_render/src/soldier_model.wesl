@@ -273,8 +273,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let crowd = crowded(contact_map, color_sampler, in.world_position.xyz) * (1.0 - smoothstep(0.0, 1.35, height));
     pbr.material.base_color = vec4(pbr.material.base_color.rgb * (1.0 - 0.50 * crowd), 1.0);
     pbr.diffuse_occlusion *= open;
-    // The flat light in the shade would lay a grey veil over lacquer.
-    pbr.specular_occlusion *= open * 0.30;
+    // The flat light in the shade would lay a grey veil over cloth, but iron,
+    // gilding and lacquer are nothing without what they mirror.
+    let polish = max(pbr.material.metallic, smoothstep(0.55, 0.25, pbr.material.perceptual_roughness));
+    pbr.specular_occlusion *= open * mix(0.30, 1.0, polish);
     pbr.N = bump(pbr.N, in.world_position.xyz, uv, (surface.rg - 0.5) * 2.0);
     pbr.diffuse_occlusion *= shade_from(pbr.N);
 

@@ -99,7 +99,7 @@ impl Sky {
         let c = Color::srgb;
         let (horizon, zenith, lit, shade) = match (time, weather) {
             (TimeOfDay::Day, Weather::Clear) => (c(0.62, 0.74, 0.88), c(0.30, 0.48, 0.78), c(0.97, 0.96, 0.94), c(0.66, 0.71, 0.79)),
-            (TimeOfDay::Day, Weather::Rain) => (c(0.55, 0.59, 0.62), c(0.40, 0.44, 0.48), c(0.62, 0.65, 0.68), c(0.36, 0.39, 0.43)),
+            (TimeOfDay::Day, Weather::Rain) => (c(0.42, 0.46, 0.51), c(0.29, 0.33, 0.38), c(0.50, 0.54, 0.58), c(0.25, 0.28, 0.33)),
             (TimeOfDay::Day, Weather::Fog) => (c(0.71, 0.74, 0.76), c(0.62, 0.66, 0.70), c(0.74, 0.77, 0.79), c(0.60, 0.64, 0.68)),
             (TimeOfDay::Dusk, Weather::Clear) => (c(0.90, 0.58, 0.38), c(0.36, 0.36, 0.52), c(1.0, 0.70, 0.48), c(0.50, 0.40, 0.46)),
             (TimeOfDay::Dusk, Weather::Rain) => (c(0.42, 0.37, 0.37), c(0.33, 0.32, 0.36), c(0.62, 0.50, 0.44), c(0.30, 0.28, 0.32)),
@@ -131,7 +131,7 @@ impl Sky {
     pub fn fog(&self, weather: Weather) -> DistanceFog {
         let falloff = match weather {
             Weather::Fog => FogFalloff::ExponentialSquared { density: 0.0045 },
-            Weather::Rain => FogFalloff::Exponential { density: 0.0008 },
+            Weather::Rain => FogFalloff::Exponential { density: 0.0017 },
             Weather::Clear => FogFalloff::Exponential { density: 0.00042 },
         };
         DistanceFog { color: self.horizon, falloff, ..default() }
