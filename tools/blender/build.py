@@ -1,10 +1,11 @@
 """Builds soldiers and horses: models, textures and animation.
 
-    blender -b --factory-startup -P tools/blender/build.py [-- --close DIR | --preview DIR [--only defend,death3]]
+    blender -b --factory-startup -P tools/blender/build.py [-- --close DIR | --preview DIR [--only defend,death3] | --wiki [--only hatamoto,bow_cavalry]]
 
 Writes assets/models/<model>_<level>.glb, assets/textures/soldiers_*,
 assets/models/soldiers.ron and the portraits on the unit cards. With --preview it also renders the models in
 several poses to DIR, --close everybody's head and hands. It and saves an .blend file to look around in.
+With --wiki it writes nothing but the wiki's pictures, to assets/wiki/units.
 """
 import math
 import random
@@ -171,6 +172,12 @@ def main():
     args = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete()
+    only = args[args.index("--only") + 1].split(",") if "--only" in args else None
+    if "--wiki" in args:
+        import wiki
+
+        wiki.render(ASSETS / "wiki/units", lambda kind: make_object(kind, build(kind, 0)), only)
+        return
     (ASSETS / "models").mkdir(exist_ok=True)
     objects = {}
     for kind in MODELS:
@@ -192,7 +199,7 @@ def main():
     if "--preview" in args:
         import preview
 
-        preview.render(Path(args[args.index("--preview") + 1]), objects, args[args.index("--only") + 1].split(",") if "--only" in args else None)
+        preview.render(Path(args[args.index("--preview") + 1]), objects, only)
 
 
 main()

@@ -175,6 +175,8 @@ pnpm build    # to wiki/dist; the web server must answer unknown paths with inde
 - [Volta](https://volta.sh) picks the versions of Node and pnpm from `wiki/package.json`.
 - Unit stats, combat rules and measurements are read from `assets/` and `docs/ai_data`
   when the wiki is built, so changes there show up by themselves.
+- The units' pictures in `assets/wiki/units` are rendered by Blender. After changing the soldiers,
+  make them again with `--wiki`: see `tools/blender/README.md`.
 - The rules in Rust are written a second time in `wiki/src/game/mechanics.ts`. After changing
   morale, fatigue, terrain or combat, `pnpm test` says what no longer agrees.
 
