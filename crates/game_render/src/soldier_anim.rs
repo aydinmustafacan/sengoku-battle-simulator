@@ -3,7 +3,7 @@
 //! Every vertex carries its [`Part`] and joint height in its UVs, and every
 //! soldier a packed [`MeshTag`]. The GPU does the posing, so soldiers with the
 //! same mesh still draw as one batch.
-use crate::render3d::hash01;
+use crate::stage::hash01;
 use bevy::asset::embedded_asset;
 use bevy::mesh::MeshTag;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};

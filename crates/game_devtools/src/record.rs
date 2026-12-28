@@ -306,6 +306,8 @@ fn finish_recording(
         AppState::Menu => "Menu",
         AppState::Battle => "Battle",
         AppState::Results => "Results",
+        AppState::NavalBattle => "NavalBattle",
+        AppState::NavalResults => "NavalResults",
     };
     let mut tail = Vec::new();
     if rec.sturdy.is_some() {

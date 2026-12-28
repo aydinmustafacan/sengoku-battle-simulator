@@ -11,6 +11,9 @@ pub enum AppState {
     Menu,
     Battle,
     Results,
+    /// The same at sea. States of their own keep land and naval systems apart.
+    NavalBattle,
+    NavalResults,
 }
 
 #[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -18,6 +21,11 @@ pub enum ViewMode {
     #[default]
     TwoD,
     ThreeD,
+}
+
+/// Run condition: a battle is on, on land or at sea.
+pub fn in_battle(state: Res<State<AppState>>) -> bool {
+    matches!(state.get(), AppState::Battle | AppState::NavalBattle)
 }
 
 #[derive(Resource)]

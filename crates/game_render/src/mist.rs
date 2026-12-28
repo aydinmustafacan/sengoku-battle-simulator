@@ -1,8 +1,9 @@
 //! Mist in the low places: thin sheets that follow the valley floor, one above
 //! the other. Where the ground rises through a sheet it thins out, so no edge
 //! shows, and there is nothing at all where the land is high and dry.
-use crate::render3d::{plain_level, View3d};
+use crate::render3d::plain_level;
 use crate::sky::Sky;
+use crate::stage::View3d;
 use bevy::asset::{embedded_asset, RenderAssetUsages};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;

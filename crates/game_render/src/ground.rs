@@ -7,8 +7,8 @@
 //! coverage for the other areas.
 use crate::mist::Valley;
 use crate::palette::Palette;
-use crate::render3d::hash01;
 use crate::sky::Sky;
+use crate::stage::hash01;
 use bevy::asset::{embedded_asset, RenderAssetUsages};
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::mesh::MeshVertexBufferLayoutRef;

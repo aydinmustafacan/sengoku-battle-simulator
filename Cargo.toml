@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/sim_base",
     "crates/sim_core",
     "crates/ai",
     "crates/ai_baseline",
@@ -23,6 +24,7 @@ edition = "2021"
 license = "MIT"
 
 [workspace.dependencies]
+sim_base = { path = "crates/sim_base" }
 sim_core = { path = "crates/sim_core" }
 ai = { path = "crates/ai" }
 ai_baseline = { path = "crates/ai_baseline" }
@@ -80,6 +82,7 @@ debug = false
 
 [profile.ci.package]
 "*" = { opt-level = 0 }
+sim_base = { opt-level = 3 }
 sim_core = { opt-level = 3 }
 ai = { opt-level = 3 }
 bitflags = { opt-level = 3 }

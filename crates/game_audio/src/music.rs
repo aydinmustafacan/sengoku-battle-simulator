@@ -145,7 +145,7 @@ struct Piece {
 }
 
 #[derive(Resource, Default)]
-pub(crate) struct Orchestra {
+pub struct Orchestra {
     piece: Option<Piece>,
     /// What is called for, and for how long it has been.
     next: Option<(Mood, f32)>,
@@ -157,6 +157,9 @@ pub(crate) struct Orchestra {
     presence: f32,
     /// Both armies' strength when the battle began.
     start: [f32; 2],
+    /// What a battle at sea calls for, and how fierce it is. This crate knows
+    /// only battles on land; whoever knows the ships sets it.
+    pub at_sea: Option<(Mood, f32)>,
 }
 
 pub(crate) fn arrive(session: Res<BattleSession>, mut orchestra: ResMut<Orchestra>) {
@@ -196,6 +199,7 @@ pub(crate) fn play(
     let dt = time.delta_secs();
     let o = &mut *orchestra;
     let (called, fury) = match (app.get(), &session) {
+        (AppState::NavalBattle | AppState::NavalResults, _) => o.at_sea.unwrap_or((Mood::Deployment, 0.0)),
         (AppState::Menu, _) | (_, None) => (Mood::Menu, 0.0),
         (AppState::Battle, Some(s)) => match s.battle.phase {
             Phase::Deployment => (Mood::Deployment, 0.0),

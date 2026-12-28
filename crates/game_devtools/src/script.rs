@@ -118,6 +118,8 @@ pub enum Screen {
     Menu,
     Battle,
     Results,
+    NavalBattle,
+    NavalResults,
 }
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -651,6 +653,8 @@ impl Io<'_, '_> {
                     AppState::Menu => Screen::Menu,
                     AppState::Battle => Screen::Battle,
                     AppState::Results => Screen::Results,
+                    AppState::NavalBattle => Screen::NavalBattle,
+                    AppState::NavalResults => Screen::NavalResults,
                 };
                 return ok(now == *s, format!("screen is {now:?}"));
             }

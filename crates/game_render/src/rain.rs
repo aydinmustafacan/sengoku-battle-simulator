@@ -1,6 +1,6 @@
 //! What falls: rain with its splashes, snow, petals and leaves, in one draw.
 //! The vertex shader moves every drop, so the CPU does nothing for them.
-use crate::render3d::{hash01, View3d};
+use crate::stage::{hash01, View3d};
 use bevy::asset::{embedded_asset, RenderAssetUsages};
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;
@@ -8,7 +8,6 @@ use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
-use game_core::state::AppState;
 use sim_core::{Season, Terrain, TimeOfDay, Weather};
 
 pub struct RainPlugin;
@@ -124,7 +123,6 @@ pub fn spawn_falling(
         // The shader puts it around the camera.
         (NoFrustumCulling, NotShadowCaster),
         View3d,
-        DespawnOnExit(AppState::Battle),
     ));
 }
 

@@ -3,7 +3,8 @@
 //! All banners share one mesh and one material; what differs travels in the
 //! [`MeshTag`]. The vertex shader lets the cloth wave.
 use crate::meshes::{lin, MeshB};
-use crate::render3d::{hash01, w3, View3d};
+use crate::render3d::w3;
+use crate::stage::{hash01, View3d};
 use bevy::asset::{embedded_asset, RenderAssetUsages};
 use bevy::image::{ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::mesh::MeshTag;
@@ -83,7 +84,7 @@ pub fn spawn_banners(
     images: &mut Assets<Image>,
 ) {
     let setup = &session.battle.setup;
-    let clans = [0, 1].map(|side| Vec4::from_array(lin(crate::render3d::dyed(setup.armies[side].color))));
+    let clans = [0, 1].map(|side| Vec4::from_array(lin(crate::stage::dyed(setup.armies[side].color))));
     let wind = if setup.weather == Weather::Fog { 0.55 } else { 1.0 };
     let material = materials.add(BannerMaterial {
         base: StandardMaterial { perceptual_roughness: 0.9, reflectance: 0.2, cull_mode: None, double_sided: true, ..default() },

@@ -4,7 +4,8 @@
 //! camera, and all of a map's are one mesh. Marching through the shadow maps for
 //! every pixel would look the same here and cost milliseconds.
 use crate::nature::growths;
-use crate::render3d::{hash01, w3, View3d};
+use crate::render3d::w3;
+use crate::stage::{hash01, View3d};
 use bevy::asset::{embedded_asset, RenderAssetUsages};
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;

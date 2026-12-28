@@ -21,6 +21,7 @@ pub mod sky_light;
 pub mod smoke;
 pub mod soldier_anim;
 pub mod soldier_model;
+pub mod stage;
 pub mod terrain_tex;
 pub mod traces;
 pub mod tuning;

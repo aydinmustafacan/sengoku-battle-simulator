@@ -1,6 +1,6 @@
 //! The colours of a map's land. Every map has its own soil and grass, so that
 //! no two battlefields look alike.
-use crate::render3d::hash01;
+use crate::stage::hash01;
 use bevy::prelude::*;
 use sim_core::{MapDef, Season};
 

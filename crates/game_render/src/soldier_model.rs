@@ -7,7 +7,7 @@
 //!
 //! Without the files the game falls back to the box soldiers in `meshes.rs`.
 use crate::meshes::Kind;
-use crate::render3d::hash01;
+use crate::stage::hash01;
 use bevy::asset::{embedded_asset, LoadState};
 use bevy::camera::primitives::Aabb;
 use bevy::gltf::GltfAssetLabel;

@@ -2,14 +2,14 @@
 //! fires throw at night.
 use crate::banner::{Banner3d, LANTERN};
 use crate::burning::{Blazes, House};
-use crate::render3d::{hash01, w3, View3d};
+use crate::render3d::w3;
 use crate::smoke::{puff_tag, PuffKind, SmokeMaterial};
+use crate::stage::{hash01, View3d};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use game_core::camera::MainCam;
 use game_core::session::{BattleSession, SimClock};
-use game_core::state::AppState;
 use sim_core::{BattleEvent, MissileKind, TerrainKind, TimeOfDay, Weather};
 
 /// Most puffs in the air at once.
@@ -77,7 +77,7 @@ impl Effects {
 
     /// Three tongues of flame over a fire.
     pub fn spawn_fire(&self, commands: &mut Commands, at: Vec3, seed: u32) {
-        let scene = (View3d, DespawnOnExit(AppState::Battle));
+        let scene = View3d;
         commands.spawn((Transform::from_translation(at + Vec3::Y * 0.9), Fire(1.0), scene.clone()));
         for k in 0..3 {
             let r = |salt| hash01(seed * 3 + k, salt);
@@ -98,7 +98,7 @@ impl Effects {
     /// yet. `at` is where it stands; `big` is its second shape in `farmhouse`
     /// in buildings.py.
     pub fn spawn_house_fire(&self, commands: &mut Commands, at: &Transform, big: bool, house: usize) {
-        let scene = (View3d, DespawnOnExit(AppState::Battle));
+        let scene = View3d;
         let light = HouseFire { house, size: Vec2::ZERO, off: Vec3::ZERO, seat: 5.0, late: 0.0 };
         commands.spawn((Transform::from_translation(at.translation + Vec3::Y * 5.0), Fire(0.0), light, scene.clone()));
         // Half the length and depth of the roof, its eaves and its ridge.
@@ -151,7 +151,6 @@ impl Effects {
             Puff { kind, age: 0.0, life, size, seed, drift },
             NotShadowCaster,
             View3d,
-            DespawnOnExit(AppState::Battle),
         ));
     }
 }
@@ -385,7 +384,6 @@ pub fn spawn_lamps(commands: &mut Commands, time: TimeOfDay) {
             Transform::default(),
             Lamp(i),
             View3d,
-            DespawnOnExit(AppState::Battle),
         ));
     }
 }
