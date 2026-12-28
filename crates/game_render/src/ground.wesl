@@ -4,6 +4,7 @@ import bevy_pbr::render::{
     mesh_view_bindings::globals,
     pbr_fragment::pbr_input_from_standard_material,
 };
+import package::contact::crowded;
 import package::matte_light::{matte_light, sky_light};
 
 struct Land {
@@ -36,6 +37,7 @@ struct Land {
 /// R: distance to a footpath up to 4 m, G: gullies, B: bare rock, A: how dry
 /// the grass is.
 @group(constants::MATERIAL_BIND_GROUP) @binding(109) var lie_map: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(110) var contact_map: texture_2d<f32>;
 
 // Layers of the scanned materials, in the order of tools/textures/build_ground.py.
 const GRASS = 0;
@@ -344,7 +346,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     roughness = mix(roughness * (1.0 - 0.25 * wet), 0.08, puddle);
     slope *= 1.0 - puddle;
 
-    pbr.material.base_color = vec4(color, 1.0);
+    // Little light gets between the feet of a crowd.
+    let crowd = crowded(contact_map, noise_sampler, in.world_position.xyz);
+    pbr.material.base_color = vec4(color * (1.0 - 0.78 * crowd), 1.0);
     // Trees keep the sky's light from the forest floor.
     pbr.diffuse_occlusion *= 1.0 - 0.15 * forest;
     pbr.material.perceptual_roughness = roughness;

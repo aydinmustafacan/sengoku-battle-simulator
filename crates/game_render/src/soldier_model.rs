@@ -48,6 +48,9 @@ pub struct ModelExt {
     color: Handle<Image>,
     #[texture(104)]
     surface: Handle<Image>,
+    /// Where men stand, see contact.rs.
+    #[texture(105)]
+    contact: Handle<Image>,
 }
 
 #[derive(ShaderType, Clone, Debug)]
@@ -338,7 +341,14 @@ impl SoldierModels {
 
     /// The material of everyone with this model, for armies in these colours,
     /// `wetness` 1 in the rain. `capes`: it rains or snows.
-    pub fn material(&self, figure: Figure, clans: [LinearRgba; 2], wetness: f32, capes: bool) -> Option<ModelMaterial> {
+    pub fn material(
+        &self,
+        figure: Figure,
+        clans: [LinearRgba; 2],
+        wetness: f32,
+        capes: bool,
+        contact: &Handle<Image>,
+    ) -> Option<ModelMaterial> {
         let clips = &self.table.as_ref()?.clips[figure.name()];
         let row = |clip: Clip| {
             let c = &clips[clip as usize];
@@ -355,6 +365,7 @@ impl SoldierModels {
                 animation: self.animation.clone(),
                 color: self.color.clone(),
                 surface: self.surface.clone(),
+                contact: contact.clone(),
             },
         })
     }

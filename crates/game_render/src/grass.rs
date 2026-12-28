@@ -68,6 +68,9 @@ pub struct GrassExt {
     /// Snow, fallen leaves, how ripe the rice is.
     #[uniform(110)]
     season: Vec4,
+    /// Where men stand, see contact.rs.
+    #[texture(111)]
+    contact: Handle<Image>,
 }
 
 impl MaterialExtension for GrassExt {
@@ -125,6 +128,7 @@ pub fn spawn_grass(
             corners: corners.clone(),
             wear: ground.wear.clone(),
             lie: ground.lie.clone(),
+            contact: ground.contact.clone(),
             grass: palette.grass.extend(palette.dryness),
             straw: palette.straw.extend(0.0),
             season: Vec4::new(palette.snow, palette.leaves, palette.rice, 0.0),

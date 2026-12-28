@@ -11,13 +11,13 @@ import bevy_render::globals::Globals;
 @else
 import bevy_pbr::render::{
     forward_io::{FragmentOutput, Vertex, VertexOutput, decompress_vertex},
-    mesh_view_bindings::globals,
+    mesh_view_bindings::{globals, lights, view},
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
 };
 
 @if(!PREPASS_PIPELINE)
-import package::matte_light::{shade_from, through_clouds};
+import package::{contact::crowded, matte_light::{shade_from, through_clouds}};
 
 @if(PREPASS_PIPELINE)
 @group(0) @binding(1) var<uniform> globals: Globals;
@@ -43,6 +43,8 @@ struct Params {
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var color_sampler: sampler;
 @if(!PREPASS_PIPELINE)
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var surface_map: texture_2d<f32>;
+@if(!PREPASS_PIPELINE)
+@group(constants::MATERIAL_BIND_GROUP) @binding(105) var contact_map: texture_2d<f32>;
 
 /// A place between two frames of the animation.
 struct Moment {
@@ -267,6 +269,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr.material.base_color = vec4(color * (1.0 - 0.28 * wet), 1.0);
     pbr.material.perceptual_roughness = mix(clamp(surface.b, 0.089, 1.0), 0.95, dirt) * (1.0 - 0.38 * wet);
     pbr.material.metallic = surface.a * (1.0 - dirt);
+    // His neighbours stand in the light of his legs.
+    let crowd = crowded(contact_map, color_sampler, in.world_position.xyz) * (1.0 - smoothstep(0.0, 1.35, height));
+    pbr.material.base_color = vec4(pbr.material.base_color.rgb * (1.0 - 0.50 * crowd), 1.0);
     pbr.diffuse_occlusion *= open;
     // The flat light in the shade would lay a grey veil over lacquer.
     pbr.specular_occlusion *= open * 0.30;
@@ -277,6 +282,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Most of the light on him is the sun's.
     let lit = apply_pbr_lighting(pbr);
     let sun = 0.25 + 0.75 * through_clouds(world_from_local[3].xyz);
-    out.color = main_pass_post_lighting_processing(pbr, vec4(lit.rgb * sun, lit.a));
+    // The sky catches his edges from above, which sets him off from the grass
+    // and from the man behind him.
+    let edge = 1.0 - max(dot(pbr.N, pbr.V), 0.0);
+    let rim = edge * edge * edge * open * open * (1.0 - crowd) * smoothstep(-0.2, 0.7, pbr.N.y);
+    let sky = lights.ambient_color.rgb * view.exposure * rim * 0.16;
+    out.color = main_pass_post_lighting_processing(pbr, vec4(lit.rgb * sun + sky, lit.a));
     return out;
 }

@@ -2,6 +2,7 @@
 //! instanced soldiers with LOD and animation, projectiles, weather and
 //! time-of-day lighting. Banners, smoke, traces and so on have their own files.
 use crate::banner::{self, BannerMaterial, BannerPlugin};
+use crate::contact::{self, ContactMap};
 use crate::effects::{self, Effects};
 use crate::grass::{self, GrassMaterial, GrassPlugin};
 use crate::ground::{ground_material, river_alpha, GroundMaterial, GroundPlugin, GroundTextures};
@@ -103,6 +104,7 @@ struct LandAssets<'w> {
     smokes: ResMut<'w, Assets<SmokeMaterial>>,
     traces: ResMut<'w, Traces>,
     effects: ResMut<'w, Effects>,
+    contact: Res<'w, ContactMap>,
 }
 
 #[derive(Component)]
@@ -146,6 +148,7 @@ impl Plugin for Render3dPlugin {
         .init_resource::<Traces>()
         .init_resource::<Effects>()
         .init_resource::<RelicAssets>()
+        .init_resource::<ContactMap>()
         .add_systems(Update, traces::gather.after(game_core::session::SimSet).run_if(in_state(AppState::Battle)))
         .add_systems(Startup, cluster_on_cpu)
         .add_systems(OnExit(ViewMode::ThreeD), despawn_3d)
@@ -170,6 +173,7 @@ impl Plugin for Render3dPlugin {
                 (banner::sync_banners.after(CursorSet), effects::move_lamps).chain(),
                 sync_projectiles,
                 (effects::spawn_puffs, effects::move_puffs).chain(),
+                contact::draw.after(CursorSet),
                 traces::show.after(traces::gather),
                 gizmos_3d.run_if(commanding),
             )
@@ -253,7 +257,8 @@ struct Lighting {
     ev100: f32,
     temperature: f32,
     saturation: f32,
-    contrast: f32,
+    /// In shadows, midtones and highlights.
+    contrast: [f32; 3],
 }
 
 impl Lighting {
@@ -261,19 +266,22 @@ impl Lighting {
         use bevy::light::light_consts::lux;
         let clear = weather == Weather::Clear;
         let atmosphere = clear && time != TimeOfDay::Night;
-        let shade = if time == TimeOfDay::Dusk { 3200.0 } else { 17000.0 };
+        let shade = if time == TimeOfDay::Dusk { 1500.0 } else { 11000.0 };
         let (sun_color, illuminance, ambient) = match time {
             // The atmosphere tints and dims raw sunlight itself. What it sends into
             // the shade is next to nothing, so that has to come from here.
             _ if atmosphere => (Color::WHITE, lux::RAW_SUNLIGHT, shade),
-            TimeOfDay::Day => (Color::srgb(1.0, 0.97, 0.9), 9000.0, 800.0),
+            TimeOfDay::Day => (Color::srgb(1.0, 0.97, 0.9), 11500.0, 680.0),
             TimeOfDay::Dusk => (Color::srgb(1.0, 0.65, 0.4), 3500.0, 420.0),
-            TimeOfDay::Night => (Color::srgb(0.6, 0.7, 1.0), 1100.0, 340.0),
+            TimeOfDay::Night => (Color::srgb(0.6, 0.7, 1.0), 1500.0, 260.0),
         };
         Lighting {
             atmosphere,
             sun_dir: match time {
                 TimeOfDay::Dusk => Vec3::new(-1.0, -0.2, -0.3),
+                // Low enough for shadows longer than men are tall.
+                TimeOfDay::Day if clear => Vec3::new(-0.65, -0.58, -0.45),
+                // The moon, or where clouds are brightest.
                 _ => Vec3::new(-0.6, -0.75, -0.4),
             },
             smoke: match (time, clear) {
@@ -284,7 +292,8 @@ impl Lighting {
             },
             sun_color,
             ambient_color: match time {
-                // Blue from the sky, green and brown from the ground.
+                // Blue against the warm sun, or nothing tells shade from dark paint.
+                TimeOfDay::Day if clear => Color::srgb(0.78, 0.90, 1.05),
                 TimeOfDay::Day => Color::srgb(0.92, 0.95, 0.93),
                 TimeOfDay::Dusk => Color::srgb(0.82, 0.80, 1.0),
                 TimeOfDay::Night => Color::srgb(0.70, 0.80, 1.0),
@@ -293,26 +302,37 @@ impl Lighting {
             ambient,
             ev100: match time {
                 _ if !atmosphere => Exposure::EV100_BLENDER,
-                TimeOfDay::Dusk => 12.2,
-                _ => 13.5,
+                TimeOfDay::Dusk => 12.0,
+                _ => 13.2,
             },
             temperature: match time {
                 TimeOfDay::Dusk if clear => 0.015,
                 _ => 0.0,
             },
-            saturation: if clear { 1.05 } else { 0.85 },
-            // Contrast pivots on mid-grey, so it would crush dim scenes to black.
-            contrast: if atmosphere { 1.04 } else { 1.0 },
+            saturation: match (clear, time) {
+                // Contrast adds enough of its own.
+                (true, TimeOfDay::Day) => 1.0,
+                (true, _) => 1.05,
+                _ => 0.80,
+            },
+            // It pivots on mid-grey, so in the shadows it would crush woods and dim
+            // scenes to black.
+            contrast: match time {
+                TimeOfDay::Day if clear => [1.04, 1.15, 1.10],
+                TimeOfDay::Day => [1.0, 1.10, 1.06],
+                TimeOfDay::Dusk if clear => [1.0, 1.14, 1.08],
+                _ => [1.0, 1.08, 1.0],
+            },
         }
     }
 
     fn grading(&self) -> ColorGrading {
-        let section = ColorGradingSection { contrast: self.contrast, ..default() };
+        let [shadows, midtones, highlights] = self.contrast.map(|contrast| ColorGradingSection { contrast, ..default() });
         ColorGrading {
             global: ColorGradingGlobal { temperature: self.temperature, post_saturation: self.saturation, ..default() },
-            shadows: section,
-            midtones: section,
-            highlights: section,
+            shadows,
+            midtones,
+            highlights,
         }
     }
 }
@@ -530,6 +550,7 @@ fn spawn_scene(
         wetness,
         &land.ground_textures,
         land.traces.image(b, &mut images),
+        land.contact.0.clone(),
         &mut images,
     );
     let noise = ground.extension.noise.clone();
@@ -937,6 +958,7 @@ fn adopt_models(
     mut scene: ResMut<Scene3d>,
     meshes: Res<Assets<Mesh>>,
     mut materials: ResMut<Assets<ModelMaterial>>,
+    contact: Res<ContactMap>,
     mut commands: Commands,
     mut q: Query<(Entity, &mut Soldier3d)>,
 ) {
@@ -957,7 +979,7 @@ fn adopt_models(
             let triangles = meshes.get(&handle).map_or(0, triangles);
             scene.soldiers.insert((SoldierMesh::Model(figure, level), ANY_LOOK), (handle, triangles));
         }
-        dress.extend(models.material(figure, clans, wetness, capes).map(|m| (figure, materials.add(m))));
+        dress.extend(models.material(figure, clans, wetness, capes, &contact.0).map(|m| (figure, materials.add(m))));
     }
     for (e, mut s) in &mut q {
         let Some(material) = dress.get(&s.figure) else { continue };
