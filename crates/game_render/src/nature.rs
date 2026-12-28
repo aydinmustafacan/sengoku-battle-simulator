@@ -637,6 +637,8 @@ fn tint(g: &Growth, season: Season) -> u32 {
         }
         (Season::Autumn, Plant::Grass | Plant::Reeds | Plant::Fern) => Vec3::new(1.9, 1.35, 0.75) * (0.85 + 0.3 * pick),
         (Season::Winter, Plant::Grass | Plant::Reeds | Plant::Bush | Plant::Sapling) => Vec3::new(1.9, 1.40, 1.0) * (0.75 + 0.3 * pick),
+        // Under a blue sky needles look bluer than they are.
+        (_, Plant::Cedar | Plant::Pine) => c * Vec3::new(1.14, 1.02, 0.66),
         (Season::Spring, Plant::Broadleaf | Plant::Bush | Plant::Grass | Plant::Sapling) => c * Vec3::new(1.10, 1.14, 0.85),
         _ => c,
     };

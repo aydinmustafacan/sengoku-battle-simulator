@@ -5,7 +5,7 @@ import math
 
 import numpy as np
 
-from nature import SEEN, Plant, Z
+from nature import SEEN, SEEN_AND_SHADOW, Plant, Z
 from shapes import vec
 
 X, Y = vec(1, 0, 0), vec(0, 1, 0)
@@ -19,6 +19,22 @@ def walls(m, w, d, low, high, region="plaster", at=vec(0, 0, 0)):
         m.panel(p(*a, low), p(*b, low), p(*b, high), p(*a, high), region, uv=(0, 0, long, 1), shade=(0.75, 0.62))
 
 
+def slope(m, at, low, high, region, v):
+    """A strip of roof that narrows from half width `low` to `high`. Straw and
+    tiles run straight up it at one scale, mirrored every few metres."""
+    wide = m.pick(2.8, 2.8, 2.8, 20.0)
+    for side in (1, -1):
+        for k in range(math.ceil(low / wide)):
+            a, b = k * wide, (k + 1) * wide
+            corners = [(a, 0), (min(b, low), 0), (min(b, high), 1), (min(a, high), 1)]
+            points = [at(side * x, up) for x, up in corners]
+            n = np.cross(at(1, 0) - at(0, 0), at(0, 1) - at(0, 0))
+            n = n / np.linalg.norm(n)
+            fold = lambda x: (x - a) / wide if k % 2 else 1 - (x - a) / wide
+            face = [m.vertex(p, n, m.at(region, min(max(fold(x), 0), 1), v[up]), SEEN_AND_SHADOW, 0, 1.0, 0) for p, (x, up) in zip(points, corners)]
+            m.faces.append(tuple(face if side > 0 else reversed(face)))
+
+
 def hip_roof(m, w, d, eave, ridge_w, ridge, region, at=vec(0, 0, 0), sag=0.0, thick=0.35):
     """Four slopes that meet in a ridge along x, hollow by `sag`."""
     rows = m.pick(4, 3, 2, 1) if sag else 1
@@ -29,8 +45,8 @@ def hip_roof(m, w, d, eave, ridge_w, ridge, region, at=vec(0, 0, 0), sag=0.0, th
         (w0, d0, z0), (w1, d1, z1) = ring(i / rows), ring((i + 1) / rows)
         v = (i / rows, (i + 1) / rows)
         for s in (1, -1):
-            m.panel(at + vec(s * w0, s * d0, z0), at + vec(-s * w0, s * d0, z0), at + vec(-s * w1, s * d1, z1), at + vec(s * w1, s * d1, z1), region, uv=(0, v[0], 1, v[1]))
-            m.panel(at + vec(s * w0, -s * d0, z0), at + vec(s * w0, s * d0, z0), at + vec(s * w1, s * d1, z1), at + vec(s * w1, -s * d1, z1), region, uv=(0, v[0], 0.7, v[1]))
+            slope(m, lambda x, up: at + vec(-s * x, s * (d0, d1)[up], (z0, z1)[up]), w0, w1, region, v)
+            slope(m, lambda y, up: at + vec(s * (w0, w1)[up], s * y, (z0, z1)[up]), d0, d1, region, v)
     # The cut edge of the thatch, and the dark underneath.
     lip = [vec(w, d, 0), vec(-w, d, 0), vec(-w, -d, 0), vec(w, -d, 0)]
     inner = [p * vec(0.94, 0.92, 1) - Z * thick for p in lip]
