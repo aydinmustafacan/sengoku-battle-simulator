@@ -206,7 +206,8 @@ cargo run --release -p game -- --quick --3d --spectate --mute --focus 400,150 --
 # Worst case for the renderer: two large armies fighting from the first seconds:
 cargo run --release -p game -- --quick --melee --budget 30000 --3d --spectate --mute --follow --dist 60 \
   --offscreen 3200x1800 --after 14 --fps --screenshot melee.png
-# Whether 8,000 soldiers still draw within 16.6 ms a frame at 1080p (meant for an M1 Pro):
+# Whether 8,000 soldiers still draw within 16.6 ms a frame at 3200x1800, the window on a Retina screen (meant for
+# an M1 Pro; a minute and a quarter for seven viewpoints). PERF_SIZE=1920x1080 for another size:
 tools/perf.sh
 # What each part of the 3D view costs (`profile`), and each level of detail of the soldiers (`lods`); a minute each.
 # Run one at a time with nothing else going on:
@@ -217,11 +218,13 @@ cargo run --release -p game -- --quick --melee --budget 30000 --3d --spectate --
 ### Graphics
 
 As shipped, the 3D view is made to draw 8,000 soldiers at 60 frames a second on
-an M1 Pro. Two effects can be added in the main menu and the pause menu:
-**bloom** takes about 2 ms more a frame there, **ambient occlusion** about 5 ms,
-which is too much for a battle that size. `--graphics` takes `standard`,
-`bloom`, `occlusion` or `high` (both). The choice is kept in
-`saves/graphics.txt`. `tools/perf.sh effects` measures them.
+an M1 Pro: a frame takes 11 to 13 ms at 3200x1800, the size of the window on a
+Retina screen, and 6 to 9.5 ms at 1920x1080. The main menu and the pause menu
+switch two effects. **Bloom**, on by default, is about 2 ms of that. **Ambient
+occlusion** adds another 3 ms, too much for a battle that size in a forest on a
+Retina screen. `--graphics` takes `standard`, `none`, `bloom`, `occlusion` or
+`high` (both). The choice is kept in `saves/graphics.txt`. `tools/perf.sh
+effects` measures them.
 
 Farms, shrines and camps stand only outside the battlefield, so nothing you see
 there can block a soldier. Trampled ground, blood and lost weapons are for the

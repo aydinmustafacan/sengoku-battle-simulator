@@ -5,12 +5,18 @@ use bevy::prelude::*;
 
 /// Effects the player can turn on and off. The default keeps 60 frames a
 /// second with thousands of men on a laptop.
-#[derive(Resource, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Resource, Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Graphics {
     /// Glow around bright things.
     pub bloom: bool,
     /// Soft shade in corners and under things.
     pub occlusion: bool,
+}
+
+impl Default for Graphics {
+    fn default() -> Self {
+        Graphics { bloom: true, occlusion: false }
+    }
 }
 
 impl Graphics {

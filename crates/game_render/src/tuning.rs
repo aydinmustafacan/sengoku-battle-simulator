@@ -17,6 +17,10 @@ pub struct RenderTuning {
     pub anti_alias: AntiAlias,
     /// Shadow maps, each for a further stretch of the view.
     pub cascades: usize,
+    /// Soldiers at the last level of detail move every other frame.
+    pub half_rate: bool,
+    /// Leaves finding out what is in view to the graphics card alone.
+    pub gpu_culling: bool,
     /// Bloom and ambient occlusion; None for the player's own choice.
     pub effects: Option<Graphics>,
 }
@@ -32,6 +36,8 @@ impl Default for RenderTuning {
             plants: true,
             anti_alias: AntiAlias::Smaa,
             cascades: 3,
+            half_rate: true,
+            gpu_culling: true,
             effects: None,
         }
     }

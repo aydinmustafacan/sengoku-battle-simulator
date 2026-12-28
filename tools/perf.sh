@@ -1,20 +1,27 @@
 #!/usr/bin/env bash
 # Fails if a battle of 8,000 soldiers takes longer than 16.6 ms a frame at
-# 1080p, from battle-camera distance, close up or in a forest. The target
-# machine is an M1 Pro; run it there, with no other heavy program open. CI
-# can't: its machines have other GPUs and their timings vary too much.
+# 3200x1800, the game's window on a Retina screen. Three viewpoints are on the
+# map with the most trees, the others at landmarks. The target machine is an
+# M1 Pro; run it there, with no other heavy program open. CI can't: its
+# machines have other GPUs and their timings vary too much.
 #
-#   tools/perf.sh              # the gate, about 15 seconds a viewpoint
-#   tools/perf.sh lods         # or another --render-bench table
+#   tools/perf.sh              # the gate, about 12 seconds a viewpoint
+#   tools/perf.sh effects      # or another --render-bench table
+#
+# PERF_SIZE: another size, such as 1920x1080. PERF_VIEWS: only these
+# viewpoints, as in "far bridge". PERF_BINARY: a binary that is already built.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 bench=${1:-gate}
+size=${PERF_SIZE:-3200x1800}
 [ -n "${PERF_BINARY:-}" ] || cargo build --release --quiet -p game
 status=0
-for view in "110 m:640,500:110:0.4:forest_hills" "close:640,480:25:0.3:forest_hills" "forest:500,440:22:0.25:forest_hills"; do
+for view in far:640,500:110:0.4:forest_hills close:640,480:25:0.3:forest_hills forest:500,440:22:0.25:forest_hills \
+    bridge:520,478:60:0.3:river_crossing hamlet:600,450:60:0.3:sekigahara fence:600,340:60:0.3:shitara_plain pass:500,446:60:0.3:mountain_pass; do
     IFS=: read -r name focus dist pitch map <<<"$view"
-    echo "== $name"
+    if [ -n "${PERF_VIEWS:-}" ] && [[ " $PERF_VIEWS " != *" $name "* ]]; then continue; fi
+    echo "== $name, $size"
     RUST_LOG=error "${PERF_BINARY:-target/release/battle-sim}" --quick --map "$map" --melee --budget 30000 --3d --spectate --mute --seed 7 \
-        --focus "$focus" --dist "$dist" --pitch "$pitch" --offscreen 1920x1080 --render-bench "$bench" || status=1
+        --focus "$focus" --dist "$dist" --pitch "$pitch" --offscreen "$size" --render-bench "$bench" || status=1
 done
 exit $status

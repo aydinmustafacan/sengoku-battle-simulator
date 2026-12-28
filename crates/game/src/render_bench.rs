@@ -112,6 +112,8 @@ fn cases(which: &str) -> Vec<Case> {
             ("all shadows to 200 m", RenderTuning { shadow_distance: 200.0, ..base() }),
             ("no shadows", RenderTuning { shadow_distance: 0.0, ..base() }),
             ("2 shadow cascades", RenderTuning { cascades: 2, ..base() }),
+            ("far soldiers at full rate", RenderTuning { half_rate: false, ..base() }),
+            ("culling on both sides", RenderTuning { gpu_culling: false, ..base() }),
             ("no anti-aliasing", RenderTuning { anti_alias: AntiAlias::None, ..base() }),
             ("FXAA", RenderTuning { anti_alias: AntiAlias::Fxaa, ..base() }),
             ("MSAA", RenderTuning { anti_alias: AntiAlias::Msaa, ..base() }),
