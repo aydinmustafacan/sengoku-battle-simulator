@@ -7,6 +7,7 @@ import { Field } from '../../components/Field';
 import { Formation } from '../../components/Formation';
 import { Columns, Page, Section } from '../../components/Page';
 import { Panel } from '../../components/Panel';
+import { UnitPicture } from '../../components/UnitPicture';
 import { round } from '../../format';
 import { secondsToFell, strikesToFell } from '../../game/mechanics';
 import { showStat, STATS } from '../../game/stats';
@@ -28,11 +29,16 @@ export default function UnitPage() {
 
   return (
     <Page title={unit.name} lead={unit.description}>
-      <Box sx={{ mt: 3, borderRadius: 1, overflow: 'hidden' }}><Field><Formation unit={unit} /></Field></Box>
-      <Typography variant="body2" sx={{ mt: 1, color: 'text.secondary' }}>
-        {CLASS_LABELS[unit.class]}, {unit.soldiers} men for {unit.cost}. The lines are ten metres apart.
-        {unit.can_brace && ' Braces against horsemen when it stands still.'}
-      </Typography>
+      <Box sx={{ mt: 3, display: 'grid', gap: 2.5, alignItems: 'center', gridTemplateColumns: { xs: '1fr', md: '360px 1fr' } }}>
+        <Box sx={{ borderRadius: 1, overflow: 'hidden' }}><UnitPicture unit={unit} /></Box>
+        <div>
+          <Box sx={{ borderRadius: 1, overflow: 'hidden' }}><Field><Formation unit={unit} /></Field></Box>
+          <Typography variant="body2" sx={{ mt: 1, color: 'text.secondary' }}>
+            {CLASS_LABELS[unit.class]}, {unit.soldiers} men for {unit.cost}. The lines are ten metres apart.
+            {unit.can_brace && ' Braces against horsemen when it stands still.'}
+          </Typography>
+        </div>
+      </Box>
 
       <Section title="Stats">
         <Box sx={{ display: 'grid', gap: 4, gridTemplateColumns: 'repeat(auto-fit, minmax(min(230px, 100%), 1fr))' }}>

@@ -10,6 +10,7 @@ import { Link } from 'react-router';
 import { Field } from '../../components/Field';
 import { Formation } from '../../components/Formation';
 import { Page } from '../../components/Page';
+import { UnitPicture } from '../../components/UnitPicture';
 import { CLASS_LABELS, isCavalry, UNITS, type Unit } from '../../game/units';
 
 const KINDS: Record<string, (u: Unit) => boolean> = {
@@ -43,6 +44,7 @@ function UnitCard({ unit }: { unit: Unit }) {
   return (
     <Card variant="outlined" sx={{ display: 'flex' }}>
       <CardActionArea component={Link} to={`/units/${unit.id}`} sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'flex-start' }}>
+        <UnitPicture unit={unit} lazy />
         <Field><Formation unit={unit} /></Field>
         <CardContent sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column' }}>
           <Typography variant="h2" sx={{ fontSize: '1.3rem' }}>{unit.name}</Typography>
@@ -73,7 +75,7 @@ export default function UnitsPage() {
   return (
     <Page
       title="Units"
-      lead="Each picture shows the unit as it forms up, one mark for each man, all at the same scale: the lines are ten metres apart. Bars compare a unit with the best of all units."
+      lead="Below each picture is the unit as it forms up, one mark for each man, all at the same scale: the lines are ten metres apart. Bars compare a unit with the best of all units."
     >
       <ToggleButtonGroup exclusive size="small" color="primary" value={kind} onChange={(_, k: string | null) => k && setKind(k)} aria-label="Which units to show" sx={{ mt: 3, flexWrap: 'wrap' }}>
         {Object.keys(KINDS).map((k) => <ToggleButton key={k} value={k} sx={{ px: 2 }}>{k}</ToggleButton>)}
