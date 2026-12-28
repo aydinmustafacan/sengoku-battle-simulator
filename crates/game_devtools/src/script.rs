@@ -97,6 +97,8 @@ pub enum OrderKind {
     Idle,
     Move,
     Attack,
+    /// Against a piece of a castle.
+    Assault,
     Flee,
 }
 
@@ -176,6 +178,10 @@ pub enum Cond {
     UiEnabled(String),
     /// A toggle widget (selectable label, checkbox) is on/off.
     UiSelected(String, bool),
+    /// At least this many pieces of the castle have been broken or burnt down.
+    PiecesFallen(usize),
+    /// The unit is on this storey, 0 outside the castle.
+    Storey(UnitRef, u8),
     /// The unit reference resolves (e.g. an enemy is in sight).
     Exists(UnitRef),
     /// Exact sim state, as written at the end of a recording.
@@ -715,9 +721,20 @@ impl Io<'_, '_> {
                     Order::Idle => OrderKind::Idle,
                     Order::Move { .. } => OrderKind::Move,
                     Order::Attack { .. } => OrderKind::Attack,
+                    Order::Assault { .. } => OrderKind::Assault,
                     Order::Flee => OrderKind::Flee,
                 };
                 ok(kind == *k, format!("{} order is {:?}", u.name, u.order))
+            }
+            Cond::PiecesFallen(n) => {
+                let Some(castle) = &session.battle.terrain.castle else { return Err("there is no castle".into()) };
+                let fallen = castle.pieces.iter().filter(|p| !p.stands()).count();
+                ok(fallen >= *n, format!("{fallen} pieces have fallen"))
+            }
+            Cond::Storey(r, n) => {
+                let u = unit(r)?;
+                let at = session.battle.terrain.level_at(u.centroid);
+                ok(at == *n, format!("{} is on storey {at}", u.name))
             }
             Cond::Attacking(a, t) => {
                 let u = unit(a)?;

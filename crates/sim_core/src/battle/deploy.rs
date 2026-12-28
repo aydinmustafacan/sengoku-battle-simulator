@@ -105,7 +105,11 @@ impl Battle {
                 let w = Walker { side: s.side, foot: def.on_foot() };
                 let p = self.terrain.straight_way(u.anchor, place, w, false, self.tick);
                 let p = if p == place { p } else { p + s.loose_offset };
-                if self.terrain.straight_way(u.anchor, p, w, false, self.tick) == p { p } else { u.anchor }
+                if self.terrain.straight_way(u.anchor, p, w, false, self.tick) == p {
+                    p
+                } else {
+                    u.anchor
+                }
             } else {
                 self.terrain.nearest_passable(place)
             };

@@ -233,7 +233,9 @@ impl Terrain {
     }
     /// Good ground to stand on. A palisade isn't, though men can climb it.
     pub fn passable(&self, p: Vec2) -> bool {
-        self.in_bounds(p) && self.kind_at(p).passable() && !matches!(self.work_at(p), Work::Palisade | Work::House | Work::Face | Work::Keep)
+        self.in_bounds(p)
+            && self.kind_at(p).passable()
+            && !matches!(self.work_at(p), Work::Palisade | Work::House | Work::Face | Work::Keep)
     }
     /// Whether a soldier can get there at all.
     pub fn can_enter(&self, p: Vec2, cavalry: bool) -> bool {

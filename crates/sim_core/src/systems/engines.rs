@@ -62,7 +62,8 @@ impl Battle {
             let near = foes.map(|t| (t.centroid.distance(u.centroid), t.id)).filter(|&(d, _)| (min..=max * 0.8).contains(&d));
             near.min_by(|a, b| a.0.total_cmp(&b.0)).map(|n| n.1)
         })?;
-        let men: Vec<SoldierId> = self.units[target as usize].soldiers.iter().copied().filter(|&s| self.soldiers[s as usize].alive()).collect();
+        let men: Vec<SoldierId> =
+            self.units[target as usize].soldiers.iter().copied().filter(|&s| self.soldiers[s as usize].alive()).collect();
         let p = self.soldiers[men[self.rng.random_range(0..men.len())] as usize].pos;
         Some(p.extend(self.terrain.height_at(p) + 0.8))
     }

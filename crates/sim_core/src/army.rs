@@ -115,10 +115,20 @@ impl MoraleState {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Order {
     Idle,
-    Move { dest: Vec2, facing: Vec2, run: bool },
-    Attack { target: UnitId, run: bool },
+    Move {
+        dest: Vec2,
+        facing: Vec2,
+        run: bool,
+    },
+    Attack {
+        target: UnitId,
+        run: bool,
+    },
     /// Ram, burn or bombard a piece of the castle.
-    Assault { piece: u16, run: bool },
+    Assault {
+        piece: u16,
+        run: bool,
+    },
     Flee,
 }
 

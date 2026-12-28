@@ -25,10 +25,10 @@ pub use battle::{Battle, BattleEvent, BattleResult, Phase, Sighting, UnitResult}
 pub use defs::{CombatRules, DefLibrary, EngineDef, EngineKind, MissileDef, MissileKind, UnitClass, UnitDef, BUILTIN_UNITS};
 pub use math::{Vec2, Vec3};
 pub use orders::{Command, CommandError, LoggedCommand, StatReload};
-pub use setup::{army_budget, max_units, ArmySetup, BattleSetup, ScenarioDef, ATTACKER_MORE, TIME_LIMIT_S};
+pub use setup::{army_budget, army_limits, max_units, ArmySetup, BattleSetup, ScenarioDef, ATTACKER_MORE, STORMERS_MORE, TIME_LIMIT_S};
+pub use systems::engines::{engine_place, Shot};
 pub use systems::fatigue::fatigue_combat;
 pub use systems::melee::armour_factor;
-pub use systems::engines::{engine_place, Shot};
 pub use systems::missiles::Projectile;
 pub use systems::siege::HOLD_S;
 pub use world::{Castle, Ladder, Piece, PieceKind, Post, Rect, Step, Storey, Walker};

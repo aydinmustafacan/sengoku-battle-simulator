@@ -171,6 +171,8 @@ fn hud(
     }
     overlays::battle_log(ctx, &session);
     overlays::hover_tooltip(ctx, &session, &selection, &drag);
+    overlays::piece_tooltip(ctx, &session, &selection, &drag);
+    overlays::siege(ctx, &session);
     overlays::selection_box(ctx, &drag);
     overlays::hints(ctx, &session, &clock, &hs, &drag);
     if hs.ai_debug {

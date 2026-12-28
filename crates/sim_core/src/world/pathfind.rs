@@ -1,6 +1,6 @@
 //! A* pathfinding over terrain cells with string-pulling.
-use crate::math::Vec2;
 use super::castle::{Step, Walker};
+use crate::math::Vec2;
 use crate::world::{Terrain, Work};
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;

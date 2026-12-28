@@ -78,12 +78,13 @@ def stone_wall(detail, seed):
 
 
 def stone_corner(detail, seed):
-    """Where two faces meet: the ground rises with u * v, so the edge sweeps out."""
+    """Where two faces meet, at the angle of either: the ground beneath may be
+    folded along the edge or across it, and must not come through."""
     m, h = Plant(detail, seed), HEIGHTS[seed - 1]
     k = m.pick(6, 4, 3, 2)
     lift = lambda u, v: vec(1, 1, 0.6) / 1.54 * PROUD * 1.3
     # The outer corner is at +x +y; two halves meet on the diagonal.
-    surf = lambda u, v: vec(2.0 - CELL * u, 2.0 - CELL * v, -h + h * u * v) + lift(u, v)
+    surf = lambda u, v: vec(2.0 - CELL * u, 2.0 - CELL * v, -h + h * min(u, v)) + lift(u, v)
     for i in range(k):
         for j in range(k):
             u0, u1, v0, v1 = i / k, (i + 1) / k, j / k, (j + 1) / k
@@ -95,8 +96,7 @@ def stone_corner(detail, seed):
         # Long and short stones by turns hold the edge together.
         n = int(h / 0.9)
         for i in range(n):
-            t = (i + 0.5) / n
-            a = math.sqrt(t)
+            a = (i + 0.5) / n
             long = 0.55 if i % 2 else 0.32
             m.block(surf(a, a), X * long, Y * (0.87 - long), Z * 0.34, "stone", shade=(0.50, 0.66))
     return m
@@ -107,7 +107,7 @@ def rubble(detail, seed):
     m, h = Plant(detail, seed), HEIGHTS[seed - 1]
     r = np.random.default_rng(seed + 60)
     k = m.pick(5, 4, 3, 2)
-    bumps = r.uniform(-0.22, 0.28, (k + 1, k + 1))
+    bumps = r.uniform(-0.30, 0.55, (k + 1, k + 1))
     bumps[:, 0], bumps[:, -1] = -0.05, 0.05
     def at(i, j):
         u, v = i / k, j / k
@@ -116,9 +116,9 @@ def rubble(detail, seed):
     for i in range(k):
         for j in range(k):
             p = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]
-            m.panel(*p, "soil", uv=(i / k, j / k, (i + 1) / k, (j + 1) / k), shade=(1.1, 1.4))
+            m.panel(*p, "rock", uv=(i / k, j / k, (i + 1) / k, (j + 1) / k), shade=(0.62, 0.95))
     z = lambda x, y: -h * (y + 2.0) / 4.0
-    stones(m, int(m.pick(9, 7, 4, 2) * (1 + h / 8)), (-1.9, 1.9, -2.0, 3.6), 0.62, lambda x, y: max(z(x, y), -h), seed)
+    stones(m, int(m.pick(22, 16, 8, 3) * (1 + h / 8)), (-1.9, 1.9, -2.0, 4.2), 0.85, lambda x, y: max(z(x, y), -h), seed)
     if m.detail < 2:
         for q in range(4):
             c = vec(r.uniform(-1.6, 1.6), r.uniform(-1.4, 1.6), 0)
@@ -185,20 +185,29 @@ def ramp(detail, seed):
         for s in (1, -1):
             a, b = (0, half * s) if s > 0 else (half * s, 0)
             m.panel(vec(b, y1, drop(y1) + 0.05), vec(a, y1, drop(y1) + 0.05), vec(a, y0, drop(y0) + 0.05), vec(b, y0, drop(y0) + 0.05), "soil", uv=(0, 0, 1, 1), shade=(1.7, 1.7))
+    for k in range(round(long / CELL)):
+        y0, y1 = CELL * k, CELL * (k + 1)
         for s in (1, -1):
-            # The side: from the edge down to the ground a cell further out.
-            p = [vec(s * (half + CELL), y1, -h), vec(s * (half + CELL), y0, -h), vec(s * half, y0, drop(y0)), vec(s * half, y1, drop(y1))]
-            if s < 0:
-                p = [p[1], p[0], p[3], p[2]]
-            nn = np.cross(p[1] - p[0], p[2] - p[0])
-            nn = nn / max(np.linalg.norm(nn), 1e-9)
-            high = max(1 - y0 / long, 0.05)
-            m.panel(*(q + nn * PROUD for q in p), "ishigaki", uv=fitted(k, v1=high, u1=min((y1 - y0) / 8, 1)), shade=(0.75, 0.9), normal=nn)
+            # The side: from the edge down to the ground a cell further out. The
+            # ground is folded one way or the other; this is the higher of the two.
+            low0, low1 = vec(s * (half + CELL), y0, -h), vec(s * (half + CELL), y1, -h)
+            top0, top1 = vec(s * half, y0, drop(y0)), vec(s * half, y1, drop(y1))
+            for p in ([low1, low0, top0, top0], [low1, top0, top1, top1]):
+                nn = np.cross(p[1] - p[0], p[2] - p[0])
+                if np.linalg.norm(nn) < 1e-9:
+                    continue
+                nn = -s * nn / np.linalg.norm(nn)
+                p = [q + nn * PROUD for q in p]
+                if s > 0:
+                    p = [p[1], p[0], p[2], p[2]]
+                uv = lambda q: ((q[1] % (2 * CELL)) / (2 * CELL) * 0.5, (q[2] + h) / h)
+                (ua, va), (ub, vb) = uv(p[0]), uv(p[2])
+                m.panel(*p, "ishigaki", uv=(ua, min(va, vb), max(ub, ua + 0.2), max(va, vb)), shade=(0.75, 0.9), normal=nn)
     # Beside the gate the wall's face runs out into the ramp: of its cell only
     # the outer far corner is down.
     k = m.pick(4, 3, 2, 1)
     for s in (1, -1):
-        surf = lambda u, v: vec(s * (half + CELL * u), -CELL * (1 - v), -h * u * v) + vec(s, 1, 1) * PROUD * 0.6
+        surf = lambda u, v: vec(s * (half + CELL * u), -CELL * (1 - v), -h * max(0, u + v - 1)) + vec(s, 1, 1) * PROUD * 0.6
         for i in range(k):
             for j in range(k):
                 q = [surf(i / k, (j + 1) / k), surf((i + 1) / k, (j + 1) / k), surf((i + 1) / k, j / k), surf(i / k, j / k)]

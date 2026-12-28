@@ -30,7 +30,9 @@ impl Battle {
                     }
                 }
             }
-            self.units[ui].detour = worst.map(|(_, from, to)| find_path(&self.terrain, from, to, Walker { side: self.units[ui].side, foot: !cavalry })).unwrap_or_default();
+            self.units[ui].detour = worst
+                .map(|(_, from, to)| find_path(&self.terrain, from, to, Walker { side: self.units[ui].side, foot: !cavalry }))
+                .unwrap_or_default();
         }
     }
 
@@ -51,7 +53,11 @@ impl Battle {
                     _ if u.is_routing() => {
                         // The last point lies outside the map.
                         let n = u.path.len();
-                        if n >= 2 { u.path[n - 2] } else { u.path.last().copied().unwrap_or(u.anchor) }
+                        if n >= 2 {
+                            u.path[n - 2]
+                        } else {
+                            u.path.last().copied().unwrap_or(u.anchor)
+                        }
                     }
                     Order::Attack { target, .. } if u.engage => self.units[target as usize].centroid,
                     _ => u.anchor,
@@ -158,7 +164,9 @@ impl Battle {
                                 let spread = if climb { 0.9 } else { 1.3 };
                                 desired = terrain.cell_center(x, y) + s.loose_offset * spread;
                             }
-                            None if on_face.is_some() => desired = terrain.foot_below(s.pos) - terrain.slope_of_cell(s.pos).normalize_or_zero(),
+                            None if on_face.is_some() => {
+                                desired = terrain.foot_below(s.pos) - terrain.slope_of_cell(s.pos).normalize_or_zero()
+                            }
                             None => {}
                         }
                     }

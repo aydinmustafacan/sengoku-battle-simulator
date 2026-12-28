@@ -116,7 +116,8 @@ fn every_castle_that_comes_with_the_game_can_be_built() {
 
 #[test]
 fn the_garrison_starts_on_the_walls_and_stays_there() {
-    let mut b = siege(castle(8.0), &["yari_ashigaru"], &["yumi_ashigaru", "teppo_ashigaru", "yari_samurai", "yari_cavalry"], Weather::Clear);
+    let mut b =
+        siege(castle(8.0), &["yari_ashigaru"], &["yumi_ashigaru", "teppo_ashigaru", "yari_samurai", "yari_cavalry"], Weather::Clear);
     let level: Vec<u8> = (1..5).map(|u| b.terrain.level_at(b.units[u].centroid)).collect();
     assert!(level[..2].iter().all(|&l| l > 0) && level[3] == 2, "{level:?}");
     let before: Vec<Vec2> = b.soldiers.iter().map(|s| s.pos).collect();
@@ -246,7 +247,9 @@ fn guns_break_a_wall_and_everybody_walks_in() {
 fn fire_takes_a_tower_unless_it_rains_or_somebody_puts_it_out() {
     let burns = |weather, garrison: bool, archers: usize| {
         let mut b = siege(castle(4.0), &vec!["yumi_ashigaru"; archers], &["yari_ashigaru"], weather);
-        let tower = state(&b).pieces.iter().position(|p| p.kind == PieceKind::Tower && p.centre().y < 560.0 && p.centre().x < 400.0).unwrap() as u16;
+        let tower =
+            state(&b).pieces.iter().position(|p| p.kind == PieceKind::Tower && p.centre().y < 560.0 && p.centre().x < 400.0).unwrap()
+                as u16;
         if garrison {
             put(&mut b, 1, Vec2::new(350.0, 545.0), Vec2::NEG_Y);
         } else {

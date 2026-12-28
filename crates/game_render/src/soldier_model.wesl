@@ -31,7 +31,7 @@ struct Params {
     look: vec4<f32>,
     /// Per clip: first row in the animation, frames, whether it repeats, and
     /// for clips that run on their own their length in seconds, else 0.
-    clips: array<vec4<f32>, 25>,
+    clips: array<vec4<f32>, 28>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> params: Params;

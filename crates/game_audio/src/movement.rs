@@ -54,7 +54,8 @@ fn footing(b: &Battle, p: Vec2) -> Sound {
     let kind = b.terrain.kind_at(p);
     match b.terrain.work_at(p) {
         Work::Bridge { .. } => return Sound::MarchWood,
-        Work::None | Work::Palisade | Work::House => {}
+        // Whoever climbs makes no steps.
+        _ => {}
     }
     let winter = b.setup.map.season == Season::Winter;
     match kind {

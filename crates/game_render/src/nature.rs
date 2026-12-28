@@ -141,15 +141,79 @@ pub enum Plant {
     /// These two are modelled at a sixth of their size.
     Castle,
     Temple,
+    /// From here on the kit of `tools/blender/castle.py`; see `castle.rs`.
+    StoneWall,
+    StoneCorner,
+    Rubble,
+    Ramp,
+    Parapet,
+    Gatehouse,
+    Tower,
+    Tenshu,
+    TenshuRuin,
+    Barricade,
+    Ladder,
+    Ram,
+    Cannon,
+    Mangonel,
 }
 
 impl Plant {
-    pub const ALL: [Plant; 38] = {
+    pub const ALL: [Plant; 52] = {
         use Plant::*;
         [
-            Cedar, Pine, Broadleaf, Bush, Reeds, Rock, Cherry, Bamboo, Fern, Sapling, Log, Stump, Grass, Flowers, Farmhouse, Ruin, Shrine,
-            Torii, Fence, Curtain, Lantern, Campfire, Stack, Palisade, Bridge, Pier, Crag, Maple, Bare, Wall, Storehouse, Well, Cart,
-            Garden, Command, Nobori, Castle, Temple,
+            Cedar,
+            Pine,
+            Broadleaf,
+            Bush,
+            Reeds,
+            Rock,
+            Cherry,
+            Bamboo,
+            Fern,
+            Sapling,
+            Log,
+            Stump,
+            Grass,
+            Flowers,
+            Farmhouse,
+            Ruin,
+            Shrine,
+            Torii,
+            Fence,
+            Curtain,
+            Lantern,
+            Campfire,
+            Stack,
+            Palisade,
+            Bridge,
+            Pier,
+            Crag,
+            Maple,
+            Bare,
+            Wall,
+            Storehouse,
+            Well,
+            Cart,
+            Garden,
+            Command,
+            Nobori,
+            Castle,
+            Temple,
+            StoneWall,
+            StoneCorner,
+            Rubble,
+            Ramp,
+            Parapet,
+            Gatehouse,
+            Tower,
+            Tenshu,
+            TenshuRuin,
+            Barricade,
+            Ladder,
+            Ram,
+            Cannon,
+            Mangonel,
         ]
     };
 
@@ -193,6 +257,20 @@ impl Plant {
             "nobori",
             "castle",
             "temple",
+            "stone_wall",
+            "stone_corner",
+            "rubble",
+            "ramp",
+            "parapet",
+            "gatehouse",
+            "tower",
+            "tenshu",
+            "tenshu_ruin",
+            "barricade",
+            "ladder",
+            "ram",
+            "cannon",
+            "mangonel",
         ][self as usize]
     }
 
@@ -204,6 +282,10 @@ impl Plant {
             // The last one is broken.
             Plant::Fence | Plant::Garden | Plant::Nobori => 2,
             Plant::Palisade => 3,
+            Plant::StoneWall | Plant::StoneCorner | Plant::Rubble | Plant::Ramp | Plant::Ladder => 3,
+            // Shut, open, burnt; or whole, shot through, burnt.
+            Plant::Gatehouse | Plant::Parapet => 3,
+            Plant::Tower | Plant::Tenshu | Plant::TenshuRuin | Plant::Barricade | Plant::Mangonel => 2,
             _ => 1,
         }
     }
@@ -247,6 +329,8 @@ const LOW_LODS: LodPlan<{ LEVELS - 1 }> = LodPlan([12.0, 32.0, 80.0]);
 pub struct NatureModels {
     meshes: Vec<Vec<[Handle<Mesh>; LEVELS]>>,
     atlas: Handle<Image>,
+    /// Of this battle, once anything stands.
+    pub(crate) material: Option<Handle<NatureMaterial>>,
 }
 
 impl FromWorld for NatureModels {
@@ -257,7 +341,7 @@ impl FromWorld for NatureModels {
             assets.load(GltfAssetLabel::Primitive { mesh: 0, primitive: 0 }.from_asset(path))
         };
         let meshes = Plant::ALL.map(|p| (0..p.shapes()).map(|s| std::array::from_fn(|level| mesh(p, s, level))).collect());
-        NatureModels { meshes: meshes.into(), atlas: assets.load("textures/foliage.ktx2") }
+        NatureModels { meshes: meshes.into(), atlas: assets.load("textures/foliage.ktx2"), material: None }
     }
 }
 
@@ -589,6 +673,12 @@ pub(crate) struct Planted {
     pub outside: bool,
 }
 
+impl Planted {
+    pub fn new(plant: Plant, shape: usize) -> Planted {
+        Planted { plant, shape, level: 0, outside: false }
+    }
+}
+
 /// Trees of boxes, until the models have loaded.
 #[derive(Component)]
 pub(crate) struct BoxTrees;
@@ -619,7 +709,7 @@ pub fn spawn_box_trees(
 
 /// Replaces the box trees with the models once those have loaded.
 pub(crate) fn plant_models(
-    models: Res<NatureModels>,
+    mut models: ResMut<NatureModels>,
     assets: Res<AssetServer>,
     session: Res<BattleSession>,
     mut materials: ResMut<Assets<NatureMaterial>>,
@@ -645,6 +735,7 @@ pub(crate) fn plant_models(
         base: StandardMaterial { perceptual_roughness: 0.92, reflectance: 0.18, cull_mode: None, ..default() },
         extension: NatureExt { atlas: models.atlas.clone(), season: Vec4::X * Palette::of(&setup.map).snow, valley },
     });
+    models.material = Some(material.clone());
     let season = session.battle.setup.map.season;
     for (plant, seed, mesh) in far_woods(t) {
         commands.spawn((

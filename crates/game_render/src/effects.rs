@@ -34,7 +34,7 @@ pub struct Flame;
 
 /// A camp fire or a burning house, for the light it gives; 1 for the former.
 #[derive(Component)]
-pub struct Fire(f32);
+pub struct Fire(pub f32);
 
 /// A part of a burning house: a flame of this size when it burns best, or
 /// the light of it all.
@@ -127,7 +127,23 @@ impl Effects {
         }
     }
 
-    fn puff(&mut self, commands: &mut Commands, pos: Vec3, kind: PuffKind, drift: Vec3) {
+    /// Mesh and material of all puffs.
+    pub fn puffs(&self) -> (Handle<Mesh>, Handle<SmokeMaterial>) {
+        (self.mesh.clone(), self.material.clone())
+    }
+
+    /// Another number each time.
+    pub fn next(&mut self) -> u32 {
+        self.count = self.count.wrapping_add(1);
+        self.count
+    }
+
+    /// Light of a shot at night.
+    pub fn flash(&mut self, at: Vec3) {
+        self.flashes.push((at, 0.0));
+    }
+
+    pub fn puff(&mut self, commands: &mut Commands, pos: Vec3, kind: PuffKind, drift: Vec3) {
         self.count = self.count.wrapping_add(1);
         let seed = (hash01(self.count, 5) * 256.0) as u8;
         let (life, size) = match kind {

@@ -428,7 +428,8 @@ impl Castle {
                         continue;
                     };
                     let gate = p.kind == PieceKind::Gate;
-                    let same = |c: usize| piece(c).is_some_and(|(j, q)| if gate { j == i } else { q.kind != PieceKind::Gate && q.stands() });
+                    let same =
+                        |c: usize| piece(c).is_some_and(|(j, q)| if gate { j == i } else { q.kind != PieceKind::Gate && q.stands() });
                     let mut end = start;
                     while end < to && same(end) {
                         end += 1;
@@ -564,7 +565,7 @@ impl Terrain {
     }
 
     /// The gradient of the cell alone, which its neighbours don't soften.
-    pub(crate) fn slope_of_cell(&self, p: Vec2) -> Vec2 {
+    pub fn slope_of_cell(&self, p: Vec2) -> Vec2 {
         let Some((cx, cy)) = self.cell_of(p) else { return Vec2::ZERO };
         let f = p / self.cell - Vec2::new(cx as f32, cy as f32);
         let h = |x: usize, y: usize| self.vertex_h(cx + x, cy + y);
@@ -750,7 +751,9 @@ pub(super) fn lay_out(def: &CastleDef, cols: usize, rows: usize, cell: f32, grou
             }
             // Whoever stands behind a wall is covered by its parapet.
             for c in from..to {
-                let (Some((x, y)), Some((u, v))) = (strip(c, c + 1, 0).cells().next(), strip(c, c + 1, -1).cells().next()) else { continue };
+                let (Some((x, y)), Some((u, v))) = (strip(c, c + 1, 0).cells().next(), strip(c, c + 1, -1).cells().next()) else {
+                    continue;
+                };
                 piece[v * cols + u] = piece[y * cols + x];
             }
         }

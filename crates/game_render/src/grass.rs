@@ -252,7 +252,7 @@ fn patch_mesh(count: u32) -> Mesh {
 /// Per terrain corner: height, and how much grass grows there (0..1).
 pub fn corner_image(t: &Terrain) -> Image {
     let grows = |cx: usize, cy: usize| match t.ground_kind(cx, cy) {
-        _ if t.work_cell(cx, cy) == Work::House => 0.0,
+        _ if !matches!(t.work_cell(cx, cy), Work::None | Work::Bridge { .. } | Work::Palisade) => 0.0,
         TerrainKind::ShallowWater | TerrainKind::DeepWater => 0.0,
         TerrainKind::Rough => 0.4,
         // The masks deal with the rest, more finely.

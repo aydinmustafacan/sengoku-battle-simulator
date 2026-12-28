@@ -197,6 +197,7 @@ pub(crate) fn cond_units<'a>(c: &'a Cond, out: &mut Vec<&'a UnitRef>) {
         | Cond::MoraleBetween(r, ..)
         | Cond::Morale(r, _)
         | Cond::Routing(r, _)
+        | Cond::Storey(r, _)
         | Cond::Exists(r) => out.push(r),
         Cond::Attacking(a, b) => out.extend([a, b]),
         Cond::DestNear(r, p, _) | Cond::AnchorNear(r, p, _) => out.extend(std::iter::once(r).chain(point_unit(p))),
@@ -218,6 +219,7 @@ pub(crate) fn cond_units<'a>(c: &'a Cond, out: &mut Vec<&'a UnitRef>) {
         | Cond::UiVisible(_)
         | Cond::UiEnabled(_)
         | Cond::UiSelected(..)
+        | Cond::PiecesFallen(_)
         | Cond::BattleTick(_)
         | Cond::BattleHash(_) => {}
     }

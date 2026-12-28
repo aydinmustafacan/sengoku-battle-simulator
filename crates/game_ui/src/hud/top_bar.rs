@@ -117,6 +117,11 @@ fn show_clock(ui: &mut egui::Ui, session: &BattleSession) {
     let r = ui.label(text);
     if let Some(a) = b.setup.attacker {
         let (attacker, defender) = (&b.setup.armies[a as usize].name, &b.setup.armies[1 - a as usize].name);
-        r.on_hover_text(format!("{attacker} must destroy 80% of {defender} before the time is up, or {defender} wins."));
+        r.on_hover_text(if b.terrain.castle.is_some() {
+            let hold = sim_core::HOLD_S / 60.0;
+            format!("{attacker} must rout {defender} or hold the castle's highest storey for {hold:.0} minutes before the time is up, or {defender} wins.")
+        } else {
+            format!("{attacker} must destroy 80% of {defender} before the time is up, or {defender} wins.")
+        });
     }
 }

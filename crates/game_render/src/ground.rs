@@ -298,7 +298,15 @@ fn lie_image(map: &MapDef, land: &Land) -> Image {
             let p = Vec2::new((ix as f32 + 0.5) * MASK_TEXEL, (iy as f32 + 0.5) * MASK_TEXEL);
             let open = !matches!(t.kind_at(p), TerrainKind::DeepWater | TerrainKind::ShallowWater | TerrainKind::Paddy)
                 && matches!(t.work_at(p), Work::None | Work::House);
-            let path = if open { paths.iter().map(|v| dist_to_polyline(p, v)).fold(PATH_RANGE, f32::min) } else { PATH_RANGE };
+            // Within a castle everything is trodden.
+            let trodden = matches!(t.work_at(p), Work::Rampart | Work::Bailey | Work::Gate | Work::Ramp | Work::Tower | Work::Keep);
+            let path = if trodden {
+                PATH_RANGE * 0.12
+            } else if open {
+                paths.iter().map(|v| dist_to_polyline(p, v)).fold(PATH_RANGE, f32::min)
+            } else {
+                PATH_RANGE
+            };
             let gully = corners(&land.gullies, p);
             // Slopes over a stretch, not of a single fold.
             let rise = |d: f32| {
@@ -315,6 +323,7 @@ fn lie_image(map: &MapDef, land: &Land) -> Image {
             let hollow = (ring / 4.0 - level).clamp(-1.0, 1.0);
             let sward = noise.noise(p / 150.0) * 0.38 + noise.noise(p / 52.0 + 19.0) * 0.26;
             let dry = 0.5 + sward + wide.y * 1.1 - hollow * 0.42 - gully * 0.35;
+            let (gully, rock) = if trodden { (0.0, 0.0) } else { (gully, rock) };
             data.extend([path / PATH_RANGE, gully, rock, dry].map(|v| byte(v.clamp(0.0, 1.0))));
         }
     }

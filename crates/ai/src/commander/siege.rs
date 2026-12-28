@@ -92,7 +92,9 @@ impl AiCommander {
     fn siege_rally(&self, b: &Battle, out: &mut Vec<(UnitId, Command)>) {
         let Some(g) = b.general_unit(self.side).filter(|g| g.is_active() && g.rally_cooldown <= 0.0) else { return };
         let shaken = |u: &&Unit| {
-            u.side == self.side && matches!(u.morale_state, MoraleState::Wavering | MoraleState::Routing) && u.centroid.distance(g.centroid) < 90.0
+            u.side == self.side
+                && matches!(u.morale_state, MoraleState::Wavering | MoraleState::Routing)
+                && u.centroid.distance(g.centroid) < 90.0
         };
         if b.units.iter().filter(shaken).count() >= 2 {
             out.push((g.id, Command::Rally { unit: g.id }));
@@ -109,8 +111,7 @@ impl AiCommander {
 
     fn storm_castle(&mut self, b: &Battle, c: &Castle, view: &SideView, out: &mut Vec<(UnitId, Command)>) {
         let storeys = c.storeys.len();
-        let units: Vec<(&Unit, Use)> =
-            b.units.iter().filter(|u| u.side == self.side && u.is_active()).map(|u| (u, use_of(b, u))).collect();
+        let units: Vec<(&Unit, Use)> = b.units.iter().filter(|u| u.side == self.side && u.is_active()).map(|u| (u, use_of(b, u))).collect();
         let men_at = |l: usize| units.iter().filter(|(u, _)| level(b, u.centroid) >= l).map(|(u, _)| u.alive).sum::<u32>();
         // The storey to get into next.
         let goal = (0..storeys).take_while(|&t| men_at(t + 1) >= FOOTHOLD).count();
@@ -147,7 +148,8 @@ impl AiCommander {
 
         // Guns break the wall beside the gate, on the lowest storey that has no
         // breach; mangonels burn the gate, then the towers.
-        let closed = (goal..storeys).find(|&t| pieces(c, t, PieceKind::Wall).filter(|(_, p)| !p.stands()).count() < if t == 0 { 2 } else { 1 });
+        let closed =
+            (goal..storeys).find(|&t| pieces(c, t, PieceKind::Wall).filter(|(_, p)| !p.stands()).count() < if t == 0 { 2 } else { 1 });
         let shut = (goal..storeys).find(|&t| ways(t).is_empty());
         for (u, _) in units.iter().filter(|(_, k)| matches!(k, Use::Engine(_))) {
             let kind = use_of(b, u);
@@ -237,14 +239,20 @@ impl AiCommander {
                 }
                 continue;
             }
-            if here > 0 && men_at(here) < FOOTHOLD && b.units.iter().any(|v| v.side == self.side && v.alive > 0 && level(b, v.centroid) < here) {
+            if here > 0
+                && men_at(here) < FOOTHOLD
+                && b.units.iter().any(|v| v.side == self.side && v.alive > 0 && level(b, v.centroid) < here)
+            {
                 // Not alone.
                 continue;
             }
             let open = ways(here);
             // Two companies at a time have room in a gate or a breach.
             let room = |i: u16| *what == Use::Horse || through.get(&i).copied().unwrap_or(0) < 2;
-            let nearest = open.iter().filter(|(i, _)| room(*i)).min_by(|x, y| x.1.centre().distance(u.centroid).total_cmp(&y.1.centre().distance(u.centroid)));
+            let nearest = open
+                .iter()
+                .filter(|(i, _)| room(*i))
+                .min_by(|x, y| x.1.centre().distance(u.centroid).total_cmp(&y.1.centre().distance(u.centroid)));
             if let Some((i, p)) = nearest {
                 *through.entry(*i).or_default() += 1;
                 let inward = -p.facing.dir();
@@ -292,8 +300,7 @@ impl AiCommander {
 
     fn hold_castle(&mut self, b: &Battle, c: &Castle, view: &SideView, out: &mut Vec<(UnitId, Command)>) {
         let storeys = c.storeys.len();
-        let units: Vec<(&Unit, Use)> =
-            b.units.iter().filter(|u| u.side == self.side && u.is_active()).map(|u| (u, use_of(b, u))).collect();
+        let units: Vec<(&Unit, Use)> = b.units.iter().filter(|u| u.side == self.side && u.is_active()).map(|u| (u, use_of(b, u))).collect();
         let foes: Vec<&Known> = view.enemies.iter().filter(|e| e.visible && !e.routing).collect();
         // Give up a storey on which the enemy is the stronger.
         let hold = self.siege.hold;
@@ -313,7 +320,9 @@ impl AiCommander {
 
         // Where he is getting in, the worst first: behind it, and which way to face.
         let mut spots: Vec<(f32, Vec2, Vec2)> = Vec::new();
-        let near = |p: Vec2, far: f32| foes.iter().filter(|e| e.pos.distance(p) - e.radius < far && level(b, e.pos) <= hold).map(|e| e.alive).sum::<u32>() as f32;
+        let near = |p: Vec2, far: f32| {
+            foes.iter().filter(|e| e.pos.distance(p) - e.radius < far && level(b, e.pos) <= hold).map(|e| e.alive).sum::<u32>() as f32
+        };
         for (i, p) in c.pieces.iter().enumerate().filter(|(_, p)| p.tier as usize == hold) {
             let (at, dir) = (p.centre(), p.facing.dir());
             let danger = near(at + dir * 10.0, 45.0);
@@ -383,7 +392,10 @@ impl AiCommander {
         }
         homeless.extend(free.into_iter().filter(|u| level(b, u.centroid) <= hold).map(|u| (u, Use::Foot)));
         // Up to the walls of the storey that is held now.
-        let threat = |p: &Post| foes.iter().map(|e| (e.alive as f32) / (e.pos.distance(p.at) + 40.0)).sum::<f32>() * p.facing.dir().dot(self.line_facing).max(0.2);
+        let threat = |p: &Post| {
+            foes.iter().map(|e| (e.alive as f32) / (e.pos.distance(p.at) + 40.0)).sum::<f32>()
+                * p.facing.dir().dot(self.line_facing).max(0.2)
+        };
         let mut posts: Vec<Post> = c.posts().into_iter().filter(|p| p.tier as usize == hold && p.length >= 8.0).collect();
         let taken = |p: &Post| units.iter().any(|(u, _)| level(b, u.centroid) == hold + 1 && u.anchor.distance(p.at) < p.length * 0.4);
         posts.retain(|p| !taken(p));

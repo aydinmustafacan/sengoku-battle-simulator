@@ -7,9 +7,6 @@ use rand_chacha::ChaCha8Rng;
 use rayon::prelude::*;
 use sim_core::*;
 
-/// By how many percent the attacker's army is the bigger, unless told otherwise.
-const ATTACKERS_MORE: u32 = 60;
-
 struct Outcome {
     attacker_won: bool,
     reason: String,
@@ -24,7 +21,7 @@ struct Outcome {
 pub fn run(maps: &[(String, MapDef)], defs: &DefLibrary, args: &Args) {
     let n: u64 = args.num("--battles", 12);
     let (seed0, budget): (u64, u32) = (args.num("--seed", 1), args.num("--budget", 6000));
-    let more: u32 = args.num("--attacker-more", ATTACKERS_MORE);
+    let more: u32 = args.num("--attacker-more", STORMERS_MORE);
     let trace = args.has("--trace").then(|| args.num("--every", 60u64));
     let wanted = map_flag(args, maps);
     let ais = [difficulty(args.get("--a")), difficulty(args.get("--b"))];
@@ -134,6 +131,15 @@ fn report(b: &Battle, ais: &[AiCommander; 2]) {
     }
     let castle = b.terrain.castle.as_ref().expect("a siege has a castle");
     for p in castle.pieces.iter().filter(|p| p.alight() || p.hp < p.max_hp && p.hp > 0.0) {
-        println!("  {:?} of storey {} at {} hp {:.0}/{:.0} fire {:.2} burnt {:.2}", p.kind, p.tier, p.centre(), p.hp, p.max_hp, p.fire, p.burnt);
+        println!(
+            "  {:?} of storey {} at {} hp {:.0}/{:.0} fire {:.2} burnt {:.2}",
+            p.kind,
+            p.tier,
+            p.centre(),
+            p.hp,
+            p.max_hp,
+            p.fire,
+            p.burnt
+        );
     }
 }

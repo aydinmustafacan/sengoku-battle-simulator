@@ -222,6 +222,16 @@ impl MapDef {
         self.castle.as_ref().map(|c| u8::from(c.centre().y > self.depth * 0.5))
     }
 
+    /// The map for a battle in which this side attacks: if it would have the
+    /// castle, the other way round.
+    pub fn for_attacker(&self, attacker: u8) -> MapDef {
+        if self.castle_side() == Some(attacker) {
+            self.mirrored()
+        } else {
+            self.clone()
+        }
+    }
+
     /// The same map with north and south exchanged, so that the other side has
     /// the castle.
     pub fn mirrored(&self) -> MapDef {
@@ -325,9 +335,7 @@ impl MapDef {
             const BLEND: f32 = 56.0;
             let level = |x: usize, y: usize| l.heights[y * (cols + 1) + x].is_some();
             let ends = (0..l.heights.len()).filter(|&i| l.heights[i].is_some()).map(|i| (i % (cols + 1), i / (cols + 1)));
-            let (lo, hi) = ends.fold(((cols, rows), (0, 0)), |(lo, hi), (x, y)| {
-                ((x.min(lo.0), y.min(lo.1)), (x.max(hi.0), y.max(hi.1)))
-            });
+            let (lo, hi) = ends.fold(((cols, rows), (0, 0)), |(lo, hi), (x, y)| ((x.min(lo.0), y.min(lo.1)), (x.max(hi.0), y.max(hi.1))));
             let (lo, hi) = (Vec2::new(lo.0 as f32, lo.1 as f32) * cell, Vec2::new(hi.0 as f32, hi.1 as f32) * cell);
             for iy in 0..=rows {
                 for ix in 0..=cols {

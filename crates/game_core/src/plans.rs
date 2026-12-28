@@ -62,6 +62,12 @@ fn way_of(session: &BattleSession, unit: UnitId) -> Vec<(Mark, Color)> {
                 out.push((Mark::Circle(foe, b.units[target as usize].radius + 2.0), ATTACK));
                 at = foe;
             }
+            Command::Assault { piece, .. } => {
+                let Some(p) = b.terrain.castle.as_ref().and_then(|c| c.pieces.get(piece as usize)) else { continue };
+                out.push((Mark::Line(at, p.centre()), ATTACK));
+                out.push((Mark::Circle(p.centre(), 5.0), ATTACK));
+                at = p.centre();
+            }
             _ => {}
         }
     }

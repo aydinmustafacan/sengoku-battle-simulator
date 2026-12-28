@@ -98,7 +98,7 @@ fn quick_start(
     let (mut setup, title, tutorial, mut generals) =
         if let Some(sc) = cli.get("--scenario").and_then(|s| content.scenarios.iter().find(|(st, _)| st == s)) {
             let sc = &sc.1;
-            let map = content.map(&sc.map).cloned().unwrap_or_else(|| content.maps[0].1.clone());
+            let map = content.map(&sc.map).unwrap_or(&content.maps[0].1).for_attacker(sc.attacker);
             (
                 BattleSetup {
                     map,

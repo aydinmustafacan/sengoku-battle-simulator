@@ -21,7 +21,8 @@ impl Battle {
                 return Err(CommandError::UnitCannotObey);
             }
         }
-        if matches!(&cmd, Command::Queue(next) if !matches!(**next, Command::Move { .. } | Command::Attack { .. } | Command::Assault { .. })) {
+        if matches!(&cmd, Command::Queue(next) if !matches!(**next, Command::Move { .. } | Command::Attack { .. } | Command::Assault { .. }))
+        {
             return Err(CommandError::CannotQueue);
         }
         if let Command::Attack { target, .. } = *cmd.order() {

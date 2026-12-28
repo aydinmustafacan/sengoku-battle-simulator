@@ -201,7 +201,9 @@ impl Battle {
                             let goal = tpos + safe_norm(u.centroid - tpos, u.facing) * range * 0.8;
                             self.approach(ui, goal, run);
                         }
-                    } else if gap > 25.0 || !seen || class.is_cavalry() && self.terrain.between(u.centroid, tpos, Work::Palisade)
+                    } else if gap > 25.0
+                        || !seen
+                        || class.is_cavalry() && self.terrain.between(u.centroid, tpos, Work::Palisade)
                         || !self.open_way(ui, u.centroid, tpos)
                     {
                         self.units[ui].engage = false;

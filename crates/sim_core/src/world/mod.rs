@@ -13,8 +13,8 @@ mod terrain;
 
 pub use castle::{Castle, Ladder, Piece, PieceKind, Post, Rect, Step, Storey, Walker};
 pub use conditions::{Season, TimeOfDay, Weather};
-pub use mapgen::MapDef;
 pub(crate) use flow::Flow;
+pub use mapgen::MapDef;
 pub(crate) use pathfind::{find_path, path_length};
 pub(crate) use spatial::SpatialGrid;
 pub use terrain::{Terrain, TerrainKind, Work};

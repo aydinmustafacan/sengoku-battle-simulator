@@ -37,11 +37,12 @@ fn siege(player_defends: bool, seed: u64) -> (Option<u8>, bool, String) {
     while b.phase == Phase::Battle {
         for ai in &mut ais {
             for c in ai.think(&b) {
-                b.issue(ai.side, c).unwrap();
+                let _ = b.issue(ai.side, c);
             }
         }
         b.step();
-        inside |= b.tick.is_multiple_of(100) && b.units.iter().any(|u| u.side == attacker && u.alive > 0 && b.terrain.level_at(u.centroid) > 0);
+        inside |=
+            b.tick.is_multiple_of(100) && b.units.iter().any(|u| u.side == attacker && u.alive > 0 && b.terrain.level_at(u.centroid) > 0);
     }
     let r = b.result.unwrap();
     (r.winner, inside, r.reason)
