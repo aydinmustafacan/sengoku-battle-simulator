@@ -52,6 +52,12 @@ pub enum PuffKind {
     Flash,
     /// Burns on; its age doesn't matter.
     Flame,
+    /// Smoke of many shots that hangs over the field and drifts away.
+    Bank,
+    /// A ring spreading on water, on a square that lies flat.
+    Ring,
+    /// Earth thrown up by a bullet.
+    Kick,
 }
 
 /// Bits: 0-11 age (0..1), 12-19 seed, 20-22 kind. Must match `smoke.wesl`.
@@ -68,5 +74,6 @@ mod tests {
         assert_eq!(puff_tag(2.0, 0, PuffKind::Smoke).value, 0xfff);
         assert_eq!(puff_tag(0.0, 255, PuffKind::Smoke).value, 0xff000);
         assert_eq!(puff_tag(0.0, 0, PuffKind::Flame).value, 0x400000);
+        assert!(PuffKind::Kick as u32 <= 7, "three bits");
     }
 }

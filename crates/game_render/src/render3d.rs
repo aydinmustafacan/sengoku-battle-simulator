@@ -166,7 +166,7 @@ impl Plugin for Render3dPlugin {
                 )
                     .chain(),
                 grass::follow_camera.after(CursorSet),
-                (nature::plant_models, nature::plant_levels.after(CursorSet)).chain(),
+                (nature::plant_models, nature::plant_levels.after(CursorSet), nature::break_fences).chain(),
                 (banner::sync_banners.after(CursorSet), effects::move_lamps).chain(),
                 sync_projectiles,
                 (effects::spawn_puffs, effects::move_puffs).chain(),

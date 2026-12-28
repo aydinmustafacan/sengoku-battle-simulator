@@ -13,6 +13,8 @@ use sim_core::{BattleEvent, MissileKind, TerrainKind, TimeOfDay, Weather};
 
 /// Most puffs in the air at once.
 const MANY: usize = 700;
+/// Most banks of old smoke, which are large and cover much of the picture.
+const BANKS: usize = 110;
 
 #[derive(Component)]
 pub struct Puff {
@@ -81,11 +83,14 @@ impl Effects {
         self.count = self.count.wrapping_add(1);
         let seed = (hash01(self.count, 5) * 256.0) as u8;
         let (life, size) = match kind {
-            PuffKind::Smoke => (7.0, (0.35, 3.1)),
+            PuffKind::Smoke => (8.0, (0.35, 3.5)),
             PuffKind::Dust => (2.5, (0.6, 2.3)),
-            PuffKind::Splash => (0.55, (0.25, 0.75)),
+            PuffKind::Splash => (0.60, (0.25, 0.70)),
             PuffKind::Flash => (0.10, (0.45, 0.35)),
             PuffKind::Flame => (1.0, (0.5, 0.0)),
+            PuffKind::Bank => (26.0, (1.8, 6.0)),
+            PuffKind::Ring => (1.5, (0.2, 1.5)),
+            PuffKind::Kick => (0.9, (0.12, 0.6)),
         };
         commands.spawn((
             Mesh3d(self.mesh.clone()),
@@ -107,11 +112,12 @@ pub fn spawn_puffs(
     session: Res<BattleSession>,
     clock: Res<SimClock>,
     mut fx: ResMut<Effects>,
-    puffs: Query<(), With<Puff>>,
+    puffs: Query<&Puff>,
 ) {
     let b = &session.battle;
     let t = &session.land.shape;
     let mut count = puffs.iter().count();
+    let mut banks = puffs.iter().filter(|p| p.kind == PuffKind::Bank).count();
     let volley = session.frame_events.iter().any(|e| matches!(e, BattleEvent::Fired { kind: MissileKind::Bullet, .. }));
     if fx.shots.len() != b.soldiers.len() {
         fx.shots = b.soldiers.iter().map(|s| s.fire_anim).collect();
@@ -136,6 +142,26 @@ pub fn spawn_puffs(
             fx.puff(&mut commands, muzzle + ahead * 0.35, PuffKind::Smoke, drift);
             count += 2;
         }
+        // What several guns leave behind runs together into a bank of smoke.
+        if banks < BANKS && hash01(fx.count.wrapping_add(i as u32), 15) < 0.30 {
+            let r = |salt| hash01(fx.count, salt) - 0.5;
+            let at = muzzle + ahead * (1.5 + 2.0 * r(16)) + Vec3::new(r(17), 0.2 + 0.4 * r(18), r(19)) * 2.0;
+            fx.puff(&mut commands, at, PuffKind::Bank, ahead * 1.2);
+            banks += 1;
+        }
+    }
+    // Bullets that miss kick up earth, or water.
+    for e in &session.frame_events {
+        let BattleEvent::Impact { pos, kind: MissileKind::Bullet } = *e else { continue };
+        if count > MANY || !t.in_bounds(pos) {
+            continue;
+        }
+        let kind = match t.kind_at(pos) {
+            TerrainKind::ShallowWater | TerrainKind::DeepWater | TerrainKind::Paddy => PuffKind::Splash,
+            _ => PuffKind::Kick,
+        };
+        fx.puff(&mut commands, w3(t, pos, 0.2), kind, Vec3::Y * 1.2);
+        count += 1;
     }
     // Horses that run into a line, or into its spears, throw up a cloud.
     if !matches!(b.setup.weather, Weather::Rain) {
@@ -158,8 +184,9 @@ pub fn spawn_puffs(
     let wet = b.setup.weather == Weather::Rain;
     for u in b.units.iter().filter(|u| u.alive > 0 && session.unit_visible(u.id)) {
         let mounted = b.defs.defs[u.def].class.is_cavalry();
-        // A few men stand for the whole unit.
-        for k in 0..if mounted { 3 } else { 2 } {
+        // A few men stand for the whole unit; more in water, where all splash.
+        let wading = b.terrain.kind_at(u.centroid) == TerrainKind::ShallowWater;
+        for k in 0..if mounted { 3 } else { 2 } * if wading { 4 } else { 1 } {
             let pick = (hash01(fx.count.wrapping_add(k * 77), 61 + u.id) * u.soldiers.len() as f32) as usize;
             let Some(&sid) = u.soldiers.get(pick) else { continue };
             let s = &b.soldiers[sid as usize];
@@ -174,7 +201,8 @@ pub fn spawn_puffs(
             if ground == TerrainKind::ShallowWater {
                 let level = t.water[(s.pos.y / t.cell) as usize * t.cols + (s.pos.x / t.cell) as usize] - 0.5;
                 let at = Vec3::new(foot.x, level.max(foot.y) + 0.15, foot.z);
-                fx.puff(&mut commands, at - back * 0.3, PuffKind::Splash, Vec3::Y * 0.5);
+                fx.puff(&mut commands, at - back * 0.3, PuffKind::Splash, Vec3::Y * if mounted { 1.4 } else { 0.5 });
+                fx.puff(&mut commands, at - Vec3::Y * 0.10, PuffKind::Ring, Vec3::ZERO);
             } else if !wet && ground != TerrainKind::Paddy && ground != TerrainKind::Forest && speed > if mounted { 5.0 } else { 2.2 } {
                 fx.puff(&mut commands, foot + back * 0.8 + Vec3::Y * 0.35, PuffKind::Dust, back * 0.4 + Vec3::Y * 0.3);
             }
@@ -202,8 +230,13 @@ pub fn move_puffs(
         let f = p.age / p.life;
         // Puffs billow out fast, then hang.
         tf.scale = Vec3::splat((p.size.0 + f.sqrt() * p.size.1) * (0.8 + p.seed as f32 / 256.0 * 0.5));
-        tf.rotation = facing;
-        let blown = if matches!(p.kind, PuffKind::Smoke | PuffKind::Dust) { wind } else { Vec3::ZERO };
+        tf.rotation = if p.kind == PuffKind::Ring { Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2) } else { facing };
+        let blown = match p.kind {
+            PuffKind::Smoke | PuffKind::Dust => wind,
+            // Cold smoke no longer rises.
+            PuffKind::Bank => Vec3::new(0.75, 0.05, -0.30),
+            _ => Vec3::ZERO,
+        };
         tf.translation += (p.drift * (-p.age * 1.6).exp() + blown) * dt;
         tag.set_if_neq(puff_tag(f, p.seed, p.kind));
     }

@@ -41,6 +41,7 @@ spring      --map open_plains --season spring --focus 150,480 --dist 60 --pitch 
 autumn      --map forest_hills --season autumn --focus 500,390 --dist 45 --pitch 0.15 --yaw 0.2 --after 5
 winter      --map river_crossing --season winter --focus 520,470 --dist 45 --pitch 0.25 --yaw 0.4 --after 5
 snow        --map mountain_pass --season winter --weather rain --melee --focus 500,560 --dist 45 --pitch 0.2 --after 12
+guns        --map shitara_plain --melee --follow --dist 40 --pitch 0.25 --after 25
 LIST
 }
 

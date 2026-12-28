@@ -77,10 +77,10 @@ def preview(out, objects, color):
     for o in objects.values():
         o.hide_render = True
     gaps = {"cedar": 5, "pine": 5, "broadleaf": 5.5, "bush": 2.5, "reeds": 2.2, "rock": 2.8, "cherry": 6, "bamboo": 6, "fern": 2.8, "sapling": 2.4, "log": 5.5, "stump": 1.6, "grass": 4.5, "flowers": 4, "farmhouse": 15, "shrine": 8, "torii": 9, "fence": 6.6, "curtain": 18, "lantern": 1.6, "campfire": 2, "stack": 3, "palisade": 4.6, "bridge": 4.6, "pier": 4.6, "crag": 6.5, "maple": 6, "bare": 6}
-    for name in dict.fromkeys(n for n, _, _ in objects):
+    for name, which in dict.fromkeys((n, w) for n, w, _ in objects):
         made = []
         for level in range(LEVELS):
-            c = objects[name, 0, level].copy()
+            c = objects[name, which, level].copy()
             c.data = c.data.copy()
             # Without what only casts shadows.
             keep = c.data.uv_layers["Passes"].data
@@ -97,7 +97,7 @@ def preview(out, objects, color):
             bpy.context.collection.objects.link(c)
             made.append(c)
         size = gaps[name]
-        shot(out / f"{name}.png", (0, 0, size * (0.2 if name in BUILDINGS else 0.55)), size * 5.2, 0.25, 0.35 if name in BUILDINGS else 0.0, (1800, 760))
+        shot(out / f"{name}_{which}.png", (0, 0, size * (0.2 if name in BUILDINGS else 0.55)), size * 5.2, 0.25, 0.35 if name in BUILDINGS else 0.0, (1800, 760))
         for o in made:
             bpy.data.objects.remove(o)
 

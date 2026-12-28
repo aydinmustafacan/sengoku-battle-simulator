@@ -141,9 +141,35 @@ def torii(detail, seed):
     return m
 
 
+def pole(m, a, b, thick, region, n=5, shade=(0.8, 0.8)):
+    """A round stick between two points."""
+    m.limb([a, b], [thick, thick * 0.85], region, n, 0, (0, 0), shade)
+
+
+def broken_fence(m):
+    """The same fence after a company went through it."""
+    r = np.random.default_rng(9)
+    n = m.pick(5, 4, 3, 3)
+    for k in range(5):
+        x, lean = -3 + 1.5 * k, vec(r.uniform(-0.3, 0.3), r.uniform(-1.1, 0.4), 0)
+        tall = (1.2, 0.5, 0.35, 0.75, 1.15)[k]
+        pole(m, vec(x, 0, -0.2), vec(x, 0, tall) + lean * tall * 0.7, 0.055 * m.pick(1, 1, 1.2, 1.6), "culm", n)
+    # Rails, down at one end.
+    for a, b in ((vec(-3.0, -0.1, 0.95), vec(-1.1, -0.9, 0.10)), (vec(-1.4, -1.0, 0.06), vec(1.3, -0.7, 0.08)), (vec(3.0, 0, 0.90), vec(1.2, 0.7, 0.07)), (vec(-0.6, 0.6, 0.05), vec(1.9, 0.35, 0.07))):
+        pole(m, a, b, 0.04 * m.pick(1, 1, 1.3, 2.0), "culm", n)
+    # Slats lie about.
+    for k in range(m.pick(13, 8, 0, 0)):
+        c, a = vec(r.uniform(-2.7, 2.7), r.uniform(-1.3, 0.8), 0.05), r.uniform(0, math.pi)
+        along = vec(math.cos(a), math.sin(a), r.uniform(-0.05, 0.12)) * r.uniform(0.3, 0.55)
+        m.block(c, along, np.cross(Z, along) / np.linalg.norm(along) * 0.05, Z * 0.012, "culm", shade=(0.6, 1.0))
+    return m
+
+
 def fence(detail, seed):
-    """Six metres of bamboo fence along x."""
+    """Six metres of bamboo fence along x; `seed` 2: what is left of one."""
     m = Plant(detail, seed)
+    if seed == 2:
+        return broken_fence(m)
     if m.detail == 3:
         for z in (0.35, 0.95):
             m.block(vec(0, 0, z), X * 3.05, Y * 0.04, Z * 0.06, "culm")
@@ -235,7 +261,8 @@ def stack(detail, seed):
 
 def palisade(detail, seed):
     """Four metres of umabo-saku along x: stakes lashed to rails, against horses.
-    Its front, where the points lean, is +y."""
+    Its front, where the points lean, is +y. `seed` 3: after an assault."""
+    battered = seed == 3
     m = Plant(detail, seed)
     r = np.random.default_rng(seed + 40)
     n = m.pick(10, 8, 5, 3)
@@ -243,12 +270,27 @@ def palisade(detail, seed):
         x = -2.0 + 4.0 * (k + 0.5) / n + r.uniform(-0.05, 0.05)
         lean, tall = vec(r.uniform(-0.05, 0.05), 0.16, 0), r.uniform(1.62, 1.92)
         thick = r.uniform(0.045, 0.062) * m.pick(1.0, 1.1, 1.5, 2.2)
+        if battered:
+            # Some snapped, some pushed over.
+            fate = (k * 7 + 3) % 10
+            tall *= 0.45 if fate < 3 else 1
+            lean = lean + vec(r.uniform(-0.25, 0.25), -0.55 * (fate in (4, 8)), 0)
         foot, top = vec(x, 0, -0.35), vec(x, 0, tall) + lean
         sides = m.pick(6, 5, 4, 3)
         m.core([(foot, thick, thick), (top, thick * 0.85, thick * 0.85), (top + Z * 0.17, 0.0, 0.0)], "beam", sides, 0, 0, 1.35, leaf=0)
     for z, y in ((0.55, 0.12), (1.22, 0.19)):
         rail = m.pick(1.0, 1.0, 1.4, 2.0)
+        if battered and z > 1:
+            # Broken in the middle, one half hanging down.
+            m.block(vec(-1.25, y, z - 0.06), vec(0.83, 0, 0.05), Y * 0.045 * rail, Z * 0.05 * rail, "planks", shade=(0.7, 1.1))
+            m.block(vec(1.10, y + 0.08, z - 0.38), vec(0.92, 0.05, 0.40), Y * 0.045 * rail, Z * 0.05 * rail, "planks", shade=(0.7, 1.1))
+            continue
         m.block(vec(0, y, z), X * 2.08, Y * 0.045 * rail, Z * 0.05 * rail, "planks", shade=(0.7, 1.1))
+    if battered:
+        for k in range(m.pick(6, 4, 0, 0)):
+            a = r.uniform(0, math.pi)
+            along = vec(math.cos(a), math.sin(a), 0.04) * r.uniform(0.25, 0.6)
+            pole(m, vec(r.uniform(-1.8, 1.8), r.uniform(0.3, 1.2), 0.05) - along, vec(r.uniform(-1.8, 1.8), r.uniform(0.3, 1.2), 0.06) + along * 0.1, 0.045, "beam", m.pick(5, 4))
     if m.detail < 3:
         # Props behind, that take the weight of a horse.
         for x in (-1.1, 1.1):
@@ -259,7 +301,7 @@ def palisade(detail, seed):
         # Rope where the stakes cross the rails.
         for k in range(0, n, 2):
             x = -2.0 + 4.0 * (k + 0.5) / n
-            for z, y in ((0.55, 0.08), (1.22, 0.15)):
+            for z, y in ((0.55, 0.08), (1.22, 0.15))[: 1 if battered else 2]:
                 m.block(vec(x, y, z), X * 0.075, Y * 0.085, Z * 0.045, "thatch", shade=(0.6, 0.9))
     return m
 
@@ -298,7 +340,7 @@ def pier(detail, seed):
 
 # Continues PLANTS in nature.py.
 BUILDINGS = {
-    "farmhouse": (farmhouse, 2), "shrine": (shrine, 1), "torii": (torii, 1), "fence": (fence, 1), "curtain": (curtain, 2),
+    "farmhouse": (farmhouse, 2), "shrine": (shrine, 1), "torii": (torii, 1), "fence": (fence, 2), "curtain": (curtain, 2),
     "lantern": (lantern, 1), "campfire": (campfire, 1), "stack": (stack, 1),
-    "palisade": (palisade, 2), "bridge": (bridge, 2), "pier": (pier, 1),
+    "palisade": (palisade, 3), "bridge": (bridge, 2), "pier": (pier, 1),
 }

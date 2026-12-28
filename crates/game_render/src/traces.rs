@@ -4,6 +4,7 @@
 //! They build up while either view is open. Trampling and blood go into a map
 //! with a texel a metre, which the ground and grass shaders read.
 use crate::meshes::MeshB;
+use crate::nature::palisade_front;
 use crate::render3d::{hash01, w3, View3d};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::VisibilityRange;
@@ -13,7 +14,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use game_core::session::{BattleSession, SimClock};
 use game_core::state::AppState;
-use sim_core::{Battle, BattleEvent, MissileKind, Terrain, TerrainKind, UnitId};
+use sim_core::{Battle, BattleEvent, MissileKind, Terrain, TerrainKind, UnitId, Work};
 
 /// Seconds of battle between two looks at everybody's feet.
 const STEP: f32 = 0.4;
@@ -158,6 +159,33 @@ impl Traces {
         }
     }
 
+    /// How trodden the ground is between two points, 0..255.
+    pub fn worn(&self, from: Vec2, to: Vec2) -> u8 {
+        let at = |k: i32| from.lerp(to, k as f32 / 8.0);
+        (0..=8).map(|k| self.trodden(at(k))).max().unwrap_or(0)
+    }
+
+    fn trodden(&self, p: Vec2) -> u8 {
+        if p.x < 0.0 || p.y < 0.0 || p.x >= self.size.x as f32 || p.y >= self.size.y as f32 {
+            return 0;
+        }
+        self.wear[((p.y as u32 * self.size.x + p.x as u32) * 2) as usize]
+    }
+
+    /// An arrow in the stakes of a palisade, which stopped it.
+    fn stick_in_stakes(&mut self, t: &Terrain, pos: Vec2) {
+        self.arrows += 1;
+        let id = self.arrows;
+        let r = |salt| hash01(id, salt);
+        let (cx, cy) = ((pos.x / t.cell) as usize, (pos.y / t.cell) as usize);
+        let front = palisade_front(t, cx, cy);
+        let height = 0.45 + 1.1 * r(94);
+        // The stakes lean forwards.
+        let at = t.cell_center(cx, cy) + front.perp() * 3.7 * (r(95) - 0.5) + front * (0.34 + 0.09 * height);
+        let flight = Vec3::new(-front.x + 0.3 * (r(96) - 0.5), -0.35 * r(97), front.y);
+        self.drop_relic(Relic::Arrow, Transform::from_translation(w3(t, at, height)).looking_to(flight, Vec3::Y));
+    }
+
     /// The simulation reports about one in twenty arrows that hit the ground.
     fn stick(&mut self, t: &Terrain, pos: Vec2) {
         for _ in 0..4 {
@@ -189,7 +217,12 @@ pub fn gather(
     traces.tick = b.tick;
     for e in &session.frame_events {
         if let BattleEvent::Impact { pos, kind: MissileKind::Arrow } = e {
-            traces.stick(&session.land.shape, *pos);
+            let t = &session.land.shape;
+            if t.in_bounds(*pos) && t.work_at(*pos) == Work::Palisade {
+                traces.stick_in_stakes(t, *pos);
+            } else {
+                traces.stick(t, *pos);
+            }
         }
     }
     let dt = time.delta_secs();
@@ -348,5 +381,8 @@ mod tests {
             traces.mark(Vec2::new(3.9, 2.9), 1, 50.0);
         }
         assert_eq!(traces.wear[23], 255);
+        traces.mark(Vec2::new(1.5, 1.5), 0, 40.0);
+        assert_eq!(traces.worn(Vec2::new(-3.0, 1.5), Vec2::new(3.5, 1.5)), 40, "somebody walked across");
+        assert_eq!(traces.worn(Vec2::new(0.5, 0.5), Vec2::new(3.5, 0.5)), 0);
     }
 }

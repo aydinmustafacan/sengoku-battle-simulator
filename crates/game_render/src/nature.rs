@@ -11,6 +11,7 @@ use crate::meshes::{lin, tree, MeshB, Tree};
 use crate::palette::Palette;
 use crate::render3d::{hash01, height_outside, plain_level, w3, View3d};
 use crate::scenery::{outside, scenery};
+use crate::traces::Traces;
 use crate::tuning::{LodCounts, LodPlan, RenderTuning};
 use bevy::asset::{embedded_asset, LoadState};
 use bevy::gltf::GltfAssetLabel;
@@ -165,7 +166,10 @@ impl Plant {
     pub fn shapes(self) -> usize {
         match self {
             Plant::Rock | Plant::Cedar | Plant::Pine | Plant::Broadleaf | Plant::Crag | Plant::Bare => 3,
-            Plant::Cherry | Plant::Maple | Plant::Sapling | Plant::Farmhouse | Plant::Curtain | Plant::Palisade | Plant::Bridge => 2,
+            Plant::Cherry | Plant::Maple | Plant::Sapling | Plant::Farmhouse | Plant::Curtain | Plant::Bridge => 2,
+            // The last one is broken.
+            Plant::Fence => 2,
+            Plant::Palisade => 3,
             _ => 1,
         }
     }
@@ -361,6 +365,17 @@ fn growths(t: &Terrain) -> Vec<Growth> {
     out
 }
 
+/// Where the stakes of the palisade in this cell lean: towards the nearer
+/// army's enemy.
+pub(crate) fn palisade_front(t: &Terrain, cx: usize, cy: usize) -> Vec2 {
+    let fenced = |dx: i32| t.work_cell((cx as i32 + dx).clamp(0, t.cols as i32 - 1) as usize, cy) == Work::Palisade;
+    match () {
+        _ if !fenced(-1) && !fenced(1) => Vec2::X,
+        _ if t.cell_center(cx, cy).y < t.depth() * 0.5 => Vec2::Y,
+        _ => Vec2::NEG_Y,
+    }
+}
+
 /// What people built on the field, and what makes a farm of a house.
 fn works(map: &MapDef, t: &Terrain) -> Vec<Growth> {
     let mut out: Vec<Growth> = Vec::new();
@@ -373,11 +388,8 @@ fn works(map: &MapDef, t: &Terrain) -> Vec<Growth> {
     let mut trimmed = Vec::new();
     for (work, cy, cx) in (0..t.rows).flat_map(|y| (0..t.cols).map(move |x| (t.work_cell(x, y), y, x))) {
         if work == Work::Palisade {
-            let fenced = |dx: i32| t.work_cell((cx as i32 + dx).clamp(0, t.cols as i32 - 1) as usize, cy) == Work::Palisade;
-            // Stakes lean towards the nearer army's enemy.
-            let at = t.cell_center(cx, cy);
-            let ahead = if at.y < t.depth() * 0.5 { Vec2::Y } else { Vec2::NEG_Y };
-            add(Plant::Palisade, at, 1.0, if fenced(-1) || fenced(1) { ahead } else { Vec2::X });
+            let g = add(Plant::Palisade, t.cell_center(cx, cy), 1.0, palisade_front(t, cx, cy));
+            trimmed.push((g, (hash01((cy * t.cols + cx) as u32, 133) < 0.5) as usize, 0.0));
         }
     }
     for (k, b) in map.bridges.iter().enumerate() {
@@ -420,6 +432,13 @@ fn works(map: &MapDef, t: &Terrain) -> Vec<Growth> {
         let right = Vec2::new(front.y, -front.x);
         // Things men can walk past, clear of the road.
         let free = |p: Vec2| t.passable(p) && !matches!(t.kind_at(p), TerrainKind::Road | TerrainKind::Paddy);
+        // Fences that do not outlast the battle; see `break_fences`.
+        for (x, y) in [(-3.1, 7.6), (3.1, 7.6), (-3.1, -10.0), (3.1, -10.0)] {
+            let p = at + right * x + front * y;
+            if (-1..=1).all(|k| free(p + right * 3.0 * k as f32)) {
+                add(Plant::Fence, p, 1.0, front);
+            }
+        }
         for (plant, x, y, share) in [
             (Plant::Stack, 8.0, 2.0, 0.8),
             (Plant::Cherry, -9.0, -2.0, 0.6),
@@ -511,6 +530,7 @@ pub(crate) fn plant_models(
             // By crest: coins, then stars.
             (Plant::Curtain, Some(side)) => 1 - side as usize,
             _ if g.shape.is_some() => g.shape.unwrap(),
+            (Plant::Fence, _) => 0,
             _ => (hash01(g.seed, 17) * g.plant.shapes() as f32) as usize,
         };
         let turn = Quat::from_rotation_y(g.turn.unwrap_or(hash01(g.seed, 18) * std::f32::consts::TAU));
@@ -591,6 +611,40 @@ fn tint(g: &Growth, season: Season) -> u32 {
     };
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u32;
     byte(c.x / 2.0) | byte(c.y / 2.0) << 8 | byte(c.z / 2.0) << 16 | byte(last) << 24
+}
+
+/// The shape of a fence when it is broken, and how trodden the ground has to be
+/// for that. Men only climb a palisade: it stays, but suffers.
+fn breaks(plant: Plant) -> Option<(usize, u8)> {
+    match plant {
+        Plant::Fence => Some((1, 10)),
+        Plant::Palisade => Some((2, 110)),
+        _ => None,
+    }
+}
+
+/// Fences go down where men and horses went through them.
+pub(crate) fn break_fences(
+    time: Res<Time>,
+    traces: Res<Traces>,
+    models: Res<NatureModels>,
+    mut wait: Local<f32>,
+    mut q: Query<(&mut Planted, &Transform, &mut Mesh3d)>,
+) {
+    *wait -= time.delta_secs();
+    if *wait > 0.0 {
+        return;
+    }
+    *wait = 0.5;
+    for (mut p, tf, mut mesh) in &mut q {
+        let Some((broken, limit)) = breaks(p.plant).filter(|(broken, _)| !p.outside && p.shape != *broken) else { continue };
+        let (at, along) = (tf.translation, tf.rotation * Vec3::X * 2.4);
+        let flat = |v: Vec3| Vec2::new(v.x, -v.z);
+        if traces.worn(flat(at - along), flat(at + along)) >= limit {
+            p.shape = broken;
+            mesh.0 = models.meshes[p.plant as usize][broken][p.level].clone();
+        }
+    }
 }
 
 /// Gives every plant the level of detail for its distance.
