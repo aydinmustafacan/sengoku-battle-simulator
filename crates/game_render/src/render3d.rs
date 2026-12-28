@@ -165,6 +165,7 @@ impl Plugin for Render3dPlugin {
             (
                 (
                     apply_tuning,
+                    fit_shadows.after(CursorSet),
                     apply_quality,
                     adopt_models,
                     sync_soldiers.run_if(|t: Res<RenderTuning>| t.soldiers != Soldiers::Frozen),
@@ -585,7 +586,7 @@ fn spawn_scene(
     commands.insert_resource(GlobalAmbientLight { color: look.ambient_color, brightness: look.ambient, ..default() });
     commands.spawn((
         DirectionalLight { illuminance: look.illuminance, color: look.sun_color, shadow_maps_enabled: true, ..default() },
-        shadow_cascades(&land.tuning),
+        shadow_cascades(&land.tuning, HIGH_UP),
         Transform::default().looking_to(look.sun_dir, Vec3::Y),
         View3d,
         ss.clone(),
@@ -1052,10 +1053,17 @@ fn add_soldier_mesh(scene: &mut Scene3d, meshes: &mut Assets<Mesh>, level: Soldi
     scene.soldiers.insert((level, look), (meshes.add(mesh), triangles));
 }
 
-fn shadow_cascades(tuning: &RenderTuning) -> CascadeShadowConfig {
+/// Metres above the ground from which shadows reach all the way.
+const HIGH_UP: f32 = 60.0;
+
+/// Down among the men the nearest shadow map covers only them, and so is
+/// sharp, and what is far away is too low on the horizon for its shadow to
+/// show. From high up everything is far. `height`: of the camera, in metres.
+fn shadow_cascades(tuning: &RenderTuning, height: f32) -> CascadeShadowConfig {
+    let high = (height / HIGH_UP).clamp(0.0, 1.0);
     CascadeShadowConfigBuilder {
-        maximum_distance: tuning.shadow_distance,
-        first_cascade_far_bound: 60.0,
+        maximum_distance: tuning.shadow_distance * (0.58 + 0.42 * high),
+        first_cascade_far_bound: 24.0 + 36.0 * high,
         num_cascades: tuning.cascades,
         ..default()
     }
@@ -1071,7 +1079,7 @@ fn apply_tuning(
     tuning: Res<RenderTuning>,
     mut commands: Commands,
     cams: Query<Entity, With<MainCam>>,
-    mut suns: Query<(&mut DirectionalLight, &mut CascadeShadowConfig)>,
+    mut suns: Query<&mut DirectionalLight>,
 ) {
     if !tuning.is_changed() {
         return;
@@ -1085,10 +1093,28 @@ fn apply_tuning(
             AntiAlias::None | AntiAlias::Msaa => {}
         }
     }
-    for (mut sun, mut cascades) in &mut suns {
+    for mut sun in &mut suns {
         sun.shadow_maps_enabled = tuning.shadow_distance > 0.0;
-        if tuning.shadow_distance > 0.0 {
-            *cascades = shadow_cascades(&tuning);
+    }
+}
+
+/// Fits the shadow maps to the height of the camera. In steps, because the
+/// edges of all shadows crawl whenever the maps change.
+fn fit_shadows(
+    tuning: Res<RenderTuning>,
+    session: Res<BattleSession>,
+    cam: Single<&GlobalTransform, With<MainCam>>,
+    mut suns: Query<(Ref<DirectionalLight>, &mut CascadeShadowConfig)>,
+    mut fitted: Local<f32>,
+) {
+    let t = &session.land.shape;
+    let eye = cam.translation();
+    let height = (eye.y - t.height_at(t.clamp_inside(Vec2::new(eye.x, -eye.z)))).clamp(4.0, HIGH_UP);
+    let far_off = height > *fitted * 1.3 || height < *fitted / 1.3;
+    for (sun, mut cascades) in &mut suns {
+        if tuning.shadow_distance > 0.0 && (far_off || tuning.is_changed() || sun.is_added()) {
+            *fitted = height;
+            *cascades = shadow_cascades(&tuning, height);
         }
     }
 }

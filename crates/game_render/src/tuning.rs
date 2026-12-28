@@ -10,11 +10,14 @@ pub struct RenderTuning {
     /// The distances at which plants change theirs, relative to the usual ones.
     pub plant_lods: f32,
     pub soldiers: Soldiers,
-    /// Metres from the camera at which all shadows end; 0 for none.
+    /// Metres from the camera at which all shadows end, seen from high up; 0
+    /// for none. See `shadow_cascades`.
     pub shadow_distance: f32,
     /// Soldiers further than this many metres cast no shadow.
     pub soldier_shadows: f32,
     pub grass: bool,
+    /// Share of the blades there could be.
+    pub grass_density: f32,
     /// Trees, bushes, reeds and rocks.
     pub plants: bool,
     pub anti_alias: AntiAlias,
@@ -37,18 +40,24 @@ impl Default for RenderTuning {
 
 impl RenderTuning {
     pub fn of(chosen: Graphics) -> Self {
-        let (detail, shadow_distance, cascades) = match chosen.detail {
-            Detail::Low => (0.6, 220.0, 2),
-            Detail::Medium => (1.0, 450.0, 3),
-            Detail::High => (1.8, 700.0, 4),
+        let (detail, shadow_distance, cascades, grass_density) = match chosen.detail {
+            Detail::Low => (0.6, 220.0, 2, 0.3),
+            Detail::Medium => (1.0, 450.0, 3, 0.55),
+            Detail::High => (1.8, 700.0, 4, 1.0),
         };
+        // With more pixels the simpler models give themselves away further off,
+        // and more blades can be told apart.
+        let (sharper, denser) = if chosen.resolution == Resolution::Full { (1.35, 1.45) } else { (1.0, 1.0) };
+        // Beyond this a man's shadow is hardly a texel of the shadow map wide.
+        let soldier_shadows = if chosen.detail == Detail::High { f32::INFINITY } else { 145.0 };
         RenderTuning {
-            lods: LodPlan(SOLDIER_LODS.0.map(|d| d * detail)),
+            lods: LodPlan(SOLDIER_LODS.0.map(|d| d * detail * sharper)),
             plant_lods: detail,
             soldiers: Soldiers::Normal,
             shadow_distance,
-            soldier_shadows: f32::INFINITY,
+            soldier_shadows,
             grass: true,
+            grass_density: f32::min(grass_density * denser, 1.0),
             plants: true,
             anti_alias: AntiAlias::Smaa,
             cascades,
@@ -92,7 +101,7 @@ pub struct LodPlan<const N: usize>(pub [f32; N]);
 
 /// The distances for soldiers. The first level has every finger and lace, so
 /// it is only for the few who stand in front of the camera.
-pub const SOLDIER_LODS: LodPlan<{ LEVELS - 1 }> = LodPlan([9.0, 21.0, 53.0, 145.0]);
+pub const SOLDIER_LODS: LodPlan<{ LEVELS - 1 }> = LodPlan([10.0, 25.0, 57.0, 145.0]);
 
 impl<const N: usize> LodPlan<N> {
     /// Everyone at the same level, whatever the distance.

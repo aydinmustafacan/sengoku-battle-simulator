@@ -1,7 +1,7 @@
 // Paints the battlefield ground. See ground.rs for the inputs.
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
-    mesh_view_bindings::globals,
+    mesh_view_bindings::{globals, view},
     pbr_fragment::pbr_input_from_standard_material,
 };
 import package::contact::crowded;
@@ -80,7 +80,8 @@ struct Place {
 
 /// Colour and height of a layer whose image spans `size` metres.
 fn layer_color(at: Place, layer: i32, size: f32) -> vec4<f32> {
-    return textureSampleGrad(layer_colors, layer_sampler, at.p / size, layer, at.dx / size, at.dy / size);
+    // A little finer than the graphics card would choose: it errs on the soft side.
+    return textureSampleGrad(layer_colors, layer_sampler, at.p / size, layer, at.dx * 0.72 / size, at.dy * 0.72 / size);
 }
 
 /// Slope (east, north) of a layer; none once it is too fine to see.
@@ -104,6 +105,33 @@ fn cover(under: Ground, at: Place, layer: i32, size: f32, tint: vec3<f32>, amoun
     let soft = 0.42 * smoothstep(0.03, 0.30, at.texel);
     let k = smoothstep(0.2 - soft, 0.8 + soft, amount * 2.0 - 1.0 + mix(c.a, 0.5, soft));
     return Ground(mix(under.color, c.rgb * tint, k), mix(under.slope, layer_slope(at, layer, size), k));
+}
+
+/// One layer of fallen leaves: colour, and whether a leaf lies here. Every
+/// cell of a grid may hold one.
+fn leaves(p: vec2<f32>, cell: f32, share: f32, texel: f32) -> vec4<f32> {
+    let q = p / cell;
+    let id = floor(q);
+    let own = vec4(hash(id), hash(id + 17.3), hash(id + 41.7), hash(id + 73.1));
+    if own.x > share {
+        return vec4(0.0);
+    }
+    let turn = own.y * 6.2831853;
+    let c = vec2(cos(turn), sin(turn));
+    var at = fract(q) - 0.5 - (own.zw - 0.5) * 0.30;
+    at = vec2(at.x * c.x + at.y * c.y, at.y * c.x - at.x * c.y);
+    // Maple stars and plain ovals.
+    let around = atan2(at.y, at.x);
+    let star = 0.25 + 0.10 * cos(around * 5.0);
+    let r = length(at * select(vec2(1.0, 1.75), vec2(1.0), own.z > 0.45));
+    let rim = select(0.31, star, own.z > 0.45);
+    let blur = max(texel / cell, 0.03);
+    let lies = smoothstep(rim + blur, rim - blur, r);
+    // Rust, ochre and brown, a dark rib, one half in the light.
+    var color = mix(vec3(0.200, 0.058, 0.020), vec3(0.290, 0.165, 0.040), own.w);
+    color = mix(color, vec3(0.105, 0.062, 0.034), smoothstep(0.55, 0.75, own.y));
+    color *= (0.75 + 0.5 * own.z) * select(0.82, 1.12, at.y > 0.0) * (1.0 - 0.30 * smoothstep(0.03, 0.0, abs(at.y)));
+    return vec4(color, lies);
 }
 
 @fragment
@@ -143,8 +171,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let near = layer_color(at, GRASS, 2.6);
     let turned = Place(vec2(0.86 * p.x - 0.51 * p.y, 0.51 * p.x + 0.86 * p.y), vec2(0.86 * at.dx.x - 0.51 * at.dx.y, 0.51 * at.dx.x + 0.86 * at.dx.y), vec2(0.86 * at.dy.x - 0.51 * at.dy.y, 0.51 * at.dy.x + 0.86 * at.dy.y), texel);
     let far = layer_color(turned, GRASS, 13.0);
-    let blade = mix(near.rgb, far.rgb, 0.35 + 0.35 * smoothstep(0.02, 0.15, texel));
-    var g = Ground(blade * tint * (0.72 + 0.56 * mid.r), layer_slope(at, GRASS, 2.6) * 0.6);
+    var blade = mix(near.rgb, far.rgb, 0.12 + 0.58 * smoothstep(0.02, 0.15, texel));
+    // What lies deep between the stalks is dark.
+    blade *= mix(1.0, 0.55 + 0.90 * near.a, 1.0 - smoothstep(0.02, 0.10, texel));
+    var g = Ground(blade * tint * (0.72 + 0.56 * mid.r), layer_slope(at, GRASS, 2.6) * 0.9);
     let dry = 0.88 * smoothstep(0.46, 0.74, broad * 0.35 + mid.a * 0.40 + 0.125 + sun * 0.75);
     g = cover(g, at, DRY_GRASS, 3.1, 0.92 * land.straw.rgb, dry);
     let lush = smoothstep(0.55, 0.20, broad * 0.3 + mid.a * 0.5 + 0.10 + sun * 0.6);
@@ -165,6 +195,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     g.color *= 1.0 + smoothstep(0.52, 0.74, gust) * along * along * vec3(0.30, 0.27, 0.24);
     var roughness = 0.95;
     let grass = g.color;
+    // The blades in grass.wesl shade the soil they stand on.
+    g.color *= 1.0 - 0.25 * inside * (1.0 - smoothstep(8.0, 34.0, distance(view.world_position.xyz, in.world_position.xyz)));
 
     // Bare earth: worn spots, more of it where the slope is steep.
     let up = normalize(in.world_normal).y;
@@ -211,9 +243,19 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Leaves of the woods' own trees, and what the wind took further.
     if land.earth.w > 0.0 {
         let drift = (fine.r - 0.5) * 0.9 + (mid.r - 0.5) * 0.8;
-        let fallen = land.earth.w * smoothstep(0.42, 0.62, drift + 0.42 * smoothstep(0.05, 0.6, m.g + blotch) * inside + 0.14);
-        let dead = mix(vec3(0.255, 0.075, 0.024), vec3(0.300, 0.170, 0.035), smoothstep(0.35, 0.65, fine.a));
-        g.color = mix(g.color, dead * (0.55 + 0.9 * fine.r), 0.75 * fallen);
+        let fallen = land.earth.w * smoothstep(0.30, 0.95, drift + 0.55 * smoothstep(0.05, 0.6, m.g + blotch) * inside + 0.14);
+        // Single leaves up close; from afar what they add up to.
+        let single = 1.0 - smoothstep(0.015, 0.060, texel);
+        let dead = mix(vec3(0.165, 0.070, 0.026), vec3(0.215, 0.125, 0.036), smoothstep(0.35, 0.65, fine.a));
+        g.color = mix(g.color, dead * (0.55 + 0.9 * fine.r), 0.50 * fallen * (1.0 - 0.75 * single));
+        if single > 0.0 && fallen > 0.01 {
+            for (var k = 0; k < 3; k++) {
+                let turn = 0.4 + 1.1 * f32(k);
+                let q = vec2(p.x * cos(turn) - p.y * sin(turn), p.x * sin(turn) + p.y * cos(turn));
+                let leaf = leaves(q + 3.7 * f32(k), 0.150 - 0.022 * f32(k), 0.85 * fallen, texel);
+                g.color = mix(g.color, leaf.rgb, leaf.a * single);
+            }
+        }
     }
 
     // Footpaths: a tread of bare earth between worn grass.

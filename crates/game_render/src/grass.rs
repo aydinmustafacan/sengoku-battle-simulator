@@ -38,10 +38,26 @@ impl Plugin for GrassPlugin {
 const REACH: f32 = 62.0;
 /// Side of one patch in metres, and the blades on it.
 const PATCH: f32 = 6.0;
-const BLADES: u32 = 1800;
-/// From these distances on a patch is thin enough for a mesh with only a half
-/// and a sixth of them. See `far` in grass.wesl.
-const SPARSER_FROM: [f32; 2] = [27.0, 33.0];
+const BLADES: u32 = 5000;
+/// Shares of the blades that there are patch meshes with, most first.
+const SHARES: [f32; 6] = [1.0, 0.7, 0.45, 0.25, 0.12, 0.05];
+
+/// Share of the blades that still stand `d` metres away. As in grass.wesl.
+fn standing(d: f32) -> f32 {
+    let step = |a: f32, b: f32| {
+        let t = ((d - a) / (b - a)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    (1.0 - step(7.0, 34.0)).max(0.10 * (1.0 - step(REACH * 0.62, REACH)))
+}
+
+/// The mesh with the fewest blades that still has all that stand on a patch
+/// whose nearest corner is `d` metres away.
+fn mesh_at(d: f32, density: f32) -> usize {
+    // The shader leaves out a blade from 0.95 of its number on.
+    let need = standing(d) * density / 0.95;
+    SHARES.iter().rposition(|&s| s >= need).unwrap_or(0)
+}
 
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
 pub struct GrassExt {
@@ -66,7 +82,7 @@ pub struct GrassExt {
     grass: Vec4,
     #[uniform(109)]
     straw: Vec4,
-    /// Snow, fallen leaves, how ripe the rice is.
+    /// Snow, fallen leaves, how ripe the rice is, share of blades drawn.
     #[uniform(110)]
     season: Vec4,
     /// Where men stand, see contact.rs.
@@ -106,7 +122,7 @@ pub(crate) struct Patch(IVec2);
 
 /// The full patch mesh and those with fewer blades.
 #[derive(Resource)]
-pub(crate) struct PatchMeshes([Handle<Mesh>; 3]);
+pub(crate) struct PatchMeshes([Handle<Mesh>; SHARES.len()]);
 
 pub fn spawn_grass(
     commands: &mut Commands,
@@ -117,7 +133,7 @@ pub fn spawn_grass(
     materials: &mut Assets<GrassMaterial>,
     corners: &Handle<Image>,
 ) {
-    let patches = [BLADES, BLADES / 2, BLADES / 6].map(|n| meshes.add(patch_mesh(n)));
+    let patches = SHARES.map(|s| meshes.add(patch_mesh((BLADES as f32 * s) as u32)));
     let mesh = patches[0].clone();
     commands.insert_resource(PatchMeshes(patches));
     let material = materials.add(GrassMaterial {
@@ -132,7 +148,7 @@ pub fn spawn_grass(
             contact: ground.contact.clone(),
             grass: palette.grass.extend(palette.dryness),
             straw: palette.straw.extend(0.0),
-            season: Vec4::new(palette.snow, palette.leaves, palette.rice, 0.0),
+            season: Vec4::new(palette.snow, palette.leaves, palette.rice, 1.0),
         },
     });
     let n = (REACH / PATCH).ceil() as i32;
@@ -163,28 +179,37 @@ pub(crate) fn follow_camera(
     tuning: Res<RenderTuning>,
     cam: Single<&GlobalTransform, With<MainCam>>,
     meshes: Res<PatchMeshes>,
-    mut q: Query<(&Patch, &mut Transform, &mut Visibility, &mut Mesh3d)>,
+    mut materials: ResMut<Assets<GrassMaterial>>,
+    mut q: Query<(&Patch, &mut Transform, &mut Visibility, &mut Mesh3d, &MeshMaterial3d<GrassMaterial>)>,
 ) {
+    let density = tuning.grass_density;
+    if let Some((.., material)) = q.iter().next() {
+        if materials.get(&material.0).is_some_and(|m| m.extension.season.w != density) {
+            if let Some(mut m) = materials.get_mut(&material.0) {
+                m.extension.season.w = density;
+            }
+        }
+    }
     let t = &session.land.shape;
     let eye = cam.translation();
     let (ahead, center) = (cam.forward().as_vec3(), (eye.xz() / PATCH).floor());
     let height = eye.y - t.height_at(t.clamp_inside(sim_core::Vec2::new(eye.x, -eye.z)));
-    for (Patch(at), mut tf, mut vis, mut mesh) in &mut q {
+    for (Patch(at), mut tf, mut vis, mut mesh, _) in &mut q {
         let corner = (center + at.as_vec2()) * PATCH;
         let middle = corner + PATCH * 0.5;
         let to = Vec3::new(middle.x - eye.x, -height, middle.y - eye.z);
         // Slack for the patch's own size and the slopes.
         let seen = tuning.grass && to.length() < REACH + PATCH && to.dot(ahead) > -PATCH;
         vis.set_if_neq(if seen { Visibility::Inherited } else { Visibility::Hidden });
-        let sparser = SPARSER_FROM.iter().filter(|&&from| to.length() > from + PATCH).count();
-        mesh.set_if_neq(Mesh3d(meshes.0[sparser].clone()));
+        // Slack here too, for what slopes do to the distance.
+        mesh.set_if_neq(Mesh3d(meshes.0[mesh_at(to.length() - PATCH, density)].clone()));
         tf.set_if_neq(Transform::from_xyz(corner.x, 0.0, corner.y));
     }
 }
 
 /// Blades in tufts. Position: offset from the root; UV: the root; red: 0 for
-/// the last blade to disappear, 1 for the first; alpha: 0 at the root, 1 at
-/// the tip. `count` keeps only those that last longest.
+/// the last blade to disappear, 1 for the first; green: a number that a whole
+/// tuft shares; alpha: 0 at the root, 1 at the tip. `count` keeps only those that last longest.
 fn patch_mesh(count: u32) -> Mesh {
     const PER_TUFT: u32 = 7;
     let (mut pos, mut nor, mut uv, mut col, mut idx) = (vec![], vec![], vec![], vec![], vec![]);
@@ -193,10 +218,11 @@ fn patch_mesh(count: u32) -> Mesh {
         // Whole tufts would vanish at once if the blades of one came in a row.
         let tuft = i % (BLADES / PER_TUFT);
         let around = r(33) * std::f32::consts::TAU;
-        let spread = Vec2::from_angle(around) * r(34) * 0.16;
+        let spread = Vec2::from_angle(around) * r(34) * 0.17;
         let root = (Vec2::new(hash01(tuft, 31), hash01(tuft, 32)) * PATCH + spread).rem_euclid(Vec2::splat(PATCH));
         let side = Vec2::from_angle(r(35) * std::f32::consts::TAU);
-        let height = 0.14 + 0.16 * r(36);
+        // Many short ones under a few long ones.
+        let height = 0.12 + 0.22 * r(36) * r(39).sqrt();
         let lean = Vec2::from_angle(around) * height * (0.15 + 0.55 * r(37));
         let half = side * (0.009 + 0.007 * r(38));
         let base = pos.len() as u32;
@@ -211,7 +237,7 @@ fn patch_mesh(count: u32) -> Mesh {
             pos.push([at.x, y, at.y]);
             nor.push([-side.y, 0.0, side.x]);
             uv.push(root.to_array());
-            col.push([i as f32 / BLADES as f32, 1.0, 1.0, tip]);
+            col.push([i as f32 / BLADES as f32, hash01(tuft, 40), 1.0, tip]);
         }
         idx.extend([0, 1, 3, 0, 3, 2, 2, 3, 4].map(|k| base + k));
     }
@@ -248,6 +274,17 @@ pub fn corner_image(t: &Terrain) -> Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_patch_lacks_blades() {
+        for density in [0.3, 0.55, 1.0] {
+            for d in 0..70 {
+                let share = SHARES[mesh_at(d as f32, density)];
+                assert!(share >= (standing(d as f32) * density / 0.95).min(1.0), "{d} m at {density}");
+            }
+            assert!(mesh_at(45.0, density) > mesh_at(5.0, density), "fewer far away");
+        }
+    }
 
     #[test]
     fn no_grass_in_the_river() {
