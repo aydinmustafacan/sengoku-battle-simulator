@@ -23,7 +23,7 @@ struct Smoke {
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var noise: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var noise_sampler: sampler;
 
-const DUST = vec3(0.74, 0.59, 0.39);
+const DUST = vec3(0.66, 0.52, 0.35);
 const SPRAY = vec3(1.75, 1.85, 1.9);
 
 // As `PuffKind` in smoke.rs.
@@ -117,9 +117,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     var alpha = smoothstep(0.0, 0.6, (1.0 - r2) * 1.25 - (1.0 - n) * (select(0.95, 1.45, bank) + 0.3 * age));
     if bank {
         // Thin and ragged: it gathers slowly and is long in going.
-        alpha *= smoothstep(0.0, select(0.14, 0.05, soot || cloud), age) * (1.0 - smoothstep(0.35, 1.0, age)) * select(select(0.62, 0.44, cloud), 0.80, soot);
+        alpha *= smoothstep(0.0, select(0.14, 0.05, soot || cloud), age) * (1.0 - smoothstep(0.35, 1.0, age)) * select(select(0.62, 0.30, cloud), 0.80, soot);
     } else {
-        alpha *= smoothstep(0.0, 0.03, age) * (1.0 - age) * (1.0 - age) * select(0.88, 0.42, dust);
+        alpha *= smoothstep(0.0, 0.03, age) * (1.0 - age) * (1.0 - age) * select(0.88, 0.34, dust);
     }
     if kind == IS_SPLASH {
         // Droplets rather than a cloud.
@@ -136,7 +136,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let behind = -depth_ndc_to_view_z(prepass_depth(in.position, 0u));
     alpha *= saturate((behind - depth) / 1.2);
 }
-    alpha *= saturate((depth - 1.5) / 6.0);
+    // Dust more so: a veil over the whole picture hides the men behind it.
+    alpha *= saturate((depth - 1.5) / select(6.0, 22.0, dust));
 
     // Light it as a lumpy ball.
     let back = normalize(in.world_normal);

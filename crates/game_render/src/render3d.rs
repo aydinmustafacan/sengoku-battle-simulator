@@ -233,7 +233,7 @@ pub(crate) fn hash01(i: u32, salt: u32) -> f32 {
 /// only starts to show over tens of kilometres, and the view ends after five.
 fn hazy_air(time: TimeOfDay) -> ScatteringMedium {
     // Evening air is heavy, and glows around a low sun.
-    let thick = if time == TimeOfDay::Dusk { 1.7 } else { 1.0 };
+    let thick = if time == TimeOfDay::Dusk { 1.5 } else { 0.8 };
     let mut air = ScatteringMedium::earth(1024, 256);
     air.terms.push(ScatteringTerm {
         absorption: Vec3::ZERO,
@@ -258,6 +258,8 @@ struct Lighting {
     /// Light in the shade, from the sky and off the ground.
     ambient_color: Color,
     ambient: f32,
+    /// Share of the sky's own light, where there is an atmosphere.
+    sky_light: f32,
     ev100: f32,
     temperature: f32,
     saturation: f32,
@@ -272,12 +274,15 @@ impl Lighting {
         use bevy::light::light_consts::lux;
         let clear = weather == Weather::Clear;
         let atmosphere = clear && time != TimeOfDay::Night;
-        let shade = if time == TimeOfDay::Dusk { 1500.0 } else { 11000.0 };
+        let shade = if time == TimeOfDay::Dusk { 1150.0 } else { 4800.0 };
         let (sun_color, illuminance, ambient) = match time {
-            // The atmosphere tints and dims raw sunlight itself. What it sends into
-            // the shade is next to nothing, so that has to come from here.
+            // The atmosphere tints and dims raw sunlight itself. Its own light in
+            // the shade is weakened, see `sky_light`; this lifts what would be black.
+            TimeOfDay::Day if atmosphere => (Color::srgb(1.0, 0.975, 0.92), lux::RAW_SUNLIGHT, shade),
             _ if atmosphere => (Color::WHITE, lux::RAW_SUNLIGHT, shade),
-            TimeOfDay::Day => (Color::srgb(1.0, 0.97, 0.9), 11500.0, 680.0),
+            // Under rain clouds it is dim, and what light there is comes from one side.
+            TimeOfDay::Day if weather == Weather::Rain => (Color::srgb(0.90, 0.96, 1.0), 6200.0, 350.0),
+            TimeOfDay::Day => (Color::srgb(1.0, 0.97, 0.9), 11500.0, 560.0),
             TimeOfDay::Dusk => (Color::srgb(1.0, 0.65, 0.4), 3500.0, 420.0),
             TimeOfDay::Night => (Color::srgb(0.6, 0.7, 1.0), 1500.0, 260.0),
         };
@@ -286,12 +291,13 @@ impl Lighting {
             sun_dir: match time {
                 TimeOfDay::Dusk => Vec3::new(-1.0, -0.2, -0.3),
                 // Low enough for shadows longer than men are tall.
-                TimeOfDay::Day if clear => Vec3::new(-0.65, -0.58, -0.45),
+                TimeOfDay::Day if clear => Vec3::new(-0.65, -0.50, -0.45),
                 // The moon, or where clouds are brightest.
                 _ => Vec3::new(-0.6, -0.75, -0.4),
             },
             smoke: match (time, clear) {
                 (TimeOfDay::Day, true) => (Color::srgb(0.95, 0.94, 0.91), Color::srgb(0.6, 0.64, 0.7)),
+                (TimeOfDay::Day, false) if weather == Weather::Rain => (Color::srgb(0.60, 0.62, 0.64), Color::srgb(0.44, 0.47, 0.50)),
                 (TimeOfDay::Day, false) => (Color::srgb(0.76, 0.77, 0.78), Color::srgb(0.6, 0.62, 0.65)),
                 (TimeOfDay::Dusk, _) => (Color::srgb(0.86, 0.72, 0.56), Color::srgb(0.4, 0.38, 0.4)),
                 (TimeOfDay::Night, _) => (Color::srgb(0.27, 0.31, 0.39), Color::srgb(0.13, 0.16, 0.22)),
@@ -306,10 +312,11 @@ impl Lighting {
             },
             illuminance: if clear { illuminance } else { illuminance * 0.45 },
             ambient,
+            sky_light: if time == TimeOfDay::Dusk { 0.8 } else { 0.55 },
             ev100: match time {
                 _ if !atmosphere => Exposure::EV100_BLENDER,
                 TimeOfDay::Dusk => 12.0,
-                _ => 13.2,
+                _ => 12.95,
             },
             temperature: match time {
                 TimeOfDay::Dusk if clear => 0.015,
@@ -324,7 +331,7 @@ impl Lighting {
             // It pivots on mid-grey, so in the shadows it would crush woods and dim
             // scenes to black.
             contrast: match time {
-                TimeOfDay::Day if clear => [1.15, 1.04],
+                TimeOfDay::Day if clear => [1.15, 1.03],
                 TimeOfDay::Day => [1.10, 1.01],
                 TimeOfDay::Dusk if clear => [1.14, 1.01],
                 _ => [1.08, 1.0],
@@ -568,7 +575,8 @@ fn spawn_scene(
                 sky_view_lut_size: UVec2::new(200, 100),
                 ..default()
             },
-            AtmosphereEnvironmentMapLight { size: UVec2::splat(64), ..default() },
+            // At its full strength it fills the shade until nothing stands out.
+            AtmosphereEnvironmentMapLight { intensity: look.sky_light, size: UVec2::splat(64), ..default() },
         ));
         commands.spawn((Atmosphere::earth(media.add(hazy_air(b.setup.time_of_day))), View3d, ss.clone()));
     } else {
