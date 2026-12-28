@@ -8,19 +8,24 @@
 //! ```text
 //! CommandFeedback -> feedback ─┐
 //! BattleEvent ----> combat ────┤
+//! melees, routs --> crowd ─────┤
+//! small things ---> detail ────┤
 //! moving units ---> movement ──┼─> engine -> mixer -> Bevy audio -> device
-//! terrain, weather > ambience ─┤
+//! terrain, weather > ambience ─┤  (and the echo of the place)
 //! state of battle -> music ────┘
 //! ```
 pub mod ambience;
 pub mod assets;
 pub mod combat;
+pub mod crowd;
+pub mod detail;
 pub mod engine;
 pub mod feedback;
 pub mod mixer;
 pub mod movement;
 pub mod music;
 pub mod settings;
+pub mod space;
 pub mod spatial;
 pub mod synthesis;
 
@@ -28,6 +33,7 @@ pub use settings::AudioSettings;
 
 use bevy::audio::AddAudioSource;
 use bevy::prelude::*;
+use game_core::feedback::FenceBroken;
 use game_core::session::SimSet;
 use game_core::state::AppState;
 
@@ -65,18 +71,23 @@ impl Plugin for DirectorPlugin {
             .init_resource::<combat::Heat>()
             .init_resource::<combat::CombatSounds>()
             .init_resource::<movement::MovementSounds>()
+            .init_resource::<crowd::CrowdSounds>()
+            .init_resource::<detail::DetailSounds>()
             .init_resource::<feedback::Announcer>()
             .init_resource::<ambience::AmbienceSounds>()
             .init_resource::<music::Orchestra>()
-            .add_systems(OnEnter(AppState::Battle), (combat::reset, feedback::reset, ambience::arrive, music::arrive))
+            .add_message::<FenceBroken>()
+            .add_systems(OnEnter(AppState::Battle), (combat::reset, detail::reset, feedback::reset, ambience::arrive, music::arrive))
             .add_systems(OnEnter(AppState::Results), feedback::cheer)
             .configure_sets(Update, AudioSet.after(SimSet))
             .add_systems(
                 Update,
                 (
                     spatial::follow_camera,
-                    (combat::play, feedback::confirm, feedback::announce).chain().run_if(in_state(AppState::Battle)),
+                    (combat::play, detail::handle, feedback::confirm, feedback::announce).chain().run_if(in_state(AppState::Battle)),
+                    detail::wander,
                     movement::play,
+                    crowd::play,
                     ambience::play,
                     music::play,
                 )

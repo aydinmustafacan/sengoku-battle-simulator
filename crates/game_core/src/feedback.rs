@@ -1,4 +1,5 @@
-//! What the player just did, for the sounds that confirm it.
+//! What the player just did, for the sounds that confirm it, and what the
+//! renderer alone knows has happened.
 use bevy::prelude::*;
 use sim_core::UnitId;
 
@@ -20,4 +21,11 @@ pub enum CommandFeedback {
     Rally,
     /// Every unit refused.
     InvalidOrder,
+}
+
+/// A fence or a stretch of palisade went down. Only the 3D view breaks them,
+/// and only for the eye: to the simulation they still stand.
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct FenceBroken {
+    pub pos: Vec2,
 }

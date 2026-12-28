@@ -3,6 +3,7 @@
 //! player must not miss.
 use crate::assets::Sound;
 use crate::engine::{AudioEngine, Cue};
+use crate::spatial::Listener;
 use bevy::prelude::*;
 use game_core::feedback::CommandFeedback;
 use game_core::session::BattleSession;
@@ -89,12 +90,18 @@ pub(crate) fn reset(mut commands: Commands) {
 }
 
 /// Horns and cries for the turns of the battle.
-pub(crate) fn announce(time: Res<Time<Real>>, session: Res<BattleSession>, mut engine: ResMut<AudioEngine>, mut state: ResMut<Announcer>) {
+pub(crate) fn announce(
+    time: Res<Time<Real>>,
+    session: Res<BattleSession>,
+    listener: Res<Listener>,
+    mut engine: ResMut<AudioEngine>,
+    mut state: ResMut<Announcer>,
+) {
     let b = &session.battle;
     state.since_rout += time.delta_secs();
     if state.phase == Phase::Deployment && b.phase == Phase::Battle {
-        engine.play(Cue::new(Sound::Horagai));
-        engine.play(Cue::new(Sound::Taiko).delay(0.4).gain(0.8));
+        engine.play(Cue::new(Sound::Horagai).echoing(0.8));
+        engine.play(Cue::new(Sound::Taiko).delay(0.4).gain(0.8).echoing(0.8));
         engine.ducker.duck(0.5, 3.0);
     }
     state.phase = b.phase;
@@ -119,6 +126,10 @@ pub(crate) fn announce(time: Res<Time<Real>>, session: Res<BattleSession>, mut e
                     engine.play(Cue::new(Sound::EnemyFlees).delay(0.6).important(2.0));
                 }
                 engine.ducker.duck(0.35, 1.5);
+            }
+            BattleEvent::Rallied { unit } if session.unit_visible(unit) => {
+                let pos = b.units[unit as usize].centroid;
+                engine.play(Cue::at(Sound::Cheer, &listener, pos).gain(listener.volleys()).important(2.0));
             }
             BattleEvent::RallyCry { unit } if b.units[unit as usize].side == session.player => {
                 engine.play(Cue::new(Sound::Taiko).important(3.0));

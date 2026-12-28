@@ -5,6 +5,7 @@ use crate::assets::Sound;
 use crate::combat::Heat;
 use crate::engine::{AudioEngine, LoopBank};
 use crate::mixer::{Category, Tone};
+use crate::space::Room;
 use crate::spatial::{ramp, Listener};
 use bevy::prelude::*;
 use game_core::session::BattleSession;
@@ -86,6 +87,11 @@ fn survey(t: &Terrain, listener: &Listener, heights: (f32, f32)) -> Ground {
     }
 }
 
+/// How the place answers a sound.
+fn room(g: &Ground) -> Room {
+    Room::OPEN.blend(Room::MOUNTAIN, g.mountain).blend(Room::FOREST, 1.5 * g.forest)
+}
+
 /// How loud each layer should be. More than the budget may sound; the bank
 /// plays the loudest.
 fn layers(s: &Scene) -> Vec<(Sound, f32)> {
@@ -135,6 +141,7 @@ pub(crate) fn play(
             if sounds.timer <= 0.0 {
                 sounds.timer = 0.4;
                 sounds.ground = survey(&b.terrain, &listener, sounds.heights);
+                engine.mixer().set_room(room(&sounds.ground));
             }
             let scene = Scene {
                 ground: sounds.ground,
@@ -213,6 +220,13 @@ mod tests {
         assert!(night.contains(&Sound::Crickets) && !night.contains(&Sound::Birds));
         let rain = heard(Scene { weather: Weather::Rain, time: TimeOfDay::Night, ..FIELD });
         assert!(rain[0] == Sound::Rain && !rain.contains(&Sound::Crickets));
+    }
+
+    #[test]
+    fn forests_and_mountains_answer_louder_than_plains() {
+        let wet = |forest, mountain| room(&Ground { forest, mountain, ..default() }).wet;
+        assert_eq!(room(&Ground::default()), Room::OPEN);
+        assert!(wet(0.6, 0.0) > 2.0 * wet(0.0, 0.0) && wet(0.0, 0.9) > 2.0 * wet(0.0, 0.0));
     }
 
     #[test]

@@ -61,8 +61,10 @@ fn app(battle: Battle) -> App {
         .add_message::<CommandFeedback>()
         .add_plugins(DirectorPlugin);
     let mut engine = app.world_mut().resource_mut::<AudioEngine>();
-    for &s in Sound::ALL.iter().filter(|s| !s.files().is_empty()) {
-        engine.add_clip(s, Clip::mono(&vec![0.0; RATE as usize], RATE));
+    for &s in Sound::ALL {
+        for _ in s.files() {
+            engine.add_clip(s, Clip::mono(&vec![0.0; RATE as usize], RATE));
+        }
     }
     app.insert_resource(SimClock::new(&battle));
     app.insert_resource(BattleSession::new(battle, String::new(), "test".into()));
@@ -105,10 +107,9 @@ fn a_big_battle_stays_within_the_budget_and_plays_out_the_same() {
     }
     println!("{events} events, at most {most_voices} voices: {most:?}");
     assert!(events > 2000, "only {events} events: not much of a battle");
-    assert!(most_voices <= 64, "{most_voices} voices with those fading out");
-    for c in
-        [Category::Melee, Category::Gunfire, Category::Archery, Category::Marching, Category::Cavalry, Category::Ambience, Category::Music]
-    {
+    assert!(most_voices <= 100, "{most_voices} voices with those fading out");
+    use Category::*;
+    for c in [Melee, Gunfire, Archery, Marching, Cavalry, Crowd, Cry, Handling, Ambience, Music] {
         assert!(most[c as usize] > 0, "no {c:?} was heard");
     }
     let heard = &app.world().resource::<BattleSession>().battle;

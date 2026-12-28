@@ -6,6 +6,7 @@
 use crate::assets::{Clip, ClipError, Sound};
 use crate::mixer::*;
 use crate::settings::AudioSettings;
+use crate::spatial::Listener;
 use bevy::audio::{AudioPlayer, ChannelCount, Decodable, PlaybackSettings, SampleRate, Source};
 use bevy::prelude::*;
 use game_core::args::CliArgs;
@@ -39,17 +40,27 @@ impl Cue {
         self
     }
     pub fn delay(mut self, seconds: f32) -> Self {
-        self.delay = seconds;
+        self.delay += seconds;
         self
     }
     pub fn speed(mut self, speed: f32) -> Self {
         self.tone.speed *= speed;
         self
     }
-    /// Somewhere on the field, as `Listener::hear` tells.
-    pub fn heard(mut self, tone: Tone) -> Self {
+    /// At a place on the field.
+    pub fn at(sound: Sound, listener: &Listener, pos: Vec2) -> Self {
+        Cue::new(sound).heard(listener, pos, listener.hear(pos))
+    }
+    /// At a place on the field, but sounding as the caller says.
+    pub fn heard(mut self, listener: &Listener, pos: Vec2, tone: Tone) -> Self {
         self.tone = tone;
         self.vary = 0.09;
+        self.delay += listener.delay(pos);
+        self
+    }
+    /// Played and answered by the place as if from somewhere around the player.
+    pub fn echoing(mut self, share: f32) -> Self {
+        self.tone.echo = share;
         self
     }
     pub fn important(mut self, times: f32) -> Self {
@@ -64,8 +75,10 @@ const INAUDIBLE: f32 = 0.01;
 #[derive(Resource)]
 pub struct AudioEngine {
     mixer: Arc<Mutex<Mixer>>,
-    /// By `Sound`: the variations loaded so far.
-    clips: Vec<Vec<Arc<Clip>>>,
+    /// By `Sound`, then by variation: None until loaded.
+    clips: Vec<Vec<Option<Arc<Clip>>>>,
+    /// By `Sound`: the variation played last.
+    last: Vec<usize>,
     rng: ChaCha8Rng,
     pub ducker: Ducker,
 }
@@ -75,6 +88,7 @@ impl Default for AudioEngine {
         let mut engine = AudioEngine {
             mixer: Arc::default(),
             clips: vec![Vec::new(); Sound::ALL.len()],
+            last: vec![usize::MAX; Sound::ALL.len()],
             rng: ChaCha8Rng::seed_from_u64(5),
             ducker: Ducker::default(),
         };
@@ -89,11 +103,17 @@ impl Default for AudioEngine {
 
 impl AudioEngine {
     pub fn add_clip(&mut self, sound: Sound, clip: Clip) {
-        self.clips[sound as usize].push(Arc::new(clip));
+        self.clips[sound as usize].push(Some(Arc::new(clip)));
     }
 
-    pub fn is_loaded(&self, sound: Sound) -> bool {
-        !self.clips[sound as usize].is_empty()
+    /// Files load in any order, but the layers of a piece of music belong
+    /// together by number.
+    fn set_clip(&mut self, sound: Sound, variation: usize, clip: Clip) {
+        let clips = &mut self.clips[sound as usize];
+        if clips.len() <= variation {
+            clips.resize(variation + 1, None);
+        }
+        clips[variation] = Some(Arc::new(clip));
     }
 
     pub fn mixer(&self) -> MutexGuard<'_, Mixer> {
@@ -107,8 +127,46 @@ impl AudioEngine {
     }
 
     fn clip(&mut self, sound: Sound) -> Option<Arc<Clip>> {
-        let n = self.clips[sound as usize].len();
-        (n > 0).then(|| self.clips[sound as usize][self.rng.random_range(0..n)].clone())
+        let i = self.variation(sound)?;
+        self.clips[sound as usize][i].clone()
+    }
+
+    /// Picks a variation, but never the last one again if there is another.
+    pub fn variation(&mut self, sound: Sound) -> Option<usize> {
+        let clips = &self.clips[sound as usize];
+        let loaded = || (0..clips.len()).filter(|&i| clips[i].is_some());
+        let last = self.last[sound as usize];
+        let fresh = loaded().filter(|&i| i != last).count();
+        let i = match fresh {
+            0 => loaded().next()?,
+            n => loaded().filter(|&i| i != last).nth(self.rng.random_range(0..n))?,
+        };
+        self.last[sound as usize] = i;
+        Some(i)
+    }
+
+    /// Starts the layers of a piece of music in the same instant, at `offset`
+    /// seconds. All or none: a layer that isn't loaded would be missed for good.
+    pub fn start_layers(&mut self, layers: &[(Sound, f32)], variation: usize, fade_in: f32, offset: f32) -> Option<Vec<VoiceId>> {
+        let clips: Option<Vec<_>> = layers.iter().map(|&(s, _)| self.clips[s as usize].get(variation).cloned().flatten()).collect();
+        let clips = clips?;
+        let mut mixer = self.mixer();
+        layers
+            .iter()
+            .zip(clips)
+            .map(|(&(sound, gain), clip)| {
+                mixer.play(Playback {
+                    clip,
+                    category: sound.category(),
+                    tone: Tone { gain: gain * sound.level(), ..Tone::default() },
+                    priority: f32::MAX,
+                    looped: true,
+                    fade_in,
+                    delay: 0.0,
+                    offset,
+                })
+            })
+            .collect()
     }
 
     /// Plays a sound once. None if it can't be heard, isn't loaded yet, or
@@ -138,23 +196,18 @@ impl AudioEngine {
         id
     }
 
-    /// Starts a loop at a random point, or in step with another voice.
-    pub fn start_loop(&mut self, sound: Sound, mut tone: Tone, fade_in: f32, in_step_with: Option<VoiceId>) -> Option<VoiceId> {
+    /// Starts a loop at a random point.
+    pub fn start_loop(&mut self, sound: Sound, mut tone: Tone, fade_in: f32) -> Option<VoiceId> {
         let clip = self.clip(sound)?;
-        let random = self.chance() * clip.seconds();
+        let offset = self.chance() * clip.seconds();
+        debug!("{sound:?} loop gain {:.2} pan {:+.2}", tone.gain, tone.pan);
         tone.gain *= sound.level();
-        let mut mixer = self.mixer();
-        let offset = match (in_step_with, sound.category()) {
-            (Some(other), _) => mixer.position(other).unwrap_or(0.0),
-            (None, Category::Music) => 0.0,
-            (None, _) => random,
-        };
         // Loops are ranked by whoever starts them, so they never give way here.
         let category = sound.category();
-        mixer.play(Playback { clip, category, tone, priority: f32::MAX, looped: true, fade_in, delay: 0.0, offset })
+        self.mixer().play(Playback { clip, category, tone, priority: f32::MAX, looped: true, fade_in, delay: 0.0, offset })
     }
 
-    fn set_loop(&self, id: VoiceId, sound: Sound, mut tone: Tone) -> bool {
+    pub fn set_loop(&self, id: VoiceId, sound: Sound, mut tone: Tone) -> bool {
         tone.gain *= sound.level();
         self.mixer().set_tone(id, tone)
     }
@@ -198,7 +251,7 @@ impl<K: PartialEq + Copy> LoopBank<K> {
                     engine.set_loop(id, sound, tone);
                 }
                 None => {
-                    if let Some(id) = engine.start_loop(sound, tone, fade, None) {
+                    if let Some(id) = engine.start_loop(sound, tone, fade) {
                         self.active.push((key, sound, id));
                     }
                 }
@@ -338,7 +391,7 @@ pub(crate) fn feed_output(time: Res<Time>, engine: Res<AudioEngine>, mut output:
 
 /// Files on their way.
 #[derive(Resource, Default)]
-pub(crate) struct Loading(Vec<(Sound, Handle<Clip>)>);
+pub(crate) struct Loading(Vec<(Sound, usize, Handle<Clip>)>);
 
 pub(crate) fn load_clips(
     assets: Res<AssetServer>,
@@ -347,19 +400,19 @@ pub(crate) fn load_clips(
     mut engine: ResMut<AudioEngine>,
     mut loading: ResMut<Loading>,
 ) {
-    let files = Sound::ALL.iter().flat_map(|&sound| sound.files().iter().map(move |f| (sound, format!("audio/{f}"))));
+    let files = Sound::ALL.iter().flat_map(|&sound| sound.files().iter().enumerate().map(move |(i, f)| (sound, i, format!("audio/{f}"))));
     // A recording must not depend on how fast the files load.
     if matches!(*output, Output::Capture { .. }) {
-        for (sound, file) in files {
+        for (sound, i, file) in files {
             let extension = file.rsplit('.').next().unwrap_or_default();
             match std::fs::read(content.assets.join(&file)).map_err(ClipError::Io).and_then(|bytes| Clip::decode(&bytes, extension)) {
-                Ok(clip) => engine.add_clip(sound, clip),
+                Ok(clip) => engine.set_clip(sound, i, clip),
                 Err(e) => error!("{file}: {e}"),
             }
         }
         return;
     }
-    loading.0.extend(files.map(|(sound, file)| (sound, assets.load(file))));
+    loading.0.extend(files.map(|(sound, i, file)| (sound, i, assets.load(file))));
 }
 
 /// Takes over each clip once it is there. A missing one was reported by the
@@ -368,9 +421,9 @@ pub(crate) fn collect_clips(mut loading: ResMut<Loading>, clips: Res<Assets<Clip
     if loading.0.is_empty() {
         return;
     }
-    loading.0.retain(|(sound, handle)| match clips.get(handle) {
+    loading.0.retain(|(sound, i, handle)| match clips.get(handle) {
         Some(clip) => {
-            engine.add_clip(*sound, clip.clone());
+            engine.set_clip(*sound, *i, clip.clone());
             false
         }
         None => true,
@@ -408,6 +461,19 @@ mod tests {
             app.update();
         }
         assert_eq!(voices(&app), 0);
+    }
+
+    #[test]
+    fn no_variation_is_played_twice_in_a_row() {
+        let mut engine = AudioEngine::default();
+        for _ in 0..4 {
+            engine.add_clip(Sound::KatanaClash, Clip::mono(&[0.1; 480], RATE));
+        }
+        let picked: Vec<_> = (0..200).map(|_| engine.variation(Sound::KatanaClash).unwrap()).collect();
+        assert!(picked.windows(2).all(|w| w[0] != w[1]));
+        assert!((0..4).all(|i| picked.iter().filter(|&&p| p == i).count() > 20), "all of them are played");
+        engine.add_clip(Sound::Brace, Clip::mono(&[0.1; 480], RATE));
+        assert_eq!((engine.variation(Sound::Brace), engine.variation(Sound::Brace)), (Some(0), Some(0)));
     }
 
     #[test]

@@ -1,14 +1,22 @@
 """Composes the battle music into assets/audio/music.
 
-    python tools/audio/build_music.py
+    python tools/audio/fetch_sources.py    # once: the instruments
+    python tools/audio/build_music.py [name...]
 
-Original music in the miyako-bushi scale on D, for taiko (the recorded strike),
-horagai (the recorded call), shakuhachi, shamisen, woodblocks and low strings.
+Original music in the miyako-bushi scale on D. The drums, strings, flute and
+zither are sampled from CC0 libraries (see sources.py), the horagai is the
+game's own. A Western flute with a scoop and some breath stands in for the
+shakuhachi, and a Vietnamese zither for koto and shamisen: no free recordings
+of the Japanese ones were found.
 
-The battle loops (approach, skirmish, melee, losing, routing) share one tempo
-and length, so the game can fade from one to another in step.
+The battle's pieces (fight, losing, routing) come in layers, one file each,
+which the game plays together and makes louder or softer with the fighting.
+They share one tempo and length, so the game can fade from one to another in
+step. A piece's layers have the same number.
 """
 
+import re
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -16,6 +24,7 @@ import soundfile as sf
 from scipy.signal import lfilter, resample_poly
 
 import dsp
+from sources import INSTRUMENTS
 
 SR = 32000
 AUDIO = Path(__file__).resolve().parents[2] / "assets/audio"
@@ -54,66 +63,152 @@ def horagai_pitch():
 HORN_HZ = horagai_pitch()
 
 
+class Sampler:
+    """The notes of a folder of recordings; any other is made from the nearest."""
+
+    def __init__(self, folder, take="", over=3.0):
+        # Notes are made as loud as each other over this many seconds.
+        self.over = over
+        self.notes = []
+        for path in sorted((INSTRUMENTS / folder).glob("*.wav")):
+            named = re.search(r"(?:^|_)([A-Ga-g])(#?)(\d)_", path.name)
+            if named and take in path.name:
+                step = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}[named[1].upper()]
+                # Both libraries call middle C "C3".
+                self.notes.append((12 * (int(named[3]) + 2) + step + len(named[2]), path))
+        assert self.notes, f"no samples in {folder}: run fetch_sources.py"
+        self.ready = {}
+
+    def load(self, path):
+        if path not in self.ready:
+            x, sr = sf.read(path, always_2d=True)
+            x = resample_poly(np.repeat(x, 2, axis=1) if x.shape[1] == 1 else x[:, :2], SR, sr, axis=0)
+            loud = np.abs(x).max(axis=1)
+            x = x[max(np.argmax(loud > 0.03 * loud.max()) - 40, 0) :]
+            body = x[: int(self.over * SR)]
+            self.ready[path] = x / np.sqrt((body**2).mean())
+        return self.ready[path]
+
+    def play(self, f, bend=None):
+        """The note at `f` Hz. `bend` is a factor on the pitch, as a function of seconds."""
+        midi = 69 + 12 * np.log2(f / 440)
+        nearest = min(abs(n - midi) for n, _ in self.notes)
+        near = [n for n in self.notes if abs(n[0] - midi) < nearest + 0.01]
+        n, path = near[rng.integers(len(near))]
+        x, ratio = self.load(path), 2 ** ((midi - n) / 12)
+        if bend is None:
+            return dsp.pitch(x, ratio)
+        t = np.arange(int(len(x) / ratio)) / SR
+        at = np.cumsum(ratio * bend(t))
+        at = at[at < len(x) - 1]
+        return np.stack([np.interp(at, np.arange(len(x)), x[:, c]) for c in range(2)], axis=1)
+
+
+def hits(folder, pattern):
+    """Unpitched strokes, softest first as named."""
+    out = []
+    for path in sorted((INSTRUMENTS / folder).glob("*.wav")):
+        if re.search(pattern, path.name):
+            x, sr = sf.read(path, always_2d=True)
+            x = resample_poly(np.repeat(x, 2, axis=1) if x.shape[1] == 1 else x[:, :2], SR, sr, axis=0)
+            loud = np.abs(x).max(axis=1)
+            out.append(x[max(np.argmax(loud > 0.05 * loud.max()) - 20, 0) :] / loud.max())
+    assert out, f"no samples in {folder}: run fetch_sources.py"
+    return out
+
+
+CELLO = Sampler("VSCO-2-CE/Strings/Cello Section/susvib", "_v3_")
+VIOLA = Sampler("VSCO-2-CE/Strings/Viola Section/susvib", "_v2_")
+BASS = Sampler("VSCO-2-CE/Strings/Solo Contrabass/SusVib", "_v3_")
+FLUTE = Sampler("VSCO-2-CE/Woodwinds/Flute/expvib")
+ZITHER = Sampler("VCSL/Chordophones/Zithers/Dan Tranh/Normal", "_f", over=0.4)
+DRUMS = "VSCO-2-CE/VSCO 1 Percussion"
+GIANT = hits(f"{DRUMS}/drums/other/ethnic/giant/mallet", "_f+_")
+STICKS = hits(f"{DRUMS}/drums/other/ethnic/giant/sticks", "_(mf|f|fff)_")
+RIM = hits(f"{DRUMS}/drums/other/ethnic/giant", "rimshot")
+TENOR = hits(f"{DRUMS}/drums/tenor/tenor_higher", "_f+_")
+GONG = hits(f"{DRUMS}/varMetal/Gong", "hit_(mf|f)")
+WOOD = hits("VCSL/Idiophones/Struck Idiophones/Woodblock", "click_f")
+
+
+def one_of(takes):
+    return takes[rng.integers(len(takes))]
+
+
 def taiko(size=1.0, hard=1.0):
-    """The big drum; a smaller size is higher and shorter. Soft strokes are duller."""
-    x = dsp.pitch(TAIKO, 1 / size)
+    """The big drum; a smaller size is higher and shorter. Soft strokes are duller.
+
+    The game's own strike, with the skin of another drum on top so that no two are alike.
+    """
+    x = dsp.pitch(TAIKO, 1 / size).copy()
+    dsp.add(x, dsp.pitch(one_of(GIANT if hard < 0.8 else GIANT + STICKS), rng.uniform(0.97, 1.03) / size), 0, 0.7)
     return x if hard >= 1 else dsp.filt(x, "low", 500 + 3500 * hard, SR) * hard
 
 
 def shime():
-    n = int(0.16 * SR)
-    t = np.arange(n) / SR
-    tone = np.sin(2 * np.pi * 410 * t) + 0.6 * np.sin(2 * np.pi * 655 * t) + 0.4 * np.sin(2 * np.pi * 930 * t)
-    return 0.4 * tone * np.exp(-t * 38) + 0.5 * dsp.filt(rng.standard_normal(n), "high", 1500, SR) * np.exp(-t * 70)
+    """The small, tightly laced drum."""
+    x = dsp.pitch(one_of(TENOR), rng.uniform(1.95, 2.05))[: int(0.22 * SR)]
+    return dsp.fade(dsp.filt(x, "high", 250, SR), SR, 0.0005, 0.12) * 0.8
 
 
-def wood(f=1150):
-    n = int(0.12 * SR)
-    t = np.arange(n) / SR
-    return (np.sin(2 * np.pi * f * t) + 0.5 * np.sin(2 * np.pi * f * 2.71 * t)) * np.exp(-t * 60)
+def rim():
+    return one_of(RIM)
+
+
+def wood(f=1.0):
+    return dsp.pitch(one_of(WOOD), f)[: int(0.5 * SR)]
+
+
+def gong(size=1.0, seconds=9.0):
+    return dsp.fade(dsp.pitch(one_of(GONG), 1 / size)[: int(seconds * SR)], SR, 0.002, 3.0)
 
 
 def flute(f, seconds, scoop=0.06):
-    """Shakuhachi: a breathy near-sine that slides up into the note and shakes more as it goes on."""
-    n = int(seconds * SR)
+    """Slides up into the note, as on a shakuhachi, with breath around it."""
+    x = FLUTE.play(f, lambda t: 1 - scoop * np.exp(-t * 14))
+    n = min(int(seconds * SR), len(x))
+    x = x[:n]
     t = np.arange(n) / SR
-    bend = 1 - scoop * np.exp(-t * 14)
-    shake = 1 + 0.011 * np.clip((t - 0.35) * 1.5, 0, 1) * np.sin(2 * np.pi * 4.8 * t)
-    p = 2 * np.pi * np.cumsum(f * bend * shake) / SR
-    tone = np.sin(p) + 0.28 * np.sin(2 * p) + 0.16 * np.sin(3 * p) + 0.04 * np.sin(4 * p)
     breath = dsp.filt(rng.standard_normal(n), "band", (f * 0.9, min(f * 3.2, SR * 0.45)), SR, 1)
-    attack = 1 + 1.5 * np.exp(-t * 18)
-    env = np.minimum(t / 0.07, 1) * np.minimum((seconds - t) / min(0.35, seconds / 2), 1)
-    return (tone + 0.22 * breath * attack) * env * (0.85 + 0.15 * np.sin(np.pi * t / seconds))
+    breath *= (0.16 + 0.5 * np.exp(-t * 16)) * np.minimum(t / 0.02, 1)
+    return dsp.fade(x * 0.75 + breath[:, None], SR, 0.03, min(0.35, seconds / 2))
 
 
-def shamisen(f, seconds=0.9, hard=1.0):
-    """Karplus-Strong string with the bachi's slap on the skin."""
-    n = int(seconds * SR)
-    period = int(round(SR / f))
-    pluck = np.zeros(n)
-    pluck[:period] = rng.uniform(-1, 1, period)
-    a = np.zeros(period + 2)
-    a[0], a[period], a[period + 1] = 1, -0.496, -0.496
-    x = lfilter([1], a, pluck)
-    x = x + 0.5 * np.tanh(4 * x)  # sawari, the buzz
-    slap = dsp.filt(rng.standard_normal(n), "band", (300, 1800), SR) * np.exp(-np.arange(n) / SR * 70)
-    return dsp.fade((x * 0.6 + slap * 0.7) * hard, SR, 0.001, 0.05)
+def koto(f, seconds=1.6, hard=1.0):
+    x = ZITHER.play(f)[: int(seconds * SR)]
+    return dsp.fade(x * 0.33 * hard, SR, 0.001, min(0.5, seconds / 2))
+
+
+def held(x, seconds):
+    """A bowed note as long as needed: its steady middle is repeated, one bow fading into the next."""
+    n, start, end, over = int(seconds * SR), int(1.2 * SR), int(6.0 * SR), int(1.0 * SR)
+    end = min(end, len(x) - 1)
+    out, at = np.zeros((n + end + over, 2)), 0
+    piece = x[:end]
+    while True:
+        y = piece.copy()
+        y[-over:] *= np.sqrt(np.linspace(1, 0, over))[:, None]
+        if at:
+            y[:over] *= np.sqrt(np.linspace(0, 1, over))[:, None]
+        out[at : at + len(y)] += y
+        if at + len(y) - over >= n:
+            return out[:n]
+        at += len(y) - over
+        piece = x[start:end]
 
 
 def strings(freqs, seconds, attack=0.8, bright=700):
-    """Low strings: many detuned saws, slowly swelling."""
+    """Low strings, slowly swelling."""
     n = int(seconds * SR)
     t = np.arange(n) / SR
     out = np.zeros((n, 2))
     for f in freqs:
-        for k in range(6):
-            d = 1 + rng.uniform(-0.004, 0.004)
-            vib = 0.003 * np.sin(2 * np.pi * rng.uniform(4.5, 5.6) * t + rng.uniform(0, 6))
-            p = np.cumsum(f * d * (1 + vib)) / SR + rng.random()
-            out += dsp.stereo(2 * (p % 1) - 1, (k - 2.5) / 3.5)
+        out += held((CELLO if f < 230 else VIOLA).play(f), seconds)
+        if f < 100:
+            out += 0.6 * held(BASS.play(f), seconds)
     env = np.minimum(t / attack, 1) * np.minimum((seconds - t) / min(attack, seconds / 2), 1)
-    return dsp.filt(out, "low", bright, SR) * env[:, None] / (6 * len(freqs)) * 2
+    # The samples are softer in the highs than saws were.
+    return dsp.filt(out, "low", bright * 2.5, SR) * env[:, None] / len(freqs) * 0.35
 
 
 def horn(f, seconds=4.0):
@@ -129,12 +224,22 @@ def horn(f, seconds=4.0):
 class Piece:
     def __init__(self, bars, beat=BEAT):
         self.beat, self.bars = beat, bars
-        self.buf = np.zeros((int(round(bars * 4 * beat * SR)), 2))
+        self.layers = {}
+        self.on("")
+
+    def on(self, layer):
+        """What follows goes into this layer, a file of its own."""
+        n = int(round(self.bars * 4 * self.beat * SR))
+        self.buf = self.layers.setdefault(layer, np.zeros((n, 2)))
+        return self
 
     def put(self, sound, bar, beat=0.0, gain=1.0, pan=0.0, human=0.006):
         """Bars and beats count from 0. Tails past the end come back at the start."""
         if sound.ndim == 1:
             sound = dsp.stereo(sound, pan)
+        elif pan:
+            a = (pan + 1) * np.pi / 4
+            sound = sound * [np.cos(a) * np.sqrt(2), np.sin(a) * np.sqrt(2)]
         at = (bar * 4 + beat) * self.beat + abs(rng.normal(0, human))
         dsp.add(self.buf, sound, at * SR, gain, wrap=True)
 
@@ -151,15 +256,22 @@ class Piece:
         for beat, degree, length in notes:
             self.put(play(note(degree), length * self.beat), bar, beat, gain, pan, human=0.012)
 
-    def finish(self, name, rms_db, room=2.2, wet=0.35):
-        x = dsp.reverb(self.buf, SR, rng, room, wet, 3500, wrap=True)
-        x = dsp.level(dsp.loop_filt(x, "high", 32, SR), rms_db, peak=0.8).astype(np.float32)
-        path = AUDIO / f"music/{name}.ogg"
-        path.parent.mkdir(exist_ok=True)
-        with sf.SoundFile(path, "w", SR, 2, format="OGG", subtype="VORBIS", compression_level=0.5) as f:
-            for i in range(0, len(x), 8192):
-                f.write(x[i : i + 8192])
-        print(f"{name}: {len(x) / SR:.2f} s, {path.stat().st_size // 1024} KB")
+    def finish(self, name, number, rms_db, room=2.2, wet=0.35):
+        """All layers together have the level `rms_db`, so they are balanced as they were written."""
+        layers = {k: v for k, v in self.layers.items() if v.any()}
+        done = {}
+        for layer, buf in layers.items():
+            done[layer] = dsp.loop_filt(dsp.reverb(buf, SR, rng, room, wet, 3500, wrap=True), "high", 32, SR)
+        everything = np.sqrt((sum(done.values()) ** 2).mean())
+        for layer, x in done.items():
+            own = np.sqrt((x**2).mean())
+            x = dsp.level(x, rms_db + 20 * np.log10(own / everything), peak=0.8).astype(np.float32)
+            path = AUDIO / f"music/{name}{'_' + layer if layer else ''}_{number:02}.ogg"
+            path.parent.mkdir(exist_ok=True)
+            with sf.SoundFile(path, "w", SR, 2, format="OGG", subtype="VORBIS", compression_level=0.6) as f:
+                for i in range(0, len(x), 8192):
+                    f.write(x[i : i + 8192])
+            print(f"{path.name}: {len(x) / SR:.2f} s, {path.stat().st_size // 1024} KB")
 
 
 def drone(piece, chords, gain, **how):
@@ -170,12 +282,14 @@ def drone(piece, chords, gain, **how):
 
 
 def pluck(f, _seconds):
-    return shamisen(f)
+    return koto(f)
 
 
 BREATH = [(0, 2, 3), (3, 3, 1), (4, 5, 4.5), (10, 4, 1), (11, 3, 1), (12, 2, 3.5)]
 ANSWER = [(0, 3, 2), (2, 2, 1), (3, 1, 1), (4, 0, 5), (10, 1, 1.5), (11.5, 0, 4)]
 LAMENT = [(0, 5, 3.5), (4, 4, 1), (5, 3, 3), (9, 1, 1.5), (10.5, 0, 5)]
+CALL = [(0, 0, 3), (3, 1, 1), (4, 2, 4), (9, 3, 1), (10, 2, 1), (11, 1, 1), (12, 0, 3.5)]
+HIGH = [(0, 7, 3), (3.5, 6, 0.5), (4, 5, 4), (8.5, 6, 0.5), (9, 5, 1), (10, 3, 1.5), (12, 2, 3.5)]
 
 
 def menu():
@@ -185,8 +299,8 @@ def menu():
     p.melody(ANSWER, 4, flute, 0.28, -0.15)
     p.melody(LAMENT, 8, flute, 0.26, -0.15)
     for bar, beat, d in [(3, 2, 0), (3, 3, 2), (7, 2, 3), (7, 2.5, 2), (7, 3, 0), (11, 2, -2), (11, 3, 0)]:
-        p.put(shamisen(note(d), 1.4, 0.6), bar, beat, 0.22, 0.4)
-    p.finish("menu_loop_01", -23, room=3.2, wet=0.55)
+        p.put(koto(note(d), 2.2, 0.8), bar, beat, 0.22, 0.4)
+    p.finish("menu_loop", 1, -23, room=3.2, wet=0.55)
 
 
 def deployment():
@@ -197,79 +311,164 @@ def deployment():
         p.put(taiko(1.25, 0.35), bar, 2.5, 0.4)
     for bar in range(1, 12, 4):  # the woodblock that quickens, as before a play begins
         for i in range(9):
-            p.put(wood(), bar, 4 * (1 - 0.72**i), 0.10 + 0.012 * i, 0.5)
+            p.put(wood(), bar, 4 * (1 - 0.72**i), 0.14 + 0.016 * i, 0.5)
     p.melody([(0, 0, 4), (5, 2, 2.5)], 4, flute, 0.16, -0.3)
     p.melody([(0, 3, 4), (5, 0, 3)], 10, flute, 0.16, -0.3)
-    p.finish("deployment_loop_01", -25, room=2.8, wet=0.45)
+    p.finish("deployment_loop", 1, -25, room=2.8, wet=0.45)
 
 
-def approach():
+def menu_2():
+    p = Piece(12, beat=0.9)
+    drone(p, [(-10, -7, -5), (-12, -9), (-9, -6), (-10, -7)], 0.45, attack=2.2, bright=480)
+    for bar in range(0, 12, 2):  # the zither leads, the flute only answers
+        run = [(0, 0), (0.5, 2), (1, 3), (2, 5), (3, 3)] if bar % 4 == 0 else [(0, 5), (0.5, 4), (1, 3), (2, 1), (3, 0)]
+        for beat, d in run:
+            p.put(koto(note(d), 3.0, 0.8), bar, beat, 0.24, 0.3)
+        p.put(koto(note(run[0][1] - 5), 3.5, 0.8), bar, 0, 0.24, -0.1)
+    p.melody(ANSWER, 5, flute, 0.24, -0.2)
+    p.melody(CALL, 9, flute, 0.22, -0.2)
+    p.put(gong(1.2), 0, 0, 0.10)
+    p.finish("menu_loop", 2, -23, room=3.2, wet=0.55)
+
+
+def deployment_2():
+    p = Piece(12, beat=0.75)
+    drone(p, [(-10, -7), (-10,), (-12, -9), (-10,)], 0.35, attack=2.0, bright=380)
+    p.beats("X-----------.---", range(0, 12, 2), lambda: taiko(1.3, 0.5), 0.5)
+    p.beats("------.---.-----", range(1, 12, 2), rim, 0.10, 0.45)
+    for bar in (2, 6, 10):
+        for beat, d in [(0, 0), (1.5, 1), (2, 0), (3, -2)]:
+            p.put(koto(note(d), 2.6, 0.7), bar, beat, 0.22, 0.35)
+    p.put(horn(note(-5)), 4, 0, 0.07, -0.5)
+    p.melody([(0, 2, 4), (5, 1, 1), (6, 0, 4)], 7, flute, 0.15, -0.3)
+    p.finish("deployment_loop", 2, -25, room=2.8, wet=0.45)
+
+
+def fight():
+    """The first of three: the steady advance."""
     p = Piece(BARS)
-    drone(p, [(-10, -7), (-10, -7), (-9, -7), (-10, -7)], 0.5, attack=1.0, bright=450)
-    p.beats("X---------x-----", range(BARS), lambda: taiko(1.2, 0.8), 0.8)
+    drone(p.on("strings"), [(-10, -7), (-9, -6), (-10, -7), (-7, -5)], 0.6, attack=0.6, bright=700)
+    p.on("pulse").beats("X---------x-----", range(BARS), lambda: taiko(1.2, 0.8), 0.8)
     p.beats("------.-------.-", range(BARS), lambda: taiko(0.7, 0.6), 0.4, 0.4)
-    p.beats("----.-------x---", range(2, BARS), wood, 0.12, -0.5)
-    p.beats("------------xxxX", [3, 7, 11], lambda: taiko(0.8, 0.7), 0.5, 0.2)
-    p.put(horn(note(-5)), 4, 0, 0.12, -0.4)
-    p.melody([(0, 0, 3), (3, 1, 3)], 8, flute, 0.12, 0.3)
-    p.finish("approach_loop_01", -23)
-
-
-def skirmish():
-    p = Piece(BARS)
-    drone(p, [(-10, -7), (-9, -6), (-10, -7), (-7, -5)], 0.5, attack=0.8, bright=600)
-    p.beats("X-----x-X---x---", range(BARS), lambda: taiko(1.1, 0.9), 0.75)
-    p.beats("x-.-x-.-x-.-x-..", range(BARS), shime, 0.16, 0.35)
-    p.beats("----X-------X---", range(BARS), wood, 0.12, -0.5)
-    p.beats("--------x-x-xxxx", [3, 7, 11], lambda: taiko(0.65, 0.9), 0.5, -0.3)
+    p.beats("----.-------x---", range(2, BARS), wood, 0.16, -0.5)
+    p.on("drums").beats("---x--X-X--x-xX-", range(BARS), lambda: taiko(1.1), 0.7)
+    p.beats("x-xxx-xxx-xxxxxx", range(BARS), shime, 0.20, 0.4)
+    p.beats("--X---X---X--XX-", range(BARS), lambda: taiko(0.62), 0.40, -0.45)
+    p.beats("X-X-X-X-XXXXXXXX", [5, 11], lambda: taiko(0.8), 0.55, 0.2)
+    p.on("flute").melody([(0, 0, 3), (3, 1, 3)], 0, flute, 0.20, 0.25)
+    p.melody(BREATH, 3, flute, 0.20, 0.25)
+    p.melody([(0, 2, 2), (2, 1, 2), (4, 0, 6)], 8, flute, 0.20, 0.25)
+    p.on("pluck")
     riff = [(0, 0, 0.5), (0.75, 0, 0.5), (1.5, 1, 0.5), (2, 0, 1), (3, -2, 0.5), (3.5, -1, 0.5)]
     lift = [(0, 2, 0.5), (0.75, 2, 0.5), (1.5, 3, 0.5), (2, 2, 1), (3, 1, 0.5), (3.5, 0, 0.5)]
     for bar in range(BARS):
-        p.melody(lift if bar % 4 == 2 else riff, bar, pluck, 0.20, -0.2)
-    p.finish("skirmish_loop_01", -21)
+        p.melody(lift if bar % 4 == 2 else riff, bar, pluck, 0.24, -0.2)
+    p.put(horn(note(-5)), 0, 0, 0.12, -0.3)
+    p.put(horn(note(-2)), 6, 0, 0.12, 0.3)
+    p.finish("fight", 1, -19.5, room=1.9, wet=0.3)
 
 
-def melee():
+def fight_2():
+    """Darker: a stalking pulse on two drums, and a zither that never settles."""
     p = Piece(BARS)
-    drone(p, [(-10, -7), (-10, -7), (-9, -6), (-10, -7), (-8, -6), (-7, -5)], 0.6, attack=0.25, bright=900)
-    p.beats("X--x--X-X--x-xX-", range(BARS), lambda: taiko(1.15), 0.8)
-    p.beats("x-xxx-xxx-xxxxxx", range(BARS), shime, 0.18, 0.4)
-    p.beats("--X---X---X--XX-", range(BARS), lambda: taiko(0.62), 0.42, -0.45)
-    p.beats("X-X-X-X-XXXXXXXX", [5, 11], lambda: taiko(0.8), 0.6, 0.2)
-    p.beats("X-------X-------", range(BARS), lambda: wood(820), 0.16, -0.6)
+    drone(p.on("strings"), [(-10, -7), (-10, -9), (-12, -9), (-10, -7), (-8, -6), (-10, -7)], 0.65, attack=0.4, bright=800)
+    p.on("pulse").beats("X-----x---------", range(BARS), lambda: taiko(1.35, 0.8), 0.85)
+    p.beats("----------.--.--", range(BARS), lambda: taiko(0.85, 0.6), 0.45, -0.35)
+    p.beats("--------.-------", range(1, BARS, 2), rim, 0.12, 0.5)
+    p.put(gong(1.0), 0, 0, 0.16)
+    p.on("drums").beats("X--X--X---X-X---", range(BARS), lambda: taiko(1.0), 0.65, 0.1)
+    p.beats("--x---x-x---x-xx", range(BARS), lambda: taiko(0.6), 0.42, 0.45)
+    p.beats("xxx-xxx-xxx-x-x-", range(BARS), shime, 0.20, -0.4)
+    p.beats("X---X---X-X-XXXX", [3, 7, 11], lambda: taiko(0.75), 0.55, -0.2)
+    p.beats("----X-------X---", range(BARS), rim, 0.14, 0.5)
+    p.on("flute").melody(LAMENT, 1, flute, 0.19, -0.25)
+    p.melody(CALL, 6, flute, 0.19, -0.25)
+    p.melody([(0, 1, 2), (2, 0, 4)], 10, flute, 0.18, -0.25)
+    p.on("pluck")
+    walk = [(0, 0, 1), (0.5, 0, 1), (1, 1, 1), (1.5, 0, 1), (2, 3, 1), (2.5, 2, 1), (3, 1, 1), (3.5, 0, 1)]
+    fall = [(0, -2, 1), (1, 0, 1), (1.5, 0, 1), (2.5, 1, 1), (3, -2, 1)]
     for bar in range(0, BARS, 2):
-        p.melody([(0, 0, 1), (0.5, 0, 1), (1, 1, 1), (1.5, 0, 1), (2, 3, 1), (2.5, 2, 1), (3, 1, 1), (3.5, 0, 1)], bar, pluck, 0.20, 0.15)
-        p.melody([(0, -2, 1), (1, 0, 1), (1.5, 0, 1), (2.5, 1, 1), (3, -2, 1)], bar + 1, pluck, 0.20, 0.15)
-    p.put(horn(note(-5)), 0, 0, 0.14, -0.3)
-    p.put(horn(note(-2)), 6, 0, 0.14, 0.3)
-    p.finish("melee_loop_01", -20, room=1.6, wet=0.28)
+        p.melody(walk, bar, pluck, 0.22, 0.2)
+        p.melody(fall, bar + 1, pluck, 0.22, 0.2)
+    p.put(horn(note(-5)), 4, 0, 0.12, 0.35)
+    p.finish("fight", 2, -19.5, room=1.9, wet=0.3)
+
+
+def fight_3():
+    """Broad: long lines, and drums that answer each other across the field."""
+    p = Piece(BARS)
+    drone(p.on("strings"), [(-8, -5), (-10, -7), (-9, -6), (-10, -7)], 0.65, attack=0.9, bright=850)
+    p.on("pulse").beats("X-------x-------", range(BARS), lambda: taiko(1.25, 0.85), 0.8)
+    p.beats("------------..x-", range(BARS), lambda: taiko(0.9, 0.6), 0.4, 0.35)
+    p.beats("--.-------.-----", range(0, BARS, 2), wood, 0.15, 0.5)
+    p.on("drums").beats("X-xxX---X-xxX---", range(0, BARS, 2), lambda: taiko(0.95), 0.65, -0.5)
+    p.beats("----X-xxX---X-xx", range(1, BARS, 2), lambda: taiko(0.85), 0.65, 0.5)
+    p.beats("X-x-x-x-X-x-x-xx", range(BARS), shime, 0.20, 0.3)
+    p.beats("X---------------", range(0, BARS, 4), lambda: taiko(1.5), 0.9)
+    p.beats("XXXXXXXXX-X-X---", [3, 11], lambda: taiko(0.65), 0.45, -0.1)
+    p.on("flute").melody(HIGH, 0, flute, 0.17, 0.2)
+    p.melody(ANSWER, 5, flute, 0.20, 0.2)
+    p.melody([(0, 3, 2), (2, 2, 2), (4, 0, 5)], 9, flute, 0.19, 0.2)
+    p.on("pluck")
+    figure = [(0, 2, 1), (0.5, 3, 1), (1, 5, 1), (2, 3, 1), (2.5, 2, 1), (3, 3, 1)]
+    for bar in range(BARS):
+        shift = [0, 0, -1, -2][bar % 4]
+        p.melody([(b, d + shift, n) for b, d, n in figure], bar, pluck, 0.21, -0.25)
+        p.put(koto(note(-5 if bar % 4 < 2 else -6), 2.4), bar, 0, 0.22, -0.1)
+    p.put(horn(note(-3)), 8, 0, 0.13, -0.35)
+    p.finish("fight", 3, -19.5, room=2.2, wet=0.33)
 
 
 def losing():
     p = Piece(BARS)
-    drone(p, [(-10, -9), (-10, -7), (-12, -9), (-10, -9)], 0.75, attack=0.7, bright=650)
-    p.beats("X-x-----X-x-----", range(BARS), lambda: taiko(1.35), 0.8)  # a heartbeat
+    drone(p.on("strings"), [(-10, -9), (-10, -7), (-12, -9), (-10, -9)], 0.75, attack=0.7, bright=650)
+    p.on("drums").beats("X-x-----X-x-----", range(BARS), lambda: taiko(1.35), 0.8)  # a heartbeat
     p.beats("x..x..x..x..x.x.", range(BARS), lambda: taiko(0.7, 0.5), 0.3, 0.4)
-    p.beats("X-X-X-X-X-X-X-X-", [3, 7, 11], shime, 0.15, -0.3)
-    p.melody(LAMENT, 0, flute, 0.24, -0.2)
-    p.melody([(0, 6, 2), (2, 5, 2), (4, 4, 1.5), (6, 3, 5), (12, 1, 3.5)], 6, flute, 0.24, -0.2)
-    p.finish("losing_loop_01", -21.5)
+    p.beats("X-X-X-X-X-X-X-X-", [3, 7, 11], shime, 0.16, -0.3)
+    p.on("flute").melody(LAMENT, 0, flute, 0.26, -0.2)
+    p.melody([(0, 6, 2), (2, 5, 2), (4, 4, 1.5), (6, 3, 5), (12, 1, 3.5)], 6, flute, 0.26, -0.2)
+    p.finish("losing", 1, -21)
 
 
-def routing():
+def losing_2():
+    p = Piece(BARS)
+    drone(p.on("strings"), [(-12, -9), (-10, -9), (-10, -7), (-12, -9)], 0.8, attack=1.0, bright=600)
+    p.on("drums").beats("X-----------x---", range(BARS), lambda: taiko(1.45), 0.85)
+    p.beats("--..x-..--..x-..", range(BARS), lambda: taiko(0.8, 0.55), 0.35, -0.35)
+    p.beats("X-------X---X-XX", [5, 11], lambda: taiko(0.9), 0.55, 0.2)
+    p.on("flute").melody([(0, 4, 3), (3, 3, 1), (4, 1, 4), (9, 0, 5)], 0, flute, 0.26, 0.15)
+    p.melody(LAMENT, 4, flute, 0.24, 0.15)
+    p.melody([(0, 3, 2), (2, 1, 2), (4, 0, 2), (6, -2, 6)], 8, flute, 0.26, 0.15)
+    for bar in (3, 7, 11):
+        for beat, d in [(0, 1), (1, 0), (2.5, -2)]:
+            p.put(koto(note(d), 3.0, 0.8), bar, beat, 0.22, -0.3)
+    p.put(gong(1.25), 0, 0, 0.14)
+    p.finish("losing", 2, -21)
+
+
+TRIUMPH = [(0, 2, 1.5), (1.5, 3, 0.5), (2, 5, 2), (4, 7, 1.5), (5.5, 5, 0.5), (6, 3, 2)]
+PURSUIT = [(0, 5, 1), (1, 5, 0.5), (1.5, 3, 0.5), (2, 2, 2), (4, 3, 1), (5, 5, 1), (6, 7, 2)]
+
+
+def routing(number=1, tune=TRIUMPH):
     p = Piece(BARS)
     # On G, whose fifth and octave sound open and sure.
-    drone(p, [(-8, -5), (-8, -5), (-10, -7), (-8, -5)], 0.6, attack=0.4, bright=900)
-    p.beats("X---X-x-X---X-xx", range(BARS), lambda: taiko(1.05), 0.75)
-    p.beats("X-xxX-xxX-xxX-xx", range(BARS), shime, 0.18, 0.35)
-    p.beats("----X-------X---", range(BARS), wood, 0.14, -0.5)
-    tune = [(0, 2, 1.5), (1.5, 3, 0.5), (2, 5, 2), (4, 7, 1.5), (5.5, 5, 0.5), (6, 3, 2)]
+    chords = [(-8, -5), (-8, -5), (-10, -7), (-8, -5)] if number == 1 else [(-8, -5), (-10, -7), (-8, -5), (-8, -5, -3)]
+    drone(p.on("strings"), chords, 0.6, attack=0.4, bright=900)
+    p.on("drums").beats("X---X-x-X---X-xx" if number == 1 else "X-x-X---X-x-X-X-", range(BARS), lambda: taiko(1.05), 0.75)
+    p.beats("X-xxX-xxX-xxX-xx" if number == 1 else "X-X-xxX-X-X-xxxx", range(BARS), shime, 0.20, 0.35)
+    p.beats("----X-------X---", range(BARS), wood, 0.18, -0.5)
+    p.on("tune")
     for bar in (0, 4, 8):
         p.melody(tune, bar, flute, 0.24, -0.2)
-        p.melody([(b, d, 1) for b, d, _ in tune], bar + 2, pluck, 0.22, 0.25)
-    p.put(horn(note(-3)), 2, 0, 0.16, -0.4)
-    p.put(horn(note(0)), 10, 0, 0.16, 0.4)
-    p.finish("routing_loop_01", -20.5)
+        p.melody([(b, d, 1) for b, d, _ in tune], bar + 2, pluck, 0.26, 0.25)
+    p.put(horn(note(-3)), 2, 0, 0.14, -0.4)
+    p.put(horn(note(0)), 10, 0, 0.14, 0.4)
+    p.finish("routing", number, -20.5)
+
+
+def routing_2():
+    routing(2, PURSUIT)
 
 
 def victory():
@@ -282,7 +481,7 @@ def victory():
     p.beats("x-x-x-x-x-xxx-x-", range(4, 12), shime, 0.15, -0.35)
     for bar in (4, 8):
         p.melody([(0, 2, 2), (2, 3, 1), (3, 5, 3), (6, 7, 2), (8, 7, 1), (9, 5, 1), (10, 3, 1), (11, 5, 4)], bar, flute, 0.24, 0.1)
-    p.finish("victory_loop_01", -20.5, room=2.8)
+    p.finish("victory_loop", 1, -20.5, room=2.8)
 
 
 def defeat():
@@ -293,7 +492,32 @@ def defeat():
     p.melody([(0, 2, 2), (2, 1, 2), (4, -2, 6)], 9, flute, 0.22, 0.0)
     for bar in (0, 4, 8):
         p.put(taiko(1.45, 0.5), bar, 0, 0.5)
-    p.finish("defeat_loop_01", -24, room=3.5, wet=0.6)
+    p.finish("defeat_loop", 1, -24, room=3.5, wet=0.6)
+
+
+def victory_2():
+    p = Piece(12)
+    drone(p, [(-8, -5, -3), (-8, -5), (-10, -7, -5), (-8, -5, -3)], 0.6, attack=0.7, bright=1000)
+    p.put(horn(note(-3)), 0, 0, 0.2, 0.3)
+    p.put(gong(0.9), 0, 0, 0.14)
+    p.beats("X---X---X-x-X---", range(12), lambda: taiko(1.15), 0.75)
+    p.beats("x-xxx-x-x-xxx-x-", range(2, 12), shime, 0.17, 0.35)
+    for bar in (2, 6):
+        p.melody(PURSUIT, bar, flute, 0.24, 0.1)
+        p.melody([(b, d, 1) for b, d, _ in PURSUIT], bar + 2, pluck, 0.26, -0.2)
+    p.melody([(0, 7, 2), (2, 5, 1), (3, 3, 1), (4, 5, 4)], 10, flute, 0.24, 0.1)
+    p.finish("victory_loop", 2, -20.5, room=2.8)
+
+
+def defeat_2():
+    p = Piece(12, beat=0.9)
+    drone(p, [(-12, -9), (-10, -7), (-10, -9), (-12, -9)], 0.5, attack=2.4, bright=400)
+    for bar, notes in [(0, [(0, 5), (1.5, 4), (3, 3)]), (3, [(0, 3), (1.5, 1), (3, 0)]), (7, [(0, 1), (2, 0)]), (10, [(0, -2), (2, -5)])]:
+        for beat, d in notes:
+            p.put(koto(note(d), 4.0, 0.8), bar, beat, 0.26, 0.2)
+    p.melody([(0, 3, 3), (4, 1, 2), (7, 0, 6)], 4, flute, 0.24, -0.15)
+    p.put(gong(1.35), 0, 0, 0.12)
+    p.finish("defeat_loop", 2, -24, room=3.5, wet=0.6)
 
 
 def charge():
@@ -304,9 +528,14 @@ def charge():
     p.put(horn(note(0), 3.0), 0, 0, 0.25)
     p.put(strings([note(-10), note(-5), note(-3)], 2.6, attack=1.5, bright=1200), 0, 0, 0.7)
     p.buf[-SR // 2 :] *= np.linspace(1, 0, SR // 2)[:, None]
-    p.finish("charge_accent_01", -18, wet=0.2)
+    p.finish("charge_accent", 1, -18, wet=0.2)
 
+
+PIECES = [menu, menu_2, deployment, deployment_2, fight, fight_2, fight_3, losing, losing_2, routing, routing_2]
+PIECES += [victory, victory_2, defeat, defeat_2, charge]
 
 if __name__ == "__main__":
-    for piece in [menu, deployment, approach, skirmish, melee, losing, routing, victory, defeat, charge]:
-        piece()
+    for piece in PIECES:
+        if not sys.argv[1:] or piece.__name__ in sys.argv[1:]:
+            rng = np.random.default_rng([1615, sum(map(ord, piece.__name__))])
+            piece()

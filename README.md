@@ -143,13 +143,13 @@ crates/ai_baseline_v4 the same with it; the current benchmark
 crates/headless   AI-vs-AI batches, benchmark, replay verification, traces
 crates/game_core     Bevy resources for the battle, input, camera state, CLI args (no AI dependency)
 crates/game_session  starts battles and replays, steps the sim, lets the AI or a recording give orders
-crates/game_audio    everything heard: mixer, combat, marching, ambience, music (depends on game_core only)
+crates/game_audio    everything heard: mixer and reverb, combat, crowds, marching, ambience, music (depends on game_core only)
 crates/game_render   2D and 3D renderers (depends on game_core only)
 crates/game_ui       egui menus, HUD (one module per panel), tutorial
 crates/game_devtools input scripts and recording (optional, feature `devtools`)
 crates/game          the `battle-sim` binary: wires the plugins, CLI quick-start
 wiki              the wiki: a React site about the game's rules and the AI's results
-assets/audio      sounds, music and voices (tools/audio builds the synthesised ones)
+assets/audio      sounds, music and voices (tools/audio builds most of them)
 assets/fonts      the typeface of the titles
 assets/data       units.ron (hot-reloaded while the game runs)
 assets/maps       procedural map descriptions (hills, ridges, rivers, forests...)
@@ -258,8 +258,12 @@ nobody. The simulation doesn't know about any of them.
 cargo run --release -p game -- --audio-capture mix.wav --input-script assets/scripts/river_rain_dusk.ron
 RUST_LOG=game_audio=debug cargo run --release -p game   # print every sound with its volume and side
 cargo run --release -p game_audio --example mix_bench   # what mixing the whole budget of voices costs
-# Rebuild the synthesised ambience and music (needs Python with tools/audio/requirements.txt):
-python tools/audio/build_ambience.py && python tools/audio/build_music.py
+# How loud every sound is; --write sets the levels in the catalogue
+# (these need Python with tools/audio/requirements.txt):
+python tools/audio/levels.py
+# Rebuild the sounds and the music, the first time after fetching 800 MB of recordings:
+python tools/audio/fetch_sources.py
+python tools/audio/build_ambience.py && python tools/audio/build_battle.py && python tools/audio/build_music.py
 ```
 
 ### Scripted input (automated play-testing)

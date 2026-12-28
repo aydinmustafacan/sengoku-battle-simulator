@@ -1,12 +1,13 @@
 //! Marching feet and hooves: a loop for each group of units on the move,
-//! which follows them across the field.
+//! which follows them across the field and changes with the ground. Over it
+//! rattles the armour of those who wear much.
 use crate::assets::Sound;
 use crate::engine::{AudioEngine, LoopBank};
 use crate::mixer::{Category, Tone};
 use crate::spatial::Listener;
 use bevy::prelude::*;
 use game_core::session::{BattleSession, SimClock};
-use sim_core::{Battle, TerrainKind, Unit, UnitId, Weather};
+use sim_core::{Battle, Season, TerrainKind, Unit, UnitId, Weather, Work};
 
 #[derive(Resource)]
 pub(crate) struct MovementSounds {
@@ -27,6 +28,8 @@ struct Column {
     sound: Sound,
     pos: Vec2,
     men: f32,
+    /// How many of them wear armour that rattles.
+    clad: f32,
     /// Of the lead, in metres a second.
     speed: f32,
 }
@@ -46,6 +49,29 @@ fn speed_of(b: &Battle, u: &Unit) -> f32 {
     sum / n.max(1) as f32
 }
 
+/// What feet sound like on the ground at `p`.
+fn footing(b: &Battle, p: Vec2) -> Sound {
+    let kind = b.terrain.kind_at(p);
+    match b.terrain.work_at(p) {
+        Work::Bridge { .. } => return Sound::MarchWood,
+        Work::None | Work::Palisade | Work::House => {}
+    }
+    let winter = b.setup.map.season == Season::Winter;
+    match kind {
+        TerrainKind::ShallowWater | TerrainKind::DeepWater => Sound::MarchWet,
+        // The renderer shows snow on all of these in winter, falling or not.
+        _ if winter => Sound::MarchSnow,
+        TerrainKind::Paddy => Sound::MarchMud,
+        // Rain turns a road to mud, and grass only wet.
+        TerrainKind::Road if b.setup.weather == Weather::Rain => Sound::MarchMud,
+        _ if b.setup.weather == Weather::Rain => Sound::MarchWet,
+        _ => Sound::March,
+    }
+}
+
+/// Above this, armour is more than a breastplate, and is heard.
+const RATTLES: f32 = 40.0;
+
 fn columns(b: &Battle, heard: impl Fn(&Unit) -> bool, reach: f32) -> Vec<Column> {
     let mut out: Vec<Column> = Vec::new();
     for u in b.units.iter().filter(|u| u.alive > 0 && heard(u)) {
@@ -54,21 +80,21 @@ fn columns(b: &Battle, heard: impl Fn(&Unit) -> bool, reach: f32) -> Vec<Column>
             continue;
         }
         let def = &b.defs.defs[u.def];
-        let wet =
-            b.setup.weather == Weather::Rain || matches!(b.terrain.kind_at(u.centroid), TerrainKind::ShallowWater | TerrainKind::Paddy);
-        let sound = match () {
+        let sound = match footing(b, u.centroid) {
             _ if def.class.is_cavalry() => Sound::Hooves,
-            _ if speed > def.walk_speed * 1.5 => Sound::Run,
-            _ if wet => Sound::MarchWet,
-            _ => Sound::March,
+            // Only firm ground has a loop of its own for running.
+            Sound::March if speed > def.walk_speed * 1.5 => Sound::Run,
+            ground => ground,
         };
         let men = u.alive as f32;
+        let clad = if def.armour > RATTLES { men } else { 0.0 };
         match out.iter_mut().find(|c| c.sound == sound && c.pos.distance(u.centroid) < reach) {
             Some(c) => {
                 c.pos = (c.pos * c.men + u.centroid * men) / (c.men + men);
                 c.men += men;
+                c.clad += clad;
             }
-            None => out.push(Column { lead: u.id, sound, pos: u.centroid, men, speed }),
+            None => out.push(Column { lead: u.id, sound, pos: u.centroid, men, clad, speed }),
         }
     }
     out
@@ -89,19 +115,28 @@ pub(crate) fn play(
             wanted = columns(&session.battle, |u| session.unit_visible(u.id), 30.0 + listener.zoom * 0.2);
         }
     }
-    let (hooves, feet): (Vec<_>, Vec<_>) = wanted
+    let rattle = |c: &Column| {
+        let heard = listener.hear(c.pos);
+        let gain = heard.gain * listener.men() * (c.clad / 120.0).sqrt().min(1.5) * (0.5 + 0.5 * crate::spatial::ramp(1.0, 4.0, c.speed));
+        (c.lead, Sound::Rattle, Tone { gain, ..heard })
+    };
+    let armour: Vec<_> = wanted.iter().filter(|c| c.clad > 0.0).map(rattle).collect();
+    let (hooves, mut feet): (Vec<_>, Vec<_>) = wanted
         .into_iter()
         .map(|c| {
             let heard = listener.hear(c.pos);
             let (band, full, pace) = match c.sound {
                 // Hooves at a walk are the same loop, slower and softer.
                 Sound::Hooves => (listener.volleys() * ramp_speed(c.speed), 40.0, 0.75 + c.speed / 40.0),
-                _ => (listener.units(), 120.0, 1.0),
+                Sound::Run => (listener.units(), 120.0, 1.0),
+                // The same steps at a run, faster.
+                _ => (listener.units(), 120.0, 1.0 + 0.4 * crate::spatial::ramp(2.0, 4.0, c.speed)),
             };
             let gain = heard.gain * band * (c.men / full).sqrt().clamp(0.4, 1.5);
             (c.lead, c.sound, Tone { gain, speed: pace, ..heard })
         })
         .partition(|w| w.1 == Sound::Hooves);
+    feet.extend(armour);
     let sounds = &mut *sounds;
     sounds.feet.update(&mut engine, feet, 0.5);
     sounds.hooves.update(&mut engine, hooves, 0.5);
@@ -156,7 +191,7 @@ mod tests {
     }
 
     #[test]
-    fn pace_and_rain_change_the_sound() {
+    fn pace_and_ground_change_the_sound() {
         let sound = |run, weather| {
             let mut b = battle(&["yari_ashigaru"], weather);
             march(&mut b, run);
@@ -165,5 +200,31 @@ mod tests {
         assert_eq!(sound(false, Weather::Clear), Sound::March);
         assert_eq!(sound(false, Weather::Rain), Sound::MarchWet);
         assert_eq!(sound(true, Weather::Clear), Sound::Run);
+    }
+
+    #[test]
+    fn bridges_paddies_and_snow_are_heard_underfoot() {
+        let mut b = battle(&["yari_ashigaru"], Weather::Clear);
+        let p = Vec2::new(100.0, 100.0);
+        assert_eq!(footing(&b, p), Sound::March);
+        let cell = (p.y / b.terrain.cell) as usize * b.terrain.cols + (p.x / b.terrain.cell) as usize;
+        b.terrain.kinds[cell] = TerrainKind::Paddy;
+        assert_eq!(footing(&b, p), Sound::MarchMud);
+        b.setup.map.season = Season::Winter;
+        assert_eq!(footing(&b, p), Sound::MarchSnow);
+        b.terrain.kinds[cell] = TerrainKind::ShallowWater;
+        assert_eq!(footing(&b, p), Sound::MarchWet);
+        b.terrain.works = vec![Work::None; b.terrain.kinds.len()];
+        b.terrain.works[cell] = Work::Bridge { deck: 0, over: TerrainKind::ShallowWater };
+        assert_eq!(footing(&b, p), Sound::MarchWood);
+    }
+
+    #[test]
+    fn samurai_rattle_and_peasants_do_not() {
+        let mut b = battle(&["yari_ashigaru", "katana_samurai"], Weather::Clear);
+        march(&mut b, false);
+        let c = columns(&b, |_| true, 200.0);
+        assert_eq!(c.len(), 1);
+        assert!(c[0].clad > 0.0 && c[0].clad < c[0].men);
     }
 }

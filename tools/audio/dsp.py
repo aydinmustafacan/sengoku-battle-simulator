@@ -81,3 +81,47 @@ def fade(x, sr, start=0.003, end=0.05):
     x[:a] *= np.linspace(0, 1, a).reshape(shape)
     x[-b:] *= np.linspace(1, 0, b).reshape(shape)
     return x
+
+
+def loudness(x, sr):
+    """The loudest 0.4 s in LUFS (ITU-R BS.1770), which is how loud a short sound seems."""
+    x = x[:, None] if x.ndim == 1 else x
+    x = np.concatenate([x, np.zeros((max(int(0.4 * sr) - len(x), 0), x.shape[1]))])
+    # The K-weighting: a shelf for the head, and the ear's deafness to lows.
+    w = 2 * np.pi * 1681.97 / sr
+    a, alpha, root = 10 ** (4 / 40), np.sin(w) / 2 / 0.7072, 2 * np.sqrt(10 ** (4 / 40)) * np.sin(w) / 2 / 0.7072
+    b0 = a * ((a + 1) + (a - 1) * np.cos(w) + root)
+    b1 = -2 * a * ((a - 1) + (a + 1) * np.cos(w))
+    b2 = a * ((a + 1) + (a - 1) * np.cos(w) - root)
+    a0 = (a + 1) - (a - 1) * np.cos(w) + root
+    a1 = 2 * ((a - 1) - (a + 1) * np.cos(w))
+    a2 = (a + 1) - (a - 1) * np.cos(w) - root
+    y = signal.lfilter([b0 / a0, b1 / a0, b2 / a0], [1, a1 / a0, a2 / a0], x, axis=0)
+    y = filt(y, "high", 38, sr)
+    power = np.cumsum(np.concatenate([[0], (y**2).sum(axis=1)]))
+    n = int(0.4 * sr)
+    # A sound with one channel comes out of both speakers.
+    both = 2 if x.shape[1] == 1 else 1
+    return -0.691 + 10 * np.log10(max((power[n:] - power[:-n]).max() / n * both, 1e-12))
+
+
+def denoise(x, sr, strength=1.0):
+    """Lowers what is always there (tape hiss, hum) wherever nothing else is: a spectral gate."""
+    f, t, s = signal.stft(x, sr, nperseg=1024, noverlap=768, axis=0)
+    size = np.abs(s)
+    noise = np.percentile(size, 12, axis=-1, keepdims=True) * 2.2
+    gate = np.clip((size - noise * strength) / (size + 1e-12), 0.06, 1) ** 1.3
+    gate = signal.convolve(gate, np.ones((3,) + (1,) * (s.ndim - 2) + (3,)) / 9, mode="same")
+    _, y = signal.istft(s * gate, sr, nperseg=1024, noverlap=768, time_axis=-1, freq_axis=0)
+    y = y.T if y.ndim == 2 else y
+    return y[: len(x)]
+
+
+def loop(x, sr, seconds, over=1.5):
+    """A seamless loop from a longer recording: its end fades into what came before its start."""
+    n, k = int(seconds * sr), int(over * sr)
+    assert len(x) >= n + k, f"{len(x) / sr:.1f} s is too short"
+    y = x[k : k + n].copy()
+    ramp = np.linspace(0, 1, k)[:, None] if x.ndim == 2 else np.linspace(0, 1, k)
+    y[-k:] = y[-k:] * np.sqrt(1 - ramp) + x[:k] * np.sqrt(ramp)
+    return y

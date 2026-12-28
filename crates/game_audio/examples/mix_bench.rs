@@ -12,7 +12,7 @@ fn main() {
     let mut mixer = Mixer::default();
     for category in Category::ALL {
         for i in 0..category.budget() {
-            let tone = Tone { gain: 0.2, pan: i as f32 / 12.0, cutoff: 3000.0, speed: 1.03, ..Tone::default() };
+            let tone = Tone { gain: 0.2, pan: i as f32 / 12.0, cutoff: 3000.0, speed: 1.03, echo: 0.3, ..Tone::default() };
             let clip = clip.clone();
             mixer.play(Playback { clip, category, tone, priority: 1.0, looped: true, fade_in: 0.0, delay: 0.0, offset: 0.0 });
         }
