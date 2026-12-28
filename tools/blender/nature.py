@@ -16,8 +16,9 @@ from foliage import H, REGIONS, W
 from shapes import unit, vec
 
 Z = vec(0, 0, 1)
-# Both passes, only what the camera sees, only shadows.
-SEEN_AND_SHADOW, SEEN, SHADOW = 0, 1, 2
+# Both passes, only what the camera sees, only shadows, and a card of leaves,
+# which only the camera sees and which fades when seen from its edge.
+SEEN_AND_SHADOW, SEEN, SHADOW, CARD = 0, 1, 2, 3
 LEVELS = 4
 
 
@@ -56,7 +57,7 @@ class Plant:
             row = []
             for u in (0, 1):
                 p = corner(u, v)
-                row.append(self.vertex(p, unit(p - heart) + Z * 0.35, self.at(region, u, v), SEEN, sway * (0.4 + 0.6 * v), shade * (0.72 + 0.28 * v), 1))
+                row.append(self.vertex(p, unit(p - heart) + Z * 0.35, self.at(region, u, v), CARD, sway * (0.4 + 0.6 * v), shade * (0.72 + 0.28 * v), 1))
             rows.append(row)
         for a, b in zip(rows, rows[1:]):
             self.faces.append((a[0], a[1], b[1], b[0]))
@@ -86,11 +87,42 @@ class Plant:
 
     rough_phase = 0.4
 
+    def limb(self, line, radii, region, n, passes, sway=(0.1, 0.3), shade=(0.8, 0.8), flare=0.0, rows=None):
+        """A round branch, trunk or log along a row of points. The bark goes
+        round in mirrored halves, and repeats every `rows` rings."""
+        line = [np.asarray(p, float) for p in line]
+        fold = lambda t: 1 - abs(t % 2 - 1)
+        rings = []
+        x = None
+        for k, (p, r) in enumerate(zip(line, radii)):
+            d = unit(line[min(k + 1, len(line) - 1)] - line[max(k - 1, 0)])
+            x = x if x is not None else vec(1, 0, 0) if abs(d[0]) < 0.8 else vec(0, 1, 0)
+            x = unit(x - d * np.dot(x, d))
+            y = np.cross(d, x)
+            f = k / max(len(line) - 1, 1)
+            ring = []
+            for i in range(n + 1):
+                a = math.tau * (i % n) / n
+                out = x * math.cos(a) + y * math.sin(a)
+                swell = 1 + (flare * (0.5 + 0.5 * math.sin(5 * a + self.rough_phase)) if k <= 1 else 0)
+                v = fold(k / (rows or 1)) if rows or k else 0
+                ring.append(self.vertex(p + out * r * swell, out, self.at(region, fold(2 * i / n), v), passes, sway[0] + (sway[1] - sway[0]) * f, shade[0] + (shade[1] - shade[0]) * f, 0))
+            rings.append(ring)
+        for a, b in zip(rings, rings[1:]):
+            for i in range(n):
+                self.faces.append((a[i], a[i + 1], b[i + 1], b[i]))
+
+    def disc(self, c, x, y, region, n, shade=1.0):
+        """A flat round end with the region's middle in its middle."""
+        normal = np.cross(x, y)
+        at = lambda a, r: self.at(region, 0.5 + 0.46 * r * math.cos(a), 0.5 + 0.46 * r * math.sin(a))
+        self.faces.append(tuple(self.vertex(c + x * math.cos(a) + y * math.sin(a), normal, at(a, 1), SEEN_AND_SHADOW, 0, shade, 0) for a in (math.tau * i / n for i in range(n))))
+
     def trunk(self, line, radii, region):
-        n = self.pick(8, 6, 4, 3)
+        """A tree's stem, wider where its roots start."""
+        n = self.pick(10, 7, 4, 3)
         keep = range(len(line)) if self.detail < 2 else (0, len(line) - 1)
-        rings = [(line[k], radii[k], radii[k]) for k in keep]
-        self.core(rings, region, n, SEEN_AND_SHADOW, 0.15, 0.85, leaf=0)
+        self.limb([line[k] for k in keep], [radii[k] for k in keep], region, n, SEEN_AND_SHADOW, (0.0, 0.25), (0.62, 0.85), flare=self.pick(0.45, 0.35, 0))
 
     def ball(self, c, r, squash, shade, shadow=1.12, up_only=False):
         """The dark inside of a clump of leaves, and the shadow it casts."""
@@ -143,79 +175,199 @@ class Plant:
             self.card(p - up * s / 2, up * s, side * s / 2, region, heart, sway, lit, shadow=self.pick(0.62, 0.62, 0))
 
 
+def turned(a, z=0.0):
+    return vec(math.cos(a), math.sin(a), z)
+
+
 def cedar(detail, seed):
-    """Sugi: a tall, narrow cone of drooping boughs."""
+    """Sugi: a tall cone of many small boughs, uneven and open in places."""
     m = Plant(detail, seed)
     m.rough_phase = seed
-    top, low, wide = 8.6, 1.5, 1.75
-    m.trunk([vec(0, 0, -0.3), vec(0, 0, 0.35), vec(0, 0, 3.0), vec(0, 0, 7.6)], [0.34, 0.23, 0.17, 0.03], "bark")
-    reach = lambda z: wide * (1 - (z - low) / (top - low)) ** 0.75 + 0.05
-    n = m.pick(9, 7, 6, 6)
-    heights = m.pick((1.5, 2.3, 4.0, 6.0, 8.0), (1.5, 2.4, 4.6, 8.0), (1.4, 2.4, 8.3), (1.3, 2.2, 8.6))
-    for passes, grow in ((SEEN, m.pick(0.50, 0.55, 0.62, 0.74)), (SHADOW, 0.80)):
-        rings = [(Z * heights[0], 0.05, 0.05)] + [(Z * z, reach(z) * grow, reach(z) * grow) for z in heights[1:-1]] + [(Z * heights[-1], 0.02, 0.02)]
-        m.core(rings, "dense", n, passes, 0.5, m.pick(0.55, 0.60, 0.70, 0.80), heart=Z * 2.5, rough=0.10)
-    rows, per, size = m.pick(19, 12, 7, 5), m.pick(8, 7, 5, 4), m.pick(1.15, 1.35, 1.75, 2.3)
+    # Slim, full, and one that lost its lower boughs in a dense wood.
+    top, low, wide = [(9.4, 1.3, 1.55), (8.4, 0.9, 1.95), (9.8, 3.4, 1.60)][(seed - 1) % 3]
+    lean = turned(seed * 2.0) * 0.12
+    stem = lambda z: lean * math.sin(z / top * 2.4)
+    m.trunk([stem(z) + Z * z for z in (-0.3, 0.3, 1.6, 3.2, 5.2, top - 0.8)], [0.32, 0.23, 0.185, 0.155, 0.10, 0.02], "bark")
+    uneven = lambda a, z: 1 + 0.13 * math.sin(2 * a + 1.9 * z + seed) + 0.10 * math.sin(3 * a - 2.7 * z)
+    reach = lambda z: wide * min(1.0, 0.62 + 0.5 * (z - low)) * max(1 - (z - low) / (top - low), 0) ** 0.72 + 0.08
+    n = m.pick(9, 7, 6, 5)
+    heights = [low + (top - low) * f for f in m.pick((0.03, 0.16, 0.42, 0.70, 0.96), (0.03, 0.18, 0.50, 0.96), (0.0, 0.16, 0.97), (0.0, 0.14, 1.0))]
+    for passes, grow in ((SEEN, m.pick(0.42, 0.50, 0.66, 0.84)), (SHADOW, 0.80)):
+        rings = [(stem(z) + Z * z, max(reach(z) * grow, 0.02) * e, max(reach(z) * grow, 0.02) * e) for z, e in zip(heights, [0.1] + [1] * (len(heights) - 2) + [0.1])]
+        m.core(rings, "dense", n, passes, 0.5, m.pick(0.42, 0.48, 0.66, 0.80), heart=Z * (low + 1), rough=0.10)
+    rows, per, size = m.pick(27, 16, 9, 6), m.pick(9, 7, 6, 5), m.pick(0.82, 1.08, 1.45, 1.9)
     for k in range(rows):
         f = (k + 0.5) / rows
-        z = low + (top - low) * f ** 1.08
-        for i in range(per if f < 0.8 else max(per - 2, 3)):
-            a = math.tau * (i + 0.5 * (k % 2)) / per + m.rng.uniform(-0.25, 0.25)
-            out = vec(math.cos(a), math.sin(a), 0)
-            length = reach(z) * m.rng.uniform(0.92, 1.18) * m.pick(1.05, 1.08, 1.15, 1.25)
-            half = np.cross(Z, out) * length * 0.42 * size + 0.12 * np.cross(Z, out)
-            half = half + Z * np.linalg.norm(half) * m.rng.uniform(-0.55, 0.55)
-            lit = 0.72 + 0.30 * f
-            m.card(Z * (z + 0.15), out * length + Z * length * (0.10 + 0.5 * f), half, "cedar", Z * (z - 1.6), 0.7, lit, droop=length * 0.62, shadow=m.pick(0.6, 0.6, 0))
+        for i in range(per if f < 0.75 else max(per - 3, 3)):
+            z = low + (top - low) * min(f ** 1.10 + m.rng.uniform(-0.5, 0.5) / rows, 0.97)
+            a = math.tau * (i + 0.5 * (k % 2)) / per + m.rng.uniform(-0.35, 0.35)
+            out = turned(a)
+            length = reach(z) * uneven(a, z) * m.rng.uniform(0.80, 1.16) * m.pick(1.08, 1.10, 1.15, 1.25)
+            half = np.cross(Z, out) * (length * 0.40 * size + 0.16)
+            half = half + Z * np.linalg.norm(half) * m.rng.uniform(-0.75, 0.75)
+            # Boughs start inside the crown, and rise more towards the top.
+            root = stem(z) + Z * (z + 0.10) + out * length * 0.18
+            along = out * length * 0.86 + Z * length * (0.02 + 0.75 * f + m.rng.uniform(-0.12, 0.12))
+            lit = (0.66 + 0.34 * f) * m.rng.uniform(0.86, 1.06)
+            m.card(root, along, half, "cedar", stem(z) + Z * (z - 1.3), 0.7, lit, droop=length * m.rng.uniform(0.38, 0.62), shadow=m.pick(0.6, 0.6, 0))
+    if m.detail < 2:
+        # Dead stubs under the crown.
+        for i in range(m.pick(7, 3)):
+            z, a = low * m.rng.uniform(0.55, 1.05) + 0.4, m.rng.uniform(0, math.tau)
+            root = stem(z) + Z * z
+            m.limb([root, root + turned(a, 0.12) * m.rng.uniform(0.35, 0.7)], [0.028, 0.008], "bark", 3, SEEN)
     # The leader.
     for a in (0.3, 0.3 + math.pi / 2)[: m.pick(2, 2, 1, 1)]:
-        m.card(Z * (top - 1.1), Z * 1.5, vec(math.cos(a), math.sin(a), 0) * 0.42, "cedar", Z * 4, 1.0, 1.0)
+        m.card(stem(top) + Z * (top - 1.3), Z * 1.6, turned(a) * 0.36, "cedar", Z * 4, 1.0, 1.0)
     return m
+
+
+def bough(m, root, end, r, region, bend=0.15):
+    """A branch that carries a clump, sagging and then rising to it."""
+    if m.detail > 1:
+        return
+    middle = (root + end) / 2 - Z * bend
+    m.limb([root, middle, end] if m.detail == 0 else [root, end], [r, r * 0.75, r * 0.4] if m.detail == 0 else [r, r * 0.4], region, m.pick(6, 4), SEEN, (0.05, 0.4), (0.75, 0.55))
 
 
 def pine(detail, seed):
     """Akamatsu: a bent red trunk that carries flat pads of needles."""
     m = Plant(detail, seed)
     m.rough_phase = seed
-    turn = lambda a: vec(math.cos(a), math.sin(a), 0)
     a0 = seed * 2.1
-    line = [vec(0, 0, -0.3), vec(0, 0, 0.4), turn(a0) * 0.35 + Z * 2.0, turn(a0) * 0.10 + Z * 3.5, turn(a0 + 2.5) * 0.3 + Z * 5.0]
-    m.trunk(line, [0.32, 0.22, 0.17, 0.13, 0.06], "pine_bark")
-    pads = [(line[4] + Z * 0.35, 1.25), (turn(a0 + 0.4) * 1.25 + Z * 3.35, 1.10), (turn(a0 + 2.6) * 1.35 + Z * 3.95, 1.15), (turn(a0 + 4.4) * 1.20 + Z * 3.0, 1.0), (turn(a0 + 5.4) * 0.95 + Z * 4.5, 0.95)]
+    tall, bent = [(1.0, 1.0), (1.18, 1.7), (0.84, 2.3)][(seed - 1) % 3]
+    foot = [vec(0, 0, -0.3), vec(0, 0, 0.35)]
+    line = foot + [turned(a0) * 0.32 * bent + Z * 1.5 * tall, turned(a0) * 0.36 * bent + Z * 2.4 * tall, turned(a0 + 0.8) * 0.12 * bent + Z * 3.6 * tall, turned(a0 + 2.5) * 0.32 * bent + Z * 5.0 * tall]
+    m.trunk(line, [0.32, 0.23, 0.18, 0.155, 0.12, 0.05], "pine_bark")
+    pads = [(line[5] + Z * 0.30, 1.10), (line[5] + turned(a0 + 3.3) * 0.95 - Z * 0.25, 0.85)]
+    for i in range(6):
+        a, z = a0 + 2.4 * i + m.rng.uniform(-0.3, 0.3), (2.75 + 0.33 * i) * tall
+        pads.append((turned(a) * (1.62 - 0.13 * i) * m.rng.uniform(0.85, 1.15) + Z * z, m.rng.uniform(0.70, 1.0)))
+    # Far off, neighbouring pads are one.
+    pads = pads if m.detail < 2 else [(c, r * 1.22) for c, r in pads[:1] + pads[2::2] + pads[3:4]]
     for c, r in pads:
-        if m.detail < 2:
-            # The bough that holds the pad.
-            root = line[3] * 0.6 + line[2] * 0.4 if c[2] < 4.2 else line[3]
-            d, n = c - Z * 0.2 - root, 4
-            side = unit(np.cross(d, Z)) * 0.06
-            up = unit(np.cross(side, d)) * 0.06
-            ends = [[m.vertex(p + side * x + up * y, side * x + up * y, m.at("pine_bark", (x + y + 2) / 4, k), SEEN, 0.2 * k, 0.6, 0) for x, y in ((1, 1), (-1, 1), (-1, -1), (1, -1), (1, 1))] for k, p in enumerate((root, c - Z * 0.2))]
-            m.faces += [(ends[0][i], ends[0][i + 1], ends[1][i + 1], ends[1][i]) for i in range(n)]
-        m.ball(c, r * m.pick(0.68, 0.72, 0.85, 0.98), 0.30, m.pick(0.5, 0.55, 0.7, 0.85))
-        m.clump(c, r * 0.92, 0.34, m.pick(20, 12, 6, 3), r * m.pick(0.85, 1.05, 1.5, 2.1), "pine", 1.0, c - Z * r * 0.7, flat=0.45)
+        stem = line[3] + (line[4] - line[3]) * min(max((c[2] - line[3][2]) / (line[4][2] - line[3][2]) - 0.25, 0), 1)
+        bough(m, stem, c - Z * 0.18, 0.055, "pine_bark")
+        m.ball(c, r * m.pick(0.52, 0.60, 0.80, 0.98), 0.26, m.pick(0.38, 0.45, 0.66, 0.85))
+        m.clump(c, r * 0.94, 0.32, m.pick(17, 10, 5, 4), r * m.pick(0.90, 1.12, 1.6, 1.9), "pine", 1.0, c - Z * r * 0.6, flat=0.50)
     return m
 
 
 def broadleaf(detail, seed):
-    """Oak and the like: a short trunk under a few round masses of leaves."""
+    """Oak and the like: boughs that fork into many masses of leaves."""
     m = Plant(detail, seed)
     m.rough_phase = seed
-    turn = lambda a: vec(math.cos(a), math.sin(a), 0)
     a0 = seed * 1.7
-    m.trunk([vec(0, 0, -0.3), vec(0, 0, 0.4), turn(a0) * 0.15 + Z * 1.6, turn(a0) * 0.1 + Z * 3.4], [0.40, 0.26, 0.20, 0.10], "bark")
-    heart = Z * 2.9
-    for k, (c, r) in enumerate([(Z * 4.25, 1.45), (turn(a0) * 1.05 + Z * 3.25, 1.30), (turn(a0 + 2.2) * 1.10 + Z * 3.45, 1.25), (turn(a0 + 4.1) * 1.05 + Z * 3.05, 1.30)]):
-        m.ball(c, r * m.pick(0.74, 0.78, 0.88, 1.0), 0.84, m.pick(0.45, 0.5, 0.65, 0.8))
-        m.clump(c, r * 0.94, 0.86, m.pick(34, 19, 9, 5), r * m.pick(0.66, 0.86, 1.25, 1.8), "leaves", 1.0, heart)
+    # Round, tall, and wide with a gap.
+    tall, wide, count = [(1.0, 1.0, 9), (1.25, 0.82, 10), (0.88, 1.28, 9)][(seed - 1) % 3]
+    fork = turned(a0) * 0.18 + Z * 1.75 * tall
+    m.trunk([vec(0, 0, -0.3), vec(0, 0, 0.35), turned(a0) * 0.12 + Z * 1.0 * tall, fork, turned(a0 + 2) * 0.15 + Z * 3.4 * tall], [0.42, 0.29, 0.235, 0.20, 0.07], "grey_bark")
+    heart = Z * 2.7 * tall
+    golden = math.pi * (3 - math.sqrt(5))
+    count, swell = (count, 1.0) if m.detail < 2 else (5, 1.28)
+    for i in range(count):
+        h = (i + 0.5) / count
+        ring = math.sqrt(max(1 - (h * 1.35 - 0.35) ** 2, 0)) * 1.42 * wide
+        c = turned(a0 + golden * i) * ring * m.rng.uniform(0.80, 1.18) + Z * (2.35 + 2.35 * h + m.rng.uniform(-0.2, 0.2)) * tall
+        r = m.rng.uniform(0.72, 1.12) * (1.05 - 0.2 * h) * swell
+        bough(m, fork + Z * 0.7 * h * tall, c - Z * r * 0.3, 0.075, "grey_bark", bend=0.05)
+        m.ball(c, r * m.pick(0.62, 0.70, 0.86, 1.0), 0.80, m.pick(0.36, 0.42, 0.60, 0.78))
+        m.clump(c, r * 0.98, 0.84, m.pick(17, 10, 7, 5), r * m.pick(0.86, 1.10, 1.3, 1.6), "leaves", 1.0, heart * 0.5 + c * 0.5 - Z * 0.3)
     return m
 
 
 def bush(detail, seed):
     m = Plant(detail, seed)
     m.rough_phase = seed
-    for c, r in ((vec(0.15, 0, 0.30), 0.62), (vec(-0.42, 0.25, 0.20), 0.45)):
-        m.ball(c, r * m.pick(0.70, 0.75, 0.9, 1.05), 0.80, m.pick(0.45, 0.5, 0.65, 0.8))
-        m.clump(c, r * 0.95, 0.85, m.pick(16, 9, 4, 2), r * m.pick(0.85, 1.1, 1.5, 1.5), "leaves", 0.95, c - Z * 0.4, sway=0.3)
+    for c, r in ((vec(0.15, 0, 0.32), 0.60), (vec(-0.42, 0.25, 0.22), 0.45), (vec(0.05, -0.45, 0.20), 0.38))[: m.pick(3, 3, 2, 2)]:
+        m.ball(c, r * m.pick(0.60, 0.68, 0.88, 1.05), 0.80, m.pick(0.36, 0.42, 0.6, 0.8))
+        m.clump(c, r * 0.95, 0.85, m.pick(15, 9, 4, 2), r * m.pick(1.0, 1.2, 1.5, 1.5), "leaves", 0.95, c - Z * 0.4, sway=0.3)
+    return m
+
+
+def fern(detail, seed):
+    """A few ferns close together; each a ring of arching fronds."""
+    m = Plant(detail, seed)
+    plants = [(vec(0, 0, 0), 1.0), (vec(0.95, 0.35, 0), 0.75), (vec(-0.6, 0.85, 0), 0.85), (vec(-0.35, -0.9, 0), 0.65)]
+    for at, size in plants[: m.pick(4, 4, 3, 2)]:
+        per = m.pick(9, 7, 4, 3)
+        for i in range(per):
+            a = math.tau * i / per + m.rng.uniform(-0.25, 0.25)
+            length = size * m.rng.uniform(0.62, 0.88)
+            out = turned(a)
+            half = np.cross(Z, out) * length * m.pick(0.34, 0.38, 0.55, 0.8)
+            m.card(at + out * 0.04, out * length + Z * length * 0.95, half, "fern", at - Z * 0.5, 0.5, 1.0, droop=length * 0.62)
+    return m
+
+
+def sapling(detail, seed):
+    """A young broad-leaved tree or cedar, about as tall as a man."""
+    m = Plant(detail, seed)
+    m.rough_phase = seed
+    if seed == 1:
+        m.limb([vec(0, 0, -0.1), vec(0.04, 0, 0.9), vec(0.02, 0.05, 1.9)], [0.035, 0.026, 0.008], "grey_bark", m.pick(5, 4, 3, 3), SEEN_AND_SHADOW)
+        for c, r in ((vec(0.05, 0.05, 1.75), 0.42), (vec(-0.15, 0.10, 1.20), 0.46), (vec(0.22, -0.12, 0.95), 0.36)):
+            m.clump(c, r, 1.15, m.pick(8, 6, 3, 2), r * m.pick(1.3, 1.45, 2.0, 2.4), "leaves", 0.95, c - Z * 0.5, sway=0.7)
+            m.shade_ball(c, r * 0.8, 1.0)
+        return m
+    m.limb([vec(0, 0, -0.1), vec(0, 0, 1.9)], [0.04, 0.01], "bark", m.pick(5, 4, 3, 3), SEEN_AND_SHADOW)
+    rows, per = m.pick(8, 6, 4, 2), m.pick(6, 5, 4, 3)
+    for k in range(rows):
+        f = (k + 0.5) / rows
+        for i in range(per):
+            out, length = turned(math.tau * (i + 0.5 * (k % 2)) / per), 0.78 * (1 - f) + 0.18
+            m.card(Z * (0.2 + 1.75 * f), out * length + Z * length * 0.25, np.cross(Z, out) * length * m.pick(0.42, 0.5, 0.7, 0.9), "cedar", Z * (1.75 * f - 0.8), 0.6, 0.7 + 0.3 * f, droop=length * 0.4, shadow=m.pick(0.6, 0.6, 0))
+    m.card(Z * 1.5, Z * 0.75, vec(0.18, 0, 0), "cedar", Z * 0.5, 1.0, 1.0)
+    return m
+
+
+def log(detail, seed):
+    """A fallen trunk with stubs of branches."""
+    m = Plant(detail, seed)
+    m.rough_phase = seed
+    n = m.pick(10, 7, 5, 4)
+    line = [vec(-2.1, 0.05, 0.13), vec(-1.0, -0.04, 0.17), vec(0.3, 0.03, 0.16), vec(1.4, 0, 0.12), vec(2.3, 0.10, 0.08)]
+    radii = [0.26, 0.24, 0.215, 0.19, 0.16]
+    keep = range(5) if detail < 2 else (0, 4)
+    m.limb([line[k] for k in keep], [radii[k] for k in keep], "bark", n, SEEN_AND_SHADOW, (0, 0), (0.85, 0.85))
+    m.disc(line[0], vec(0, -0.26, 0), vec(0, 0, 0.26), "rings", n)
+    m.disc(line[4], vec(0, 0.16, 0), vec(0, 0, 0.16), "rings", n, 0.8)
+    if detail < 2:
+        for x, a in ((-0.6, 0.9), (0.6, 2.4), (1.2, 1.3)):
+            m.limb([vec(x, 0, 0.16), vec(x + 0.18, math.cos(a) * 0.55, 0.16 + math.sin(a) * 0.55)], [0.05, 0.025], "bark", 4, SEEN_AND_SHADOW, (0, 0), (0.8, 0.9))
+    return m
+
+
+def stump(detail, seed):
+    """Where a cedar was felled."""
+    m = Plant(detail, seed)
+    m.rough_phase = seed
+    n = m.pick(11, 8, 5, 4)
+    m.limb([vec(0, 0, -0.15), vec(0, 0, 0.12), vec(0, 0, 0.42)], [0.44, 0.33, 0.27], "bark", n, SEEN_AND_SHADOW, (0, 0), (0.65, 0.95), flare=m.pick(0.35, 0.3, 0), rows=5)
+    m.disc(vec(0, 0, 0.42), vec(0.27, 0, 0), vec(0, 0.27, 0), "rings", n)
+    return m
+
+
+def tuft(m, region, tall, wide, n):
+    """Cards of upright stems that cross each other at all angles."""
+    for i in range(n):
+        a = math.pi * i / n + m.rng.uniform(-0.25, 0.25)
+        at = turned(m.rng.uniform(0, math.tau)) * m.rng.uniform(0.15, 0.95) * wide
+        lean = turned(m.rng.uniform(0, math.tau)) * tall * 0.12
+        m.card(at - Z * 0.06, Z * tall * m.rng.uniform(0.8, 1.15) + lean, turned(a) * wide * m.rng.uniform(0.30, 0.42), region, vec(0, 0, -3), 1.0, 1.0)
+
+
+def grass(detail, seed):
+    """A stand of knee-high meadow grass, about four metres across."""
+    m = Plant(detail, seed)
+    tuft(m, "grass", 0.85, 1.6, m.pick(24, 15, 8, 4))
+    return m
+
+
+def flowers(detail, seed):
+    """Wild flowers in a meadow."""
+    m = Plant(detail, seed)
+    tuft(m, "flowers", 0.55, 1.5, m.pick(20, 13, 7, 4))
     return m
 
 
@@ -302,4 +454,19 @@ def rock(detail, seed):
 
 
 # Name: function and how many different ones. The order is `Plant` in nature.rs.
-PLANTS = {"cedar": (cedar, 2), "pine": (pine, 2), "broadleaf": (broadleaf, 2), "bush": (bush, 1), "reeds": (reeds, 1), "rock": (rock, 3), "cherry": (cherry, 2), "bamboo": (bamboo, 1)}
+PLANTS = {
+    "cedar": (cedar, 3),
+    "pine": (pine, 3),
+    "broadleaf": (broadleaf, 3),
+    "bush": (bush, 1),
+    "reeds": (reeds, 1),
+    "rock": (rock, 3),
+    "cherry": (cherry, 2),
+    "bamboo": (bamboo, 1),
+    "fern": (fern, 1),
+    "sapling": (sapling, 2),
+    "log": (log, 1),
+    "stump": (stump, 1),
+    "grass": (grass, 1),
+    "flowers": (flowers, 1),
+}

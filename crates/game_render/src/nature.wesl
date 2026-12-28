@@ -26,6 +26,8 @@ import package::matte_light::matte_light;
 // Which passes draw a vertex, in the second UV.
 const SEEN = 1;
 const SHADOW = 2;
+/// Seen, and a card of leaves.
+const CARD = 3;
 
 @vertex
 fn vertex(packed: Vertex) -> VertexOutput {
@@ -34,7 +36,7 @@ fn vertex(packed: Vertex) -> VertexOutput {
     var out: VertexOutput;
     let passes = i32(v.uv_b.x + 0.5);
 @if(PREPASS_PIPELINE)
-    let hidden = passes == SEEN;
+    let hidden = passes == SEEN || passes == CARD;
 @else
     let hidden = passes == SHADOW;
     if hidden {
@@ -75,8 +77,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // A card seen from its edge gives itself away; let it fade out.
     let face = normalize(cross(dpdx(in.world_position.xyz), dpdy(in.world_position.xyz)));
     let leaf = in.color.g;
-    // Where cards of leaves lie in the atlas, see foliage.py.
-    let card = f32(in.uv.y < 0.25 || (in.uv.x < 0.5 && in.uv.y > 0.5 && in.uv.y < 0.75));
+    let card = f32(in.uv_b.x > 2.5);
     let edge_on = card * (1.0 - smoothstep(0.08, 0.30, abs(dot(face, to_eye))));
     if paint.a < 0.5 + 0.5 * edge_on {
         discard;
@@ -89,18 +90,26 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let n = normalize(in.world_normal);
     let moss = in.color.b * tint.a * smoothstep(0.55, 0.85, n.y + (paint.r - 0.3) * 0.8);
     color = mix(color, vec3(0.075, 0.105, 0.030), moss);
-    // Leaves against the sun glow a little.
+    // Both sides of a leaf are lit alike.
+    var facing = normalize(n + vec3(0.0, 0.35 * leaf, 0.0));
+    var through = 1.0;
     if leaf > 0.5 && lights.n_directional_lights > 0u {
         let sun = lights.directional_lights[0].direction_to_light.xyz;
-        color *= 1.0 + 0.9 * pow(max(dot(-to_eye, sun), 0.0), 3.0);
+        let lit = dot(facing, sun);
+        if lit < 0.0 {
+            // The sun is behind it: some of its light comes through, yellower
+            // than the light a leaf reflects, and most when looking into it.
+            facing -= 2.0 * lit * sun;
+            through = 0.45 + 0.55 * pow(max(dot(-to_eye, sun), 0.0), 2.0);
+            color *= mix(vec3(1.0), vec3(1.25, 1.15, 0.55), min(1.0, -4.0 * lit)) * through;
+        }
     }
     let shade = in.color.r;
     pbr.material.base_color = vec4(color * mix(0.70, 1.0, shade), 1.0);
     // Light from the sky also comes through the leaves.
-    pbr.diffuse_occlusion *= mix(0.5, 1.0, shade) * (1.0 + 1.3 * leaf);
-    // Both sides of a leaf are lit alike.
-    pbr.N = normalize(n + vec3(0.0, 0.35 * leaf, 0.0));
-    pbr.world_normal = n;
+    pbr.diffuse_occlusion *= mix(0.5, 1.0, shade) * (1.0 + 0.5 * leaf) / through;
+    pbr.N = facing;
+    pbr.world_normal = mix(n, facing, leaf);
     var out: FragmentOutput;
     out.color = matte_light(pbr);
     return out;

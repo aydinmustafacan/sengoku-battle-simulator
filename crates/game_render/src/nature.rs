@@ -83,6 +83,15 @@ pub enum Plant {
     Rock,
     Cherry,
     Bamboo,
+    /// A few together.
+    Fern,
+    Sapling,
+    /// A fallen trunk.
+    Log,
+    Stump,
+    /// Tall grass, about four metres of it.
+    Grass,
+    Flowers,
     Farmhouse,
     Shrine,
     Torii,
@@ -95,9 +104,12 @@ pub enum Plant {
 }
 
 impl Plant {
-    pub const ALL: [Plant; 16] = {
+    pub const ALL: [Plant; 22] = {
         use Plant::*;
-        [Cedar, Pine, Broadleaf, Bush, Reeds, Rock, Cherry, Bamboo, Farmhouse, Shrine, Torii, Fence, Curtain, Lantern, Campfire, Stack]
+        [
+            Cedar, Pine, Broadleaf, Bush, Reeds, Rock, Cherry, Bamboo, Fern, Sapling, Log, Stump, Grass, Flowers, Farmhouse, Shrine, Torii,
+            Fence, Curtain, Lantern, Campfire, Stack,
+        ]
     };
 
     pub fn name(self) -> &'static str {
@@ -110,6 +122,12 @@ impl Plant {
             "rock",
             "cherry",
             "bamboo",
+            "fern",
+            "sapling",
+            "log",
+            "stump",
+            "grass",
+            "flowers",
             "farmhouse",
             "shrine",
             "torii",
@@ -124,8 +142,8 @@ impl Plant {
     /// How many different ones there are.
     pub fn shapes(self) -> usize {
         match self {
-            Plant::Rock => 3,
-            Plant::Cedar | Plant::Pine | Plant::Broadleaf | Plant::Cherry | Plant::Farmhouse | Plant::Curtain => 2,
+            Plant::Rock | Plant::Cedar | Plant::Pine | Plant::Broadleaf => 3,
+            Plant::Cherry | Plant::Sapling | Plant::Farmhouse | Plant::Curtain => 2,
             _ => 1,
         }
     }
@@ -133,7 +151,9 @@ impl Plant {
     /// Metres at which it is too small to see; low plants also simplify sooner.
     fn reach(self) -> f32 {
         match self {
-            Plant::Reeds | Plant::Lantern | Plant::Campfire => 220.0,
+            Plant::Fern | Plant::Flowers => 90.0,
+            Plant::Grass | Plant::Log | Plant::Stump => 160.0,
+            Plant::Reeds | Plant::Sapling | Plant::Lantern | Plant::Campfire => 220.0,
             Plant::Bush | Plant::Rock | Plant::Fence | Plant::Stack => 420.0,
             _ => f32::INFINITY,
         }
@@ -221,14 +241,25 @@ fn growths(t: &Terrain) -> Vec<Growth> {
                     // Groves: each stretch of forest favours cedar or mixed wood.
                     let grove = noise.noise(at / 45.0) * 0.5 + 0.5;
                     let plant = match () {
-                        _ if roll > 0.64 => continue,
+                        _ if roll > 0.88 => continue,
+                        _ if roll > 0.874 => Plant::Log,
+                        _ if roll > 0.866 => Plant::Stump,
+                        _ if roll > 0.82 => Plant::Sapling,
+                        _ if roll > 0.64 => Plant::Fern,
                         _ if roll > 0.62 => Plant::Rock,
                         _ if roll > 0.42 => Plant::Bush,
                         _ if hash01(id, 15) < 0.2 + grove * 0.6 => Plant::Cedar,
                         _ if hash01(id, 16) < 0.4 => Plant::Pine,
                         _ => Plant::Broadleaf,
                     };
-                    grow(plant, if plant == Plant::Rock { 0.3 + 0.5 * size } else { 0.75 + size * 0.5 });
+                    grow(
+                        plant,
+                        match plant {
+                            Plant::Rock => 0.3 + 0.5 * size,
+                            Plant::Fern => 1.0 + 0.7 * size,
+                            _ => 0.75 + 0.5 * size,
+                        },
+                    );
                 }
                 TerrainKind::Rough if roll < 0.20 => grow(Plant::Rock, 0.25 + 0.75 * size * size),
                 TerrainKind::Rough if roll < 0.30 => grow(Plant::Bush, 0.5 + size * 0.4),
@@ -343,7 +374,7 @@ pub(crate) fn plant_models(
             View3d,
             DespawnOnExit(AppState::Battle),
         ));
-        if g.plant == Plant::Reeds {
+        if matches!(g.plant, Plant::Reeds | Plant::Fern | Plant::Grass | Plant::Flowers) {
             e.insert(NotShadowCaster);
         }
     }

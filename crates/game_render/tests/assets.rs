@@ -49,7 +49,7 @@ fn soldier_textures_load() {
 #[test]
 fn foliage_texture_loads() {
     let d = texture("foliage.ktx2", true).texture_descriptor;
-    assert_eq!((d.format, d.size.width, d.size.height, d.mip_level_count), (TextureFormat::Bc3RgbaUnormSrgb, 1024, 1024, 6));
+    assert_eq!((d.format, d.size.width, d.size.height, d.mip_level_count), (TextureFormat::Bc3RgbaUnormSrgb, 1024, 2048, 6));
 }
 
 #[test]
@@ -142,7 +142,7 @@ fn soldier_models_load_and_keep_to_their_budget() {
     }
 }
 
-const PLANTS: [usize; nature::LEVELS] = [1700, 900, 450, 350];
+const PLANTS: [usize; nature::LEVELS] = [2650, 1700, 450, 360];
 
 #[test]
 fn plant_models_load_and_keep_to_their_budget() {
@@ -152,7 +152,7 @@ fn plant_models_load_and_keep_to_their_budget() {
             for (level, budget) in PLANTS.into_iter().enumerate() {
                 let name = format!("{}_{shape}_{level}", plant.name());
                 for [pass, sway] in models.load(&name, budget) {
-                    assert!([0.0, 1.0, 2.0].contains(&pass.round()) && (pass - pass.round()).abs() < 1e-3, "{name}: pass {pass}");
+                    assert!([0.0, 1.0, 2.0, 3.0].contains(&pass.round()) && (pass - pass.round()).abs() < 1e-3, "{name}: pass {pass}");
                     assert!((-1e-3..=1.001).contains(&sway), "{name}: sway {sway}");
                 }
             }
