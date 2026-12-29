@@ -271,9 +271,12 @@ cargo run --release -p game -- --quick --3d --spectate --mute --focus 400,150 --
 cargo run --release -p game -- --quick --melee --budget 30000 --3d --spectate --mute --follow --dist 60 \
   --offscreen 3200x1800 --after 14 --fps --screenshot melee.png
 # Whether 8,000 soldiers still draw within 16.6 ms a frame at 3200x1800, the window on a Retina screen (meant for
-# an M1 Pro; a minute and a quarter for seven viewpoints). PERF_SIZE=1920x1080 for another size:
+# an M1 Pro; two minutes for seven viewpoints on land and four at sea). PERF_SIZE=1920x1080 for another size:
 tools/perf.sh
-# What each part of the 3D view costs (`profile`), and each level of detail of the soldiers (`lods`); a minute each.
+# Pictures from fixed places, to compare two builds: on land and at sea.
+tools/views.sh target/views
+tools/naval_views.sh target/naval-views
+# What each part of the 3D view costs (`profile`, or `sea` with --naval), and each level of detail of the soldiers (`lods`); a minute each.
 # Run one at a time with nothing else going on:
 cargo run --release -p game -- --quick --melee --budget 30000 --3d --spectate --mute --seed 7 --focus 640,500 \
   --dist 110 --pitch 0.4 --offscreen 1920x1080 --render-bench lods

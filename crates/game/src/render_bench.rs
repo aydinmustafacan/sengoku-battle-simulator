@@ -1,4 +1,4 @@
-//! `--render-bench profile|effects|presets|lods|gate`: what each part of the 3D view costs.
+//! `--render-bench profile|effects|presets|lods|sea|gate`: what each part of the 3D view costs.
 //! `gate` only measures the game as it is, and fails if that is over [`BUDGET`];
 //! `tools/perf.sh` runs it from several viewpoints.
 //!
@@ -11,6 +11,9 @@
 //!   battle-sim --quick --melee --budget 30000 --3d --spectate --mute --seed 7
 //!              --focus 640,500 --dist 110 --pitch 0.4 --offscreen 1920x1080
 //!              --render-bench lods
+//!
+//! It works at sea too, with `--naval` or `--naval-scenario`; `sea` is the table
+//! made for that, and `tools/naval_views.sh` has places worth looking at.
 use bevy::prelude::*;
 use bevy::render::{Render, RenderApp, RenderSystems};
 use game_core::args::CliArgs;
@@ -18,6 +21,7 @@ use game_core::graphics::Graphics;
 use game_core::session::{BattleSession, SimClock};
 use game_core::state::AppState;
 use game_render::tuning::{AntiAlias, LodCounts, LodPlan, RenderTuning, Soldiers, SOLDIER_LODS};
+use naval_session::NavalSession;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::Instant;
@@ -81,8 +85,9 @@ impl Plugin for RenderBenchPlugin {
             .init_resource::<MainTime>()
             .add_systems(First, |mut s: ResMut<Started>| s.0 = Instant::now())
             .add_systems(Last, |s: Res<Started>, mut t: ResMut<MainTime>| t.0 = s.0.elapsed().as_nanos() as u64)
-            .add_systems(PreUpdate, bench.run_if(in_state(AppState::Battle)))
-            .add_systems(OnEnter(AppState::Results), battle_over);
+            .add_systems(PreUpdate, bench.run_if(in_state(AppState::Battle).or_else(in_state(AppState::NavalBattle))))
+            .add_systems(OnEnter(AppState::Results), battle_over)
+            .add_systems(OnEnter(AppState::NavalResults), battle_over);
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render
                 .insert_resource(render_time)
@@ -136,6 +141,16 @@ fn cases(which: &str) -> Vec<Case> {
             ("ultra", RenderTuning::of(Graphics::ULTRA)),
         ],
         "gate" => vec![("as shipped", base())],
+        "sea" => vec![
+            ("as shipped", base()),
+            ("crews not updated", RenderTuning { soldiers: Soldiers::Frozen, ..base() }),
+            ("crews hidden", RenderTuning { soldiers: Soldiers::Hidden, ..base() }),
+            ("no shadows", RenderTuning { shadow_distance: 0.0, ..base() }),
+            ("2 shadow cascades", RenderTuning { cascades: 2, ..base() }),
+            ("no anti-aliasing", RenderTuning { anti_alias: AntiAlias::None, ..base() }),
+            ("neither bloom nor occlusion", effects(false, false)),
+            ("no plants", RenderTuning { plants: false, ..base() }),
+        ],
         "lods" => vec![
             ("as shipped", base()),
             ("everyone at level 0", lods(LodPlan::only(0))),
@@ -147,7 +162,7 @@ fn cases(which: &str) -> Vec<Case> {
             ("twice the distances", lods(LodPlan(SOLDIER_LODS.0.map(|d| d * 2.0)))),
         ],
         other => {
-            eprintln!("--render-bench takes 'profile', 'effects', 'presets', 'lods' or 'gate', not '{other}'");
+            eprintln!("--render-bench takes 'profile', 'effects', 'presets', 'lods', 'sea' or 'gate', not '{other}'");
             std::process::exit(2);
         }
     };
@@ -158,7 +173,7 @@ fn cases(which: &str) -> Vec<Case> {
 fn bench(
     mut b: ResMut<Bench>,
     time: Res<Time<Real>>,
-    session: Res<BattleSession>,
+    (land, sea): (Option<Res<BattleSession>>, Option<Res<NavalSession>>),
     mut clock: ResMut<SimClock>,
     main: Res<MainTime>,
     render: Res<RenderTime>,
@@ -199,7 +214,9 @@ fn bench(
         b.round += 1;
     }
     if b.round == ROUNDS {
-        report(&b.cases, session.battle.soldiers.len());
+        // Whichever kind of battle this is.
+        let men = land.map_or(0, |s| s.battle.soldiers.len()).max(sea.map_or(0, |s| s.battle.men.len()));
+        report(&b.cases, men);
         let frame = median(b.cases[0].samples.iter().map(|s| s[0]).collect());
         let too_slow = b.cases.len() == 1 && frame > BUDGET;
         if too_slow {

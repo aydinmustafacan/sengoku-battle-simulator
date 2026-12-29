@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Fails if a battle of 8,000 soldiers takes longer than 16.6 ms a frame at
 # 3200x1800, the game's window on a Retina screen. Three viewpoints are on the
-# map with the most trees, the others at landmarks. The target machine is an
+# map with the most trees, the others at landmarks. Four more are at sea, with
+# the larger historical fleets. The target machine is an
 # M1 Pro; run it there, with no other heavy program open. CI can't: its
 # machines have other GPUs and their timings vary too much.
 #
@@ -23,5 +24,14 @@ for view in far:640,500:110:0.4:forest_hills close:640,480:25:0.3:forest_hills f
     echo "== $name, $size"
     RUST_LOG=error "${PERF_BINARY:-target/release/battle-sim}" --quick --map "$map" --melee --budget 30000 --3d --spectate --mute --seed 7 \
         --focus "$focus" --dist "$dist" --pitch "$pitch" --offscreen "$size" --render-bench "$bench" || status=1
+done
+for view in sea: seanight:--night searain:"--night --weather rain" seaclose:"--dist 25"; do
+    IFS=: read -r name flags <<<"$view"
+    if [ -n "${PERF_VIEWS:-}" ] && [[ " $PERF_VIEWS " != *" $name "* ]]; then continue; fi
+    echo "== $name, $size"
+    [[ "$flags" == *--dist* ]] || flags+=" --dist 85"
+    # shellcheck disable=SC2086
+    RUST_LOG=error "${PERF_BINARY:-target/release/battle-sim}" --naval-scenario 1_kizugawaguchi_1576 --3d --spectate --mute \
+        --unit sekibune --pitch 0.22 $flags --offscreen "$size" --render-bench "$bench" || status=1
 done
 exit $status

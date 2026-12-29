@@ -13,7 +13,8 @@
 //!              [--render-bench profile|effects|presets|lods|gate]   see render_bench.rs
 //!              [--mute]   no sound at all
 //!              [--audio-capture out.wav]   write the sound to a file instead of playing it
-//!              [--fps]   vsync off; print the mean frame time before the screenshot
+//!              [--fps]   vsync off; print the mean frame time before the screenshot, and the graphics
+//!                        setting it was measured with: the player's own, unless --graphics says otherwise
 //!
 //! `--naval [--map STEM]` and `--naval-scenario STEM` start a battle at sea
 //! instead; season, weather, time, speed, view and screenshot flags are the same.
@@ -176,6 +177,7 @@ fn screenshot(
     mut land: Option<ResMut<BattleSession>>,
     mut sea: Option<ResMut<NavalSession>>,
     clock: Option<ResMut<SimClock>>,
+    graphics: Res<game_core::graphics::Graphics>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let path = cli.get("--screenshot").map(String::from);
@@ -218,7 +220,8 @@ fn screenshot(
         run.shot_taken = true;
         if cli.has("--fps") {
             let ms = run.measured * 1000.0 / run.frames.max(1) as f32;
-            println!("frame time: {ms:.2} ms ({:.0} fps) over {} frames", 1000.0 / ms, run.frames);
+            // The player's own choice unless `--graphics` says otherwise, and that changes everything.
+            println!("frame time: {ms:.2} ms ({:.0} fps) over {} frames, graphics {}", 1000.0 / ms, run.frames, *graphics);
         }
         // An old picture must not pass for the new one, see below.
         let _ = std::fs::remove_file(&path);
