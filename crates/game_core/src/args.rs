@@ -6,6 +6,7 @@ use bevy::prelude::*;
 const FLAGS: &[(&str, bool)] = &[
     ("--3d", false),
     ("--after", true),
+    ("--army", true),
     ("--audio-capture", true),
     ("--budget", true),
     ("--burn", false),
@@ -41,6 +42,7 @@ const FLAGS: &[(&str, bool)] = &[
     ("--sturdy", false),
     ("--time-limit", true),
     ("--unit", true),
+    ("--walk", false),
     ("--weather", true),
     ("--worn", true),
     ("--yaw", true),

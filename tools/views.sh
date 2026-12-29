@@ -49,6 +49,11 @@ guns        --map shitara_plain --melee --follow --dist 40 --pitch 0.25 --after 
 volley      --map open_plains --melee --focus 440,500 --dist 34 --pitch 0.2 --after 13
 riders      --map open_plains --melee --unit cavalry --dist 8 --pitch 0.12 --yaw 0.9 --after 4
 general     --map open_plains --melee --unit hatamoto --dist 8 --pitch 0.12 --yaw 0.9 --after 4
+horsewalk   --map open_plains --melee --walk --army yari_cavalry --unit cavalry --dist 9 --pitch 0.06 --yaw 1.57 --after 7
+horseside   --map open_plains --melee --army yari_cavalry --unit cavalry --dist 9 --pitch 0.06 --yaw 1.57 --after 3
+horsecharge --map open_plains --melee --army yari_cavalry,katana_cavalry --focus 440,500 --dist 20 --pitch 0.12 --yaw 0.6 --after 4
+horsefallen --map open_plains --melee --army yari_cavalry,katana_cavalry --focus 430,496 --dist 20 --pitch 0.6 --after 30
+horsecoats  --map open_plains --melee --walk --army yari_cavalry --unit cavalry --dist 13 --pitch 0.35 --yaw 1.2 --after 2
 samurai     --map open_plains --melee --unit katana --dist 5 --pitch 0.1 --yaw 2.6 --after 4
 fire        --map sekigahara --burn --focus 362,520 --dist 55 --pitch 0.22 --yaw 0.5 --after 58
 nightfire   --map sekigahara --burn --night --focus 362,520 --dist 50 --pitch 0.28 --yaw 0.5 --after 60

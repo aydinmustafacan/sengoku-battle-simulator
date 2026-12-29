@@ -555,7 +555,7 @@ fn sync_soldiers(
     // What has passed since those with every other frame off last moved.
     let both_dt = (dt + *last_dt, battle_dt + if clock.paused { 0.0 } else { *last_dt * clock.speed });
     *last_dt = dt;
-    let strides = Figure::ALL.map(|f| models.strides(f));
+    let paces = Figure::ALL.map(|f| models.pace(f));
     scene.blows.follow(b);
     *odd = !*odd;
     note_cheers(&session, &mut scene.cheers);
@@ -628,8 +628,8 @@ fn sync_soldiers(
                     falling: falling.map(|(f, age)| age / f.time()),
                     hauling: hauling(b, u),
                 };
-                let strides = strides[s3.figure as usize];
-                s3.motion.advance(doing, strides, battle_dt)
+                let pace = paces[s3.figure as usize];
+                s3.motion.advance(doing, pace, battle_dt)
             } else {
                 s3.gait.advance(moved, speed, mounted, dt);
                 s3.gait.tag(attack, fire, mounted)
