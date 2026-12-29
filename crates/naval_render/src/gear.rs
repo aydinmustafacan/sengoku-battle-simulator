@@ -1,4 +1,5 @@
 //! What flies between the ships, and the ropes that hold them together.
+use crate::lanterns;
 use crate::ships::Decks;
 use crate::world;
 use bevy::light::NotShadowCaster;
@@ -132,10 +133,12 @@ pub fn sync_shots(
             }
         }
     }
+    let dark = lanterns::brightness(session.battle.setup.time_of_day);
     for (Burning(i), mut tf, mut vis) in &mut flames {
         let kind = shots.get(*i).map(|s| s.kind);
         let size = match kind {
-            Some(ShotKind::FireArrow) => 0.26,
+            // In the dark they seem larger.
+            Some(ShotKind::FireArrow) => 0.26 + 0.16 * dark,
             // The burning fuse.
             Some(ShotKind::Bomb) => 0.13,
             _ => {

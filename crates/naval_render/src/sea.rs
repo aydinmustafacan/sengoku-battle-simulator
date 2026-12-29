@@ -11,10 +11,10 @@ use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy::render::render_resource::{AsBindGroup, Extent3d, ShaderType, TextureDimension, TextureFormat};
 use bevy::shader::{load_shader_library, ShaderRef};
-use game_core::camera::CamRig;
+use game_core::camera::{CamRig, MainCam};
 use game_render::sky::Sky;
 use game_render::stage::View3d;
-use naval_core::{NavalBattle, Weather};
+use naval_core::{NavalBattle, TimeOfDay, Weather};
 
 pub type SeaMaterial = ExtendedMaterial<StandardMaterial, SeaExt>;
 
@@ -57,9 +57,15 @@ struct SeaParams {
     weather: Vec4,
     /// Corner of the chart in x and z, and its size.
     chart: Vec4,
-    /// x: how the tide runs, -1 to 1, y: 1 under clouds, which leave no glitter.
+    /// x: how the tide runs, -1 to 1, y: 1 under clouds, which leave no glitter,
+    /// z: how many of the lights there are.
     tide: Vec4,
+    /// Fires and lanterns that the water mirrors: where, and how bright.
+    lights: [Vec4; LIGHTS],
 }
+
+/// Most lights mirrored at once. As in sea.wesl.
+const LIGHTS: usize = 16;
 
 impl MaterialExtension for SeaExt {
     fn vertex_shader() -> ShaderRef {
@@ -78,6 +84,10 @@ pub const MARGIN: f32 = 700.0;
 
 #[derive(Component)]
 pub struct Surface;
+
+/// Something bright enough to show in the water, and how bright it is.
+#[derive(Component, Default)]
+pub struct Glow(pub f32);
 
 /// The heights the scene is built from: the map's, and on beyond its edges.
 pub struct Relief {
@@ -171,6 +181,7 @@ pub fn spawn_sea(
                 weather: wind.normalize_or(Vec2::X).extend(wind.length().max(map.swell)).extend(rain),
                 chart,
                 tide: Vec4::new(1.0, if b.setup.weather == Weather::Clear { 0.0 } else { 1.0 }, 0.0, 0.0),
+                lights: [Vec4::ZERO; LIGHTS],
             },
             noise: noise.clone(),
             chart: images.add(relief.chart(b)),
@@ -245,6 +256,39 @@ pub fn turn_tide(
             m.extension.params.tide.x = tide;
             *last = tide;
         }
+    }
+}
+
+/// Tells the shader which fires and lanterns the water mirrors: those nearest
+/// the camera.
+pub fn mirror_lights(
+    session: Res<naval_session::NavalSession>,
+    glows: Query<(&Transform, &Glow)>,
+    cam: Single<&GlobalTransform, With<MainCam>>,
+    q: Single<&MeshMaterial3d<SeaMaterial>, With<Surface>>,
+    mut materials: ResMut<Assets<SeaMaterial>>,
+    mut before: Local<usize>,
+) {
+    let mut lights: Vec<Vec4> = glows.iter().filter(|(_, g)| g.0 > 0.0).map(|(tf, g)| tf.translation.extend(g.0)).collect();
+    if lights.is_empty() && *before == 0 {
+        return;
+    }
+    let eye = cam.translation();
+    // Not those behind the camera, nor so far off that they are a speck.
+    lights.retain(|l| {
+        let way = l.truncate() - eye;
+        way.dot(*cam.forward()) > -5.0 && way.length_squared() < 600.0 * 600.0
+    });
+    lights.sort_by(|a, b| a.truncate().distance_squared(eye).total_cmp(&b.truncate().distance_squared(eye)));
+    lights.truncate(LIGHTS);
+    *before = lights.len();
+    if let Some(mut m) = materials.get_mut(&q.0) {
+        let params = &mut m.extension.params;
+        params.tide.z = lights.len() as f32;
+        // Daylight drowns them.
+        let dim = if session.battle.setup.time_of_day == TimeOfDay::Day { 0.5 } else { 1.0 };
+        lights.iter_mut().for_each(|l| l.w *= dim);
+        params.lights[..lights.len()].copy_from_slice(&lights);
     }
 }
 

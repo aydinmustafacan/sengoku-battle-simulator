@@ -1,4 +1,5 @@
 //! Ships in the scene: how they ride the swell, heel, burn and go down.
+use crate::lanterns;
 use crate::scene::Scene;
 use crate::ship_model::{bounds, Look, ShipMaterial, ShipModels, LEVELS, WRECK};
 use crate::waves::Waves;
@@ -14,6 +15,7 @@ use game_render::tuning::{LodPlan, RenderTuning};
 use naval_core::math::right_of;
 use naval_core::{DeckPlan, Fate, NavalBattle, ShipId, Weather, DT, SINKING_S};
 use naval_session::NavalSession;
+use std::collections::HashMap;
 
 /// A ship in the scene.
 #[derive(Component)]
@@ -49,17 +51,28 @@ impl Decks {
 
 const LODS: LodPlan<{ LEVELS - 1 }> = LodPlan([55.0, 130.0, 330.0]);
 
-pub fn spawn_ships(commands: &mut Commands, b: &NavalBattle, models: &ShipModels, materials: &mut Assets<ShipMaterial>, decks: &mut Decks) {
+pub fn spawn_ships(
+    commands: &mut Commands,
+    b: &NavalBattle,
+    models: &ShipModels,
+    waves: &Waves,
+    materials: &mut Assets<ShipMaterial>,
+    decks: &mut Decks,
+) {
     let clans = [0, 1].map(|side: usize| {
         let [r, g, b] = dyed(b.setup.fleets[side].color);
         Color::srgb(r, g, b).to_linear()
     });
     let rain = b.setup.weather == Weather::Rain && !b.map().season.snows(b.setup.weather);
-    let material = materials.add(models.material(clans, rain as u32 as f32, b.sea.wind.length().min(1.2)));
+    let (wet, wind, lit) = (rain as u32 as f32, b.sea.wind.length().min(1.2), lanterns::brightness(b.setup.time_of_day));
+    // One for each kind of ship.
+    let mut paint: HashMap<usize, Handle<ShipMaterial>> = HashMap::new();
     *decks = Decks::default();
     for s in &b.ships {
         let model = ShipModels::model(&b.def_of(s.id).id);
-        let (middle, half) = bounds(b.deck_of(s.id));
+        let deck = b.deck_of(s.id);
+        let material = paint.entry(model).or_insert_with(|| materials.add(models.material(clans, wet, wind, waves, deck, lit)));
+        let (middle, half) = bounds(deck);
         let at = Transform::from_translation(world(s.pos, 0.0)).with_rotation(heading(s.facing));
         let phase = hash01(s.id, 90);
         decks.at.push(at);
@@ -155,6 +168,7 @@ pub fn sync_ships(
             stroke: s.stroke,
             sail: s.sail_up,
             damage: hurt,
+            fire: s.fire * (s.fate != Fate::Sunk) as u32 as f32,
             burnt: scene.burnt.get(i).copied().unwrap_or(0.0),
         };
         tag.set_if_neq(look.tag());

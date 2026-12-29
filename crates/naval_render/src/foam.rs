@@ -148,6 +148,10 @@ pub fn draw(
         if deck.deck < 1.0 && !going_down && (Vec2::new(at.x, -at.y) - middle).length() < SPAN * 0.4 {
             keep_dry(texels, at, facing, Vec2::new(deck.beam * 0.5 - 0.22, deck.length * 0.5 - 0.7));
         }
+        // How near the water is to her side.
+        if (Vec2::new(at.x, -at.y) - middle).abs().max_element() < SPAN * 0.5 - 40.0 {
+            hug(texels, at, facing, Vec2::new(deck.beam * 0.445, deck.length * 0.5), 1.0 - under);
+        }
         // Along the hull, most at the bow.
         let n = (deck.length / 1.6) as i32;
         for k in 0..=n {
@@ -192,6 +196,35 @@ fn whiten(map: &mut [u8], at: Vec2, radius: f32, strength: f32) {
     }
 }
 
+/// Metres from a ship's side to where the water no longer shows that she is there.
+const HUG: f32 = 2.8;
+
+/// Marks the water around a hull, most at her side. Shares its channel with
+/// `keep_dry`, and stays below what means dry there.
+fn hug(map: &mut [u8], at: Vec2, facing: Vec2, half: Vec2, strength: f32) {
+    let c = Vec2::new(at.x, -at.y) / TEXEL;
+    let (right, ahead) = (right_of(facing), facing);
+    let box_ = (right.abs() * (half.x + HUG) + ahead.abs() * (half.y + HUG)) / TEXEL;
+    let (low, high) = ((c - box_).floor().as_ivec2(), (c + box_).ceil().as_ivec2());
+    for y in low.y..high.y {
+        for x in low.x..high.x {
+            let off = (Vec2::new(x as f32, y as f32) + 0.5) * TEXEL - Vec2::new(at.x, -at.y);
+            let off = Vec2::new(off.x, -off.y);
+            let along = off.dot(ahead) / half.y;
+            // A sharp bow and a blunt stern.
+            let t = along.clamp(-1.0, 1.0);
+            let wide = half.x * (1.0 - if t > 0.0 { 0.95 * t.powi(5) } else { 0.22 * t.powi(4) });
+            let away = (off.dot(right).abs() - wide).max((along.abs() - 1.0) * half.y).max(0.0);
+            let near = (1.0 - away / HUG) * strength;
+            if near > 0.0 {
+                let wrap = |v: i32| v.rem_euclid(SIZE as i32) as usize;
+                let v = &mut map[2 * (wrap(y) * SIZE + wrap(x)) + 1];
+                *v = (*v).max((near * 63.0) as u8);
+            }
+        }
+    }
+}
+
 /// Marks the inside of a hull, `half` as wide and long: above one half is dry.
 fn keep_dry(map: &mut [u8], at: Vec2, facing: Vec2, half: Vec2) {
     let (c, reach) = (Vec2::new(at.x, -at.y) / TEXEL, half.y / TEXEL + 2.0);
@@ -230,6 +263,11 @@ mod tests {
         keep_dry(&mut map, at, Vec2::X, Vec2::new(1.2, 6.0));
         assert!(map[texel(at) + 1] > 128 && map[texel(at + Vec2::X * 4.0) + 1] > 128);
         assert_eq!(map[texel(at + Vec2::Y * 4.0) + 1], 0);
+        hug(&mut map, at, Vec2::X, Vec2::new(1.3, 7.0), 1.0);
+        let side = map[texel(at + Vec2::Y * 2.0) + 1];
+        assert!(side > 30 && side < 128, "wet, but near her: {side}");
+        assert!(map[texel(at) + 1] > 128, "still dry inside");
+        assert_eq!(map[texel(at + Vec2::Y * 6.0) + 1], 0);
         whiten(&mut map, Vec2::new(at.x, -at.y), 3.0, 0.4);
         let once = map[texel(at)];
         whiten(&mut map, Vec2::new(at.x, -at.y), 3.0, 0.4);

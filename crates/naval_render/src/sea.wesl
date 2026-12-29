@@ -26,8 +26,10 @@ struct Sea {
     weather: vec4<f32>,
     /// Corner and size of the chart.
     chart: vec4<f32>,
-    /// x: how the tide runs, y: whether clouds hide the sun.
+    /// x: how the tide runs, y: whether clouds hide the sun, z: number of lights.
     tide: vec4<f32>,
+    /// Fires and lanterns: where, and how bright.
+    lights: array<vec4<f32>, 16>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> sea: Sea;
@@ -46,6 +48,28 @@ const FOAM_SPAN = 819.2;
 
 fn chart_at(p: vec2<f32>) -> vec4<f32> {
     return textureSampleLevel(chart, chart_sampler, (p - sea.chart.xy) / sea.chart.zw, 0.0);
+}
+
+/// 1 where the water may mirror a fire or lantern, 0 where it can't: asked at
+/// every vertex, as most of the sea is far from any such streak and asking at
+/// every pixel is slow. `slack`: metres to err on the safe side.
+@if(!PREPASS_PIPELINE)
+fn near_streak(p: vec3<f32>, slack: f32) -> f32 {
+    let eye = view.world_position.xyz;
+    for (var i = 0; i < i32(sea.tide.z); i++) {
+        let light = sea.lights[i].xyz;
+        let line = eye.xz - light.xz;
+        let off = p.xz - light.xz;
+        let long = max(length(line), 1.0);
+        let ahead = dot(off, line) / long;
+        let aside = abs(off.x * line.y - off.y * line.x) / long;
+        // A calm sea shows it in one place, waves some way before and behind.
+        let place = long * light.y / max(light.y + eye.y, 0.1);
+        if ahead > -slack && ahead < place * 2.5 + 8.0 + slack && aside < 3.0 + 0.22 * length(off) + slack {
+            return 1.0;
+        }
+    }
+    return 0.0;
 }
 
 @vertex
@@ -67,6 +91,8 @@ fn vertex(packed: Vertex) -> VertexOutput {
     out.world_normal = vec3(0.0, 1.0, 0.0);
 @if(VERTEX_UVS_A)
     out.uv = v.uv;
+@if(VERTEX_UVS_A && !PREPASS_PIPELINE)
+    out.uv.x = near_streak(p.xyz, 2.0 + 0.04 * length(v.position.xz));
 @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = i;
     return out;
@@ -156,9 +182,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if known > 0.5 && near_ships.g > 0.5 {
         discard;
     }
+    // Water laps at every hull, under way or not: a broken white line that
+    // comes and goes with the waves.
+    let hug = known * clamp(near_ships.g * 4.0, 0.0, 1.0);
+    let swash = 0.10 * sin(globals.time * 1.5 + dot(p, vec2(0.33, 0.27)));
+    let lap = smoothstep(0.74, 1.04, hug + (lace - 0.5) * 1.2 + swash) * smoothstep(0.35, 0.7, hug);
     let wake = known * smoothstep(0.62, 0.98, churned * 1.15 + lace * 0.62 - 0.05);
     let froth = known * churned * (0.10 + 0.22 * smoothstep(0.35, 0.7, lace));
-    let foam = clamp(horses * 0.7 + streaks + breaker * 0.85 + wake * 0.9 + froth, 0.0, 1.0);
+    let foam = clamp(horses * 0.7 + streaks + breaker * 0.85 + wake * 0.9 + froth + lap * 0.62, 0.0, 1.0);
     // Under foam the ripples are gone.
     slope *= 1.0 - 0.55 * clamp(wake + breaker, 0.0, 1.0);
 
@@ -168,10 +199,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let sand = vec3(0.30, 0.25, 0.165) * (0.75 + 0.5 * textureSample(noise, noise_sampler, p / 23.0).a);
     let through = exp(-max(depth, 0.0) * vec3(1.05, 0.40, 0.46));
     let color = mix(deep, sand, through * smoothstep(9.0, 0.0, depth)) + vec3(0.02, 0.07, 0.06) * froth;
+    // Her side keeps the sky from the water next to it.
+    let shaded = hug * hug;
 
     var pbr = pbr_input_from_standard_material(in, is_front);
     pbr.N = normalize(vec3(-slope.x, 1.0, -slope.y));
-    pbr.material.base_color = vec4(mix(color, vec3(0.70, 0.74, 0.74), foam), 1.0);
+    pbr.material.base_color = vec4(mix(color * (1.0 - 0.6 * shaded), vec3(0.70, 0.74, 0.74), foam), 1.0);
     // What is too small to see still scatters the light.
     let blur = mix(0.36, 0.13, near) + 0.10 * hard + 0.42 * sea.tide.y;
     pbr.material.perceptual_roughness = mix(blur, 0.85, foam);
@@ -189,7 +222,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let mirror = 0.02 + 0.98 * pow(1.0 - max(dot(pbr.N, to_eye), tilt), 5.0);
     let back = reflect(-to_eye, normalize(mix(vec3(0.0, 1.0, 0.0), pbr.N, 0.6)));
     let shine = clamp(mirror * 1.1, 0.0, 0.85) * (1.0 - foam);
-    var seen = mix(lit.rgb, mirrored(back), shine);
+    var seen = mix(lit.rgb, mirrored(back) * (1.0 - 0.75 * shaded), shine);
+    // Fires and lanterns draw streaks on the waves.
+    let lights = select(0, i32(sea.tide.z), in.uv.x > 0.0);
+    for (var i = 0; i < lights; i++) {
+        let light = sea.lights[i];
+        let way = light.xyz - in.world_position.xyz;
+        let reach = max(dot(way, back), 0.0);
+        let miss = way - back * reach;
+        let wide = 0.9 + 0.045 * reach;
+        seen += vec3(2.6, 0.95, 0.24) * light.w * exp(-dot(miss, miss) / (wide * wide)) * (0.05 + 0.6 * shine) * (1.0 - foam);
+    }
     out.color = main_pass_post_lighting_processing(pbr, vec4(seen, 1.0));
     return out;
 }

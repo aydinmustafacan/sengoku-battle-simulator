@@ -17,6 +17,9 @@ const MANY: usize = 900;
 /// Most banks of old smoke, which are large and cover much of the picture.
 const BANKS: usize = 170;
 
+/// Where smoke drifts on land.
+const USUAL_WIND: Vec3 = Vec3::new(1.0, 0.0, -0.4);
+
 #[derive(Component)]
 pub struct Puff {
     kind: PuffKind,
@@ -68,11 +71,20 @@ pub struct Effects {
     shots: Vec<f32>,
     /// Muzzle flashes that still throw light, with their age.
     flashes: Vec<(Vec3, f32)>,
+    /// How the wind differs from the usual one: its turn, and how hard it blows.
+    air: Option<(Quat, f32)>,
 }
 
 impl Effects {
     pub fn begin(&mut self, material: Handle<SmokeMaterial>, meshes: &mut Assets<Mesh>) {
         *self = Effects { mesh: meshes.add(Rectangle::new(2.0, 2.0)), material, ..default() };
+    }
+
+    /// Smoke drifts this way instead of the usual one; the length is the wind's
+    /// strength, about 1 at most. Until the next `begin`.
+    pub fn set_wind(&mut self, wind: Vec3) {
+        let angle = |v: Vec3| (-v.z).atan2(v.x);
+        self.air = Some((Quat::from_rotation_y(angle(wind) - angle(USUAL_WIND)), 0.6 + 0.8 * wind.length()));
     }
 
     /// Three tongues of flame over a fire.
@@ -356,6 +368,7 @@ pub fn move_puffs(
     mut commands: Commands,
     time: Res<Time>,
     clock: Res<SimClock>,
+    fx: Res<Effects>,
     cam: Single<&GlobalTransform, With<MainCam>>,
     mut q: Query<(Entity, &mut Puff, &mut Transform, &mut MeshTag), Without<Flame>>,
     mut flames: Query<&mut Transform, With<Flame>>,
@@ -382,6 +395,10 @@ pub fn move_puffs(
             PuffKind::Soot => Vec3::new(1.5 * f.sqrt() + 0.3, 2.3 * (1.0 - 0.6 * f), -0.6 * f.sqrt()),
             PuffKind::Ember => Vec3::new(0.8, 2.4, -0.3),
             _ => Vec3::ZERO,
+        };
+        let blown = match fx.air {
+            Some((turn, hard)) => turn * (blown * Vec3::new(hard, 1.0, hard)),
+            None => blown,
         };
         tf.translation += (p.drift * (-p.age * 1.6).exp() + blown) * dt;
         tag.set_if_neq(puff_tag(f, p.seed, p.kind));
@@ -450,5 +467,21 @@ pub fn move_lamps(
         } else {
             FLASH * (1.0 - much / 0.12)
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn smoke_drifts_with_the_wind() {
+        for wind in [Vec3::X, Vec3::NEG_X, Vec3::new(0.2, 0.0, -0.55), Vec3::new(-0.3, 0.0, 0.6)] {
+            let mut fx = Effects::default();
+            fx.set_wind(wind);
+            let (turn, _) = fx.air.unwrap();
+            let way = turn * USUAL_WIND.normalize();
+            assert!(way.dot(wind.normalize()) > 0.999, "{wind} gives {way}");
+        }
     }
 }

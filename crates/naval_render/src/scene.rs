@@ -8,7 +8,7 @@ use crate::sea::{self, Relief, SeaMaterial, SeaPlugin};
 use crate::ship_model::{ShipMaterial, ShipModelPlugin, ShipModels};
 use crate::ships::{self, Decks};
 use crate::waves::Waves;
-use crate::{chart, effects as fx, marks, world};
+use crate::{chart, effects as fx, lanterns, marks, world};
 use bevy::asset::RenderAssetUsages;
 use bevy::ecs::system::SystemParam;
 use bevy::light::atmosphere::ScatteringMedium;
@@ -74,14 +74,16 @@ impl Plugin for NavalRenderPlugin {
                     sea::turn_tide,
                     plant_levels.after(CursorSet),
                     (
+                        lanterns::hang,
                         ships::sync_ships,
+                        lanterns::sync,
                         crew::note_cheers,
                         crew::sync_crews,
                         crew::sync_rowers,
                         crew::crew_shadows,
                         gear::sync_shots,
                         gear::sync_ropes,
-                        (fx::show_events, fx::burn, fx::boil, move_puffs, move_lamps).chain(),
+                        (fx::show_events, fx::burn, fx::boil, move_puffs, move_lamps, sea::mirror_lights).chain(),
                         (foam::stir, foam::draw).chain(),
                         marks::draw.run_if(commanding),
                     )
@@ -154,6 +156,7 @@ fn spawn_scene(
     coast::spawn_coast(&mut commands, b, &relief, horizon, wetness, &ground, &noise, &mut meshes, &mut materials.coasts);
     let smoke = materials.smokes.add(look.smoke(noise));
     effects.begin(smoke, &mut meshes);
+    effects.set_wind(world(b.sea.wind, 0.0));
     spawn_lamps(&mut commands, conditions.0);
     gear.begin(conditions.0, &mut meshes, &mut materials.standard);
     let corners = images.add(level_image(b.sea.size, 40.0));
@@ -184,9 +187,10 @@ fn man_ships(
     if !scene.spawned || scene.manned || !ships.ready(&assets) || !soldiers.ready(&assets) {
         return;
     }
+    let Some(waves) = scene.waves else { return };
     scene.manned = true;
     let b = &session.battle;
-    ships::spawn_ships(&mut commands, b, &ships, &mut hulls, &mut decks);
+    ships::spawn_ships(&mut commands, b, &ships, &waves, &mut hulls, &mut decks);
     crew::spawn_crews(&mut commands, b, &soldiers, &mut clothes, &mut images);
     fx::spawn_fires(&mut commands, b, &effects);
 }
