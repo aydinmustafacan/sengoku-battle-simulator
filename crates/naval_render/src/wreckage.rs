@@ -3,8 +3,8 @@
 //! much hull is left; none of this changes it.
 use crate::foam::Foam;
 use crate::scene::Scene;
-use crate::ship_model::{Look, ShipModels};
-use crate::ships::{hurt, Afloat, Decks};
+use crate::ship_model::{Look, ShipMaterial, ShipModels, STANDARD};
+use crate::ships::{hurt, standard_size, Afloat, Decks, STANDARD_HIGH};
 use crate::world;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
@@ -515,15 +515,44 @@ pub fn lose(
     mut commands: Commands,
     (session, decks, models, scene): (Res<NavalSession>, Res<Decks>, Res<ShipModels>, Res<Scene>),
     mut wreck: ResMut<Wreckage>,
-    ships: Query<&Afloat>,
+    ships: Query<(&Afloat, &MeshMaterial3d<ShipMaterial>)>,
 ) {
     let b = &session.battle;
     wreck.steps.resize(b.ships.len(), None);
-    for a in &ships {
+    for (a, paint) in &ships {
         let i = a.ship as usize;
         let s = &b.ships[i];
         let now = Look::step(hurt(s));
         let Some(before) = wreck.steps[i].replace(now) else { continue };
+        // Shot away with her flags, or cut down by those who took her.
+        let taken = session.frame_events.iter().any(|e| matches!(e, NavalEvent::Taken { ship, .. } if *ship == a.ship));
+        let burnt = scene.burnt.get(i).copied().unwrap_or(0.0);
+        let falls = !Look::gone(before, FLAGS_GO) && (taken || Look::gone(now, FLAGS_GO));
+        if s.flagship && falls && decks.shown[i] && burnt < 0.4 {
+            let (deck, size) = (b.deck_of(a.ship), standard_size(b.deck_of(a.ship)));
+            let ship = decks.at[i].rotation;
+            let side = if wreck.roll() < 0.5 { -1.0 } else { 1.0 };
+            let way = ship * Vec3::new(side * (2.5 + deck.half), 1.5, 0.0);
+            let middle = STANDARD_HIGH * 0.5 * size;
+            // The model stands on its foot; a loose piece lies along X.
+            let model =
+                Transform { translation: Vec3::NEG_X * middle, rotation: Quat::from_rotation_z(-FRAC_PI_2), scale: Vec3::splat(size) };
+            let side = if let Fate::Taken(by) = s.fate { 1 - by } else { s.side };
+            commands
+                .spawn((
+                    Transform::from_translation(decks.place(a.ship, Vec2::new(0.0, deck.stern + 0.4), deck.deck + middle))
+                        .with_rotation(ship * Quat::from_rotation_z(FRAC_PI_2)),
+                    Visibility::default(),
+                    Loose { speed: way, heavy: true, spin: Vec3::Y.cross(way).normalize_or_zero() * 1.3, wet: None, life: AFLOAT_S },
+                    View3d,
+                ))
+                .with_child((
+                    Mesh3d(models.mesh(STANDARD, 1).clone()),
+                    MeshMaterial3d(paint.0.clone()),
+                    Look { side, burnt, ..default() }.tag(),
+                    model,
+                ));
+        }
         if now <= before || !decks.shown[i] || s.fate == Fate::Sunk {
             continue;
         }
@@ -538,7 +567,7 @@ pub fn lose(
         // Her flags stand at the stern, if they haven't burnt.
         let goes = |damage| !Look::gone(before, damage) && Look::gone(now, damage);
         if goes(FLAGS_GO) && scene.burnt.get(i).is_none_or(|b| *b < 0.4) {
-            for k in 0..if deck.deck < 1.0 { 1 } else { 4 } + s.flagship as usize {
+            for k in 0..if deck.deck < 1.0 { 1 } else { 4 } {
                 let x = if k % 2 == 0 { -1.0 } else { 1.0 } * deck.half * 0.8;
                 let at = decks.place(a.ship, Vec2::new(x, deck.stern + 1.2 * (k / 2) as f32), deck.deck + 2.8);
                 // Clear of the rail before it is down.

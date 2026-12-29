@@ -203,13 +203,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let dye = params.clans[s.side].rgb;
     var color = mix(paint.rgb, paint.rgb * dye, paint.a);
     let across = fwidth(in.uv);
-    let crest_uv = vec2(0.5, 0.25) + (in.uv - vec2(0.5, 0.42)) * 0.70;
+    // The crest of the shields, which is round on something square.
+    let crest_uv = vec2(0.5, 0.36) + (in.uv - vec2(0.5, 0.42)) * 0.91;
     let slopes = vec4(dpdx(crest_uv), dpdy(crest_uv));
     if layer == LAYER_SAIL {
         // The texture has cotton and dyed panels: keep the weave, dye it anew.
         let weave = paint.rgb / mix(COTTON, vec3(DYED), paint.a);
-        let on_crest = 1.0 - textureSampleGrad(layers, layer_sampler, crest_uv, BANNER, slopes.xy, slopes.zw).a;
-        let crest = on_crest * step(distance(crest_uv, vec2(0.5, 0.25)), 0.21);
+        let mark = textureSampleGrad(layers, layer_sampler, crest_uv, SHIELD, slopes.xy, slopes.zw).a;
+        let crest = mark * step(distance(crest_uv, vec2(0.5, 0.36)), 0.27);
         color = weave * mix(COTTON, dye * DYED, dyed_part(i32(params.paint.w + 0.5), in.uv, across, paint.a, crest));
     }
     var rough = clamp(surface.b, 0.089, 1.0);

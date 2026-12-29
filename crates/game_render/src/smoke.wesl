@@ -141,7 +141,14 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let x = p.x + (slow - 0.5) * 0.9 * up;
         let body = 1.0 - x * x * 1.25 - up * 1.05 + torn * (1.6 + 1.8 * up);
         let heat = smoothstep(0.08, 0.85, body) * smoothstep(0.0, 0.10, up) * smoothstep(1.0, 0.80, abs(p.x)) * smoothstep(1.0, 0.85, up);
-        return fire(heat * (1.0 - 0.45 * up), in) * vec4(vec3(0.75), 1.0);
+        // Its foot is round, and fades where it meets the deck.
+        let foot = smoothstep(0.0, 0.16, up - 0.14 * p.x * p.x);
+        var clear = 1.0;
+@if(DEPTH_PREPASS) {
+        let depth = -depth_ndc_to_view_z(in.position.z);
+        clear = saturate((-depth_ndc_to_view_z(prepass_depth(in.position, 0u)) - depth) / 0.7);
+}
+        return fire(heat * foot * clear * (1.0 - 0.45 * up), in) * vec4(vec3(0.75), 1.0);
     }
     if kind == IS_EMBER {
         // A handful of sparks, each on its own way out.

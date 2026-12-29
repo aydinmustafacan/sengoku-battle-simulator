@@ -78,14 +78,16 @@ class Layer:
         return np.dstack([np.clip(self.color, 0, 1), np.clip(self.clan, 0, 1)])
 
 
-def crest(p, x, y, r):
-    """A ring around three dots: nobody's crest in particular. 1 inside."""
-    d = np.hypot(p.u - x, p.v - y) / r
+def crest(p, x, y, r, tall=1.0):
+    """A ring around three dots: nobody's crest in particular. 1 inside. Round
+    on something `tall` times as high as it is wide."""
+    u, v = p.u - x, (p.v - y) * tall
+    d = np.hypot(u, v) / r
     ring = smooth(0.98, 0.94, d) * smooth(0.76, 0.80, d)
     dots = np.zeros((N, N))
     for k in range(3):
         a = 2 * np.pi * k / 3 + np.pi / 2
-        dots = np.maximum(dots, smooth(0.31, 0.27, np.hypot(p.u - x - 0.36 * r * np.cos(a), p.v - y + 0.36 * r * np.sin(a)) / r))
+        dots = np.maximum(dots, smooth(0.31, 0.27, np.hypot(u - 0.36 * r * np.cos(a), v + 0.36 * r * np.sin(a)) / r))
     return np.maximum(ring, dots)
 
 
@@ -157,7 +159,7 @@ def sail():
 def banner():
     p = Layer((0.92, 0.92, 0.92), 0.90)
     p.clan[:] = 1.0
-    mark = crest(p, 0.5, 0.25, 0.20)
+    mark = crest(p, 0.5, 0.25, 0.34, 4.2)
     p.lay(mark, (0.90, 0.87, 0.80), clan=0.0)
     for at in (0.60, 0.72):
         p.lay(smooth(0.030, 0.024, np.abs(p.v - at)), (0.90, 0.87, 0.80), clan=0.0)

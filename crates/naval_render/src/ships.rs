@@ -96,10 +96,18 @@ pub fn spawn_ships(
                 Mesh3d(models.mesh(STANDARD, LEVELS - 1).clone()),
                 MeshMaterial3d(material),
                 MeshTag::default(),
-                Transform::from_xyz(0.0, deck.deck, -deck.stern - 0.4).with_scale(Vec3::splat((deck.length / 34.0).clamp(0.6, 1.0))),
+                Transform::from_xyz(0.0, deck.deck, -deck.stern - 0.4).with_scale(Vec3::splat(standard_size(deck))),
             ));
         }
     }
+}
+
+/// Metres from the foot of a standard to the top of its fan, at full size.
+pub const STANDARD_HIGH: f32 = 9.0;
+
+/// Small ships carry smaller ones.
+pub fn standard_size(deck: &DeckPlan) -> f32 {
+    (deck.length / 34.0).clamp(0.6, 1.0)
 }
 
 /// The standard of a flagship, on board of her.
