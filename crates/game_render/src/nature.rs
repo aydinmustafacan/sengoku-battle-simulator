@@ -305,6 +305,11 @@ impl Plant {
         }
     }
 
+    /// Whether it is one of the few that a castle's outline is made of.
+    pub fn is_castle_building(self) -> bool {
+        matches!(self, Plant::Gatehouse | Plant::Tower | Plant::Tenshu | Plant::TenshuRuin)
+    }
+
     /// Whether it has a crown overhead.
     pub fn is_tree(self) -> bool {
         matches!(self, Plant::Cedar | Plant::Pine | Plant::Broadleaf)
@@ -326,6 +331,8 @@ pub const LEVELS: usize = 4;
 /// Distances at which trees get simpler. Low plants use a share of them.
 const TREE_LODS: LodPlan<{ LEVELS - 1 }> = LodPlan([22.0, 60.0, 150.0]);
 const LOW_LODS: LodPlan<{ LEVELS - 1 }> = LodPlan([12.0, 32.0, 80.0]);
+/// Of a castle's great buildings: few, large and looked at from afar.
+const BUILDING_LODS: LodPlan<{ LEVELS - 1 }> = LodPlan([45.0, 130.0, 320.0]);
 
 #[derive(Resource)]
 pub struct NatureModels {
@@ -1018,7 +1025,11 @@ pub fn plant_levels(
         let clear = !p.outside || d > 17.0;
         let seen = tuning.plants && clear && d < p.plant.reach() * tf.scale.x.max(0.5);
         vis.set_if_neq(if seen { Visibility::Inherited } else { Visibility::Hidden });
-        let plan = if p.plant.reach().is_infinite() { TREE_LODS } else { LOW_LODS };
+        let plan = match p.plant {
+            p if p.is_castle_building() => BUILDING_LODS,
+            p if p.reach().is_infinite() => TREE_LODS,
+            _ => LOW_LODS,
+        };
         let level = plan.level(d / (tf.scale.x * tuning.plant_lods), p.level);
         if level != p.level {
             p.level = level;

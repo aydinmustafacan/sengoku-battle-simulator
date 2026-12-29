@@ -11,9 +11,11 @@ from ship_paint import tiling
 N = 1024
 # Their order is the layer number; every vertex carries it, plus one. 0 there
 # means the atlas of the plants. As in castle.wesl.
-LAYERS = ("ishigaki", "tiles", "storey", "plaster", "planks", "stone")
+LAYERS = ("ishigaki", "tiles", "storey", "plaster", "planks", "stone", "trim")
 # Metres that one repeat covers. Of a storey: four windows, and its height.
-METRES = {"ishigaki": 8.0, "tiles": 4.2, "storey": 10.0, "plaster": 4.0, "planks": 3.0, "stone": 2.0}
+METRES = {"ishigaki": 8.0, "tiles": 4.2, "storey": 10.0, "plaster": 4.0, "planks": 3.0, "stone": 2.0, "trim": 4.2}
+# What the last layer holds, in bands from the top: they repeat along u only.
+BANDS = ("eave", "cap", "ridge", "rafters", "barge", "lattice", "iron", "lacquer")
 
 
 def noise(cells, seed):
@@ -206,6 +208,69 @@ def stone():
     chisel = noise((30, 30), 361) * 0.4 + noise((90, 90), 362) * 0.4 + noise((8, 8), 363) * 0.2
     p.shade(0.70 + 0.56 * chisel)
     p.height = 0.020 * chisel
+    return p
+
+
+def trim():
+    """Edges and ornaments of roofs and gates, in bands. Along u they keep step
+    with the columns of `tiles`."""
+    p = Layer((0.265, 0.275, 0.295))
+    grime = 0.78 + 0.30 * noise((40, 24), 371) + 0.14 * noise((110, 110), 372)
+    band = np.clip((p.v * len(BANDS)).astype(int), 0, len(BANDS) - 1)
+    f = p.v * len(BANDS) - band
+    column = lambda n: (p.u * n) % 1 - 0.5
+    color, height, light = p.color.copy(), np.zeros((N, N)), np.ones((N, N))
+
+    def put(name, c, h, o):
+        nonlocal color, height, light
+        here = band == BANDS.index(name)
+        color = np.where(here[..., None], c, color)
+        height, light = np.where(here, h, height), np.where(here, o, light)
+
+    grey = np.ones((N, N, 3)) * np.array((0.265, 0.275, 0.295))
+    lay = lambda base, where, c: base * (1 - where[..., None]) + np.asarray(c) * where[..., None]
+    # The round ends of the tiles, each with a crest, and the lips between them.
+    x = column(14)
+    r = np.hypot(x * 0.30, (f - 0.46) * 0.26)
+    disc = smooth(0.098, 0.088, r)
+    rim = smooth(0.014, 0.006, np.abs(r - 0.080))
+    boss = smooth(0.034, 0.026, r)
+    lip = smooth(0.62, 0.58, f - 0.35 * (0.5 - np.abs(x)) + 0.10) * smooth(0.0, 0.06, f)
+    c = lay(grey * 0.30, lip, (0.215, 0.225, 0.245))
+    c = lay(c, disc, (0.300, 0.310, 0.330)) * (1 + 0.45 * np.maximum(rim, boss) * disc - 0.25 * disc * (1 - rim) * (1 - boss))[..., None]
+    put("eave", c, 0.03 * lip + 0.05 * disc + 0.02 * np.maximum(rim, boss) * disc, 0.55 + 0.45 * np.maximum(disc, lip))
+    # A row of half-round tiles end to end.
+    joint = smooth(0.06, 0.02, np.abs(column(14)))
+    bow = np.sqrt(np.clip(1 - (2 * f - 1) ** 2, 0, 1))
+    put("cap", grey * (1.06 - 0.45 * joint)[..., None], 0.03 * bow - 0.02 * joint, 1 - 0.4 * joint)
+    # Flat tiles in courses with plaster in between.
+    courses = 5
+    g = (f * courses) % 1
+    n = np.floor(f * courses)
+    split = smooth(0.05, 0.02, np.abs((p.u * 14 + 0.5 * (n % 2)) % 1 - 0.5))
+    mortar = smooth(0.70, 0.78, g)
+    c = lay(grey * (1.0 - 0.45 * split - 0.25 * smooth(0.15, 0.0, g))[..., None], mortar, (0.62, 0.615, 0.59))
+    put("ridge", c, 0.03 * (1 - mortar), 1 - 0.35 * split * (1 - mortar) - 0.15 * mortar)
+    # Seen from below, from the edge (top) to the wall: plastered rafters.
+    beam = smooth(0.24, 0.20, np.abs(column(14)))
+    c = lay(np.ones((N, N, 3)) * np.array((0.20, 0.195, 0.19)), beam, (0.74, 0.735, 0.71)) * (1 - 0.45 * f)[..., None]
+    put("rafters", c, 0.06 * beam, (0.45 + 0.55 * beam) * (1 - 0.4 * f))
+    # A plastered board with two mouldings.
+    line = np.maximum(smooth(0.035, 0.015, np.abs(f - 0.30)), smooth(0.035, 0.015, np.abs(f - 0.84)))
+    put("barge", np.ones((N, N, 3)) * np.array((0.80, 0.795, 0.765)) * (1 - 0.55 * line)[..., None], 0.02 * (f < 0.30) + 0.012 * (f < 0.84), 1 - 0.3 * line)
+    # Black laths, crossed, over boards.
+    laths = np.maximum(smooth(0.24, 0.18, np.abs(column(28))), smooth(0.24, 0.18, np.abs((f * 4) % 1 - 0.5)))
+    put("lattice", lay(np.ones((N, N, 3)) * 0.040, laths, (0.135, 0.120, 0.112)), 0.04 * laths, 0.5 + 0.5 * laths)
+    # A strap with studs.
+    stud = smooth(0.13, 0.10, np.hypot(column(14) * 0.30, (f - 0.5) * 0.30) / 0.75)
+    edge = smooth(0.10, 0.05, np.minimum(f, 1 - f))
+    put("iron", np.ones((N, N, 3)) * np.array((0.115, 0.115, 0.125)) * (1 + 0.7 * stud - 0.3 * edge)[..., None], 0.04 * stud, 1 - 0.3 * edge)
+    # Black lacquer with fittings of gilt.
+    fitting = smooth(0.30, 0.28, np.abs(column(2)) * 2.0) * smooth(0.5, 0.46, np.abs(f - 0.5))
+    fitting *= 1 - 0.6 * smooth(0.02, 0.0, np.abs(np.abs(column(2)) - 0.09))
+    put("lacquer", lay(np.ones((N, N, 3)) * np.array((0.075, 0.062, 0.058)), fitting, (0.62, 0.44, 0.16)), 0.01 * fitting, np.ones((N, N)))
+    p.color, p.height, p.open = color, height, light
+    p.shade(grime)
     return p
 
 

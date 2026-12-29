@@ -155,13 +155,15 @@ fn soldier_models_load_and_keep_to_their_budget() {
 }
 
 const PLANTS: [usize; nature::LEVELS] = [2900, 1750, 520, 430];
+/// A castle has one keep, and a gate and some towers to each storey.
+const CASTLE_BUILDINGS: [usize; nature::LEVELS] = [8500, 6600, 2400, 400];
 
 #[test]
 fn plant_models_load_and_keep_to_their_budget() {
     let mut models = Models::new();
     for plant in Plant::ALL {
         for shape in 0..plant.shapes() {
-            for (level, budget) in PLANTS.into_iter().enumerate() {
+            for (level, budget) in if plant.is_castle_building() { CASTLE_BUILDINGS } else { PLANTS }.into_iter().enumerate() {
                 let name = format!("{}_{shape}_{level}", plant.name());
                 for [pass, sway] in models.load(&name, budget) {
                     // The parts of castles also say which texture they show.

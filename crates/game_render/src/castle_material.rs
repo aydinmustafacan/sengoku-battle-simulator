@@ -25,7 +25,7 @@ impl Plugin for CastleMaterialPlugin {
 const SHADER: &str = "embedded://game_render/castle.wesl";
 
 /// How many textures there are, in the order of `LAYERS` in `castle_paint.py`.
-pub const LAYERS: u32 = 6;
+pub const LAYERS: u32 = 7;
 
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
 pub(crate) struct CastleExt {
