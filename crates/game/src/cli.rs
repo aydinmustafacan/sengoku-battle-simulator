@@ -169,6 +169,17 @@ fn quick_start(
     next.set(AppState::Battle);
 }
 
+/// `--worn 0.6`: a castle that has lost so much of its strength already, for
+/// pictures. Every other piece has burnt as well.
+fn wear(b: &mut Battle, lost: f32) {
+    let left = 1.0 - lost.clamp(0.0, 0.95);
+    for (i, p) in b.terrain.castle.iter_mut().flat_map(|c| &mut c.pieces).enumerate() {
+        p.hp *= left;
+        p.parapet = left;
+        p.burnt = if i % 2 == 0 { 1.0 - left } else { 0.0 };
+    }
+}
+
 fn screenshot(
     cli: Res<CliArgs>,
     mut run: ResMut<CliRun>,
@@ -188,6 +199,9 @@ fn screenshot(
     if run.timer == 0.0 {
         if let Some(sp) = cli.get("--speed").and_then(|s| s.parse().ok()) {
             clock.speed = sp;
+        }
+        if let Some((lost, s)) = cli.get("--worn").and_then(|s| s.parse().ok()).zip(land.as_mut()) {
+            wear(&mut s.battle, lost);
         }
         if cli.has("--spectate") {
             if let Some(b) = land.as_mut().map(|s| &mut s.battle).filter(|b| b.phase == Phase::Deployment) {

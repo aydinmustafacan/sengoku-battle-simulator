@@ -6,6 +6,7 @@ import numpy as np
 
 from buildings import X, Y
 from castle_paint import BANDS, LAYERS, METRES
+from castle_wear import bones, gone, tear
 from nature import SEEN, SEEN_AND_SHADOW, Z
 from shapes import unit, vec
 
@@ -15,6 +16,13 @@ SIDES = (((1, 1), (-1, 1)), ((-1, -1), (1, -1)), ((1, -1), (1, 1)), ((-1, 1), (-
 def quad(m, points, uvs, layer, out, shade=(1.0,) * 4, normals=None, passes=SEEN_AND_SHADOW):
     """Four corners seen from `out`, whichever way round they are given. `uvs`
     in repeats of the layer, v down."""
+    left = tear(m, points, uvs, shade, normals or [out] * 4)
+    if left is not None:
+        m.whole = True
+        for _, p, at, dark, ns in left:
+            quad(m, p, at, layer, out, dark, normals and ns, passes)
+        m.whole = False
+        return
     flat = np.cross(points[2] - points[0], points[3] - points[1])
     if np.linalg.norm(flat) < 1e-9:
         return
@@ -103,6 +111,7 @@ def skirt(m, low, z, top, z1, wall, at=vec(0, 0, 0), curl=0.55, sag=0.32, hips=T
         for r in range(rows):
             long.append(long[-1] + np.linalg.norm(surf(0.5, (r + 1) / rows) - surf(0.5, r / rows)))
         repeat = METRES["tiles"]
+        bones(m, surf, 2 * low[0] if k is X else 2 * low[1], len(m.points))
         for t0, t1 in zip(steps, steps[1:]):
             for r in range(rows):
                 spots = [(t0, r), (t1, r), (t1, r + 1), (t0, r + 1)]
@@ -157,6 +166,7 @@ def gable(m, c, out, half, high, deep, rise=None, face="white", over=0.45, board
             d = at(min(f + e, 1), s) - at(max(f - e, 0), s)
             q = np.cross(d, out)
             return unit(q if q[2] > 0 else -q)
+        bones(m, lambda t, f: at(f, s, deep * t), deep, len(m.points))
         for r in range(n):
             f0, f1 = r / n, (r + 1) / n
             p = [at(f0, s), at(f0, s, deep), at(f1, s, deep), at(f1, s)]
@@ -208,6 +218,8 @@ def hip_and_gable(m, low, z, top, z1, ridge, wall, at=vec(0, 0, 0), over=0.5, fi
 
 def dolphin(m, c, out, size, region):
     """A shachihoko: it bites the ridge, and its tail stands up at the end."""
+    if gone(m, c):
+        return
     if m.detail > 2:
         m.block(c + Z * size * 0.55 + out * 0.1 * size, out * 0.16 * size, np.cross(out, Z) * 0.12 * size, Z * size * 0.55, region, shade=(0.8, 1.0))
         return

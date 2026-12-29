@@ -62,6 +62,9 @@ siegenight  --map castle_fushimi --night --focus 500,740 --dist 110 --pitch 0.3 
 siegeyard   --map castle_fushimi --focus 440,785 --dist 45 --pitch 0.3 --yaw 0.4 --after 5
 siegefires  --map castle_fushimi --night --focus 440,775 --dist 45 --pitch 0.3 --yaw 0.4 --after 5
 siegedusk   --map castle_hill_fort --dusk --focus 400,600 --dist 80 --pitch 0.35 --yaw 0.3 --after 5
+siegeworn   --map castle_fushimi --worn 0.4 --focus 500,740 --dist 80 --pitch 0.25 --yaw 0.4 --after 5
+siegewreck  --map castle_fushimi --worn 0.75 --focus 500,700 --dist 45 --pitch 0.2 --yaw 0.3 --after 5
+siegelast   --map castle_great --worn 0.75 --focus 600,960 --dist 75 --pitch 0.2 --yaw 0.4 --after 5
 siegesnow   --map castle_fushimi --season winter --focus 500,740 --dist 110 --pitch 0.3 --yaw 0.4 --after 5
 hills       --map open_plains --focus 200,600 --dist 90 --pitch 0.08 --yaw 0.8 --after 5
 LIST
