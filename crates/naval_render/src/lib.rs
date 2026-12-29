@@ -14,6 +14,7 @@ mod sea;
 mod ship_model;
 mod ships;
 mod waves;
+mod wreckage;
 
 pub use scene::NavalRenderPlugin;
 

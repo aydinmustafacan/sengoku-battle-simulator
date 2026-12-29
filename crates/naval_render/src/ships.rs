@@ -1,7 +1,7 @@
 //! Ships in the scene: how they ride the swell, heel, burn and go down.
 use crate::lanterns;
 use crate::scene::Scene;
-use crate::ship_model::{bounds, Look, ShipMaterial, ShipModels, LEVELS, WRECK};
+use crate::ship_model::{bounds, mast_only, Look, ShipMaterial, ShipModels, LEVELS, WRECK};
 use crate::waves::Waves;
 use crate::{heading, world};
 use bevy::camera::primitives::Aabb;
@@ -13,7 +13,7 @@ use game_core::session::SimClock;
 use game_render::stage::{dyed, hash01, View3d};
 use game_render::tuning::{LodPlan, RenderTuning};
 use naval_core::math::right_of;
-use naval_core::{DeckPlan, Fate, NavalBattle, ShipId, Weather, DT, SINKING_S};
+use naval_core::{DeckPlan, Fate, NavalBattle, Ship, ShipId, Weather, DT, SINKING_S};
 use naval_session::NavalSession;
 use std::collections::HashMap;
 
@@ -23,8 +23,10 @@ pub struct Afloat {
     pub ship: ShipId,
     /// 0..1 through the stroke of her oars.
     pub phase: f32,
-    model: usize,
+    pub model: usize,
     level: usize,
+    /// For her mast alone, when it comes down.
+    pub mast: Handle<ShipMaterial>,
     /// How she lies in the water, eased: height, pitch and roll.
     lie: Vec3,
 }
@@ -66,12 +68,16 @@ pub fn spawn_ships(
     let rain = b.setup.weather == Weather::Rain && !b.map().season.snows(b.setup.weather);
     let (wet, wind, lit) = (rain as u32 as f32, b.sea.wind.length().min(1.2), lanterns::brightness(b.setup.time_of_day));
     // One for each kind of ship.
-    let mut paint: HashMap<usize, Handle<ShipMaterial>> = HashMap::new();
+    let mut paint: HashMap<usize, [Handle<ShipMaterial>; 2]> = HashMap::new();
     *decks = Decks::default();
     for s in &b.ships {
         let model = ShipModels::model(&b.def_of(s.id).id);
         let deck = b.deck_of(s.id);
-        let material = paint.entry(model).or_insert_with(|| materials.add(models.material(clans, wet, wind, waves, deck, lit)));
+        let [material, mast] = paint.entry(model).or_insert_with(|| {
+            let whole = models.material(clans, wet, wind, waves, deck, lit);
+            let mast = mast_only(&whole);
+            [whole, mast].map(|m| materials.add(m))
+        });
         let (middle, half) = bounds(deck);
         let at = Transform::from_translation(world(s.pos, 0.0)).with_rotation(heading(s.facing));
         let phase = hash01(s.id, 90);
@@ -84,10 +90,15 @@ pub fn spawn_ships(
             MeshTag::default(),
             at,
             (NoAutoAabb, Aabb { center: middle.into(), half_extents: half.into() }),
-            Afloat { ship: s.id, phase, model, level: LEVELS - 1, lie: Vec3::ZERO },
+            Afloat { ship: s.id, phase, model, level: LEVELS - 1, mast: mast.clone(), lie: Vec3::ZERO },
             View3d,
         ));
     }
+}
+
+/// How badly a ship is damaged, 0 to 1.
+pub fn hurt(s: &Ship) -> f32 {
+    1.0 - (s.hull / s.hull_max).clamp(0.0, 1.0)
 }
 
 /// How the swell lifts and tilts a ship: height, pitch (bow up) and roll (to
@@ -128,7 +139,7 @@ pub fn sync_ships(
         let (at, facing) = session.ship_pose(a.ship, &clock);
         let mut lie = ride(waves, &scene, deck, at, facing, now);
         // She leans out of a turn, settles as she fills, and lists to one side.
-        let hurt = 1.0 - (s.hull / s.hull_max).clamp(0.0, 1.0);
+        let hurt = hurt(s);
         let side = if hash01(a.ship, 91) < 0.5 { -1.0 } else { 1.0 };
         lie.z -= (s.yaw * s.way.x * 0.16).clamp(-0.09, 0.09) + side * 0.07 * hurt * hurt;
         lie.x -= 0.30 * hurt * hurt * deck.draught;
