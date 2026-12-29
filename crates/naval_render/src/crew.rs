@@ -13,7 +13,7 @@ use game_render::effects::Effects;
 use game_render::smoke::PuffKind;
 use game_render::soldier_model::{size_of, Cause, Doing, Figure, ModelMaterial, Motion, SoldierModels, LEVELS};
 use game_render::stage::{dyed, hash01, View3d};
-use game_render::tuning::RenderTuning;
+use game_render::tuning::{RenderTuning, Soldiers};
 use naval_core::math::right_of;
 use naval_core::{Arm, Fate, Man, ManState, NavalBattle, NavalEvent, Season, ShipId, Weather, DT, LEAP_S};
 use naval_session::NavalSession;
@@ -159,6 +159,9 @@ pub fn sync_crews(
     cam: Single<&GlobalTransform, With<MainCam>>,
     mut q: Query<(&mut Sailor, &mut Transform, &mut Visibility, &mut Mesh3d, &mut MeshTag)>,
 ) {
+    if tuning.soldiers == Soldiers::Frozen {
+        return;
+    }
     let b = &session.battle;
     let eye = cam.translation();
     let since_tick = clock.alpha * DT;
@@ -168,15 +171,16 @@ pub fn sync_crews(
         let s = &mut *s;
         let m = &b.men[s.man];
         let on = &b.ships[m.on as usize];
-        let shown = match m.state {
-            ManState::Fighting | ManState::Dead => decks.shown[m.on as usize] && on.fate != Fate::Sunk,
-            // Those who drown go under before they are gone.
-            ManState::Overboard(_) | ManState::Drowned => {
-                (m.state != ManState::Drowned || b.tick < m.died_at + (3.0 / DT) as u64)
-                    && (decks.shown[m.home as usize] || !session.fog_of_war)
-            }
-            ManState::Safe => false,
-        };
+        let shown = tuning.soldiers != Soldiers::Hidden
+            && match m.state {
+                ManState::Fighting | ManState::Dead => decks.shown[m.on as usize] && on.fate != Fate::Sunk,
+                // Those who drown go under before they are gone.
+                ManState::Overboard(_) | ManState::Drowned => {
+                    (m.state != ManState::Drowned || b.tick < m.died_at + (3.0 / DT) as u64)
+                        && (decks.shown[m.home as usize] || !session.fog_of_war)
+                }
+                ManState::Safe => false,
+            };
         vis.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
         if !shown {
             continue;
@@ -261,6 +265,9 @@ pub fn sync_rowers(
     cam: Single<&GlobalTransform, With<MainCam>>,
     mut q: Query<(&mut Rower, &mut Transform, &mut Visibility, &mut Mesh3d, &mut MeshTag), Without<Sailor>>,
 ) {
+    if tuning.soldiers == Soldiers::Frozen {
+        return;
+    }
     let b = &session.battle;
     let eye = cam.translation();
     let dt = if clock.paused { 0.0 } else { time.delta_secs() * clock.speed };
@@ -270,7 +277,7 @@ pub fn sync_rowers(
         let (k, n) = r.bench;
         // Those lost leave gaps all over the boat.
         let here = (hash01(r.ship * 64 + k, 96) * 0.6 + 0.4 * k as f32 / n as f32) < s.rowers / s.rowers_max.max(1.0) + 0.001;
-        let shown = here && decks.shown[r.ship as usize] && s.afloat();
+        let shown = tuning.soldiers != Soldiers::Hidden && here && decks.shown[r.ship as usize] && s.afloat();
         vis.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
         if !shown {
             continue;

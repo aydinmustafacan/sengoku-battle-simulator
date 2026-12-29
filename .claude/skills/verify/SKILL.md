@@ -61,6 +61,10 @@ screenshots in the printed folder and compare them with the baseline's.
 An all-black one means that other windows covered the game, not that rendering
 is broken: run that script again with `PLAYTEST_JOBS=1`.
 
+`tools/views.sh OUT` (land) and `tools/naval_views.sh OUT` (sea) take pictures
+from fixed places, offscreen. Run them with a binary of the base commit as
+`GAME`, too, and compare.
+
 A failed check leaves a screenshot and a dump of every unit in that folder.
 When adding a control or a screen, add steps for it to one of the scripts.
 
