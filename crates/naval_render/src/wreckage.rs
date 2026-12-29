@@ -538,7 +538,7 @@ pub fn lose(
         // Her flags stand at the stern, if they haven't burnt.
         let goes = |damage| !Look::gone(before, damage) && Look::gone(now, damage);
         if goes(FLAGS_GO) && scene.burnt.get(i).is_none_or(|b| *b < 0.4) {
-            for k in 0..if deck.deck < 1.0 { 1 } else { 4 } {
+            for k in 0..if deck.deck < 1.0 { 1 } else { 4 } + s.flagship as usize {
                 let x = if k % 2 == 0 { -1.0 } else { 1.0 } * deck.half * 0.8;
                 let at = decks.place(a.ship, Vec2::new(x, deck.stern + 1.2 * (k / 2) as f32), deck.deck + 2.8);
                 // Clear of the rail before it is down.

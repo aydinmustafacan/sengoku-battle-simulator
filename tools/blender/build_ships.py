@@ -158,7 +158,7 @@ def preview(out, objects, colors):
         o = objects[name, level]
         o.location, o.hide_render = at, False
         return o
-    names = [n for n in SHIPS if (n, 0) in objects and n != "wreck"]
+    names = [n for n in SHIPS if (n, 0) in objects and n not in ("wreck", "standard")]
     for name in names:
         o = show(name, 0, (0, 0, 0))
         size = o.dimensions.y

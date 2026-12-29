@@ -1,7 +1,7 @@
 //! Ships in the scene: how they ride the swell, heel, burn and go down.
 use crate::lanterns;
 use crate::scene::Scene;
-use crate::ship_model::{bounds, mast_only, Look, ShipMaterial, ShipModels, LEVELS, WRECK};
+use crate::ship_model::{bounds, mast_only, paint_of, Look, ShipMaterial, ShipModels, LEVELS, STANDARD, WRECK};
 use crate::waves::Waves;
 use crate::{heading, world};
 use bevy::camera::primitives::Aabb;
@@ -15,7 +15,6 @@ use game_render::tuning::{LodPlan, RenderTuning};
 use naval_core::math::right_of;
 use naval_core::{DeckPlan, Fate, NavalBattle, Ship, ShipId, Weather, DT, SINKING_S};
 use naval_session::NavalSession;
-use std::collections::HashMap;
 
 /// A ship in the scene.
 #[derive(Component)]
@@ -69,32 +68,60 @@ pub fn spawn_ships(
     });
     let rain = b.setup.weather == Weather::Rain && !b.map().season.snows(b.setup.weather);
     let (wet, wind, lit) = (rain as u32 as f32, b.sea.wind.length().min(1.2), lanterns::brightness(b.setup.time_of_day));
-    // One for each kind of ship.
-    let mut paint: HashMap<usize, [Handle<ShipMaterial>; 2]> = HashMap::new();
     *decks = Decks::default();
     for s in &b.ships {
         let model = ShipModels::model(&b.def_of(s.id).id);
         let deck = b.deck_of(s.id);
-        let [material, mast] = paint.entry(model).or_insert_with(|| {
-            let whole = models.material(clans, wet, wind, waves, deck, lit);
-            let mast = mast_only(&whole);
-            [whole, mast].map(|m| materials.add(m))
-        });
+        let whole = models.material(paint_of(s.id, s.flagship), clans, wet, wind, waves, deck, lit);
+        let mast = materials.add(mast_only(&whole));
+        let material = materials.add(whole);
         let (middle, half) = bounds(deck);
         let at = Transform::from_translation(world(s.pos, 0.0)).with_rotation(heading(s.facing));
         let phase = hash01(s.id, 90);
         decks.at.push(at);
         decks.shown.push(false);
         decks.phase.push(phase);
-        commands.spawn((
+        let mut ship = commands.spawn((
             Mesh3d(models.mesh(model, LEVELS - 1).clone()),
             MeshMaterial3d(material.clone()),
             MeshTag::default(),
             at,
             (NoAutoAabb, Aabb { center: middle.into(), half_extents: half.into() }),
-            Afloat { ship: s.id, phase, model, level: LEVELS - 1, mast: mast.clone(), under: 0.0, lie: Vec3::ZERO },
+            Afloat { ship: s.id, phase, model, level: LEVELS - 1, mast, under: 0.0, lie: Vec3::ZERO },
             View3d,
         ));
+        if s.flagship {
+            ship.with_child((
+                Standard,
+                Mesh3d(models.mesh(STANDARD, LEVELS - 1).clone()),
+                MeshMaterial3d(material),
+                MeshTag::default(),
+                Transform::from_xyz(0.0, deck.deck, -deck.stern - 0.4).with_scale(Vec3::splat((deck.length / 34.0).clamp(0.6, 1.0))),
+            ));
+        }
+    }
+}
+
+/// The standard of a flagship, on board of her.
+#[derive(Component)]
+pub struct Standard;
+
+/// It burns and falls with the flags around it, and is struck when she is taken.
+pub fn sync_standards(
+    session: Res<NavalSession>,
+    models: Res<ShipModels>,
+    ships: Query<(&Afloat, &MeshTag), Without<Standard>>,
+    mut q: Query<(&ChildOf, &mut Mesh3d, &mut MeshTag, &mut Visibility), With<Standard>>,
+) {
+    for (on, mut mesh, mut tag, mut vis) in &mut q {
+        let Ok((a, look)) = ships.get(on.parent()) else { continue };
+        let struck = matches!(session.battle.ships[a.ship as usize].fate, Fate::Taken(_) | Fate::Sunk);
+        vis.set_if_neq(if struck { Visibility::Hidden } else { Visibility::Inherited });
+        tag.set_if_neq(look.clone());
+        let want = models.mesh(STANDARD, a.level);
+        if mesh.0 != *want {
+            mesh.0 = want.clone();
+        }
     }
 }
 

@@ -77,7 +77,7 @@ impl Plugin for NavalRenderPlugin {
                     plant_levels.after(CursorSet),
                     (
                         lanterns::hang,
-                        ships::sync_ships,
+                        (ships::sync_ships, ships::sync_standards).chain(),
                         lanterns::sync,
                         (wreckage::cut, wreckage::lose, wreckage::topple, wreckage::fly).chain().after(wreckage::note),
                         crew::note_cheers,
