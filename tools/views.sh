@@ -52,6 +52,14 @@ general     --map open_plains --melee --unit hatamoto --dist 8 --pitch 0.12 --ya
 samurai     --map open_plains --melee --unit katana --dist 5 --pitch 0.1 --yaw 2.6 --after 4
 fire        --map sekigahara --burn --focus 362,520 --dist 55 --pitch 0.22 --yaw 0.5 --after 58
 nightfire   --map sekigahara --burn --night --focus 362,520 --dist 50 --pitch 0.28 --yaw 0.5 --after 60
+siege       --map castle_fushimi --focus 500,740 --dist 110 --pitch 0.3 --yaw 0.4 --after 5
+siegegate   --map castle_fushimi --focus 500,700 --dist 40 --pitch 0.2 --yaw 0.3 --after 5
+siegewall   --map castle_fushimi --focus 440,690 --dist 16 --pitch 0.12 --yaw 0.35 --after 5
+siegekeep   --map castle_fushimi --focus 500,830 --dist 75 --pitch 0.12 --yaw 0.4 --after 5
+siegetower  --map castle_fushimi --focus 380,706 --dist 34 --pitch 0.18 --yaw -0.6 --after 5
+siegegreat  --map castle_great --focus 600,860 --dist 190 --pitch 0.4 --yaw 0.4 --after 5
+siegenight  --map castle_fushimi --night --focus 500,740 --dist 110 --pitch 0.3 --yaw 0.4 --after 5
+siegesnow   --map castle_fushimi --season winter --focus 500,740 --dist 110 --pitch 0.3 --yaw 0.4 --after 5
 hills       --map open_plains --focus 200,600 --dist 90 --pitch 0.08 --yaw 0.8 --after 5
 LIST
 }

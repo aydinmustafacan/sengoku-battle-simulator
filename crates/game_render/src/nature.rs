@@ -5,6 +5,7 @@
 //! only stand there, so a frame costs nothing for them unless the camera moves.
 //! Where they grow depends on the map alone. Without the files the box trees
 //! of `meshes.rs` stand in.
+use crate::castle_material::{CastleMaterial, CastleMaterialPlugin, CastleTextures};
 use crate::effects::Effects;
 use crate::ground::matte_light;
 use crate::meshes::{lin, tree, MeshB, Tree};
@@ -39,7 +40,7 @@ pub struct NaturePlugin;
 impl Plugin for NaturePlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "nature.wesl");
-        app.add_plugins(MaterialPlugin::<NatureMaterial>::default()).init_resource::<NatureModels>();
+        app.add_plugins((MaterialPlugin::<NatureMaterial>::default(), CastleMaterialPlugin)).init_resource::<NatureModels>();
     }
 }
 
@@ -332,6 +333,9 @@ pub struct NatureModels {
     atlas: Handle<Image>,
     /// Of this battle, once anything stands.
     pub(crate) material: Option<Handle<NatureMaterial>>,
+    castle_textures: CastleTextures,
+    /// Of the castle in this battle and what besieges it.
+    pub(crate) castle: Option<Handle<CastleMaterial>>,
 }
 
 impl FromWorld for NatureModels {
@@ -342,7 +346,13 @@ impl FromWorld for NatureModels {
             assets.load(GltfAssetLabel::Primitive { mesh: 0, primitive: 0 }.from_asset(path))
         };
         let meshes = Plant::ALL.map(|p| (0..p.shapes()).map(|s| std::array::from_fn(|level| mesh(p, s, level))).collect());
-        NatureModels { meshes: meshes.into(), atlas: assets.load("textures/foliage.ktx2"), material: None }
+        NatureModels {
+            meshes: meshes.into(),
+            atlas: assets.load("textures/foliage.ktx2"),
+            material: None,
+            castle_textures: CastleTextures::load(assets),
+            castle: None,
+        }
     }
 }
 
@@ -353,7 +363,9 @@ impl NatureModels {
 
     pub fn ready(&self, assets: &AssetServer) -> bool {
         let loaded = |id| matches!(assets.load_state(id), LoadState::Loaded);
-        loaded(self.atlas.id().untyped()) && self.meshes.iter().flatten().flatten().all(|m| loaded(m.id().untyped()))
+        loaded(self.atlas.id().untyped())
+            && self.castle_textures.ready(assets)
+            && self.meshes.iter().flatten().flatten().all(|m| loaded(m.id().untyped()))
     }
 
     /// What everything that grows is made of. `snow`: how much of it lies on top.
@@ -738,7 +750,7 @@ pub(crate) fn plant_models(
     mut models: ResMut<NatureModels>,
     assets: Res<AssetServer>,
     session: Res<BattleSession>,
-    mut materials: ResMut<Assets<NatureMaterial>>,
+    (mut materials, mut castles): (ResMut<Assets<NatureMaterial>>, ResMut<Assets<CastleMaterial>>),
     mut meshes: ResMut<Assets<Mesh>>,
     effects: Res<Effects>,
     mut commands: Commands,
@@ -757,8 +769,10 @@ pub(crate) fn plant_models(
     let clans = [0, 1].map(|side| lin(session.battle.setup.armies[side].color));
     let setup = &session.battle.setup;
     let valley = Valley::of(setup, t, &Sky::of(setup.time_of_day, setup.weather));
-    let material = materials.add(models.material(Palette::of(&setup.map).snow, valley));
+    let snow = Palette::of(&setup.map).snow;
+    let material = materials.add(models.material(snow, valley.clone()));
     models.material = Some(material.clone());
+    models.castle = Some(castles.add(models.castle_textures.material(&models.atlas, snow, valley)));
     let season = session.battle.setup.map.season;
     for (plant, seed, mesh) in far_woods(t) {
         commands.spawn((

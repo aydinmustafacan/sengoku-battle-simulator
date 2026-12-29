@@ -2,7 +2,7 @@
 //! them, their fires, what the engines throw and what it does.
 //!
 //! The parts are plants to `nature.rs`, which gives them their levels of
-//! detail; this file only says which stand where.
+//! detail, but have a material of their own, see `castle_material.rs`; this file only says which stand where.
 use crate::effects::{Effects, Fire, Flame};
 use crate::nature::{burnt_tint, Growth, NatureModels, Plant, Planted};
 use crate::render3d::w3;
@@ -141,7 +141,7 @@ pub(crate) fn build(
     mut standing: Query<(Entity, &Part, &mut MeshTag)>,
 ) {
     let b = &session.battle;
-    let (Some(c), Some(material)) = (&b.terrain.castle, &models.material) else { return };
+    let (Some(c), Some(material)) = (&b.terrain.castle, &models.castle) else { return };
     if standing.is_empty() || shown.len() != c.pieces.len() {
         shown.clear();
     }
@@ -185,7 +185,7 @@ fn thing(models: &NatureModels, plant: Plant, shape: usize, at: Transform) -> Op
     let planted = Planted::new(plant, shape);
     let tag = plain(&Growth::new(plant, Vec2::ZERO, shape as u32, 1.0));
     let scene = (View3d, DespawnOnExit(AppState::Battle));
-    Some((Mesh3d(models.mesh(&planted)), MeshMaterial3d(models.material.clone()?), tag, at, planted, scene))
+    Some((Mesh3d(models.mesh(&planted)), MeshMaterial3d(models.castle.clone()?), tag, at, planted, scene))
 }
 
 /// Ladders go up from the foot of the wall, and come down with it.

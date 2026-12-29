@@ -2,6 +2,7 @@
 pub mod banner;
 pub mod burning;
 mod castle;
+pub mod castle_material;
 mod contact;
 pub mod effects;
 mod grass;

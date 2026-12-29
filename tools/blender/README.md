@@ -31,6 +31,7 @@ blender -b --factory-startup -P tools/blender/build.py -- --motion          # on
 | `nature.py`, `foliage.py` | plants and rocks, and their textures |
 | `buildings.py` | farms, shrine, camps, bridges, palisades, castle and temple; they share the plants' texture |
 | `castle.py`, `build_castle.py` | walls, gates, towers, keeps, ladders and siege engines on the game's grid; their measures go to `assets/siege/pieces.ron`, which the simulation reads |
+| `castle_paint.py` | the repeating textures of castles: fitted stones, tiles, storeys, plaster, planks and dressed stone |
 | `portraits.py` | the pictures on the unit cards; the clan's colour is a mask here too |
 | `wiki.py` | the pictures of the units in the wiki, and the textures of its 3D view; run it again when the soldiers change |
 | `export.py` | writes the files |
@@ -44,3 +45,8 @@ horse's hair, which the game colours; blue is a sixteenth of the number of a par
 that only some men wear (another helmet or crest, a cowl, a beard, a cape, a surcoat). `motion.py` holds 28 clips; their order is that of `Clip` in
 `soldier_model.rs`. Plants and buildings are described in
 `crates/game_render/src/nature.rs`.
+
+The parts of castles have metres in their first UV channel wherever
+`castle_paint.py` has a texture for them, and that texture's layer in the second
+one. Fitted stones are laid by where a wall stands in the world, so cells of the
+same model don't look alike. See `crates/game_render/src/castle_material.rs`.
