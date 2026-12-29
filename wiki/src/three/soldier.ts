@@ -12,7 +12,9 @@ import type { Moment, UnitModel } from '../game/models';
 
 /** Linear, as in `preview.py`: the blue side, on bay horses. */
 const CLAN = new Color(0.03, 0.07, 0.42);
-const HORSE = new Color(0.3, 0.13, 0.06);
+const BAY = new Color(0.4, 0.155, 0.06);
+const POINTS = new Color(0.035, 0.03, 0.03);
+const MANE = new Color(0.038, 0.034, 0.034);
 
 /** The same skinning as in `soldier_model.wesl`: two bones a vertex, their matrices in the animation's rows. */
 const POSE = /* glsl */ `
@@ -40,8 +42,18 @@ mat3x4 poseAt(vec3 m) {
 
 /** How the colours come together is the same as in `preview.py`, which made the pictures. */
 const PAINT = /* glsl */ `
-diffuseColor.rgb *= mix(vec3(1.0), clan, texture2D(roughnessMap, vRoughnessMapUv).r);
-diffuseColor.rgb *= mix(vec3(1.0), horse, vColor.g) * vColor.r;
+vec3 masks = texture2D(roughnessMap, vRoughnessMapUv).rgb;
+bool hair = vColor.g > 0.25;
+if (!hair) diffuseColor.rgb *= mix(vec3(1.0), clan, masks.r);
+else if (vColor.g < 0.75) diffuseColor.rgb *= mane;
+// Hooves and eyes have their own colour.
+else diffuseColor.rgb *= mix(mix(bay, points, min(masks.b * 1.4, 1.0)), vec3(1.0), smoothstep(0.92, 1.0, masks.b));
+diffuseColor.rgb *= vColor.r;
+`;
+
+/** On a horse the metal channel says where its dark points are. */
+const METAL = /* glsl */ `
+if (vColor.g > 0.25) metalnessFactor = 0.0;
 `;
 
 /** The triangles of what everyone has and of `wears`; the colour's blue is the part's number in sixteenths. */
@@ -88,7 +100,7 @@ export async function loadSoldier(model: UnitModel, renderer: WebGLRenderer): Pr
     map.flipY = false;
     map.anisotropy = 8;
   }
-  const uniforms = { animation: { value: animation }, now: { value: new Vector3() }, before: { value: new Vector3() }, fade: { value: 0 }, clan: { value: CLAN }, horse: { value: HORSE } };
+  const uniforms = { animation: { value: animation }, now: { value: new Vector3() }, before: { value: new Vector3() }, fade: { value: 0 }, clan: { value: CLAN }, bay: { value: BAY }, points: { value: POINTS }, mane: { value: MANE } };
   const posed = <M extends Material>(material: M): M => {
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms);
@@ -98,8 +110,9 @@ export async function loadSoldier(model: UnitModel, renderer: WebGLRenderer): Pr
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec4(normal, 0.0) * skin;')
         .replace('#include <begin_vertex>', 'vec3 transformed = vec4(position, 1.0) * skin;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec3 clan;\nuniform vec3 horse;')
-        .replace('#include <color_fragment>', PAINT);
+        .replace('#include <common>', '#include <common>\nuniform vec3 clan;\nuniform vec3 bay;\nuniform vec3 points;\nuniform vec3 mane;')
+        .replace('#include <color_fragment>', PAINT)
+        .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${METAL}`);
     };
     return material;
   };

@@ -185,8 +185,11 @@ def skin(p):
 
 
 def paint(where, noise):
-    """The coat at points (N, 3) with x >= 0: colour, white markings, height in
-    texels, roughness. The game tints it: bay, black, chestnut or grey."""
+    """The coat at points (N, 3) with x >= 0: colour, white, height in texels,
+    roughness, points. The game gives every horse a coat of its own, so the
+    colour is only light and dark. `white` is how soon a place turns white: a
+    horse with a little white has it only where this is near 1. `points` is
+    where a bay is black; from 0.9 on it is no hair at all, but hoof or eye."""
     x, y, z = where.T
     n = len(where)
     toward, up = (where - TOP) @ NOSE, (where - TOP) @ BROW
@@ -195,19 +198,19 @@ def paint(where, noise):
     coarse, mid, fine = noise(where * 5, 1), noise(where * 17, 2), noise(where * (150, 45, 60), 3)
     # Hair lies backwards and down, in locks of a finger's width and finer.
     locks = noise(where * (60, 16, 30), 4)
-    color = np.full((n, 3), 0.62) * (0.80 + 0.20 * coarse + 0.12 * mid + 0.14 * (fine - 0.5) + 0.12 * (locks - 0.5))[:, None]
+    color = np.full((n, 3), 0.72) * (0.80 + 0.20 * coarse + 0.12 * mid + 0.14 * (fine - 0.5) + 0.12 * (locks - 0.5))[:, None]
     # Light coming from above has bleached the back; what is deep stays dark.
     furrows = np.clip(relief(where) / 0.009, -0.4, 1.2) * (z > 0.55)
     color *= ((0.90 + 0.20 * smooth(0.85, 1.25, z)) * (1 - 0.42 * furrows))[:, None]
     # Dapples over the ribs and the croup, where a well fed horse has them.
     cells = np.abs(2 * noise(where * 26, 5) - 1)
     dapple = smooth(0.45, 0.10, cells) * smooth(0.90, 1.05, z) * (y < 0.45) * ~head
-    color *= (1 - 0.08 * dapple)[:, None]
+    color *= (1 - 0.10 * dapple)[:, None]
     # A groomed coat gleams; where he sweats, on neck, breast and flanks, it is
     # dark and wet.
     sweat = smooth(0.50, 0.75, 0.6 * noise(where * 9, 6) + 0.4 * mid) * np.maximum(smooth(0.34, 0.56, y) * smooth(1.62, 1.35, z), smooth(0.98, 0.84, z) * (z > 0.74)) * ~head
     color *= (1 - 0.22 * sweat)[:, None]
-    rough = 0.41 + 0.14 * mid + 0.16 * (locks - 0.5) + 0.08 * furrows - 0.10 * sweat
+    rough = 0.60 + 0.14 * mid + 0.16 * (locks - 0.5) + 0.08 * furrows - 0.10 * sweat
     height = 2.6 * fine + 2.4 * locks + 1.0 * mid
     leg = z < 0.80
     # Dark points: legs, muzzle, the rims of ears and eyes. A pale belly.
@@ -219,7 +222,9 @@ def paint(where, noise):
     dark = np.maximum(dark, smooth(2.0, 1.2, around) * 0.45)
     ear = head & (up + toward * -0.6 > 0.055) & (toward < 0.03) & (x > 0.03)
     dark = np.maximum(dark, np.where(ear, 0.35, 0))
-    color *= (1 - dark)[:, None]
+    # Only a little of it here: how dark they are depends on the coat.
+    color *= (1 - 0.15 * dark)[:, None]
+    points = np.clip(dark, 0, 0.80)
     belly = smooth(0.92, 0.76, z) * ((y < 0.36) & (y > -0.30) & (z > 0.66))
     color *= (1 + 0.16 * belly)[:, None]
     # Sweat and dust under the tack and between the legs.
@@ -241,18 +246,28 @@ def paint(where, noise):
     eye = around < 0.93
     lid = (around >= 0.93) & (around < 1.16)
     color[lid] = 0.060
+    points = np.where(hoof | eye | lid, 1.0, points)
     rough = np.where(lid, 0.35, rough)
-    iris = np.array([0.200, 0.105, 0.060]) * (1.0 - 0.80 * smooth(0.62, 0.42, around[eye]))[:, None]
+    iris = np.array([0.110, 0.060, 0.038]) * (1.0 - 0.80 * smooth(0.62, 0.42, around[eye]))[:, None]
     # The sky in it, brightest above; the game's light is too coarse for that.
     over = up[eye] - (EYE - TOP) @ BROW
     glint = np.exp(-((over - 0.0075) / 0.0030) ** 2 - ((toward[eye] - 0.150) / 0.0060) ** 2)
-    color[eye] = iris + 0.12 * smooth(-0.004, 0.012, over)[:, None] + np.array([0.62, 0.68, 0.74]) * glint[:, None]
-    rough, height = np.where(eye, 0.09, rough), np.where(eye, 0, height)
+    color[eye] = iris + 0.03 * smooth(-0.004, 0.012, over)[:, None] + np.array([0.36, 0.40, 0.44]) * glint[:, None]
+    rough, height = np.where(eye, 0.20, rough), np.where(eye, 0, height)
     nostril = head & (np.linalg.norm((where - at(0.483, 0.004, 0.036)) / 0.0165, axis=1) < 1)
     color[nostril] *= 0.25
     lips = head & (np.abs(up + 0.052 - (toward - 0.485) * -0.05) < 0.0035) & (toward > 0.43)
     color[lips] *= 0.45
-    # White: a blaze down the nose and one tall sock behind, for those who have them.
-    white = np.where(head & (up > 0), smooth(0.026, 0.017, x + 0.016 * (mid - 0.5) + 0.02 * smooth(0.12, 0.03, toward)) * smooth(0.035, 0.07, toward) * smooth(0.50, 0.44, toward), 0)
-    white = np.maximum(white, np.where(leg & (y < 0), smooth(0.36, 0.33, z + 0.05 * (mid - 0.5)), 0) * (z >= 0.054))
-    return np.clip(color, 0, 1), white * ~eye * ~lid, height, np.clip(rough, 0.05, 1)
+    # White on the face, from a star over a stripe and a blaze to a bald face;
+    # `need` is how much of it a horse must have to be white here.
+    ragged = 0.010 * (mid - 0.5) + 0.004 * (fine - 0.5)
+    within = lambda a, b: 9.0 * (1 - smooth(a - 0.03, a + 0.01, toward) * smooth(b + 0.03, b - 0.01, toward))
+    star = 0.05 + 0.20 * np.hypot(x + ragged, (toward - 0.115) * 0.75) / 0.024
+    stripe = 0.30 + 0.20 * (x + ragged) / 0.011 + within(0.09, 0.40)
+    blaze = 0.52 + 0.43 * (x + ragged - 0.012) / 0.040 + within(0.07, 0.47)
+    face = np.where(head & (up > -0.01), np.minimum(np.minimum(star, stripe), np.maximum(blaze, 0.52)), 1)
+    # On the legs from the hoof upwards: a coronet, a sock, a stocking.
+    sock = np.where(leg & (z < 0.60), 0.08 + 0.87 * (z - 0.054 + 0.07 * (mid - 0.5) + 0.02 * (fine - 0.5)) / 0.45, 1)
+    white = 1 - np.clip(np.where(leg, sock, face), 0, 1)
+    white = np.where(hoof, 1.0, white) * ~eye * ~lid * ~nostril
+    return np.clip(color, 0, 1), white, height, np.clip(rough, 0.05, 1), points

@@ -17,6 +17,8 @@ import bevy_pbr::render::{
 };
 
 @if(!PREPASS_PIPELINE)
+import bevy_pbr::render::shadows::fetch_directional_shadow;
+@if(!PREPASS_PIPELINE)
 import package::{contact::crowded, matte_light::{shade_from, through_clouds}};
 
 @if(PREPASS_PIPELINE)
@@ -189,7 +191,15 @@ fn vertex(packed: Vertex) -> VertexOutput {
     out.uv = v.uv;
     out.uv_b = v.uv_b;
 @if(VERTEX_COLORS)
+{
     out.color = v.color;
+    if v.color.g > 0.25 {
+        // Where on the horse this is, at rest: from left to right and from the
+        // tail to the nose, both in half metres. See `markings`.
+        out.color.b = v.position.x * 2.0;
+        out.color.a = -v.position.z * 2.0;
+    }
+}
 @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = i;
     return out;
@@ -218,6 +228,71 @@ fn bump(n: vec3<f32>, position: vec3<f32>, uv: vec2<f32>, slope: vec2<f32>) -> v
 @if(!PREPASS_PIPELINE)
 fn within(at: vec2<f32>, region: vec4<f32>) -> bool {
     return all(at > region.xy) && all(at < region.xy + region.zw);
+}
+
+/// The colours of a horse, all linear.
+@if(!PREPASS_PIPELINE)
+struct Coat {
+    body: vec3<f32>,
+    /// Mane and tail.
+    mane: vec3<f32>,
+    /// Lower legs, muzzle and the rims of the ears.
+    points: vec3<f32>,
+    /// How strongly light and dark show: dapples most of all.
+    contrast: f32,
+    /// A dark line along the back.
+    stripe: f32,
+}
+
+/// Which coat a horse has, by a number from 0 to 63. Most horses of the time
+/// were bays; the pale ones stand out because there are few.
+@if(!PREPASS_PIPELINE)
+fn coat_of(roll: u32) -> Coat {
+    const BLACK = vec3(0.016, 0.014, 0.014);
+    // Bright bay, bay and dark bay.
+    if roll < 9u { return Coat(vec3(0.150, 0.050, 0.018), BLACK, BLACK, 1.0, 0.0); }
+    if roll < 19u { return Coat(vec3(0.092, 0.032, 0.013), BLACK, BLACK, 1.1, 0.0); }
+    if roll < 27u { return Coat(vec3(0.040, 0.018, 0.011), BLACK, BLACK, 1.3, 0.0); }
+    // Chestnut, the same with a flaxen mane, and liver chestnut.
+    if roll < 34u { return Coat(vec3(0.170, 0.050, 0.016), vec3(0.120, 0.036, 0.013), vec3(0.115, 0.036, 0.014), 1.0, 0.0); }
+    if roll < 37u { return Coat(vec3(0.150, 0.049, 0.018), vec3(0.420, 0.280, 0.140), vec3(0.110, 0.038, 0.016), 1.0, 0.0); }
+    if roll < 41u { return Coat(vec3(0.062, 0.023, 0.013), vec3(0.046, 0.018, 0.011), vec3(0.042, 0.017, 0.011), 1.1, 0.0); }
+    // Black.
+    if roll < 48u { return Coat(vec3(0.026, 0.022, 0.021), BLACK, BLACK, 1.1, 0.0); }
+    // Greys: born dark, then dappled, white when old.
+    if roll < 51u { return Coat(vec3(0.150, 0.152, 0.160), vec3(0.060, 0.060, 0.064), vec3(0.036, 0.036, 0.040), 2.3, 0.0); }
+    if roll < 55u { return Coat(vec3(0.340, 0.340, 0.340), vec3(0.260, 0.260, 0.255), vec3(0.090, 0.090, 0.094), 1.9, 0.0); }
+    if roll < 57u { return Coat(vec3(0.600, 0.580, 0.540), vec3(0.620, 0.600, 0.550), vec3(0.300, 0.280, 0.265), 0.9, 0.0); }
+    // Dun, buckskin and palomino.
+    if roll < 60u { return Coat(vec3(0.200, 0.128, 0.070), BLACK * 1.8, BLACK * 1.8, 1.0, 1.0); }
+    if roll < 62u { return Coat(vec3(0.265, 0.150, 0.056), BLACK, BLACK, 1.0, 0.0); }
+    return Coat(vec3(0.320, 0.170, 0.054), vec3(0.600, 0.510, 0.360), vec3(0.230, 0.125, 0.050), 0.9, 0.0);
+}
+
+/// How much white a horse has here, 0 to 1: on the face, and on every leg of
+/// its own. `place` is where on the horse this is, see `vertex`.
+@if(!PREPASS_PIPELINE)
+fn markings(place: vec2<f32>, horse: u32) -> f32 {
+    if place.y > 1.35 {
+        // Nothing, a star, a stripe, a blaze, a bald face.
+        let roll = (horse * 27u + 9u) % 64u;
+        return select(select(select(select(0.0, 0.25, roll > 27u), 0.46, roll > 42u), 0.72, roll > 52u), 0.92, roll > 61u);
+    }
+    let leg = select(0u, 1u, place.x > 0.0) + select(0u, 2u, place.y > 0.0);
+    let roll = (horse * 45u + leg * 23u + 5u) % 64u;
+    // Hind legs have it more often than forelegs.
+    let has = roll < select(15u, 7u, leg > 1u);
+    return select(0.0, 0.16 + 0.055 * f32((horse * 7u + leg * 5u) % 9u), has);
+}
+
+/// The sun on hair that lies along `along`: a band across it that moves with
+/// the eye, rather than a spot as on something polished.
+@if(!PREPASS_PIPELINE)
+fn sheen(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, along: vec3<f32>) -> f32 {
+    let t = normalize(along - n * dot(along, n) + vec3(0.0001));
+    let h = dot(t, normalize(l + v));
+    let band = pow(max(1.0 - h * h, 0.0), 14.0);
+    return band * smoothstep(0.0, 0.5, dot(n, l));
 }
 
 @if(!PREPASS_PIPELINE)
@@ -272,8 +347,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // The vertex colour is baked occlusion. It is for light from the sky, but
     // a touch of it on the sunlit side brings the shapes out.
     let open = in.color.r;
-    // Green marks a horse's hair: bay, black, chestnut or grey.
-    let coats = array<vec3<f32>, 4>(vec3(0.17, 0.070, 0.030), vec3(0.050, 0.042, 0.040), vec3(0.29, 0.110, 0.040), vec3(0.62, 0.60, 0.57));
     var tone = shade;
     let skin = within(at, vec4(512.0, 0.0, 256.0, 256.0)) || within(at, vec4(640.0, 768.0, 128.0, 128.0)) || within(at, vec4(832.0, 896.0, 192.0, 128.0));
     if skin {
@@ -293,17 +366,39 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
         tone = mix(lacquer, shade, smoothstep(0.03, 0.10, max(paint.r, paint.b)));
     }
-    let own = mix(tone, coats[(tag >> 30u) & 3u], in.color.g);
-    // On a horse the clan's share is where some have white hair.
-    let hair = in.color.g > 0.5;
-    let second = select(clan, mix(own, vec3(1.15), select(0.0, 1.0, man % 5u < 2u)), hair);
-    var color = mix(paint.rgb * own, paint.rgb * second, paint.a) * (0.65 + 0.35 * open);
+    var color = mix(paint.rgb * tone, paint.rgb * clan, paint.a);
+    // Green marks a horse's coat, half as much its mane and tail.
+    let hair = in.color.g > 0.25;
+    var metal = surface.a;
+    if hair {
+        metal = 0.0;
+        let horse = (man * 53u + ((tag >> 30u) & 3u) * 19u + 11u) % 64u;
+        let coat = coat_of(horse);
+        // No two bays are quite the same.
+        let own = (0.86 + 0.28 * f32((man * 31u) % 16u) / 15.0);
+        if in.color.g < 0.75 {
+            color = coat.mane * paint.rgb * 2.4;
+        } else {
+            // See `paint` in horse_body.py for what the texture holds.
+            let light = pow(paint.g / 0.46, coat.contrast);
+            let back = coat.stripe * smoothstep(0.060, 0.035, abs(in.color.b)) * step(in.color.a, 0.75) * smoothstep(0.2, 0.6, in.world_normal.y);
+            let fur = mix(coat.body * own, coat.points, max(smoothstep(0.05, 0.72, surface.a), 0.85 * back)) * light;
+            let much = markings(in.color.ba, horse);
+            let white = smoothstep(0.975 - much, 1.025 - much, paint.a) * step(0.01, much);
+            // Horn under white hair is pale.
+            let bare = paint.rgb * (1.0 + 1.6 * white);
+            color = mix(mix(fur, vec3(0.62, 0.59, 0.54) * min(light, 1.15), white), bare, smoothstep(0.86, 0.95, surface.a));
+        }
+    }
+    color *= 0.65 + 0.35 * open;
     // Mud and dust from the march: thick on the feet, thinner up to the hips.
     let world_from_local = mesh_functions::get_world_from_local(in.instance_index);
     let height = in.world_position.y - world_from_local[3].y;
     let grime = f32((man * 41u) % 64u) / 63.0;
     let splash = textureSample(surface_map, color_sampler, uv * 3.0).r - 0.5;
     var dirt = clamp(smoothstep(0.35 + 0.65 * grime, 0.0, height + splash * 0.25) * (0.45 + 0.45 * grime) + 0.10 * grime, 0.0, 0.85);
+    // Hooves throw it off, and a horse is groomed.
+    dirt *= select(1.0, 0.55, hair);
     // Whoever lies on the ground is all at its height, but not all muddy.
     dirt *= select(1.0, 0.45, (tag & 31u) >= FIRST_DEATH);
     color = mix(color, vec3(0.135, 0.098, 0.060) * (0.8 + 0.5 * open), dirt);
@@ -312,7 +407,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let wet = params.look.y;
     pbr.material.base_color = vec4(color * (1.0 - 0.28 * wet), 1.0);
     pbr.material.perceptual_roughness = mix(clamp(surface.b, 0.089, 1.0), 0.95, dirt) * (1.0 - 0.38 * wet);
-    pbr.material.metallic = surface.a * (1.0 - dirt);
+    pbr.material.metallic = metal * (1.0 - dirt);
     // His neighbours stand in the light of his legs.
     let crowd = crowded(contact_map, color_sampler, in.world_position.xyz) * (1.0 - smoothstep(0.0, 1.35, height));
     pbr.material.base_color = vec4(pbr.material.base_color.rgb * (1.0 - 0.50 * crowd), 1.0);
@@ -336,8 +431,20 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // The sky catches his edges from above, which sets him off from the grass
     // and from the man behind him.
     let edge = 1.0 - max(dot(pbr.N, pbr.V), 0.0);
-    let rim = edge * edge * edge * open * open * (1.0 - crowd) * smoothstep(-0.2, 0.7, pbr.N.y);
+    // Hair more than anything, as it stands up from the skin.
+    let rim = edge * edge * edge * open * open * (1.0 - crowd) * smoothstep(-0.2, 0.7, pbr.N.y) * select(1.0, 1.8, hair);
     let sky = lights.ambient_color.rgb * view.exposure * rim * 0.16;
-    out.color = main_pass_post_lighting_processing(pbr, vec4(lit.rgb * sun + sky + glow, lit.a));
+    var gleam = vec3(0.0);
+    if hair && open > 0.3 {
+        // Down and backwards on the body, down on the legs.
+        let back = normalize(world_from_local[2].xyz);
+        let band = sheen(pbr.N, pbr.V, light.direction_to_light, back * 0.8 - vec3(0.0, 0.6, 0.0));
+        if band > 0.02 {
+            let view_z = dot(vec4(view.view_from_world[0].z, view.view_from_world[1].z, view.view_from_world[2].z, view.view_from_world[3].z), in.world_position);
+            let shadow = fetch_directional_shadow(0u, in.world_position, in.world_normal, view_z, in.position.xy);
+            gleam = (color * 0.30 + 0.010) * light.color.rgb * view.exposure * band * shadow * open * (1.0 - dirt) * (1.0 + wet) * sun;
+        }
+    }
+    out.color = main_pass_post_lighting_processing(pbr, vec4(lit.rgb * sun + sky + glow + gleam, lit.a));
     return out;
 }
