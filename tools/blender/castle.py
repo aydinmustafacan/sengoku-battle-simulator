@@ -11,8 +11,9 @@ import math
 import numpy as np
 
 import nature
-from buildings import X, Y, gable, keep, pole, skirt, stone_base, walls
+from buildings import X, Y, pole, stone_base, walls
 from castle_paint import LAYERS, METRES
+from castle_roof import balcony, gable, hip_and_gable, quad, quoins, skirt, trim, wavy
 from nature import SEEN, SEEN_AND_SHADOW, Z
 from shapes import unit, vec
 
@@ -66,6 +67,10 @@ class Plant(nature.Plant):
             face.append(self.vertex(p, n, (0, 0), passes + 4 * (LAYERS.index(name) + 1), 0, shade[k], leaf))
             self.uvs[-1] = (at[0], 1 - at[1])
         self.faces.append(tuple(face))
+
+    def block(self, c, x, y, z, *args, **more):
+        # Its axes may be given in any order, but not leave it inside out.
+        super().block(c, x if np.dot(np.cross(x, y), z) > 0 else -np.asarray(x), y, z, *args, **more)
 
 
 def face(m, at, us, vs, region="ishigaki", shade=(0.78, 1.0), light=1.0):
@@ -129,13 +134,7 @@ def stone_corner(detail, seed):
             n = np.cross(p[1] - p[0], p[3] - p[0])
             low, high = 0.75 + 0.2 * u0 * v0, 0.75 + 0.25 * u1 * v1
             m.panel(*p, "ishigaki", shade=(low, high), normal=n / max(np.linalg.norm(n), 1e-9))
-    if m.detail < 3:
-        # Long and short stones by turns hold the edge together.
-        n = int(h / 0.9)
-        for i in range(n):
-            a = (i + 0.5) / n
-            long = 0.55 if i % 2 else 0.32
-            m.block(surf(a, a), X * long, Y * (0.87 - long), Z * 0.34, "stone", shade=(0.50, 0.66))
+    quoins(m, lambda f: vec(2.0 - CELL * f, 2.0 - CELL * f, -h + h * f) + lift(0, 0), 1, 1, round(h / 0.62), seed, 0.09, (1.35, 0.70))
     return m
 
 
@@ -189,8 +188,11 @@ def parapet(detail, seed):
         if z1 >= top and m.detail < 3:
             for s in (1, -1):
                 a, b = vec(c + s * (w + 0.0), y + s * 0.46, z1 - 0.06), vec(c - s * (w + 0.0), y + s * 0.46, z1 - 0.06)
-                m.panel(a, b, vec(b[0], y, z1 + 0.28), vec(a[0], y, z1 + 0.28), "tiles", uv=(0, 0, (x1 - x0) / 4, 0.25))
-                m.panel(b - Z * 0.09, a - Z * 0.09, a, b, "white", shade=(0.5, 0.6), normal=Y * s)
+                # A cell has a whole number of tiles, so that they go on in the next.
+                size = METRES["tiles"]
+                fit = lambda x: x / CELL * 13 * size / 14
+                quad(m, [a, b, vec(b[0], y, z1 + 0.28), vec(a[0], y, z1 + 0.28)], [(fit(q[0]) / size, v) for q, v in ((a, 0), (b, 0), (b, -0.57 / size), (a, -0.57 / size))], "tiles", Y * s + Z)
+                trim(m, a - Z * 0.20, b - Z * 0.20, b, a, "eave", Y * s, (fit(a[0]), fit(b[0])), (0.7, 0.9))
             m.block(vec(c, y, z1 + 0.30), X * w, Y * 0.10, Z * 0.08, "tiles", shade=(0.7, 0.9))
         elif z1 >= top:
             m.block(vec(c, y, z1 + 0.10), X * w, Y * 0.40, Z * 0.12, "tiles", shade=(0.7, 0.9))
@@ -278,10 +280,29 @@ def gatehouse(detail, seed):
     for s in (1, -1):
         m.block(vec(s * half, 0.55, lintel / 2), X * 0.36, Y * 0.30, Z * lintel / 2, "beam", shade=(0.75, 0.95))
         m.block(vec(s * half, -1.35, lintel / 2), X * 0.24, Y * 0.24, Z * lintel / 2, "beam", shade=(0.65, 0.85))
-        m.block(vec(s * 4.95, -0.3, 1.9), X * 0.95, Y * 1.45, Z * 2.1, "ishigaki", shade=(0.75, 0.9))
+        pier = vec(s * 4.95, -0.3, 1.9)
+        m.block(pier, X * 0.95, Y * 1.45, Z * 2.1, "ishigaki", shade=(0.75, 0.9))
+        if m.detail < 3:
+            for x in (1, -1):
+                for y in (1, -1):
+                    quoins(m, lambda f: pier + vec(x * 0.95, y * 1.45, -2.1 + 4.2 * f), x, y, 7, 3 + x, 0.03, (0.95, 0.55))
+        if m.detail < 2:
+            # Shoes and bands of iron on the great posts.
+            for z in (0.30, 1.45, 2.60, 3.55):
+                for out, wide in ((Y, X * 0.37), (X * -s, Y * 0.31)):
+                    c = vec(s * half, 0.55, z) + out * (0.305 if out is Y else 0.365)
+                    trim(m, c - wide - Z * 0.09, c + wide - Z * 0.09, c + wide + Z * 0.09, c - wide + Z * 0.09, "iron", out, passes=SEEN)
+    # The kabuki, the great beam over the way, and the floor of the storey on joists.
     m.block(vec(0, 0.55, lintel + 0.05), X * 5.6, Y * 0.42, Z * 0.36, "beam", shade=(0.7, 0.95), bottom=True)
-    m.block(vec(0, -0.4, lintel + 0.46), X * 5.9, Y * 2.0, Z * 0.12, "planks", shade=(0.6, 0.8), bottom=True)
-    # The leaves: planks with iron bands and studs.
+    m.block(vec(0, -0.4, lintel + 0.46), X * 5.9, Y * 2.05, Z * 0.10, "planks", shade=(0.6, 0.8), bottom=True)
+    if m.detail < 2:
+        for s in (1, -1):
+            c = vec(s * half, 0.98, lintel + 0.05)
+            trim(m, c - X * 0.42 - Z * 0.30, c + X * 0.42 - Z * 0.30, c + X * 0.42 + Z * 0.30, c - X * 0.42 + Z * 0.30, "iron", Y, passes=SEEN)
+        for k in range(m.pick(13, 7)):
+            x = -5.6 + 11.2 * k / (m.pick(13, 7) - 1)
+            m.block(vec(x, 1.55, lintel + 0.27), X * 0.09, Y * 0.62, Z * 0.10, "beam", shade=(0.6, 0.8), bottom=True)
+    # The leaves: planks under straps of iron with studs.
     for s in (1, -1):
         wide = half - 0.38
         if seed == 1:
@@ -289,18 +310,24 @@ def gatehouse(detail, seed):
         else:
             c, along, out = vec(s * (half - 0.42), 0.40 - wide / 2, 1.88), Y * wide / 2, X
         m.block(c, along, out * 0.08, Z * 1.84, "planks", shade=(0.55, 0.75))
-        if m.detail < 2:
-            for z in (-1.35, -0.45, 0.45, 1.35):
-                m.block(c + Z * z, along * 0.99, out * 0.11, Z * 0.09, "dark", shade=(1.4, 1.8))
+        if m.detail < 3:
+            for z in (-1.45, -0.50, 0.45, 1.40):
+                for o in (1, -1):
+                    q = c + Z * z + out * 0.10 * o
+                    trim(m, q - along * 0.99 - Z * 0.12, q + along * 0.99 - Z * 0.12, q + along * 0.99 + Z * 0.12, q - along * 0.99 + Z * 0.12, "iron", out * o, passes=SEEN)
     if seed == 1 and m.detail < 2:
         m.block(vec(0, 0.32, 1.9), X * (half - 0.3), Y * 0.10, Z * 0.13, "beam", shade=(0.7, 0.9))
-    low, high = lintel + 0.55, lintel + 3.15
-    walls(m, 5.5, 1.75, low, high, "castle", vec(0, -0.4, 0))
-    skirt(m, 6.9, 3.2, high - 0.15, 4.6, 0.35, high + 1.75, vec(0, -0.4, 0))
-    m.block(vec(0, -0.4, high + 1.85), X * 4.8, Y * 0.24, Z * 0.24, "tiles", shade=(0.7, 0.9))
-    if m.detail < 2:
+        # A frame to each leaf, and a wicket in one of them.
         for s in (1, -1):
-            m.block(vec(s * 4.6, -0.4, high + 2.25), X * 0.16, Y * 0.18, Z * 0.42, "tiles", shade=(0.8, 1.0))
+            for x in (0.10, half - 0.46):
+                m.block(vec(s * x, 0.60, 1.88), X * 0.09, Y * 0.05, Z * 1.84, "beam", shade=(0.6, 0.8))
+        for x in (1.0, 2.1):
+            m.block(vec(x, 0.62, 0.85), X * 0.05, Y * 0.05, Z * 0.85, "beam", shade=(0.5, 0.7))
+        m.block(vec(1.55, 0.62, 1.70), X * 0.60, Y * 0.05, Z * 0.06, "beam", shade=(0.5, 0.7))
+    low, high = lintel + 0.55, lintel + 3.0
+    at = vec(0, -0.4, 0)
+    walls(m, 5.5, 1.75, low, high, "castle", at)
+    hip_and_gable(m, (6.95, 3.2), high - 0.28, (5.35, 1.6), high + 0.62, high + 1.72, (5.5, 1.75, high - 0.02), at, 0.45, ("stone", 0.75), curl=0.45)
     return m
 
 
@@ -328,16 +355,45 @@ def tower(detail, seed):
     m.block(vec(0, w, 0.62), X * w, Y * 0.07, Z * 0.62, "planks", shade=(0.6, 0.8))
     m.block(vec(w, 0, 0.62), X * 0.07, Y * w, Z * 0.62, "planks", shade=(0.6, 0.8))
     m.block(vec(0, 0, ceiling), X * (w + 0.3), Y * (w + 0.3), Z * 0.14, "planks", shade=(0.5, 0.75), bottom=True)
-    at = vec(0, 0, 0)
-    walls(m, w, w, ceiling + 0.1, ceiling + 2.7, "castle", at)
-    skirt(m, w + 1.3, w + 1.3, ceiling + 2.5, 2.6, 2.6, ceiling + 3.7, at)
-    walls(m, 2.6, 2.6, ceiling + 3.4, ceiling + 5.7, "castle", at)
-    skirt(m, 3.9, 3.9, ceiling + 5.5, 1.9, 0.35, ceiling + 7.3, at)
-    m.block(vec(0, 0, ceiling + 7.4), X * 2.1, Y * 0.22, Z * 0.22, "tiles", shade=(0.7, 0.9))
     if m.detail < 2:
-        gable(m, vec(0, 4.4, ceiling + 2.75), Y, 1.5, 1.1, 1.6)
-        gable(m, vec(4.4, 0, ceiling + 2.75), X, 1.5, 1.1, 1.6)
+        # Braces between the posts, and the ends of the joists.
+        for x in (-1, 0, 1):
+            for y in (-1, 1):
+                for s in (1, -1):
+                    if abs(x + s) > 1:
+                        continue
+                    for turn in (0, 1):
+                        p, q = vec(x * w, y * w, ceiling - 0.75), vec(x * w + s * 0.75, y * w, ceiling - 0.1)
+                        if turn:
+                            p, q = p[[1, 0, 2]], q[[1, 0, 2]]
+                        pole(m, p, q, 0.07, "beam", 4)
+    at = vec(0, 0, 0)
+    walls(m, w, w, ceiling + 0.1, ceiling + 2.6, "castle", at)
+    skirt(m, (w + 1.3, w + 1.3), ceiling + 2.3, (2.6, 2.6), ceiling + 3.6, (w, w, ceiling + 2.58), at)
+    walls(m, 2.6, 2.6, ceiling + 3.3, ceiling + 5.5, "castle", at)
+    hip_and_gable(m, (3.9, 3.9), ceiling + 5.2, (2.0, 2.0), ceiling + 6.2, ceiling + 7.5, (2.6, 2.6, ceiling + 5.48), at, 0.45, ("stone", 0.7), curl=0.45)
+    if m.detail < 3:
+        # Gables on the two outer sides.
+        gable(m, vec(0, 4.45, ceiling + 2.42), Y, 1.55, 1.25, 1.9)
+        gable(m, vec(4.45, 0, ceiling + 2.42), X, 1.55, 1.25, 1.9)
+    if m.detail < 2:
+        drop_bay(m, vec(w - 0.72, w, ceiling + 0.12), Y, 0.72, 1.25, X)
+        drop_bay(m, vec(w, w - 0.72, ceiling + 0.12), X, 0.72, 1.25, Y)
     return m
+
+
+def drop_bay(m, c, out, half, high, corner, reach=0.45):
+    """An ishi-otoshi: a bay that opens downwards, for stones on men at the foot
+    of the wall. `c`: the middle of its foot, on the wall; `corner`: which way the
+    wall ends, where it meets another bay."""
+    side = np.cross(out, Z)
+    end = np.dot(side, corner)
+    p = lambda s, z, o: c + side * s * (half + (o if s * end > 0 else 0)) + Z * z + out * o
+    m.panel(p(1, 0, reach), p(-1, 0, reach), p(-1, high, 0.03), p(1, high, 0.03), "white", shade=(0.85, 0.7))
+    for s in (1, -1):
+        q = [p(s, 0, reach), p(s, 0, 0), p(s, high, 0.03), p(s, high, 0.03)]
+        m.panel(*(q if s < 0 else [q[1], q[0], q[2], q[2]]), "white", shade=(0.75, 0.65), normal=side * s)
+    m.block(c + out * reach / 2 + corner * reach / 2 + Z * 0.02, side * (half + reach / 2 + 0.04), out * (reach / 2 + 0.05), Z * 0.07, "beam", shade=(0.3, 0.42), bottom=True)
 
 
 BASE = 3.0
@@ -352,19 +408,76 @@ def tenshu(detail, seed):
     of a castle; nobody goes in."""
     m = Plant(detail, seed)
     floors = KEEPS[seed - 1]
-    w, d = floors[0][0] + 0.5, floors[0][1] + 0.5
+    base(m, seed)
+    top = len(floors) - 1
+    for k, (a, b, z, tall) in enumerate(floors):
+        walls(m, a, b, z, z + tall, "castle", vec(0, 0, 0))
+        low, eave, wall = (a + EAVES, b + EAVES), z + tall - 0.32, (a, b, z + tall - 0.02)
+        if k == top:
+            balcony(m, a, b, z + 0.80)
+            hip_and_gable(m, low, eave, (a * 0.74, b * 0.62), z + tall + 1.35, z + tall + 3.0, wall, finial=("gilt", 1.5))
+            break
+        a1, b1, z1, _ = floors[k + 1]
+        skirt(m, low, eave, (a1, b1), z1 + 0.6, wall)
+        if m.detail > 2:
+            continue
+        # Gables, of another kind and on other sides from roof to roof.
+        for s in (1, -1):
+            front, flank = (Y * s, b + EAVES - 0.45), (X * s, a + EAVES - 0.45)
+            foot = Z * (eave + 0.12)
+            great = min(z1 + floors[k + 1][3] - eave - 0.9, 0.40 * a)
+            if k == 0:
+                gable(m, front[0] * front[1] + foot, front[0], 0.50 * a, great, 2.8, face="lattice", board=0.42)
+                gable(m, flank[0] * flank[1] + foot, flank[0], 0.36 * b, great * 0.66, 2.6)
+            elif k == 1 and top > 2:
+                for x in (1, -1):
+                    gable(m, front[0] * front[1] + foot + X * x * 2.55, front[0], 1.95, 1.55, 2.6)
+                gable(m, flank[0] * flank[1] + foot, flank[0], 0.52 * b, great * 0.9, 2.8, face="lattice", board=0.42)
+            elif k < 3:
+                gable(m, front[0] * front[1] + foot + Z * 0.05, front[0], 0.46 * a, 1.25, 2.8, wavy, rows=m.pick(10, 7, 4), board=0.42)
+                gable(m, flank[0] * flank[1] + foot, flank[0], 0.42 * b, 1.45, 2.6)
+    if m.detail < 3:
+        a, b = floors[0][:2]
+        for x in (1, -1):
+            for y in (1, -1):
+                drop_bay(m, vec(x * (a - 0.85), y * b, BASE + 0.1), Y * y, 0.85, 1.6, X * x)
+                drop_bay(m, vec(x * a, y * (b - 0.85), BASE + 0.1), X * x, 0.85, 1.6, Y * y)
+        # Steps to a door under a roof of its own.
+        n = m.pick(10, 7, 3)
+        for k in range(n):
+            up, away = BASE * (k + 1) / n, b + 0.55 + 2.7 * (1 - (k + 1) / n)
+            m.block(vec(0, (away + b) / 2, up / 2 - 0.1), X * 1.7, Y * (away - b) / 2, Z * (up / 2 + 0.1), "stone", shade=(0.55, 0.85))
+        for x in (1, -1):
+            m.block(vec(x * 1.35, b + 0.42, BASE + 1.25), X * 0.12, Y * 0.12, Z * 1.25, "beam", shade=(0.35, 0.5))
+            m.block(vec(x * 0.62, b + 0.05, BASE + 1.15), X * 0.60, Y * 0.05, Z * 1.15, "planks", shade=(0.35, 0.5))
+            if m.detail < 2:
+                for z in (0.35, 1.15, 1.95):
+                    c = vec(x * 0.62, b + 0.11, BASE + z)
+                    trim(m, c - X * 0.58 - Z * 0.09, c + X * 0.58 - Z * 0.09, c + X * 0.58 + Z * 0.09, c - X * 0.58 + Z * 0.09, "iron", Y, passes=SEEN)
+        gable(m, vec(0, b + 1.0, BASE + 2.55), Y, 2.0, 0.85, 1.1, wavy, rows=m.pick(10, 6, 4), over=0.3, board=0.26, cap=0.12)
+    return m
+
+
+# How far the keep's roofs reach over its walls.
+EAVES = 1.7
+
+
+def base(m, seed):
+    """The stone base of a keep, its corners held by long stones."""
+    w, d = KEEPS[seed - 1][0][0] + 0.5, KEEPS[seed - 1][0][1] + 0.5
     m.rise = 1.25
     stone_base(m, 9.8, 9.4, -0.2, w, d, BASE)
-    keep(m, floors, vec(0, 0, 0))
-    if m.detail < 3:
-        for k, (a, b, z, tall) in enumerate(floors[:-1]):
-            for s in (1, -1):
-                front, wide = (Y, b) if k % 2 == 0 else (X, a)
-                gable(m, front * s * (wide + 1.25) + Z * (z + tall), front * s, 0.42 * a, 0.36 * a, 2.4)
-        # A porch over the door.
-        m.block(vec(0, d + 1.0, BASE - 1.0), X * 1.5, Y * 1.6, Z * 1.0, "stone", shade=(0.6, 0.8))
-        m.panel(vec(1.0, floors[0][1] + 0.04, BASE), vec(-1.0, floors[0][1] + 0.04, BASE), vec(-1.0, floors[0][1] + 0.04, BASE + 2.4), vec(1.0, floors[0][1] + 0.04, BASE + 2.4), "dark", passes=SEEN)
-    return m
+    bent = lambda f: (1 - f) ** 1.8
+    rows = m.pick(4, 3, 2, 1)
+    def edge(f):
+        # On the straight pieces that stone_base makes of the curve.
+        k = min(int(f * rows), rows - 1)
+        t = f * rows - k
+        g = bent(k / rows) * (1 - t) + bent((k + 1) / rows) * t
+        return vec(w + (9.8 - w) * g, d + (9.4 - d) * g, -0.2 + (BASE + 0.2) * f)
+    for x in (1, -1):
+        for y in (1, -1):
+            quoins(m, lambda f: edge(f) * vec(x, y, 1), x, y, 6, 7 + x + 2 * y, 0.06, (1.5, 0.8))
 
 
 def tenshu_ruin(detail, seed):
@@ -372,8 +485,7 @@ def tenshu_ruin(detail, seed):
     m = Plant(detail, seed)
     w, d = KEEPS[seed - 1][0][0], KEEPS[seed - 1][0][1]
     r = np.random.default_rng(seed + 20)
-    m.rise = 1.25
-    stone_base(m, 9.8, 9.4, -0.2, w + 0.5, d + 0.5, BASE)
+    base(m, seed)
     for x in np.linspace(-w, w, 6):
         for y in np.linspace(-d, d, 5):
             if abs(x) < w * 0.99 and abs(y) < d * 0.99 and r.uniform() < 0.6:

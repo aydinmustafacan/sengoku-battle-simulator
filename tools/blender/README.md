@@ -31,7 +31,8 @@ blender -b --factory-startup -P tools/blender/build.py -- --motion          # on
 | `nature.py`, `foliage.py` | plants and rocks, and their textures |
 | `buildings.py` | farms, shrine, camps, bridges, palisades, castle and temple; they share the plants' texture |
 | `castle.py`, `build_castle.py` | walls, gates, towers, keeps, ladders and siege engines on the game's grid; their measures go to `assets/siege/pieces.ron`, which the simulation reads |
-| `castle_paint.py` | the repeating textures of castles: fitted stones, tiles, storeys, plaster, planks and dressed stone |
+| `castle_paint.py` | the repeating textures of castles: fitted stones, tiles, storeys, plaster, planks and dressed stone, and the trim of roofs and gates in bands |
+| `castle_roof.py` | roofs of castles: hollow slopes, ridges, gables, dolphins; also balconies and the long stones of corners |
 | `portraits.py` | the pictures on the unit cards; the clan's colour is a mask here too |
 | `wiki.py` | the pictures of the units in the wiki, and the textures of its 3D view; run it again when the soldiers change |
 | `export.py` | writes the files |
