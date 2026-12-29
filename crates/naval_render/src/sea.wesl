@@ -113,6 +113,41 @@ fn ripples(p: vec2<f32>, drift: vec2<f32>, size: f32) -> vec3<f32> {
     return vec3(n.gb - 0.5, n.r);
 }
 
+/// Smooth noise as wide as `size` metres that the wind carries at `speed`.
+/// `turn` is the cosine and sine of an angle: fields that lie askew to each
+/// other never repeat together.
+@if(!PREPASS_PIPELINE)
+fn field(p: vec2<f32>, turn: vec2<f32>, size: f32, speed: f32) -> f32 {
+    let at = p - sea.weather.xy * speed * globals.time;
+    return textureSample(noise, noise_sampler, vec2(at.x * turn.x - at.y * turn.y, at.x * turn.y + at.y * turn.x) / size).a;
+}
+
+/// Metres of water that hide the bottom.
+const SEEN_DEPTH = 12.0;
+
+/// How much of the bottom's light comes up through so much water.
+@if(!PREPASS_PIPELINE)
+fn through_water(depth: f32) -> vec3<f32> {
+    return exp(-max(depth, 0.0) * vec3(0.72, 0.25, 0.25)) * smoothstep(SEEN_DEPTH, 1.0, depth);
+}
+
+/// The bottom at a place: sand, and dark weed and rock. `wide` and `high` are
+/// how far the place moves from one pixel to the next.
+@if(!PREPASS_PIPELINE)
+fn bottom(p: vec2<f32>, depth: f32, wide: vec2<f32>, high: vec2<f32>, near: f32) -> vec3<f32> {
+    let bed = textureSampleGrad(noise, noise_sampler, p / 23.0, wide / 23.0, high / 23.0).a;
+    let growth = textureSampleGrad(noise, noise_sampler, p / 71.0 + 0.4, wide / 71.0, high / 71.0).a;
+    let weed = smoothstep(0.50, 0.66, growth * 0.7 + bed * 0.3) * smoothstep(0.7, 2.2, depth);
+    let ground = mix(vec3(0.33, 0.28, 0.19) * (0.70 + 0.6 * bed), vec3(0.045, 0.060, 0.030), weed * 0.85);
+    // Sunlight that the waves gather into a net.
+    let t = globals.time;
+    let one = textureSampleGrad(noise, noise_sampler, p / 9.0 + t * vec2(0.016, 0.011), wide / 9.0, high / 9.0).r;
+    let other = textureSampleGrad(noise, noise_sampler, p / 7.3 - t * vec2(0.013, 0.017), wide / 7.3, high / 7.3).r;
+    let net = smoothstep(0.16, 0.0, abs(one - other)) * near * (1.0 - sea.tide.y) * smoothstep(0.2, 1.0, depth);
+    // Even a little water over it takes the red out.
+    return ground * mix(vec3(1.0), vec3(0.50, 0.84, 0.86), smoothstep(0.0, 0.9, depth)) * (1.0 + 0.8 * net);
+}
+
 /// What the surface mirrors: the sky with its clouds.
 @if(!PREPASS_PIPELINE)
 fn mirrored(dir: vec3<f32>) -> vec3<f32> {
@@ -137,6 +172,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let wave = swell(sea.waves, p, here.x, globals.time);
     let depth = here.x + wave.x * 0.6;
 
+    // ---- Gusts, dark where they ruffle the water, and slicks between them.
+    let gusts = field(p, vec2(0.92, 0.39), 330.0, 5.0) * 0.6 + field(p, vec2(0.45, -0.89), 143.0, 6.5) * 0.4;
+    let gust = smoothstep(0.33, 0.70, gusts);
+    let patches = clamp((field(p, vec2(0.80, 0.60), 61.0, 1.4) + field(p, vec2(-0.28, 0.96), 97.0, 1.1) - 1.0) * 0.75 + 0.5, 0.0, 1.0);
+
     // ---- The shape of the surface.
     let across = vec2(-blow.y, blow.x);
     // Ripples lie across the wind: drawn out sideways.
@@ -147,8 +187,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let small = ripples(q, drift, 3.4);
     let large = ripples(q.yx + 31.0, drift.yx * 1.3, 13.0);
     let broad = ripples(q + 11.0, drift * 1.6, 47.0);
-    let r = small.xy * (0.22 + 0.30 * hard) * near + large.yx * (0.26 + 0.34 * hard) * middle + broad.xy * (0.16 + 0.22 * hard);
-    var slope = wave.yz * 1.25 + blow * r.x + across * r.y;
+    let ruffled = mix(0.50, 1.40, gust);
+    let r = (small.xy * (0.22 + 0.30 * hard) * near + large.yx * (0.26 + 0.34 * hard) * middle) * ruffled + broad.xy * (0.16 + 0.22 * hard);
+    // Waves come in groups.
+    var slope = wave.yz * mix(0.75, 1.45, patches) + blow * r.x + across * r.y;
     // Races where the tide runs hard, and rings of rain.
     let race = smoothstep(0.5, 1.5, running);
     slope += race * (ripples(p, current * 1.5, 7.0).xy) * 0.55 * middle;
@@ -157,9 +199,22 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // ---- Foam: white horses, breakers, and what ships leave.
     let lace = small.z * 0.55 + large.z * 0.45;
-    let patches = textureSample(noise, noise_sampler, (p - (blow * 1.4 + current) * globals.time) / 61.0).a;
-    let crest = wave.x * 0.9 + (large.z - 0.5) * 0.8 + (patches - 0.5) * 1.1;
-    let horses = smoothstep(0.62, 0.95, crest * 0.5 + hard * 0.62 + (lace - 0.5) * 0.5) * hard;
+    // Crests break where the wind is hardest. What breaks runs with the waves,
+    // through a pattern that doesn't: so each is born, and dies.
+    let first = sea.waves.parts[0];
+    let runs = normalize(first.xy);
+    let ahead = dot(p, runs) - first.w / length(first.xy) * globals.time;
+    let beside = dot(p, vec2(-runs.y, runs.x));
+    let swells = sea.waves.parts;
+    let height = wave.x / (swells[0].z + swells[1].z + swells[2].z + swells[3].z);
+    // Short lines along the crests, a few metres long, gathered in flocks.
+    let born = textureSample(noise, noise_sampler, vec2(ahead / 27.0, beside / 118.0)).r;
+    let dies = field(p, vec2(0.62, -0.78), 53.0, 1.0);
+    let breaks = height * 0.22 + (born - 0.5) * 0.95 + (dies - 0.5) * 0.55 + (gust - 0.5) * 0.30 + hard * 0.42;
+    // Sharp in front, and torn threads left behind.
+    let back_side = smoothstep(-0.03, 0.05, dot(wave.yz, runs));
+    let torn = (small.z - 0.5) * near + (large.z - 0.5) * 0.4;
+    let horses = smoothstep(0.62, 0.98, breaks + torn * mix(0.45, 0.9, back_side)) * mix(1.0, 0.45 + 1.1 * small.z, near) * (1.0 - 0.5 * back_side) * smoothstep(0.15, 0.45, hard);
     // Long lines that wind and current comb out of old foam, here and there.
     let combed = select(blow, current / max(running, 1e-3), running > 0.35);
     let side = dot(p, vec2(-combed.y, combed.x));
@@ -167,11 +222,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let bent = side + 5.0 * (patches - 0.5) + 2.5 * sin(along / 37.0);
     let threads = textureSample(noise, noise_sampler, vec2(along / 210.0 - globals.time * 0.004, bent / 31.0)).a
         * textureSample(noise, noise_sampler, vec2(along / 97.0 + 0.3, bent / 13.3 + 0.7)).r;
-    let streaks = smoothstep(0.34, 0.52, threads) * smoothstep(0.45, 0.75, patches) * smoothstep(0.35, 0.6, lace) * (0.02 + 0.14 * hard + 0.36 * race) * middle;
+    let streaks = smoothstep(0.34, 0.52, threads) * smoothstep(0.45, 0.80, patches) * smoothstep(0.35, 0.6, lace) * (0.02 + 0.14 * hard + 0.36 * race) * middle;
     // Breakers run up the beach, one after the other.
     let run = fract(globals.time * 0.11 + depth * 0.42 + patches * 0.8);
-    let shore = smoothstep(2.6, 0.2, depth);
-    let breaker = shore * (smoothstep(0.45, 0.95, run) * smoothstep(0.38, 0.62, lace) + smoothstep(0.55, 0.05, depth) * smoothstep(0.30, 0.52, lace));
+    let shore = smoothstep(1.7, 0.2, depth);
+    let breaker = shore * (smoothstep(0.50, 0.95, run) * smoothstep(0.42, 0.64, lace) + smoothstep(0.50, 0.05, depth) * smoothstep(0.30, 0.52, lace));
     let near_ships = textureSampleLevel(foam_map, noise_sampler, p / FOAM_SPAN, 0.0).rg;
     let churned = near_ships.r;
     // Only the stretch around the camera is up to date; as in foam.rs.
@@ -195,10 +250,20 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // ---- Its colour: deep blue green, and over shallows the bottom.
     let sun_side = 0.5 + 0.5 * dot(normalize(vec3(slope.x, 1.0, slope.y)).xz, blow);
-    let deep = mix(vec3(0.0065, 0.030, 0.038), vec3(0.012, 0.062, 0.062), clamp(0.35 + wave.x * 0.6 + sun_side * 0.2, 0.0, 1.0));
-    let sand = vec3(0.30, 0.25, 0.165) * (0.75 + 0.5 * textureSample(noise, noise_sampler, p / 23.0).a);
-    let through = exp(-max(depth, 0.0) * vec3(1.05, 0.40, 0.46));
-    let color = mix(deep, sand, through * smoothstep(9.0, 0.0, depth)) + vec3(0.02, 0.07, 0.06) * froth;
+    let lifted = clamp(0.35 + wave.x * 0.6 + sun_side * 0.2, 0.0, 1.0);
+    let open = mix(vec3(0.0060, 0.027, 0.040), vec3(0.011, 0.056, 0.064), lifted) * mix(1.25, 0.72, gust);
+    // Greener where it gets shallow, before the bottom shows.
+    let deep = mix(open, vec3(0.012, 0.074, 0.080), 0.75 * smoothstep(12.5, 3.0, depth));
+    var color = deep;
+    // Most of the sea is too deep to see the bottom, and looking is slow.
+    let wide = dpdx(p);
+    let high = dpdy(p);
+    if depth < SEEN_DEPTH {
+        // The waves above it shift what is seen.
+        let below = p - slope * clamp(depth, 0.0, 6.0) * 0.8;
+        color = mix(deep, bottom(below, depth, wide, high, near), through_water(depth));
+    }
+    color += vec3(0.02, 0.07, 0.06) * froth;
     // Her side keeps the sky from the water next to it.
     let shaded = hug * hug;
 
@@ -206,7 +271,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr.N = normalize(vec3(-slope.x, 1.0, -slope.y));
     pbr.material.base_color = vec4(mix(color * (1.0 - 0.6 * shaded), vec3(0.70, 0.74, 0.74), foam), 1.0);
     // What is too small to see still scatters the light.
-    let blur = mix(0.36, 0.13, near) + 0.10 * hard + 0.42 * sea.tide.y;
+    let blur = mix(0.36, 0.13, near) + 0.10 * hard + 0.07 * (gust - 0.5) + 0.42 * sea.tide.y;
     pbr.material.perceptual_roughness = mix(blur, 0.85, foam);
     pbr.diffuse_occlusion *= mix(0.65, 1.0, foam);
     // Its reflections come from `mirrored`.
@@ -218,7 +283,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let to_eye = away / far;
     // Waves too far to see turn their near sides to the eye: the mirror never
     // gets as full as that of a flat sea.
-    let tilt = 0.05 + 0.10 * hard + 0.06 * smoothstep(200.0, 2000.0, far);
+    let tilt = 0.04 + 0.10 * hard + 0.09 * gust * (0.5 + hard) + 0.06 * smoothstep(200.0, 2000.0, far);
     let mirror = 0.02 + 0.98 * pow(1.0 - max(dot(pbr.N, to_eye), tilt), 5.0);
     let back = reflect(-to_eye, normalize(mix(vec3(0.0, 1.0, 0.0), pbr.N, 0.6)));
     let shine = clamp(mirror * 1.1, 0.0, 0.85) * (1.0 - foam);
