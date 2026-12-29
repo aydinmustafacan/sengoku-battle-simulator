@@ -38,6 +38,26 @@ const IS_CLOUD = 8u;
 const IS_SOOT = 9u;
 const IS_EMBER = 10u;
 const IS_BLAZE = 11u;
+const IS_PLUME = 12u;
+const IS_SPRAY = 13u;
+const IS_GUST = 14u;
+
+/// White water, as opaque as `alpha`, lit more on the side of the sun.
+/// `deep` is where it is thick and shades itself, 0 to 1.
+fn water(alpha: f32, side: f32, deep: f32, in: VertexOutput) -> vec4<f32> {
+    var a = alpha;
+    let depth = -depth_ndc_to_view_z(in.position.z);
+@if(DEPTH_PREPASS) {
+    a *= saturate((-depth_ndc_to_view_z(prepass_depth(in.position, 0u)) - depth) / 0.5);
+}
+    a *= saturate((depth - 1.0) / 4.0);
+    let right = normalize(cross(vec3(0.0, 1.0, 0.0), normalize(in.world_normal)));
+    let light = saturate(0.80 + 0.40 * side * dot(right, smoke.sun.xyz) - 0.55 * deep);
+    var color = mix(smoke.shade.rgb, smoke.lit.rgb, light) * SPRAY * 0.86;
+@if(DISTANCE_FOG)
+    color = apply_fog(fog, vec4(color, 1.0), in.world_position.xyz, view.world_position, in.position.xy).rgb;
+    return vec4(color * a, a);
+}
 
 /// Fire from white-hot to dark red. Adds light and hides next to nothing.
 fn fire(heat: f32, in: VertexOutput) -> vec4<f32> {
@@ -57,9 +77,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let seed = f32((tag >> 12u) & 0xffu) / 256.0;
     let kind = (tag >> 20u) & 15u;
     let soot = kind == IS_SOOT;
+    let gust = kind == IS_GUST;
     let cloud = kind == IS_CLOUD;
     let dust = kind == IS_DUST || kind == IS_KICK || cloud;
-    let bank = kind == IS_BANK || cloud || soot;
+    let bank = kind == IS_BANK || cloud || soot || gust;
     if kind == IS_RING {
         // Two ripples, broken up, on the water.
         let r = sqrt(r2);
@@ -70,6 +91,36 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
 @if(DISTANCE_FOG)
         white = apply_fog(fog, vec4(white, 1.0), in.world_position.xyz, view.world_position, in.position.xy).rgb;
         return vec4(white * foam, foam);
+    }
+    if kind == IS_PLUME {
+        // Jets that shoot up side by side, some higher than others, and come
+        // apart into drops as they fall back.
+        let up = 1.0 - in.uv.y;
+        let t = age;
+        let flight = 4.0 * t * (1.0 - t);
+        // The foot spreads into a crown while the middle still rises.
+        let lean = p.x / (0.26 + 0.42 * t + 0.25 * up * t);
+        let jets = textureSampleLevel(noise, noise_sampler, vec2(lean * 0.16 + seed * 5.0, seed * 3.0), 0.0).r;
+        let fine = textureSampleLevel(noise, noise_sampler, vec2(p.x * 0.55 + seed, up * 0.24 - flight * 0.30 + seed * 7.0), 0.0).r;
+        let top = flight * (0.42 + 0.62 * jets) * (1.0 - 0.75 * lean * lean);
+        let body = (top - up) / 0.30 + (fine - 0.5) * (1.6 + 1.8 * t);
+        let crown = (0.22 * sqrt(t) * (1.0 - t) - up) / 0.10 + (0.35 + 0.55 * t - abs(p.x)) * 4.0 - 1.4 + (fine - 0.5) * 2.0;
+        let thick = max(smoothstep(0.0, 0.9, body) * smoothstep(1.05, 0.55, abs(lean)), smoothstep(0.0, 1.0, crown) * 0.8);
+        // It tears open as it comes down.
+        let torn = smoothstep(0.75 * t * t, 0.75 * t * t + 0.35, fine);
+        // It rises out of white water, without an edge.
+        let foot = smoothstep(0.0, 0.09, up + (fine - 0.5) * 0.10 - 0.10 * p.x * p.x);
+        let deep = (1.0 - fine) * (1.0 - up);
+        return water(thick * torn * foot * smoothstep(0.0, 0.05, t) * smoothstep(1.0, 0.72, t) * 0.85, clamp(lean, -1.0, 1.0), deep, in);
+    }
+    if kind == IS_SPRAY {
+        // A torn sheet that thins into mist.
+        let turn = seed * 6.28;
+        let q = vec2(p.x * cos(turn) - p.y * sin(turn), p.x * sin(turn) + p.y * cos(turn));
+        let sheet = textureSampleLevel(noise, noise_sampler, q * vec2(0.13, 0.30) + seed * 5.0, 0.0).a;
+        let fine = textureSampleLevel(noise, noise_sampler, q * vec2(0.30, 0.55) + seed * 9.0, 0.0).r;
+        let body = (1.0 - r2) * 1.1 - (1.0 - sheet * 0.55 - fine * 0.45) * (1.1 + 0.8 * age);
+        return water(smoothstep(0.0, 0.45, body) * smoothstep(0.0, 0.08, age) * (1.0 - age) * 0.85, p.x, 0.5 * (1.0 - fine), in);
     }
     if kind == IS_FLAME {
         // Tongues that narrow upwards, licked by rising noise. v runs down.
@@ -117,7 +168,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     var alpha = smoothstep(0.0, 0.6, (1.0 - r2) * 1.25 - (1.0 - n) * (select(0.95, 1.45, bank) + 0.3 * age));
     if bank {
         // Thin and ragged: it gathers slowly and is long in going.
-        alpha *= smoothstep(0.0, select(0.14, 0.05, soot || cloud), age) * (1.0 - smoothstep(0.35, 1.0, age)) * select(select(0.62, 0.30, cloud), 0.80, soot);
+        alpha *= smoothstep(0.0, select(select(0.14, 0.05, soot || cloud), 0.004, gust), age) * (1.0 - smoothstep(0.35, 1.0, age)) * select(select(0.62, 0.30, cloud), 0.80, soot);
+        if gust {
+            // Thick from the start.
+            alpha = min(alpha * 1.6, 0.92) * smoothstep(0.0, 0.012, age);
+        }
     } else {
         alpha *= smoothstep(0.0, 0.03, age) * (1.0 - age) * (1.0 - age) * select(0.88, 0.34, dust);
     }
@@ -153,6 +208,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         // Black over the flames, greyer the further it has drifted.
         color *= mix(vec3(0.055, 0.050, 0.048), vec3(0.26, 0.26, 0.27), smoothstep(0.0, 0.8, age));
         color += vec3(0.55, 0.16, 0.03) * smoothstep(0.10, 0.0, age);
+    }
+    if gust {
+        // The flash still glows in it, and it is dirtier than a musket's.
+        color = color * mix(0.72, 0.95, smoothstep(0.0, 0.3, age)) + vec3(1.6, 0.55, 0.12) * smoothstep(0.018, 0.0, age);
     }
 @if(DISTANCE_FOG)
     color = apply_fog(fog, vec4(color, 1.0), in.world_position.xyz, view.world_position, in.position.xy).rgb;

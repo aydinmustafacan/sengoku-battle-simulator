@@ -256,7 +256,7 @@ pub fn cut(
 }
 
 /// How high the sea stands at a place in the scene, or the land.
-fn level(scene: &Scene, at: Vec3, time: f32) -> f32 {
+pub fn level(scene: &Scene, at: Vec3, time: f32) -> f32 {
     let p = Vec2::new(at.x, -at.z);
     let ground = scene.relief.as_ref().map_or(-20.0, |r| r.height(p));
     scene.waves.as_ref().map_or(0.0, |w| w.height(p, -ground, time)).max(ground)
@@ -331,7 +331,7 @@ pub fn fly(
                 l.wet = Some(0.0);
                 let at = tf.translation.with_y(sea + 0.15);
                 if l.heavy {
-                    fx.puff(&mut commands, at, PuffKind::Splash, Vec3::Y * 1.6);
+                    fx.sized_puff(&mut commands, at.with_y(sea), PuffKind::Plume, Vec3::ZERO, 0.55);
                 }
                 foam.splash(Vec2::new(at.x, -at.z), if l.heavy { 0.7 } else { 0.35 });
             }
@@ -526,7 +526,8 @@ pub fn topple(
                 for k in 0..10 {
                     let aside = along.cross(Vec3::Y) * (wreck.roll() - 0.5);
                     let at = (a.middle + along * long * ((k as f32 + wreck.roll()) / 10.0 - 0.5) + aside).with_y(sea + 0.3);
-                    fx.puff(&mut commands, at, PuffKind::Splash, Vec3::Y * (1.0 + 3.0 * wreck.roll()) + aside * 5.0);
+                    fx.sized_puff(&mut commands, at.with_y(sea), PuffKind::Plume, Vec3::ZERO, 0.6 + 0.7 * wreck.roll());
+                    fx.puff(&mut commands, at, PuffKind::Spray, Vec3::Y * 2.5 + aside * 7.0);
                     foam.splash(Vec2::new(at.x, -at.z), 1.8);
                 }
             }
