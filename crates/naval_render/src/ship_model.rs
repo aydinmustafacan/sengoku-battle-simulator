@@ -1,6 +1,6 @@
 //! Ships made in Blender; see `tools/blender/ships.py`. Everything about one
 //! that changes, from the stroke of her oars to the shields shot off her sides,
-//! travels in her [`MeshTag`], so that ships of a kind draw together.
+//! travels in her [`MeshTag`]; what doesn't is in her material.
 use crate::waves::{Waves, COUNT};
 use bevy::asset::{embedded_asset, LoadState};
 use bevy::gltf::GltfAssetLabel;
@@ -10,7 +10,8 @@ use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
-use naval_core::DeckPlan;
+use game_render::stage::hash01;
+use naval_core::{DeckPlan, ShipId};
 
 pub type ShipMaterial = ExtendedMaterial<StandardMaterial, ShipExt>;
 
@@ -45,6 +46,9 @@ struct ShipParams {
     /// x: how wet everything is, y: how hard it blows, z: height of her deck,
     /// w: 1 to draw only her mast.
     weather: Vec4,
+    /// rgb: the tone of her wood, w: the pattern of her sail, as in
+    /// ship_model.wesl.
+    paint: Vec4,
     /// Her lanterns, in her own axes, and how bright they are.
     lanterns: [Vec4; LANTERNS],
     /// The swell that washes her sides.
@@ -68,9 +72,11 @@ impl MaterialExtension for ShipExt {
 
 /// Levels of detail of each model.
 pub const LEVELS: usize = 4;
-const NAMES: [&str; 5] = ["kobaya", "sekibune", "atakebune", "tekkosen", "wreck"];
+const NAMES: [&str; 6] = ["kobaya", "sekibune", "atakebune", "tekkosen", "wreck", "standard"];
 /// What floats where a ship went down.
 pub const WRECK: usize = 4;
+/// What a flagship carries at her stern.
+pub const STANDARD: usize = 5;
 
 #[derive(Resource)]
 pub struct ShipModels {
@@ -115,6 +121,18 @@ pub fn mast_only(of: &ShipMaterial) -> ShipMaterial {
     m
 }
 
+/// Wood of ships fresh from the yard, as most are, long at sea, and tarred.
+const WOODS: [Vec3; 4] = [Vec3::new(1.18, 1.08, 0.94), Vec3::ONE, Vec3::new(0.86, 0.91, 0.96), Vec3::new(0.66, 0.60, 0.55)];
+/// Patterns of sails, and the one that only flagships have.
+const SAILS: u32 = 4;
+
+/// What tells a ship from others of her kind; see `ShipParams::paint`.
+pub fn paint_of(ship: ShipId, flagship: bool) -> Vec4 {
+    let tone = (hash01(ship, 93) * WOODS.len() as f32) as usize % WOODS.len();
+    let sail = if flagship { SAILS } else { (hash01(ship, 94) * SAILS as f32) as u32 % SAILS };
+    (WOODS[tone] * (0.94 + 0.12 * hash01(ship, 95))).extend(sail as f32)
+}
+
 impl ShipModels {
     pub fn ready(&self, assets: &AssetServer) -> bool {
         let loaded = |id| matches!(assets.load_state(id), LoadState::Loaded);
@@ -131,8 +149,18 @@ impl ShipModels {
         &self.meshes[model][level]
     }
 
-    /// For one kind of ship. `lit`: how bright her lanterns are.
-    pub fn material(&self, clans: [LinearRgba; 2], wetness: f32, wind: f32, waves: &Waves, deck: &DeckPlan, lit: f32) -> ShipMaterial {
+    /// For one ship. `paint`: see `paint_of`; `lit`: how bright her lanterns are.
+    #[allow(clippy::too_many_arguments)]
+    pub fn material(
+        &self,
+        paint: Vec4,
+        clans: [LinearRgba; 2],
+        wetness: f32,
+        wind: f32,
+        waves: &Waves,
+        deck: &DeckPlan,
+        lit: f32,
+    ) -> ShipMaterial {
         let mut lanterns = [Vec4::ZERO; LANTERNS];
         for (slot, at) in lanterns.iter_mut().zip(lantern_seats(deck)) {
             *slot = at.extend(lit);
@@ -143,6 +171,7 @@ impl ShipModels {
                 params: ShipParams {
                     clans: clans.map(|c| c.to_vec4()),
                     weather: Vec4::new(wetness, wind, deck.deck, 0.0),
+                    paint,
                     lanterns,
                     waves: waves.0,
                 },

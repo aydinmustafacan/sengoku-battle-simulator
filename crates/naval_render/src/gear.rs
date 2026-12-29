@@ -28,7 +28,7 @@ pub struct Flying(usize);
 #[derive(Component)]
 pub struct Burning(usize);
 
-/// The `n`th rope.
+/// The `n`th piece of all ropes.
 #[derive(Component)]
 pub struct Rope(usize);
 
@@ -152,24 +152,28 @@ pub fn sync_shots(
     }
 }
 
-/// Four ropes to a grapple.
+/// Four ropes to a grapple, each of so many straight pieces.
 const STRANDS: usize = 4;
+const PIECES: usize = 7;
+/// Metres between the rails at which a rope is taut.
+const TAUT: f32 = 7.0;
 
 pub fn sync_ropes(
     mut commands: Commands,
     session: Res<NavalSession>,
-    clock: Res<SimClock>,
+    (clock, time): (Res<SimClock>, Res<Time>),
     decks: Res<Decks>,
     mut gear: ResMut<Gear>,
     mut q: Query<(&Rope, &mut Transform, &mut Visibility)>,
 ) {
     let b = &session.battle;
-    while gear.ropes < b.grapples.len() * STRANDS {
+    while gear.ropes < b.grapples.len() * STRANDS * PIECES {
         let look = (Mesh3d(gear.rope.0.clone()), MeshMaterial3d(gear.rope.1.clone()));
         commands.spawn((look, Transform::default(), Visibility::Hidden, Rope(gear.ropes), View3d));
         gear.ropes += 1;
     }
-    for (Rope(n), mut tf, mut vis) in &mut q {
+    for (Rope(k), mut tf, mut vis) in &mut q {
+        let (n, k) = (k / PIECES, k % PIECES);
         let rope = b.grapples.get(n / STRANDS).filter(|g| decks.shown[g.by as usize] && decks.shown[g.to as usize]);
         let Some(g) = rope else {
             vis.set_if_neq(Visibility::Hidden);
@@ -194,6 +198,17 @@ pub fn sync_ropes(
         // Thrown, they fly out in half a second.
         let out = (((b.tick - g.since) as f32 + clock.alpha) * DT / 0.5).min(1.0);
         let c = a.lerp(c, out);
+        // Slack ropes hang between the ships and swing; thrown ones fly in an arc.
+        let long = a.distance(c);
+        let slack = (1.0 - long / TAUT).clamp(0.0, 1.0);
+        let swing = 1.0 + 0.10 * (time.elapsed_secs() * 1.6 + n as f32 * 2.1).sin();
+        let sag = long * (0.03 + 0.24 * slack * (0.7 + 0.6 * hash01(n as u32, 331))) * swing;
+        let sag = sag * out - long * 0.7 * (1.0 - out);
+        let on = |k: usize| {
+            let t = k as f32 / PIECES as f32;
+            a.lerp(c, t) - Vec3::Y * sag * 4.0 * t * (1.0 - t)
+        };
+        let (a, c) = (on(k), on(k + 1));
         let way = c - a;
         *tf = Transform {
             translation: (a + c) * 0.5,

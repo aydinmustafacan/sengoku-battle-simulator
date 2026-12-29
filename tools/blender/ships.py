@@ -457,4 +457,25 @@ def wreck(detail):
     return m, None
 
 
-SHIPS = {"kobaya": kobaya, "sekibune": sekibune, "atakebune": lambda d: castle_ship(d, False), "tekkosen": lambda d: castle_ship(d, True), "wreck": wreck}
+def standard(detail):
+    """What the flagship carries at her stern: a great fan with the clan's disc
+    over a long banner. Its foot is at the origin."""
+    m = Hull(detail, 11)
+    flag(m, vec(0, 0, 0), 7.6, 1.25, 4.6)
+    m.gone = 0.85
+    hub, reach, n = 7.3, 1.7, m.pick(14, 10, 6, 4)
+    rib = lambda k, r: vec(math.sin(a := math.radians(150) * (k / n - 0.5)) * r, 0.05 * (-1) ** k, hub + math.cos(a) * r)
+    for k in range(n):
+        m.quad(rib(k, 0.22), rib(k + 1, 0.22), rib(k + 1, reach), rib(k, reach), "plaster", both=True)
+    # The disc stands out on either side of it.
+    rows, r = m.pick(8, 6, 4, 2), 0.52
+    edge = lambda k: (math.cos(a := math.pi * k / rows) * r, math.sin(a) * r)
+    for side in (1, -1):
+        for k in range(rows):
+            (z0, x0), (z1, x1) = edge(k + 1), edge(k)
+            p = lambda x, z: vec(x * side, -0.09 * side, hub + 1.05 + z)
+            m.quad(p(-x0, z0), p(x0, z0), p(x1, z1), p(-x1, z1), "banner", uv=[(0.5, 0.52)] * 4, normal=-Y * side)
+    return m, None
+
+
+SHIPS = {"standard": standard, "kobaya": kobaya, "sekibune": sekibune, "atakebune": lambda d: castle_ship(d, False), "tekkosen": lambda d: castle_ship(d, True), "wreck": wreck}
