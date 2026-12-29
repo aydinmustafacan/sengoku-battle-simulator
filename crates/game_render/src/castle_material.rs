@@ -40,7 +40,8 @@ pub(crate) struct CastleExt {
     /// Slope.
     #[texture(104, dimension = "2d_array")]
     normal: Handle<Image>,
-    /// x: how much snow lies on what looks up.
+    /// x: how much snow lies on what looks up, y: how bright lamps shine
+    /// behind the windows.
     #[uniform(105)]
     season: Vec4,
     #[uniform(106)]
@@ -98,14 +99,14 @@ impl CastleTextures {
         [&self.color, &self.normal].iter().all(|t| matches!(assets.load_state(t.id().untyped()), LoadState::Loaded))
     }
 
-    pub(crate) fn material(&self, atlas: &Handle<Image>, snow: f32, valley: Valley) -> CastleMaterial {
+    pub(crate) fn material(&self, atlas: &Handle<Image>, snow: f32, lit: f32, valley: Valley) -> CastleMaterial {
         CastleMaterial {
             base: StandardMaterial { perceptual_roughness: 0.92, reflectance: 0.18, cull_mode: None, ..default() },
             extension: CastleExt {
                 atlas: atlas.clone(),
                 color: self.color.clone(),
                 normal: self.normal.clone(),
-                season: Vec4::X * snow,
+                season: Vec4::new(snow, lit, 0.0, 0.0),
                 valley,
             },
         }

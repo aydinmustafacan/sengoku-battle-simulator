@@ -21,8 +21,11 @@ import foliage  # noqa: E402
 from bcn import BC3_SRGB, BC5_UNORM, bc3, bc5, ktx2  # noqa: E402
 from build_nature import make_object, plant_material  # noqa: E402
 from castle import BASE, CELL, GATE_CELLS, HEIGHTS, KEEPS, PARTS, RAMP_RUN  # noqa: E402
+from castle_yard import YARD  # noqa: E402
 from export import ASSETS, export, linear, srgb, triangles  # noqa: E402
 from nature import LEVELS  # noqa: E402
+
+ALL = PARTS | YARD
 
 
 def pieces():
@@ -124,7 +127,7 @@ def preview(out, objects):
         shot(out / f"{name}_{which}.png", (0, 0, 0 if size < 14 else size * 0.3), size * 3.6 + 2, 0.35, 0.6, (900, 760))
         for o in made:
             bpy.data.objects.remove(o)
-    if len(objects) < sum(n for _, n in PARTS.values()) * LEVELS:
+    if len(objects) < sum(n for _, n in ALL.values()) * LEVELS:
         return
     # Two storeys of a castle put together.
     items = []
@@ -161,9 +164,9 @@ def main():
     args = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete()
-    only = args[args.index("--only") + 1].split(",") if "--only" in args else PARTS
+    only = args[args.index("--only") + 1].split(",") if "--only" in args else ALL
     objects = {}
-    for name, (shape, count) in PARTS.items():
+    for name, (shape, count) in ALL.items():
         if name not in only:
             continue
         for which in range(count):
