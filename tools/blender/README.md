@@ -45,7 +45,7 @@ What the game expects of the files is described in
 they are packed in the second UV channel as `first + 64 * second`, and the
 second one's share. The vertex colour's red is baked occlusion; green marks a
 horse's hair, which the game colours; blue is a sixteenth of the number of a part
-that only some men wear (another helmet or crest, a cowl, a beard, a cape, a surcoat). `motion.py` holds 28 clips; their order is that of `Clip` in
+that only some men wear (another helmet or crest, a cowl, a beard, a cape, a surcoat). `motion.py` holds 31 clips; their order is that of `Clip` in
 `soldier_model.rs`. Plants and buildings are described in
 `crates/game_render/src/nature.rs`.
 

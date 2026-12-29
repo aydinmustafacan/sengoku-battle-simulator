@@ -270,8 +270,10 @@ cargo run --release -p game -- --quick --3d --spectate --mute --focus 400,150 --
 # Worst case for the renderer: two large armies fighting from the first seconds:
 cargo run --release -p game -- --quick --melee --budget 30000 --3d --spectate --mute --follow --dist 60 \
   --offscreen 3200x1800 --after 14 --fps --screenshot melee.png
+# Armies of only some kinds of unit, here cavalry that walks into the fight:
+cargo run --release -p game -- --quick --melee --walk --army yari_cavalry,bow_cavalry --3d --spectate --unit cavalry --dist 9
 # Whether 8,000 soldiers still draw within 16.6 ms a frame at 3200x1800, the window on a Retina screen (meant for
-# an M1 Pro; two minutes for seven viewpoints on land and four at sea). PERF_SIZE=1920x1080 for another size:
+# an M1 Pro; a few minutes for fourteen viewpoints on land and four at sea). PERF_SIZE=1920x1080 for another size:
 tools/perf.sh
 # Pictures from fixed places, to compare two builds: on land and at sea.
 tools/views.sh target/views

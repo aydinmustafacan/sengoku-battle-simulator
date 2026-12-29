@@ -412,10 +412,9 @@ impl SoldierModels {
         })
     }
 
-    /// Metres covered by one turn of the walk and of the run.
-    pub fn strides(&self, figure: Figure) -> [f32; 2] {
+    pub fn pace(&self, figure: Figure) -> Pace {
         let clips = self.table.as_ref().map(|t| &t.clips[figure.name()]);
-        [Clip::Walk, Clip::Run].map(|c| clips.map_or(1.0, |t| t[c as usize].stride))
+        Pace::new([Clip::Walk, Clip::Run].map(|c| clips.map_or(1.0, |t| t[c as usize].stride)), figure.mounted())
     }
 }
 
@@ -450,9 +449,24 @@ const HAUL_TIME: f32 = 2.417;
 const LANDS: f32 = 0.225;
 /// Stunned for longer than this, a man may have been knocked off his feet.
 const FLOORED: f32 = 0.75;
-/// Speeds in m/s between walking and running; the gap avoids flicker.
-const RUN_ABOVE: f32 = 2.4;
-const WALK_BELOW: f32 = 1.9;
+
+/// How a model gets about.
+#[derive(Clone, Copy, Debug)]
+pub struct Pace {
+    /// Metres covered by one turn of the walk and of the run.
+    strides: [f32; 2],
+    /// Speeds in m/s between walking and running; the gap avoids flicker.
+    walk_below: f32,
+    run_above: f32,
+}
+
+impl Pace {
+    /// Horses march at 2.5 m/s, where a man already runs.
+    pub fn new(strides: [f32; 2], mounted: bool) -> Pace {
+        let (walk_below, run_above) = if mounted { (3.0, 3.5) } else { (1.9, 2.4) };
+        Pace { strides, walk_below, run_above }
+    }
+}
 
 /// What the simulation says about a man this frame.
 #[derive(Clone, Copy, Default)]
@@ -613,7 +627,7 @@ impl Motion {
     }
 
     /// Advances by `dt` seconds of battle and packs the pose.
-    pub fn advance(&mut self, d: Doing, strides: [f32; 2], dt: f32) -> MeshTag {
+    pub fn advance(&mut self, d: Doing, pace: Pace, dt: f32) -> MeshTag {
         if d.moved > 0.0 {
             self.speed += (d.speed - self.speed) * (1.0 - (-10.0 * dt).exp());
         } else {
@@ -673,9 +687,9 @@ impl Motion {
             // On the attacker's clock, so that the weapons meet.
             (defence, 1.0 - blow.left / ATTACK_TIME)
         } else if self.speed > if d.fighting { 0.9 } else { 0.25 } {
-            let fast = d.routing || self.speed > if self.clip == Clip::Run { WALK_BELOW } else { RUN_ABOVE };
+            let fast = d.routing || self.speed > if self.clip == Clip::Run { pace.walk_below } else { pace.run_above };
             // By the distance actually covered, so that feet don't slide.
-            self.phase = (self.phase + d.moved / strides[fast as usize]).fract();
+            self.phase = (self.phase + d.moved / pace.strides[fast as usize]).fract();
             (
                 if d.routing {
                     Clip::Rout
@@ -799,7 +813,7 @@ impl Motion {
 mod tests {
     use super::*;
 
-    const STRIDES: [f32; 2] = [1.15, 2.3];
+    const ON_FOOT: Pace = Pace { strides: [1.15, 2.3], walk_below: 1.9, run_above: 2.4 };
     const DT: f32 = 1.0 / 60.0;
 
     fn clip(tag: &MeshTag) -> Clip {
@@ -808,33 +822,65 @@ mod tests {
 
     /// Does the same for `seconds` and returns the last tag.
     fn keep(m: &mut Motion, d: Doing, seconds: f32) -> MeshTag {
-        (0..(seconds / DT) as u32).map(|_| m.advance(d, STRIDES, DT)).last().unwrap()
+        (0..(seconds / DT) as u32).map(|_| m.advance(d, ON_FOOT, DT)).last().unwrap()
     }
 
     #[test]
     fn clips_follow_what_happens() {
         let mut m = Motion::new(7, 1, 2);
         let calm = Doing { hp: 100.0, ..default() };
-        m.advance(calm, STRIDES, DT);
+        m.advance(calm, ON_FOOT, DT);
         let standing = keep(&mut m, calm, 1.0);
         assert_eq!(clip(&standing), Clip::Stand);
-        assert_eq!(m.advance(calm, STRIDES, DT), standing, "standing still needs no update");
+        assert_eq!(m.advance(calm, ON_FOOT, DT), standing, "standing still needs no update");
         let going = |speed: f32| Doing { moved: speed * DT, speed, ..calm };
         assert_eq!(clip(&keep(&mut m, going(1.4), 1.0)), Clip::Walk);
         assert_eq!(clip(&keep(&mut m, going(4.0), 1.0)), Clip::Run);
         assert_eq!(clip(&keep(&mut m, Doing { fighting: true, ..calm }, 1.0)), Clip::Guard);
         assert_eq!(clip(&keep(&mut m, Doing { routing: true, ..going(4.0) }, 1.0)), Clip::Rout);
         assert_eq!(clip(&keep(&mut m, Doing { cheering: true, ..calm }, 1.0)), Clip::Cheer);
-        let blow = clip(&m.advance(Doing { attack: 0.4, ..calm }, STRIDES, DT));
+        let blow = clip(&m.advance(Doing { attack: 0.4, ..calm }, ON_FOOT, DT));
         assert!(matches!(blow, Clip::Attack | Clip::AttackB | Clip::AttackC), "{blow:?}");
-        assert_eq!(clip(&m.advance(Doing { attack: 0.3, ..calm }, STRIDES, DT)), blow, "one blow is one clip");
-        assert_eq!(clip(&m.advance(Doing { hp: 60.0, ..calm }, STRIDES, DT)), Clip::Hit);
+        assert_eq!(clip(&m.advance(Doing { attack: 0.3, ..calm }, ON_FOOT, DT)), blow, "one blow is one clip");
+        assert_eq!(clip(&m.advance(Doing { hp: 60.0, ..calm }, ON_FOOT, DT)), Clip::Hit);
         let hurt = Doing { hp: 60.0, ..calm };
-        assert_eq!(clip(&m.advance(Doing { fire: 0.5, reload: 10.0, ..hurt }, STRIDES, DT)), Clip::Shoot);
+        assert_eq!(clip(&m.advance(Doing { fire: 0.5, reload: 10.0, ..hurt }, ON_FOOT, DT)), Clip::Shoot);
         keep(&mut m, Doing { reload: 9.0, ..hurt }, 1.0);
-        let half = m.advance(Doing { reload: 5.0, ..hurt }, STRIDES, DT);
+        let half = m.advance(Doing { reload: 5.0, ..hurt }, ON_FOOT, DT);
         assert_eq!((clip(&half), half.value >> 5 & 1023), (Clip::Reload, 512));
         assert_eq!(half.value >> 29, 1 | 2 << 1, "side and variant");
+    }
+
+    #[test]
+    fn horses_walk_on_the_march() {
+        let units = sim_core::DefLibrary::from_ron(include_str!("../../../assets/data/units.ron")).unwrap();
+        let horse = Pace::new([1.7, 3.9], true);
+        let at = |speed: f32, before: f32| {
+            let mut m = Motion::new(7, 0, 0);
+            let going = |speed: f32| Doing { hp: 100.0, moved: speed * DT, speed, ..default() };
+            for speed in [before, speed] {
+                for _ in 0..60 {
+                    m.advance(going(speed), horse, DT);
+                }
+            }
+            m.clip
+        };
+        for u in units.defs.iter().filter(|u| u.class.is_cavalry()) {
+            // Also when they slow down to it.
+            assert_eq!(at(u.walk_speed, 0.0), Clip::Walk, "{}", u.id);
+            assert_eq!(at(u.walk_speed, u.run_speed), Clip::Walk, "{}", u.id);
+            assert_eq!(at(u.run_speed, u.walk_speed), Clip::Run, "{}", u.id);
+        }
+    }
+
+    /// The shader once showed the last deaths as another, because it still had
+    /// an older number of clips.
+    #[test]
+    fn the_shader_knows_every_clip() {
+        let shader = include_str!("soldier_model.wesl");
+        for (name, value) in [("CLIPS", Clip::COUNT), ("FIRST_DEATH", Clip::DeathBack as usize)] {
+            assert!(shader.contains(&format!("const {name} = {value}u;")), "{name} in soldier_model.wesl should be {value}");
+        }
     }
 
     #[test]
@@ -843,10 +889,10 @@ mod tests {
         let calm = Doing { hp: 100.0, ..default() };
         keep(&mut m, Doing { fighting: true, ..calm }, 2.0);
         let from = |t: MeshTag| Clip::ALL[(t.value >> 15 & 31) as usize];
-        assert_eq!(from(m.advance(Doing { attack: 0.44, ..calm }, STRIDES, DT)), Clip::Guard);
-        assert_eq!(from(m.advance(Doing { fire: 0.5, ..calm }, STRIDES, DT)), Clip::Guard, "the blow had hardly begun");
+        assert_eq!(from(m.advance(Doing { attack: 0.44, ..calm }, ON_FOOT, DT)), Clip::Guard);
+        assert_eq!(from(m.advance(Doing { fire: 0.5, ..calm }, ON_FOOT, DT)), Clip::Guard, "the blow had hardly begun");
         keep(&mut m, Doing { fire: 0.3, ..calm }, 1.0);
-        assert_eq!(from(m.advance(calm, STRIDES, DT)), Clip::Shoot);
+        assert_eq!(from(m.advance(calm, ON_FOOT, DT)), Clip::Shoot);
     }
 
     #[test]
@@ -858,10 +904,10 @@ mod tests {
             seen.iter().map(|&c| Clip::ALL[c as usize]).collect::<Vec<_>>()
         };
         let strike = Doing { attack: 0.4, ..default() };
-        assert_eq!(all(&|m, idx| m.advance(Doing { swing: idx, ..strike }, STRIDES, DT)), [Clip::Attack, Clip::AttackB, Clip::AttackC]);
+        assert_eq!(all(&|m, idx| m.advance(Doing { swing: idx, ..strike }, ON_FOOT, DT)), [Clip::Attack, Clip::AttackB, Clip::AttackC]);
         let struck_at = |by| Doing { struck: Some(Blow { by, swing: 1, left: 0.4, front: true }), fighting: true, ..default() };
-        assert_eq!(all(&|m, idx| m.advance(struck_at(idx + 1), STRIDES, DT)), [Clip::Guard, Clip::Parry, Clip::ParryB, Clip::Dodge]);
-        assert_eq!(all(&|m, _| m.advance(Doing { now: 40.0, ..default() }, STRIDES, DT)), [Clip::Stand, Clip::FidgetA, Clip::FidgetB]);
+        assert_eq!(all(&|m, idx| m.advance(struck_at(idx + 1), ON_FOOT, DT)), [Clip::Guard, Clip::Parry, Clip::ParryB, Clip::Dodge]);
+        assert_eq!(all(&|m, _| m.advance(Doing { now: 40.0, ..default() }, ON_FOOT, DT)), [Clip::Stand, Clip::FidgetA, Clip::FidgetB]);
         for (cause, ways) in [(Cause::Blow, 5), (Cause::Charge, 3), (Cause::Shot, 5)] {
             assert_eq!(all(&|m, _| m.die(cause, None, 0.5, DT)).len(), ways, "ways to die of a {cause:?}");
         }
@@ -872,9 +918,9 @@ mod tests {
     fn receive(by: u32, idx: u32, harm: f32) -> [(Clip, u32); 2] {
         let mut m = Motion::new(idx, 0, 0);
         let calm = Doing { hp: 100.0, fighting: true, ..default() };
-        m.advance(calm, STRIDES, DT);
+        m.advance(calm, ON_FOOT, DT);
         let mut at = |left: f32| {
-            let tag = m.advance(Doing { hp: 100.0 - harm, struck: Some(Blow { by, swing: 1, left, front: true }), ..calm }, STRIDES, DT);
+            let tag = m.advance(Doing { hp: 100.0 - harm, struck: Some(Blow { by, swing: 1, left, front: true }), ..calm }, ON_FOOT, DT);
             (clip(&tag), tag.value >> 5 & 1023)
         };
         let mut left = ATTACK_TIME;
@@ -907,12 +953,12 @@ mod tests {
         let mut down = 0;
         for idx in 0..100 {
             let mut m = Motion::new(idx, 0, 0);
-            m.advance(stunned(0.0), STRIDES, DT);
-            if clip(&m.advance(stunned(1.4), STRIDES, DT)) == Clip::Knockdown {
+            m.advance(stunned(0.0), ON_FOOT, DT);
+            if clip(&m.advance(stunned(1.4), ON_FOOT, DT)) == Clip::Knockdown {
                 down += 1;
-                assert_eq!(m.advance(stunned(0.7), STRIDES, DT).value >> 5 & 1023, 512);
+                assert_eq!(m.advance(stunned(0.7), ON_FOOT, DT).value >> 5 & 1023, 512);
             }
-            assert_ne!(clip(&m.advance(stunned(0.0), STRIDES, DT)), Clip::Knockdown);
+            assert_ne!(clip(&m.advance(stunned(0.0), ON_FOOT, DT)), Clip::Knockdown);
         }
         assert!((60..=95).contains(&down), "{down} of 100 go down");
     }
@@ -928,7 +974,7 @@ mod tests {
     #[test]
     fn nobody_reloads_before_the_first_shot() {
         let mut m = Motion::new(0, 0, 0);
-        assert_eq!(clip(&m.advance(Doing { reload: 2.9, ..default() }, STRIDES, DT)), Clip::Stand);
+        assert_eq!(clip(&m.advance(Doing { reload: 2.9, ..default() }, ON_FOOT, DT)), Clip::Stand);
     }
 
     #[test]

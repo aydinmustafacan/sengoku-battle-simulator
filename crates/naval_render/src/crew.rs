@@ -11,7 +11,7 @@ use game_core::camera::MainCam;
 use game_core::session::SimClock;
 use game_render::effects::Effects;
 use game_render::smoke::PuffKind;
-use game_render::soldier_model::{size_of, Cause, Doing, Figure, ModelMaterial, Motion, SoldierModels, LEVELS};
+use game_render::soldier_model::{size_of, Cause, Doing, Figure, ModelMaterial, Motion, Pace, SoldierModels, LEVELS};
 use game_render::stage::{dyed, hash01, View3d};
 use game_render::tuning::{RenderTuning, Soldiers};
 use naval_core::math::right_of;
@@ -166,7 +166,7 @@ pub fn sync_crews(
     let eye = cam.translation();
     let since_tick = clock.alpha * DT;
     let dt = if clock.paused { 0.0 } else { time.delta_secs() * clock.speed };
-    let strides = Figure::ALL.map(|f| models.strides(f));
+    let paces = Figure::ALL.map(|f| models.pace(f));
     for (mut s, mut tf, mut vis, mut mesh, mut tag) in &mut q {
         let s = &mut *s;
         let m = &b.men[s.man];
@@ -213,7 +213,7 @@ pub fn sync_crews(
                     now: b.time_s(),
                     ..default()
                 };
-                tag.set_if_neq(s.motion.advance(doing, strides[s.figure as usize], dt));
+                tag.set_if_neq(s.motion.advance(doing, paces[s.figure as usize], dt));
                 at = place;
             }
             ManState::Dead => {
@@ -294,7 +294,7 @@ pub fn sync_rowers(
         tag.set_if_neq(if s.stroke > 0.06 {
             r.motion.row(pull.rem_euclid(1.0), dt)
         } else {
-            r.motion.advance(Doing { hp: 1.0, now: b.time_s(), ..default() }, [1.0, 1.0], dt)
+            r.motion.advance(Doing { hp: 1.0, now: b.time_s(), ..default() }, Pace::new([1.0, 1.0], false), dt)
         });
         let scale = tf.scale;
         tf.set_if_neq(Transform { translation: at, rotation: turn, scale });

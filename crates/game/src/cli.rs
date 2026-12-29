@@ -10,6 +10,9 @@
 //!              [--unit NAME]       camera on a unit, by part of its name, such as cavalry
 //!              [--offscreen WxH]   render to an image; works with the screen locked
 //!              [--melee]   with --quick --spectate: armies start face to face and attack
+//!              [--walk]    with --melee: they walk into the fight instead of running
+//!              [--army ID,...]   with --quick: both armies have only these units, as in units.ron,
+//!                                as many as --budget buys
 //!              [--render-bench profile|effects|presets|lods|gate]   see render_bench.rs
 //!              [--mute]   no sound at all
 //!              [--audio-capture out.wav]   write the sound to a file instead of playing it
@@ -133,6 +136,9 @@ fn quick_start(
                 [None; 2],
             )
         };
+    if let Some(ids) = cli.get("--army") {
+        only_these(&mut setup, &content, ids, cli.get("--budget").and_then(|b| b.parse().ok()).unwrap_or(8000));
+    }
     match cli.get("--weather") {
         Some("rain") => setup.weather = Weather::Rain,
         Some("fog") => setup.weather = Weather::Fog,
@@ -167,6 +173,35 @@ fn quick_start(
     );
     next_view.set(if cli.has("--3d") { ViewMode::ThreeD } else { ViewMode::TwoD });
     next.set(AppState::Battle);
+}
+
+/// `--army yari_cavalry,bow_cavalry`: these in turn, on both sides, until the
+/// budget is spent; for pictures and frame times of one kind of unit.
+fn only_these(setup: &mut BattleSetup, content: &Content, ids: &str, budget: u32) {
+    /// The most units in a quick battle's army, too.
+    const MOST: usize = 40;
+    let mut kinds = Vec::new();
+    for id in ids.split(',') {
+        match content.defs.get(id) {
+            Some(d) => kinds.push(d),
+            None => warn!("--army: no unit '{id}'"),
+        }
+    }
+    if kinds.is_empty() {
+        return;
+    }
+    let mut left = budget;
+    let mut units: Vec<String> = Vec::new();
+    for d in kinds.iter().cycle().take(MOST) {
+        if d.cost > left && !units.is_empty() {
+            break;
+        }
+        left = left.saturating_sub(d.cost);
+        units.push(d.id.clone());
+    }
+    for army in &mut setup.armies {
+        army.units = units.clone();
+    }
 }
 
 /// `--worn 0.6`: a castle that has lost so much of its strength already, for
@@ -219,7 +254,7 @@ fn screenshot(
     if cli.has("--melee") && run.timer as u32 >= run.attack_orders {
         run.attack_orders += 1;
         if let Some(s) = &mut land {
-            attack_nearest(&mut s.battle);
+            attack_nearest(&mut s.battle, !cli.has("--walk"));
         }
     }
     run.timer += time.delta_secs();
@@ -273,7 +308,7 @@ fn face_off(b: &mut Battle) {
     }
 }
 
-fn attack_nearest(b: &mut Battle) {
+fn attack_nearest(b: &mut Battle, run: bool) {
     let orders: Vec<_> = b
         .units
         .iter()
@@ -284,7 +319,7 @@ fn attack_nearest(b: &mut Battle) {
                 .iter()
                 .filter(|e| e.side != u.side && e.alive > 0 && !e.is_routing())
                 .min_by(|a, c| a.centroid.distance_squared(u.centroid).total_cmp(&c.centroid.distance_squared(u.centroid)))?;
-            Some((u.side, Command::Attack { unit: u.id, target: foe.id, run: true }))
+            Some((u.side, Command::Attack { unit: u.id, target: foe.id, run }))
         })
         .collect();
     for (side, order) in orders {
