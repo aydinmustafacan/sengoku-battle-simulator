@@ -1,9 +1,12 @@
 //! Smoke, fire, splinters and spray.
 use crate::foam::Foam;
+use crate::scene::Scene;
 use crate::sea::Glow;
 use crate::ships::Decks;
 use crate::world;
+use crate::wreckage::level;
 use bevy::prelude::*;
+use game_core::camera::MainCam;
 use game_core::session::SimClock;
 use game_render::effects::{Effects, Fire, Flame, Puff};
 use game_render::smoke::PuffKind;
@@ -137,16 +140,17 @@ pub fn burn(
 pub fn show_events(
     mut commands: Commands,
     session: Res<NavalSession>,
-    decks: Res<Decks>,
+    (decks, scene, time): (Res<Decks>, Res<Scene>, Res<Time>),
     mut fx: ResMut<Effects>,
     mut foam: ResMut<Foam>,
     puffs: Query<(), With<Puff>>,
 ) {
     let b = &session.battle;
+    let now = time.elapsed_secs_wrapped();
     let mut count = puffs.iter().len();
-    let mut puff = |fx: &mut Effects, at: Vec3, kind: PuffKind, drift: Vec3, must: bool| {
+    let mut sized = |fx: &mut Effects, at: Vec3, kind: PuffKind, drift: Vec3, big: f32, must: bool| {
         if count < if must { MANY * 3 / 2 } else { MANY } {
-            fx.puff(&mut commands, at, kind, drift);
+            fx.sized_puff(&mut commands, at, kind, drift, big);
             count += 1;
         }
     };
@@ -162,53 +166,53 @@ pub fn show_events(
                     ShotKind::Bullet => {
                         fx.flash(muzzle);
                         let drift = ahead * (1.5 + any(&fx, 6)) + Vec3::new(any(&fx, 7), 0.4 * any(&fx, 8), any(&fx, 9)) * 0.7;
-                        puff(&mut fx, muzzle, PuffKind::Flash, ahead * 2.0, true);
-                        puff(&mut fx, muzzle + ahead * 0.35, PuffKind::Smoke, drift, true);
+                        sized(&mut fx, muzzle, PuffKind::Flash, ahead * 2.0, 1.0, true);
+                        sized(&mut fx, muzzle + ahead * 0.35, PuffKind::Smoke, drift, 1.0, true);
                         if any(&fx, 15) < -0.1 {
-                            puff(&mut fx, muzzle + ahead * 2.2, PuffKind::Bank, ahead * 1.2, false);
+                            sized(&mut fx, muzzle + ahead * 2.2, PuffKind::Bank, ahead * 1.2, 1.0, false);
                         }
                     }
                     ShotKind::Ball => {
                         fx.flash(muzzle);
-                        for k in 0..3 {
-                            puff(&mut fx, muzzle + ahead * (0.6 + 0.5 * k as f32), PuffKind::Flash, ahead * 3.0, true);
+                        for k in 0..4 {
+                            let long = k as f32;
+                            sized(&mut fx, muzzle + ahead * (0.5 + 0.8 * long), PuffKind::Flash, ahead * 3.0, 1.5 - 0.25 * long, true);
                         }
-                        for k in 0..6 {
-                            let off = Vec3::new(any(&fx, 7), 0.5 * any(&fx, 8), any(&fx, 9));
-                            puff(
-                                &mut fx,
-                                muzzle + ahead * (0.8 + 0.6 * k as f32) + off,
-                                PuffKind::Smoke,
-                                ahead * (3.5 + k as f32) + off,
-                                true,
-                            );
+                        // A jet that gets slower and wider, and what hangs about the muzzle.
+                        for k in 0..7 {
+                            let off = Vec3::new(any(&fx, 7), 0.6 * any(&fx, 8), any(&fx, 9));
+                            let speed = 3.0 + 3.6 * k as f32;
+                            let at = muzzle + ahead * (0.4 + 0.25 * k as f32) + off * 0.5;
+                            sized(&mut fx, at, PuffKind::Gust, ahead * speed + off * (2.0 + 0.5 * k as f32), 0.6 + 0.07 * k as f32, true);
                         }
-                        puff(&mut fx, muzzle + ahead * 3.0, PuffKind::Bank, ahead * 2.0, true);
-                        puff(&mut fx, muzzle + ahead * 5.0, PuffKind::Bank, ahead * 2.5, true);
+                        sized(&mut fx, muzzle + ahead * 1.5, PuffKind::Ember, ahead * 9.0, 1.0, true);
+                        sized(&mut fx, muzzle + ahead * 5.0, PuffKind::Bank, ahead * 2.5, 1.0, true);
                     }
                     _ => {}
                 }
             }
             NavalEvent::Splash { pos, kind } => {
-                let at = world(pos, 0.25);
+                let at = world(pos, 0.0);
+                let at = at.with_y(level(&scene, at, now));
                 match kind {
                     ShotKind::Ball | ShotKind::Bomb => {
-                        for k in 0..5 {
+                        let big = 3.4 + any(&fx, 3);
+                        sized(&mut fx, at, PuffKind::Plume, Vec3::ZERO, big, true);
+                        for _ in 0..3 {
                             let off = Vec3::new(any(&fx, 3), 0.0, any(&fx, 4));
-                            puff(
-                                &mut fx,
-                                at + off + Vec3::Y * 0.4 * k as f32,
-                                PuffKind::Splash,
-                                Vec3::Y * (3.0 + k as f32) + off * 2.0,
-                                true,
-                            );
+                            let big = 1.6 + 0.8 * any(&fx, 6);
+                            sized(&mut fx, at + off * 1.6, PuffKind::Plume, Vec3::ZERO, big, true);
+                            sized(&mut fx, at + off + Vec3::Y * 0.6, PuffKind::Spray, off * 6.0 + Vec3::Y * 4.5, 1.0, true);
                         }
-                        puff(&mut fx, at, PuffKind::Ring, Vec3::ZERO, true);
+                        sized(&mut fx, at + Vec3::Y * 0.25, PuffKind::Ring, Vec3::ZERO, 1.0, true);
                         foam.splash(pos, 1.8);
                     }
-                    ShotKind::Bullet => puff(&mut fx, at, PuffKind::Splash, Vec3::Y * 1.8, false),
+                    ShotKind::Bullet => {
+                        let big = 0.5 + 0.2 * any(&fx, 3);
+                        sized(&mut fx, at, PuffKind::Plume, Vec3::ZERO, big, false);
+                    }
                     // Arrows slip in; now and then one shows.
-                    _ if any(&fx, 5) < -0.2 => puff(&mut fx, at, PuffKind::Splash, Vec3::Y * 0.8, false),
+                    _ if any(&fx, 5) < -0.2 => sized(&mut fx, at, PuffKind::Plume, Vec3::ZERO, 0.22, false),
                     _ => fx.count = fx.count.wrapping_add(1),
                 }
             }
@@ -217,10 +221,10 @@ pub fn show_events(
                 let n = if kind == ShotKind::Ball { 5 } else { 1 };
                 for _ in 0..n {
                     let off = Vec3::new(any(&fx, 3), any(&fx, 4) + 0.3, any(&fx, 5));
-                    puff(&mut fx, at + off * 0.4, PuffKind::Kick, off * 4.0, n > 1);
+                    sized(&mut fx, at + off * 0.4, PuffKind::Kick, off * 4.0, 1.0, n > 1);
                 }
                 if n > 1 {
-                    puff(&mut fx, at, PuffKind::Dust, Vec3::Y * 0.5, true);
+                    sized(&mut fx, at, PuffKind::Dust, Vec3::Y * 0.5, 1.0, true);
                 }
             }
             NavalEvent::Explosion { pos } => {
@@ -228,13 +232,13 @@ pub fn show_events(
                 fx.flash(at + Vec3::Y);
                 for k in 0..4 {
                     let off = Vec3::new(any(&fx, 3), any(&fx, 4) + 0.4, any(&fx, 5));
-                    puff(&mut fx, at + off * 0.8, PuffKind::Flash, off * 5.0, true);
-                    puff(&mut fx, at + off, PuffKind::Smoke, off * 4.0, true);
+                    sized(&mut fx, at + off * 0.8, PuffKind::Flash, off * 5.0, 1.0, true);
+                    sized(&mut fx, at + off, PuffKind::Smoke, off * 4.0, 1.0, true);
                     if k < 2 {
-                        puff(&mut fx, at + off * 0.6, PuffKind::Ember, off * 3.0 + Vec3::Y, true);
+                        sized(&mut fx, at + off * 0.6, PuffKind::Ember, off * 3.0 + Vec3::Y, 1.0, true);
                     }
                 }
-                puff(&mut fx, at + Vec3::Y * 0.6, PuffKind::Soot, Vec3::Y * 0.8, true);
+                sized(&mut fx, at + Vec3::Y * 0.6, PuffKind::Soot, Vec3::Y * 0.8, 1.0, true);
             }
             NavalEvent::Rammed { by, ship, force } if decks.shown[ship as usize] || decks.shown[by as usize] => {
                 let (a, c) = (&b.ships[by as usize], &b.ships[ship as usize]);
@@ -242,8 +246,11 @@ pub fn show_events(
                 let mid = mid.lerp(c.pos, 0.2);
                 for _ in 0..(2.0 + force * 2.0).min(9.0) as u32 {
                     let off = Vec3::new(any(&fx, 3), any(&fx, 4) + 0.5, any(&fx, 5));
-                    puff(&mut fx, world(mid, 0.8) + off * 1.5, PuffKind::Splash, off * 4.0 + Vec3::Y, true);
-                    puff(&mut fx, world(mid, 1.6) + off, PuffKind::Kick, off * 3.0, false);
+                    sized(&mut fx, world(mid, 0.8) + off * 1.5, PuffKind::Spray, off * 5.0 + Vec3::Y * 2.0, 1.0, true);
+                    let foot = world(mid, 0.0) + (off * 3.0).with_y(0.0);
+                    let big = 1.2 + 0.8 * any(&fx, 6);
+                    sized(&mut fx, foot, PuffKind::Plume, Vec3::ZERO, big, true);
+                    sized(&mut fx, world(mid, 1.6) + off, PuffKind::Kick, off * 3.0, 1.0, false);
                 }
                 foam.splash(mid, 3.5);
             }
@@ -282,8 +289,62 @@ pub fn boil(
         let t = (b.tick - since) as f32 * DT / SINKING_S;
         for _ in 0..3 {
             let p = at + facing * (r(&fx, 3) - 0.5) * deck.length * 0.9 + right * (r(&fx, 4) - 0.5) * deck.beam * 1.3;
-            fx.puff(&mut commands, world(p, 0.2), PuffKind::Splash, Vec3::Y * (0.8 + 1.6 * t));
+            let big = 0.35 + 0.6 * t * r(&fx, 6);
+            fx.sized_puff(&mut commands, world(p, 0.0), PuffKind::Plume, Vec3::ZERO, big);
         }
         foam.splash(at + facing * (r(&fx, 5) - 0.5) * deck.length, 2.0 + 2.0 * t);
+    }
+}
+
+/// Metres from the camera to where bows still throw up spray.
+const SPRAY_SEEN: f32 = 260.0;
+
+/// Spray at the bows, most when a fast ship drives into a wave.
+pub fn spray(
+    mut commands: Commands,
+    (time, clock, session): (Res<Time>, Res<SimClock>, Res<NavalSession>),
+    (decks, scene): (Res<Decks>, Res<Scene>),
+    mut fx: ResMut<Effects>,
+    cam: Single<&GlobalTransform, With<MainCam>>,
+    // How deep each bow was in the water, and when to look again.
+    (mut deep, mut wait): (Local<Vec<f32>>, Local<f32>),
+    puffs: Query<(), With<Puff>>,
+) {
+    const EVERY: f32 = 0.09;
+    let step = time.delta_secs() * clock.speed.min(2.0);
+    *wait -= step;
+    if clock.paused || *wait > 0.0 {
+        return;
+    }
+    *wait = EVERY;
+    let b = &session.battle;
+    deep.resize(b.ships.len(), 0.0);
+    let mut room = (MANY / 2).saturating_sub(puffs.iter().len());
+    for s in b.ships.iter().filter(|s| s.afloat() && decks.shown[s.id as usize]) {
+        let deck = b.deck_of(s.id);
+        // Where the bow meets the water. Blunt bows push more of it.
+        let blunt = deck.beam > 9.0;
+        let stem = decks.place(s.id, Vec2::new(0.0, deck.length * 0.5 - if blunt { 0.6 } else { 1.0 }), 0.0);
+        let sea = level(&scene, stem, time.elapsed_secs_wrapped());
+        let sinks = (sea - stem.y - std::mem::replace(&mut deep[s.id as usize], sea - stem.y)) / EVERY;
+        let speed = s.velocity().dot(s.facing).max(0.0);
+        let hard = (speed / 2.8).min(1.3) * (0.40 + 1.6 * sinks.clamp(0.0, 0.8));
+        let r = |salt| hash01(fx.count.wrapping_add(s.id * 131), salt);
+        if room < 2 || speed < 0.9 || r(260) > hard * 1.6 || cam.translation().distance(stem) > SPRAY_SEEN {
+            continue;
+        }
+        room -= 2;
+        let (ahead, right) = (world(s.facing, 0.0), world(right_of(s.facing), 0.0));
+        let wide = if blunt { deck.beam * 0.30 } else { 0.5 };
+        let big = (deck.length / 26.0).clamp(0.6, 1.3) * (1.0 + 0.9 * hard);
+        for side in [-1.0, 1.0] {
+            let r = |salt| hash01(fx.count.wrapping_add(s.id * 131), salt);
+            let out = right * side;
+            // Clear of the hull, which widens behind the stem: open boats stay dry.
+            let back = r(262) * 0.8;
+            let at = stem.with_y(sea + 0.15) + out * (wide * (1.0 + 0.4 * r(261)) + 0.4 * back) - ahead * back;
+            let fling = out * (1.8 + 1.6 * r(263)) + ahead * speed * 0.7 + Vec3::Y * (1.6 + 2.8 * hard * r(264));
+            fx.sized_puff(&mut commands, at, PuffKind::Spray, fling, big);
+        }
     }
 }

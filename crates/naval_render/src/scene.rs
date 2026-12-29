@@ -86,7 +86,7 @@ impl Plugin for NavalRenderPlugin {
                         crew::crew_shadows,
                         gear::sync_shots,
                         gear::sync_ropes,
-                        (fx::show_events, fx::burn, fx::boil, move_puffs, move_lamps, sea::mirror_lights).chain(),
+                        (fx::show_events, fx::burn, fx::boil, fx::spray, move_puffs, move_lamps, sea::mirror_lights).chain(),
                         (foam::stir, foam::draw).chain(),
                         marks::draw.run_if(commanding),
                     )

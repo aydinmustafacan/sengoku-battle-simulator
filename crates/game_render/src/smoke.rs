@@ -66,6 +66,13 @@ pub enum PuffKind {
     Ember,
     /// A great ragged flame, one of many on a burning house.
     Blaze,
+    /// A column of water that something falling into the sea throws up. Its
+    /// place is that of its foot.
+    Plume,
+    /// A sheet of water that a bow throws aside; it falls back.
+    Spray,
+    /// What a cannon coughs out: thick, fast at first, then it rolls and hangs.
+    Gust,
 }
 
 /// Bits: 0-11 age (0..1), 12-19 seed, 20-23 kind. Must match `smoke.wesl`.
@@ -82,6 +89,6 @@ mod tests {
         assert_eq!(puff_tag(2.0, 0, PuffKind::Smoke).value, 0xfff);
         assert_eq!(puff_tag(0.0, 255, PuffKind::Smoke).value, 0xff000);
         assert_eq!(puff_tag(0.0, 0, PuffKind::Flame).value, 0x400000);
-        assert!(PuffKind::Blaze as u32 <= 15, "four bits");
+        assert!(PuffKind::Gust as u32 <= 15, "four bits");
     }
 }

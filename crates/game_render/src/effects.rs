@@ -162,6 +162,11 @@ impl Effects {
     }
 
     pub fn puff(&mut self, commands: &mut Commands, pos: Vec3, kind: PuffKind, drift: Vec3) {
+        self.sized_puff(commands, pos, kind, drift, 1.0);
+    }
+
+    /// One that is `big` times as large as usual.
+    pub fn sized_puff(&mut self, commands: &mut Commands, pos: Vec3, kind: PuffKind, drift: Vec3, big: f32) {
         self.count = self.count.wrapping_add(1);
         let seed = (hash01(self.count, 5) * 256.0) as u8;
         let (life, size) = match kind {
@@ -176,12 +181,17 @@ impl Effects {
             PuffKind::Cloud => (6.5, (1.0, 3.6)),
             PuffKind::Soot => (17.0, (1.6, 7.5)),
             PuffKind::Ember => (2.6, (1.0, 1.6)),
+            // As long as water takes to go up and come down again.
+            PuffKind::Plume => (1.7 * big.sqrt(), (1.0, 0.0)),
+            PuffKind::Spray => (0.95, (0.35, 0.95)),
+            PuffKind::Gust => (15.0, (0.7, 4.6)),
         };
+        let size = (size.0 * big, size.1 * big);
         commands.spawn((
             Mesh3d(self.mesh.clone()),
             MeshMaterial3d(self.material.clone()),
             puff_tag(0.0, seed, kind),
-            Transform::from_translation(pos).with_scale(Vec3::splat(size.0)),
+            Transform::from_translation(if kind == PuffKind::Plume { pos + Vec3::Y * size.0 } else { pos }).with_scale(Vec3::splat(size.0)),
             Puff { kind, age: 0.0, life, size, seed, drift },
             NotShadowCaster,
             View3d,
@@ -376,6 +386,8 @@ pub fn move_puffs(
     let dt = if clock.paused { 0.0 } else { time.delta_secs() * clock.speed.min(2.0) };
     let wind = Vec3::new(0.5, 0.25, -0.2);
     let facing = cam.rotation();
+    let ahead = cam.forward();
+    let upright = Quat::from_rotation_y((-ahead.x).atan2(-ahead.z));
     for (e, mut p, mut tf, mut tag) in &mut q {
         p.age += dt;
         if p.age >= p.life {
@@ -384,12 +396,19 @@ pub fn move_puffs(
         }
         let f = p.age / p.life;
         // Puffs billow out fast, then hang.
-        tf.scale = Vec3::splat((p.size.0 + f.sqrt() * p.size.1) * (0.8 + p.seed as f32 / 256.0 * 0.5));
-        tf.rotation = if p.kind == PuffKind::Ring { Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2) } else { facing };
+        // Water thrown up stays on its foot.
+        let varied = if p.kind == PuffKind::Plume { 1.0 } else { 0.8 + p.seed as f32 / 256.0 * 0.5 };
+        tf.scale = Vec3::splat((p.size.0 + f.sqrt() * p.size.1) * varied);
+        tf.rotation = match p.kind {
+            PuffKind::Ring => Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2),
+            PuffKind::Plume => upright,
+            _ => facing,
+        };
         let blown = match p.kind {
             PuffKind::Smoke | PuffKind::Dust => wind,
             // Cold smoke no longer rises.
             PuffKind::Bank => Vec3::new(0.75, 0.05, -0.30),
+            PuffKind::Gust => Vec3::new(0.75, 0.16, -0.30) * f.sqrt(),
             PuffKind::Cloud => Vec3::new(0.6, 0.10, -0.24),
             // Hot smoke climbs, slower as it cools, and leans with the wind.
             PuffKind::Soot => Vec3::new(1.5 * f.sqrt() + 0.3, 2.3 * (1.0 - 0.6 * f), -0.6 * f.sqrt()),
@@ -400,12 +419,19 @@ pub fn move_puffs(
             Some((turn, hard)) => turn * (blown * Vec3::new(hard, 1.0, hard)),
             None => blown,
         };
-        tf.translation += (p.drift * (-p.age * 1.6).exp() + blown) * dt;
+        // The air soon stops smoke, but not water.
+        let slowed = match p.kind {
+            PuffKind::Spray => {
+                p.drift.y -= 9.81 * dt;
+                1.0
+            }
+            PuffKind::Gust => (-p.age * 2.6).exp(),
+            _ => (-p.age * 1.6).exp(),
+        };
+        tf.translation += (p.drift * slowed + blown) * dt;
         tag.set_if_neq(puff_tag(f, p.seed, p.kind));
     }
     // Flames stand upright and turn to the camera.
-    let ahead = cam.forward();
-    let upright = Quat::from_rotation_y((-ahead.x).atan2(-ahead.z));
     for mut tf in &mut flames {
         tf.rotation = upright;
     }

@@ -35,6 +35,7 @@ fleet       $first  900  --unit sekibune --dist 85 --pitch 0.22 --yaw 0.7 --afte
 boat        $first  1300 --unit kobaya --dist 15 --pitch 0.3 --yaw 0.7 --after 6
 hull        $second 1300 --unit tekkosen --dist 42 --pitch 0.18 --yaw 0.8 --after 6
 fire        $first  6400 --unit 18 --dist 60 --pitch 0.22 --yaw 0.6 --after 14
+splash      $second 3220 --unit 23 --dist 22 --pitch 0.2 --yaw 0.5 --after 6
 damage      $second 4440 --unit 11 --dist 45 --pitch 0.35 --yaw 3.6 --after 12
 melee       $first  6400 --unit 18 --dist 190 --pitch 0.35 --yaw 0.6 --after 14
 dusk        $second 900  --unit tekkosen --dist 60 --pitch 0.14 --yaw 2.2 --dusk --after 6
