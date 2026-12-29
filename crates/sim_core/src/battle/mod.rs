@@ -12,6 +12,7 @@ use crate::defs::{DefLibrary, UnitDef};
 use crate::math::*;
 use crate::orders::*;
 use crate::setup::BattleSetup;
+use crate::systems::engines::Shot;
 use crate::systems::missiles::Projectile;
 use crate::world::{MapDef, SpatialGrid, Terrain};
 use crate::DT;
@@ -44,6 +45,10 @@ pub struct Battle {
     pub units: Vec<Unit>,
     pub soldiers: Vec<Soldier>,
     pub projectiles: Vec<Projectile>,
+    /// What siege engines have in the air.
+    pub shots: Vec<Shot>,
+    /// Seconds for which the attackers have held the castle's highest storey.
+    pub top_held: f32,
     pub(crate) rng: ChaCha8Rng,
     pub(crate) grid: SpatialGrid,
     /// visible[side][unit]: whether `side` currently sees `unit`.
@@ -217,7 +222,8 @@ impl Battle {
         let part = |k: u32| way * (k as f32 / steps as f32);
         let free = |k: &u32| {
             let p = s.pos + part(*k);
-            self.terrain.in_bounds(p) && self.terrain.can_enter(p, cavalry)
+            let level = self.terrain.climbed(p).is_none() && self.terrain.level_at(p) == self.terrain.level_at(s.pos);
+            self.terrain.in_bounds(p) && self.terrain.can_enter(p, cavalry) && level
         };
         let thrown = part((1..=steps).take_while(free).last().unwrap_or(0));
         self.soldiers[victim as usize].thrown = thrown;
@@ -243,7 +249,14 @@ impl Battle {
         self.update_unit_orders();
         self.update_melee();
         self.update_missiles();
+        if self.terrain.castle.is_some() {
+            self.update_engines();
+            self.update_siege();
+        }
         self.update_soldier_motion();
+        if self.terrain.castle.is_some() {
+            self.update_falls();
+        }
         self.update_fatigue();
         self.check_end();
         self.tick += 1;
@@ -274,6 +287,11 @@ impl Battle {
             h.write_f32(u.fatigue);
         }
         h.write_u32(self.projectiles.len() as u32);
+        if let Some(c) = &self.terrain.castle {
+            c.hash(|v| h.write_f32(v));
+            h.write_f32(self.top_held);
+            h.write_u32(self.shots.len() as u32);
+        }
         h.0
     }
 

@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 
 pub fn load_maps(assets: &Path) -> Vec<(String, MapDef)> {
     let mut maps = load_dir(&assets.join("maps"), MapDef::from_ron);
+    // Whoever just takes the first ones wants a field, not a castle.
+    maps.sort_by_key(|(_, m)| m.castle.is_some());
     if maps.is_empty() {
         maps.push(("test_field".into(), MapDef::test_field()));
     }

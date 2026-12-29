@@ -38,6 +38,13 @@
         ClickUi("Custom Battle"),
         Expect(UiSelected("Custom Battle", true)),
 
+        Log("--- a castle"),
+        ClickUi("Map"),
+        ClickUi("Fushimi Castle"),
+        ClickUi("Random army"),
+        Expect(UiEnabled("FIGHT!")),
+        Screenshot("menu_siege.png"),
+
         Log("--- custom battle options"),
         ClickUi("Map"),
         ClickUi("Open Plains"),

@@ -1,3 +1,4 @@
+use super::castle::{Castle, PieceKind, GATE_HEIGHT, KEEP_HEIGHTS};
 use crate::math::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
@@ -74,6 +75,23 @@ pub enum Work {
     Palisade,
     /// Nobody gets in, and it blocks sight and missiles.
     House,
+    /// The steep stone face of a castle's wall, or the side of a ramp. Men on
+    /// foot climb it, at their peril.
+    Face,
+    /// Level ground right behind a wall's parapet.
+    Rampart,
+    /// Trodden earth within a castle.
+    Bailey,
+    /// The way through a gatehouse. Whom it lets through, the castle knows.
+    Gate,
+    /// The slope up to a gate.
+    Ramp,
+    /// A wall that was shot down: a slope of stones.
+    Rubble,
+    /// Among the posts of a corner tower.
+    Tower,
+    /// Like a house, but higher.
+    Keep,
 }
 
 /// Height up to which a palisade or a house is in the way.
@@ -81,6 +99,9 @@ const PALISADE_HEIGHT: f32 = 1.7;
 pub const HOUSE_HEIGHT: f32 = 5.0;
 /// Speed while climbing over a palisade.
 const CLIMBING: f32 = 0.2;
+
+/// Metres a man climbs in a second, by hand and on a ladder.
+const CLIMB_RATE: (f32, f32) = (0.35, 0.75);
 
 /// The roadway of a bridge, from bank to bank.
 #[derive(Clone, Copy, Debug)]
@@ -116,6 +137,7 @@ pub struct Terrain {
     /// What is built on each cell; empty on maps where nothing is.
     pub works: Vec<Work>,
     pub decks: Vec<Deck>,
+    pub castle: Option<Castle>,
 }
 
 impl Terrain {
@@ -198,21 +220,38 @@ impl Terrain {
         match self.work_at(p) {
             Work::Bridge { .. } => "Bridge",
             Work::Palisade => "Palisade",
+            Work::Face => "Wall face",
+            Work::Rampart => "Rampart",
+            Work::Bailey => "Bailey",
+            Work::Gate => "Gate",
+            Work::Ramp => "Ramp",
+            Work::Rubble => "Breach",
+            Work::Tower => "Tower",
+            Work::Keep => "Keep",
             _ => self.kind_at(p).label(),
         }
     }
     /// Good ground to stand on. A palisade isn't, though men can climb it.
     pub fn passable(&self, p: Vec2) -> bool {
-        self.in_bounds(p) && self.kind_at(p).passable() && !matches!(self.work_at(p), Work::Palisade | Work::House)
+        self.in_bounds(p)
+            && self.kind_at(p).passable()
+            && !matches!(self.work_at(p), Work::Palisade | Work::House | Work::Face | Work::Keep)
     }
     /// Whether a soldier can get there at all.
     pub fn can_enter(&self, p: Vec2, cavalry: bool) -> bool {
-        self.passable(p) || !cavalry && self.work_at(p) == Work::Palisade
+        self.passable(p) || !cavalry && matches!(self.work_at(p), Work::Palisade | Work::Face)
     }
     /// Movement speed multiplier at a point.
     pub fn speed_factor(&self, p: Vec2, cavalry: bool) -> f32 {
         match self.work_at(p) {
             Work::Palisade if !cavalry => CLIMBING,
+            Work::Rubble => {
+                if cavalry {
+                    0.3
+                } else {
+                    0.45
+                }
+            }
             _ => self.kind_at(p).speed_factor(cavalry),
         }
     }
@@ -220,6 +259,8 @@ impl Terrain {
     pub fn defence_factor(&self, p: Vec2) -> f32 {
         match self.work_at(p) {
             Work::Palisade => 0.6,
+            Work::Face => 0.45,
+            Work::Rubble => 0.8,
             _ => self.kind_at(p).defence_factor(),
         }
     }
@@ -239,8 +280,39 @@ impl Terrain {
         match self.work_at(p.truncate()) {
             Work::House if !above(HOUSE_HEIGHT) => Work::House,
             Work::Palisade if !above(PALISADE_HEIGHT) => Work::Palisade,
+            work @ (Work::Gate | Work::Keep) => {
+                let Some((castle, i)) = self.castle.as_ref().zip(self.piece_at(p.truncate())) else { return Work::None };
+                let piece = &castle.pieces[i as usize];
+                let height = match piece.kind {
+                    PieceKind::Gate => GATE_HEIGHT,
+                    _ => KEEP_HEIGHTS[usize::from(castle.keep_is_great())],
+                };
+                // Of a keep its stone base remains.
+                let height = match (piece.stands(), piece.kind) {
+                    (true, _) => height,
+                    (false, PieceKind::Keep) => 3.5,
+                    _ => return Work::None,
+                };
+                if above(height) {
+                    Work::None
+                } else {
+                    work
+                }
+            }
             _ => Work::None,
         }
+    }
+    /// How fast a man gets along on a wall's face, on the map: the steeper, the
+    /// slower. None anywhere else.
+    pub(crate) fn climbing_speed(&self, p: Vec2, tick: u64) -> Option<f32> {
+        if self.castle.is_none() || self.work_at(p) != Work::Face {
+            return None;
+        }
+        let (cx, cy) = self.cell_of(p)?;
+        let ladder = self.castle.as_ref().is_some_and(|c| c.ladder_at(cx, cy, tick));
+        let rate = if ladder { CLIMB_RATE.1 } else { CLIMB_RATE.0 };
+        let (low, high) = self.face_span(cx, cy);
+        Some(rate * self.cell / (high - low).max(2.0))
     }
     pub fn cell_center(&self, cx: usize, cy: usize) -> Vec2 {
         Vec2::new((cx as f32 + 0.5) * self.cell, (cy as f32 + 0.5) * self.cell)
@@ -270,7 +342,7 @@ impl Terrain {
             let p = a2.lerp(b2, t);
             let line_h = a.z + (b.z - a.z) * t;
             let ground = self.height_at(p);
-            if ground > line_h || self.in_the_way(p.extend(line_h)) == Work::House {
+            if ground > line_h || matches!(self.in_the_way(p.extend(line_h)), Work::House | Work::Gate | Work::Keep) {
                 return false;
             }
             // Forest blocks once the ray has passed through a deep belt of trees

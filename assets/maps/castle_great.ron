@@ -1,0 +1,40 @@
+(
+    name: "The Great Castle",
+    description: "Four storeys, twelve metres of wall around the third and two main gates below. It takes guns, ladders and a great many men.",
+    width: 1200.0, depth: 1200.0, seed: 63, season: Spring, deploy_depth: 480.0,
+    base_height: 10.0, noise_amp: 4.0, noise_scale: 280.0,
+    hills: [
+        (x: 600.0, y: 960.0, radius: 420.0, height: 8.0),
+        (x: 260.0, y: 460.0, radius: 150.0, height: 12.0),
+        (x: 960.0, y: 480.0, radius: 150.0, height: 11.0),
+    ],
+    forests: [
+        (x: 170.0, y: 780.0, radius: 90.0),
+        (x: 1040.0, y: 820.0, radius: 85.0),
+        (x: 240.0, y: 180.0, radius: 60.0),
+        (x: 1000.0, y: 200.0, radius: 60.0),
+    ],
+    paddies: [(x: 660.0, y: 330.0, w: 170.0, h: 130.0), (x: 380.0, y: 360.0, w: 130.0, h: 110.0)],
+    roads: [
+        (points: [(600.0, 0.0), (590.0, 320.0), (560.0, 560.0), (520.0, 700.0), (520.0, 784.0)], width: 9.0),
+        (points: [(560.0, 560.0), (680.0, 700.0), (680.0, 784.0)], width: 8.0),
+    ],
+    houses: [
+        (x: 640.0, y: 560.0, facing: West), (x: 660.0, y: 590.0, facing: South), (x: 470.0, y: 560.0, facing: East),
+        (x: 450.0, y: 590.0, facing: South), (x: 540.0, y: 290.0, facing: East),
+    ],
+    castle: Some((
+        name: "The Great Castle",
+        tiers: [
+            (x: 400.0, y: 800.0, w: 400.0, h: 320.0, wall: 8.0,
+             gates: [(side: South, at: 520.0), (side: South, at: 680.0), (side: North, at: 600.0)],
+             towers: [SouthWest, SouthEast, NorthEast, NorthWest]),
+            (x: 448.0, y: 872.0, w: 304.0, h: 208.0, wall: 8.0,
+             gates: [(side: South, at: 600.0), (side: North, at: 520.0)], towers: [SouthWest, SouthEast, NorthEast, NorthWest]),
+            (x: 496.0, y: 920.0, w: 208.0, h: 128.0, wall: 12.0, gates: [(side: South, at: 548.0)], towers: [SouthWest, SouthEast]),
+            (x: 536.0, y: 964.0, w: 128.0, h: 72.0, wall: 4.0, gates: [(side: South, at: 640.0)], towers: [SouthWest]),
+        ],
+        keep: (x: 582.0, y: 1010.0, storeys: 5),
+        barricades: [[(560.0, 846.0), (640.0, 846.0)], [(500.0, 906.0), (560.0, 906.0)], [(600.0, 948.0), (640.0, 948.0)]],
+    )),
+)

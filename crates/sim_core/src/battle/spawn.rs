@@ -8,6 +8,9 @@ use crate::world::SpatialGrid;
 use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
+/// Ladders that a company of infantry brings to a siege.
+const LADDERS: u8 = 4;
+
 impl Battle {
     pub fn new(setup: BattleSetup, defs: DefLibrary) -> Self {
         let terrain = setup.map.build();
@@ -21,6 +24,8 @@ impl Battle {
             units: Vec::new(),
             soldiers: Vec::new(),
             projectiles: Vec::new(),
+            shots: Vec::new(),
+            top_held: 0.0,
             grid,
             visible: [Vec::new(), Vec::new()],
             last_seen: [Vec::new(), Vec::new()],
@@ -93,6 +98,8 @@ impl Battle {
                 fire_anim: 0.0,
                 died_at: 0,
                 thrown: Vec2::ZERO,
+                fall: None,
+                hp_seen: 0.0,
                 is_general,
                 loose_offset: jitter,
             });
@@ -143,6 +150,14 @@ impl Battle {
             radius: 10.0,
             cohesion_err: 0.0,
             detour: Vec::new(),
+            flow: None,
+            path_version: 0,
+            ladders: if self.terrain.castle.is_some() && def.class.is_melee_infantry() && def.on_foot() { LADDERS } else { 0 },
+            engines: match &def.engine {
+                // They come loaded.
+                Some(e) => (0..def.engines()).map(|k| Engine { reload: 0.6 * k as f32, ammo: e.ammo, fired: 1e3 }).collect(),
+                None => Vec::new(),
+            },
             repath_timer: 0.0,
             path_goal: Vec2::ZERO,
             hidden: false,

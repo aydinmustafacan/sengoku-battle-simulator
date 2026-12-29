@@ -99,6 +99,12 @@ pub enum Clip {
     Dodge,
     /// Bowled over and up again; a horse rears.
     Knockdown,
+    /// Hand over hand up a wall or a ladder.
+    Climb,
+    /// At a rope or a ram.
+    Haul,
+    /// Down from a wall, arms and legs flying.
+    Fall,
     /// At an oar.
     Row,
     Swim,
@@ -116,12 +122,13 @@ pub enum Clip {
 }
 
 impl Clip {
-    const COUNT: usize = 28;
+    const COUNT: usize = 31;
     const ALL: [Clip; Clip::COUNT] = {
         use Clip::*;
         [
             Stand, Guard, Walk, Run, Attack, AttackB, AttackC, Parry, Hit, Shoot, Reload, Rout, Cheer, FidgetA, FidgetB, ParryB, Dodge,
-            Knockdown, Row, Swim, Tumble, DeathBack, DeathFront, DeathSide, DeathKnees, DeathFlung, DeathSpin, DeathSlump,
+            Knockdown, Climb, Haul, Fall, Row, Swim, Tumble, DeathBack, DeathFront, DeathSide, DeathKnees, DeathFlung, DeathSpin,
+            DeathSlump,
         ]
     };
 
@@ -145,6 +152,9 @@ impl Clip {
             "parry_b",
             "dodge",
             "knockdown",
+            "climb",
+            "haul",
+            "fall",
             "row",
             "swim",
             "tumble",
@@ -415,6 +425,10 @@ fn fade_time(from: Clip, to: Clip) -> f32 {
 /// A man standing about may shift his feet once in this many seconds.
 const FIDGET_EVERY: f32 = 13.0;
 const FIDGET_TIME: f32 = 3.4;
+/// Metres of wall that a turn of the climb covers; see `climb` in motion.py.
+const CLIMB_STRIDE: f32 = 0.9;
+/// Seconds for one heave on a rope, the same as a blow of the ram takes.
+const HAUL_TIME: f32 = 2.417;
 /// Seconds into an attack at which every blow lands, and every defence meets it.
 const LANDS: f32 = 0.225;
 /// Stunned for longer than this, a man may have been knocked off his feet.
@@ -447,6 +461,11 @@ pub struct Doing {
     pub cheering: bool,
     /// Seconds since the battle began.
     pub now: f32,
+    /// Metres up a wall's face, and 0..1 of the way down from it.
+    pub climbed: Option<f32>,
+    pub falling: Option<f32>,
+    /// At a ram or the ropes of an engine.
+    pub hauling: bool,
 }
 
 /// A blow in progress, as its victim sees it.
@@ -617,7 +636,15 @@ impl Motion {
         }
         self.stun = d.stun;
 
-        let (clip, time) = if d.stun > 0.0 && self.floored > 0.0 {
+        let (clip, time) = if let Some(way) = d.falling {
+            (Clip::Fall, (way * 0.9 + self.offset).fract())
+        } else if let Some(up) = d.climbed.filter(|_| d.attack <= 0.0) {
+            // By the height gained, so that hands and feet hold on.
+            (Clip::Climb, (up / CLIMB_STRIDE + self.offset).fract())
+        } else if d.hauling && self.speed < 0.6 {
+            // In time with each other.
+            (Clip::Haul, (d.now / HAUL_TIME + 0.06 * self.offset).fract())
+        } else if d.stun > 0.0 && self.floored > 0.0 {
             (Clip::Knockdown, 1.0 - d.stun / self.floored)
         } else if d.attack > 0.0 {
             (attack_clip(self.idx, d.swing), 1.0 - d.attack / ATTACK_TIME)

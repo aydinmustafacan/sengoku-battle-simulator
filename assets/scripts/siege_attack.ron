@@ -1,0 +1,46 @@
+// The orders of one who storms a castle: bombard, shoot fire, ram, climb.
+(
+    name: "storming a castle",
+    launch: ["--quick", "--map", "castle_hill_fort", "--seed", "3"],
+    window: Some((1600, 900)),
+    steps: [
+        Require(Phase(Deployment)),
+        Key("Enter"),
+        Require(Phase(Battle)),
+        ClearErrors,
+
+        Log("--- guns at the wall"),
+        ClickUi("Ozutsu Guns I"),
+        Expect(Selected(OwnNamed("Ozutsu Guns I"))),
+        Focus(World(400, 600)),
+        Wait(0.3),
+        Click(Right, World(368, 582)),
+        Expect(Order(OwnNamed("Ozutsu Guns I"), Assault)),
+
+        Log("--- burning arrows at the gate"),
+        ClickUi("Yumi Ashigaru I"),
+        Click(Right, World(400, 582)),
+        Expect(Order(OwnNamed("Yumi Ashigaru I"), Assault)),
+
+        Log("--- a ram at the gate"),
+        ClickUi("Yari Ashigaru I"),
+        Click(Right, World(400, 582)),
+        Expect(Order(OwnNamed("Yari Ashigaru I"), Assault)),
+
+        Log("--- over the wall"),
+        ClickUi("Katana Samurai I"),
+        Click(Right, World(432, 582)),
+        Expect(Order(OwnNamed("Katana Samurai I"), Move)),
+        Expect(NoCommandErrors),
+        Screenshot("orders_2d.png"),
+
+        SetSpeed(40),
+        WaitUntil(Storey(OwnNamed("Katana Samurai I"), 1), 40),
+        SetSpeed(1),
+        Key("Tab"),
+        Expect(View(ThreeD)),
+        Focus(World(432, 582)),
+        Wait(0.5),
+        Screenshot("over_the_wall.png"),
+    ],
+)

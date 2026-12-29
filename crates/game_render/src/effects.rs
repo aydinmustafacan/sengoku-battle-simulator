@@ -127,6 +127,17 @@ impl Effects {
         }
     }
 
+    /// Mesh and material of all puffs.
+    pub fn puffs(&self) -> (Handle<Mesh>, Handle<SmokeMaterial>) {
+        (self.mesh.clone(), self.material.clone())
+    }
+
+    /// Another number each time.
+    pub fn next_number(&mut self) -> u32 {
+        self.count = self.count.wrapping_add(1);
+        self.count
+    }
+
     /// A flame for whoever moves and turns it himself; `kind` is one of the two
     /// that burn on.
     pub fn flame(&self, seed: u8, kind: PuffKind) -> impl Bundle {

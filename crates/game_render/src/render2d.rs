@@ -44,7 +44,9 @@ impl Plugin for Render2dPlugin {
             .add_systems(Update, (camera_2d, crate::stage::cursor_2d).chain().in_set(CursorSet).run_if(in_2d.clone()))
             .add_systems(
                 Update,
-                (sync_soldiers, sync_projectiles, sync_labels, smoke_2d, gizmos_2d).after(game_core::session::SimSet).run_if(in_2d),
+                (sync_soldiers, sync_projectiles, sync_labels, smoke_2d, crate::castle::map_2d, gizmos_2d)
+                    .after(game_core::session::SimSet)
+                    .run_if(in_2d),
             );
     }
 }

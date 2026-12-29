@@ -1,6 +1,6 @@
 //! Starting battles, from the menu or the command line.
 use crate::Commanders;
-use ai::{compose_army, AiCommander, AiConfig, ArmyStyle, Difficulty, Personality};
+use ai::{compose_army, compose_siege_army, AiCommander, AiConfig, ArmyStyle, Difficulty, Personality};
 use bevy::prelude::Commands;
 use game_core::session::{BattleSession, Selection, SimClock};
 use game_core::state::Content;
@@ -39,7 +39,11 @@ pub fn start_battle(commands: &mut Commands, content: &Content, a: StartArgs) {
     session.fog_of_war = a.fog;
     if let (Some(attacker), Some(ticks)) = (session.battle.setup.attacker, session.battle.ticks_left()) {
         let minutes = ticks / (60 * TICK_HZ as u64);
-        let line = format!("{} attacks and has {minutes} min to win", session.battle.setup.armies[attacker as usize].name);
+        let name = &session.battle.setup.armies[attacker as usize].name;
+        let line = match &session.battle.setup.map.castle {
+            Some(c) => format!("{name} storms {} and has {minutes} min to take it", c.name),
+            None => format!("{name} attacks and has {minutes} min to win"),
+        };
         session.push_log(line, true);
     }
     session.push_log("Deploy your army, then press Start Battle".into(), true);
@@ -61,14 +65,19 @@ pub fn scenario_generals(sc: &ScenarioDef) -> [Option<Personality>; 2] {
 
 /// `attacker` is the attacking side; the player is side 0.
 pub fn quick_setup(content: &Content, map_stem: Option<&str>, seed: u64, budget: u32, attacker: u8) -> BattleSetup {
+    let map = map_stem.and_then(|s| content.map(s)).unwrap_or(&content.maps[0].1).for_attacker(attacker);
     let army = |side: u8, salt: u64| {
-        let budget = army_budget(budget, side == attacker);
-        compose_army(&content.defs, budget, ArmyStyle::Balanced, &mut ChaCha8Rng::seed_from_u64(seed ^ salt), 40)
+        let attacks = side == attacker;
+        let mut rng = ChaCha8Rng::seed_from_u64(seed ^ salt);
+        if map.castle.is_some() {
+            let (budget, most) = army_limits(&map, budget, attacks);
+            return compose_siege_army(&content.defs, budget, attacks, &mut rng, most);
+        }
+        compose_army(&content.defs, army_budget(budget, attacks), ArmyStyle::Balanced, &mut rng, 40)
     };
     let enemy = army(1, 0xBEEF);
     let mut mine = army(0, 0xF00D);
     mine.retain(|u| u != "hatamoto");
-    let map = map_stem.and_then(|s| content.map(s)).cloned().unwrap_or_else(|| content.maps[0].1.clone());
     BattleSetup {
         map,
         armies: [

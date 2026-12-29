@@ -14,6 +14,8 @@ blender -b --factory-startup -P tools/blender/build.py -- --close /tmp/a    # or
 blender -b --factory-startup -P tools/blender/build.py -- --wiki            # only the wiki's pictures and textures, to assets/wiki
 blender -b --factory-startup -P tools/blender/build.py -- --motion          # only the animation
 blender -b --factory-startup -P tools/blender/build_nature.py               # the same for plants
+blender -b --factory-startup -P tools/blender/build_castle.py               # and for castles and siege engines
+blender -b --factory-startup -P tools/blender/build.py -- --motion          # only the soldiers' animation
 ```
 
 | File | What it holds |
@@ -28,6 +30,7 @@ blender -b --factory-startup -P tools/blender/build_nature.py               # th
 | `shapes.py` | tubes, lofts, boxes and sheets that know their bones and texture |
 | `nature.py`, `foliage.py` | plants and rocks, and their textures |
 | `buildings.py` | farms, shrine, camps, bridges, palisades, castle and temple; they share the plants' texture |
+| `castle.py`, `build_castle.py` | walls, gates, towers, keeps, ladders and siege engines on the game's grid; their measures go to `assets/siege/pieces.ron`, which the simulation reads |
 | `portraits.py` | the pictures on the unit cards; the clan's colour is a mask here too |
 | `wiki.py` | the pictures of the units in the wiki, and the textures of its 3D view; run it again when the soldiers change |
 | `export.py` | writes the files |

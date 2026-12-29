@@ -21,6 +21,19 @@ export interface Missile {
   speed: number;
 }
 
+/** What the crews of a unit serve. */
+export interface Engine {
+  kind: 'Cannon' | 'Mangonel';
+  crew: number;
+  range: number;
+  min_range: number;
+  reload: number;
+  ammo: number;
+  /** Damage to the works of a castle, and to a man struck. */
+  structure: number;
+  damage: number;
+}
+
 /** Field names are those of `units.ron`. */
 export interface Unit {
   id: string;
@@ -50,6 +63,7 @@ export interface Unit {
   can_brace: boolean;
   sight: number;
   missile: Missile | null;
+  engine: Engine | null;
 }
 
 export interface CombatRules {
@@ -80,12 +94,15 @@ export const UNIT_DEFAULTS = {
   can_brace: false,
   sight: 350,
   missile: null,
+  engine: null,
 };
+
+const ENGINE_DEFAULTS = { min_range: 0 };
 
 const file = parseRon(source) as unknown as { rules: CombatRules; units: Partial<Unit>[] };
 
 export const RULES: CombatRules = file.rules;
-export const UNITS: Unit[] = file.units.map((unit) => ({ ...UNIT_DEFAULTS, ...unit }) as Unit);
+export const UNITS: Unit[] = file.units.map((unit) => ({ ...UNIT_DEFAULTS, ...unit, engine: unit.engine ? { ...ENGINE_DEFAULTS, ...unit.engine } : null }) as Unit);
 
 export const CLASS_LABELS: Record<UnitClass, string> = {
   SpearInfantry: 'Spear infantry',

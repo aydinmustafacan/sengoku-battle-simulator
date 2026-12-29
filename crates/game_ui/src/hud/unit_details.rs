@@ -39,6 +39,10 @@ pub(super) fn show(ctx: &egui::Context, session: &mut BattleSession, selection: 
                     if u.fire_at_will { "on" } else { "off" }
                 ));
             }
+            if let Some(e) = &def.engine {
+                let left: u32 = u.engines.iter().map(|g| g.ammo).sum();
+                ui.label(format!("{} engines   {left} shots left   range {:.0} to {:.0} m", u.engines.len(), e.min_range, e.range));
+            }
             ui.label(format!(
                 "Attack {:.0}  Defence {:.0}  Armour {:.0}  Charge {:.0}",
                 def.melee_attack, def.melee_defence, def.armour, def.charge_bonus
@@ -130,6 +134,18 @@ fn order_label(b: &Battle, u: &Unit) -> String {
             }
         }
         Order::Attack { target, run } => format!("{} {}", if *run { "Charging" } else { "Attacking" }, b.units[*target as usize].name),
+        Order::Assault { piece, .. } => {
+            let kind = b.terrain.castle.as_ref().map(|c| c.pieces[*piece as usize].kind);
+            let def = b.def_of(u.id);
+            let what = kind.map_or("castle", PieceKind::label).to_lowercase();
+            match () {
+                _ if def.engine.is_some() => format!("Bombarding the {what}"),
+                _ if def.missile.as_ref().is_some_and(|m| m.kind == MissileKind::Arrow) => format!("Shooting fire at the {what}"),
+                _ if kind == Some(PieceKind::Gate) => "Ramming the gate".into(),
+                _ if kind == Some(PieceKind::Barricade) => "Breaking the barricade".into(),
+                _ => format!("Setting fire to the {what}"),
+            }
+        }
         Order::Flee => "Fleeing".into(),
     }
 }

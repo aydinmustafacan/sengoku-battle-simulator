@@ -2,6 +2,7 @@
 use crate::army::*;
 use crate::battle::{Battle, BattleEvent};
 use crate::math::*;
+use crate::systems::siege::HOLD_S;
 use crate::{DT, SLOW_TICKS};
 
 pub const STEADY_THRESHOLD: f32 = 15.0;
@@ -88,6 +89,15 @@ impl Battle {
             } else if let Some(g) = generals[side] {
                 if g.distance(u.centroid) < GENERAL_AURA + u.radius {
                     mods.push(("General nearby", 12.0));
+                }
+            }
+            if let Some(castle) = &self.terrain.castle {
+                let own = castle.side == u.side;
+                if own && self.terrain.level_at(u.centroid) > 0 {
+                    mods.push(("Behind castle walls", 10.0));
+                }
+                if own && self.top_held > 5.0 {
+                    mods.push(("The castle is falling", -8.0 - 10.0 * self.top_held / HOLD_S));
                 }
             }
             if self.general_dead[side] {

@@ -2,6 +2,7 @@
 //! `docs/adr/0001-time-limit-and-battle-roles.md`.
 use crate::army::MoraleState;
 use crate::battle::{Battle, BattleEvent};
+use crate::systems::siege::HOLD_S;
 use crate::TICK_HZ;
 
 /// Ticks without fighting after which a beaten army gives up.
@@ -19,6 +20,8 @@ enum End {
         loser: u8,
         left: u32,
     },
+    /// The attacker has the castle's highest storey, and has kept it.
+    Taken,
     /// The time is up and the defender is still there.
     Held {
         defender: u8,
@@ -92,7 +95,9 @@ impl Battle {
         }
         let time_up = self.ticks_left() == Some(0);
         let quiet = self.tick >= self.last_fight + QUIET_TICKS;
-        let Some(end) = verdict(self.setup.attacker, strength, time_up, quiet) else { return };
+        let taken = self.top_held >= HOLD_S;
+        let end = verdict(self.setup.attacker, strength, time_up, quiet).filter(|e| !taken || matches!(e, End::Routed { .. }));
+        let Some(end) = end.or(taken.then_some(End::Taken)) else { return };
         let name = |side: u8| &self.setup.armies[side as usize].name;
         let clock = if time_up { "Time is up: " } else { "" };
         let (winner, reason) = match end {
@@ -102,6 +107,10 @@ impl Battle {
                 let all = strength.initial[loser as usize];
                 let lost = (all - left) * 100 / all;
                 (Some(1 - loser), format!("{clock}{} has lost {lost}% of its force and retreats", name(loser)))
+            }
+            End::Taken => {
+                let castle = self.terrain.castle.as_ref().map_or(1, |c| c.side);
+                (Some(1 - castle), format!("{} has taken the castle", name(1 - castle)))
             }
             End::Held { defender } => (Some(defender), format!("{clock}{} holds the field", name(defender))),
             End::TimeUp => (None, "Time limit reached".to_string()),

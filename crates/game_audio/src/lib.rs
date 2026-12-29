@@ -28,6 +28,7 @@ pub mod mixer;
 pub mod movement;
 pub mod music;
 pub mod settings;
+mod siege;
 pub mod space;
 pub mod spatial;
 pub mod synthesis;
@@ -87,7 +88,7 @@ impl Plugin for DirectorPlugin {
                 Update,
                 (
                     spatial::follow_camera,
-                    (combat::play, detail::handle, feedback::announce).chain().run_if(in_state(AppState::Battle)),
+                    (combat::play, siege::play, detail::handle, feedback::announce).chain().run_if(in_state(AppState::Battle)),
                     feedback::confirm.run_if(in_battle),
                     detail::wander,
                     movement::play,

@@ -3,12 +3,16 @@ use super::Battle;
 use crate::army::*;
 use crate::defs::UnitClass;
 use crate::math::*;
+use crate::world::Walker;
 
 impl Battle {
     /// Places a side's units in a sensible battle line inside its zone:
     /// missiles in front, melee infantry in the centre line, cavalry on the
     /// wings, the general behind.
     pub fn default_deployment(&mut self, side: u8) {
+        if self.terrain.castle.as_ref().is_some_and(|c| c.side == side) {
+            return self.man_the_castle(side);
+        }
         let (zmin, zmax) = self.setup.map.deploy_zone(side);
         let forward = if side == 0 { Vec2::Y } else { -Vec2::Y };
         let center_x = (zmin.x + zmax.x) * 0.5;
@@ -68,7 +72,10 @@ impl Battle {
     /// Instantly positions a unit (deployment only).
     pub fn place_unit(&mut self, id: UnitId, pos: Vec2, facing: Vec2) {
         let (zmin, zmax) = self.setup.map.deploy_zone(self.units[id as usize].side);
-        let pos = Vec2::new(pos.x.clamp(zmin.x, zmax.x), pos.y.clamp(zmin.y, zmax.y));
+        let mut pos = Vec2::new(pos.x.clamp(zmin.x, zmax.x), pos.y.clamp(zmin.y, zmax.y));
+        if !self.in_deploy_zone(self.units[id as usize].side, pos) {
+            pos = self.nearest_in_castle(pos);
+        }
         self.teleport_unit(id, pos, facing);
     }
 
@@ -92,7 +99,20 @@ impl Battle {
             }
             s.slot = k;
             let off = slot_offset(k, u.files, count, def);
-            s.pos = self.terrain.nearest_passable(u.anchor + local_to_world(off, u.facing));
+            let place = u.anchor + local_to_world(off, u.facing);
+            s.pos = if self.terrain.castle.is_some() {
+                // Not on the other side of a wall.
+                let w = Walker { side: s.side, foot: def.on_foot() };
+                let p = self.terrain.straight_way(u.anchor, place, w, false, self.tick);
+                let p = if p == place { p } else { p + s.loose_offset };
+                if self.terrain.straight_way(u.anchor, p, w, false, self.tick) == p {
+                    p
+                } else {
+                    u.anchor
+                }
+            } else {
+                self.terrain.nearest_passable(place)
+            };
             s.vel = Vec2::ZERO;
             s.facing = u.facing;
             k += 1;
@@ -101,6 +121,9 @@ impl Battle {
 
     pub fn in_deploy_zone(&self, side: u8, p: Vec2) -> bool {
         let (a, b) = self.setup.map.deploy_zone(side);
+        if self.terrain.castle.as_ref().is_some_and(|c| c.side == side) && (self.terrain.level_at(p) == 0 || !self.terrain.passable(p)) {
+            return false;
+        }
         p.x >= a.x && p.y >= a.y && p.x <= b.x && p.y <= b.y
     }
 }

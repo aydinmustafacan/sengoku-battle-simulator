@@ -30,6 +30,18 @@ pub fn army_budget(budget: u32, attacks: bool) -> u32 {
     }
 }
 
+/// The same before a castle, which is worth many men to those within.
+pub const STORMERS_MORE: u32 = 60;
+
+/// What armies may cost on a map, and how many units they may have.
+pub fn army_limits(map: &MapDef, budget: u32, attacks: bool) -> (u32, usize) {
+    if map.castle.is_none() {
+        return (army_budget(budget, attacks), max_units(attacks));
+    }
+    let more = |v: u32| if attacks { v * (100 + STORMERS_MORE) / 100 } else { v };
+    (more(budget), more(20) as usize)
+}
+
 /// How many units an army may have, the general included.
 pub fn max_units(attacks: bool) -> usize {
     army_budget(20, attacks) as usize

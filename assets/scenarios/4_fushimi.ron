@@ -1,0 +1,23 @@
+(
+    name: "Fushimi Castle, 1600",
+    description: "Weeks before Sekigahara, Torii Mototada holds Fushimi against the whole Western Army, to win time for his lord. Break the walls with your guns, burn the towers and take the highest storey before relief can come.",
+    map: "castle_fushimi",
+    weather: Clear,
+    time_of_day: Day,
+    attacker: 0,
+    generals: ("Aggressive", "Defensive"),
+    armies: (
+        (name: "Western Army", color: (0.85, 0.85, 0.85), units: [
+            "ozutsu", "ozutsu", "mangonel", "mangonel",
+            "yumi_ashigaru", "yumi_ashigaru", "teppo_ashigaru", "teppo_ashigaru", "teppo_ashigaru",
+            "yari_ashigaru", "yari_ashigaru", "yari_ashigaru", "yari_ashigaru", "yari_ashigaru", "yari_ashigaru",
+            "yari_samurai", "yari_samurai", "katana_samurai", "katana_samurai", "katana_samurai",
+            "naginata_samurai", "naginata_samurai", "yumi_samurai",
+        ]),
+        (name: "Torii Garrison", color: (0.15, 0.3, 0.75), units: [
+            "teppo_ashigaru", "teppo_ashigaru", "teppo_ashigaru", "yumi_ashigaru", "yumi_ashigaru", "yumi_samurai",
+            "yari_ashigaru", "yari_ashigaru", "yari_ashigaru", "yari_samurai", "yari_samurai",
+            "katana_samurai", "katana_samurai", "naginata_samurai", "naginata_samurai",
+        ]),
+    ),
+)

@@ -1,0 +1,29 @@
+(
+    name: "Hill Fort",
+    description: "A small castle of two storeys on a wooded rise. One gate looks down the road; the woods on either side come close to the walls.",
+    width: 800.0, depth: 800.0, seed: 41, season: Autumn, deploy_depth: 260.0,
+    base_height: 10.0, noise_amp: 5.0, noise_scale: 200.0,
+    hills: [
+        (x: 400.0, y: 640.0, radius: 230.0, height: 16.0),
+        (x: 150.0, y: 330.0, radius: 120.0, height: 9.0),
+    ],
+    forests: [
+        (x: 220.0, y: 560.0, radius: 75.0),
+        (x: 600.0, y: 540.0, radius: 70.0),
+        (x: 620.0, y: 260.0, radius: 60.0),
+        (x: 130.0, y: 200.0, radius: 45.0),
+    ],
+    rough: [(x: 330.0, y: 420.0, radius: 30.0)],
+    roads: [(points: [(420.0, 0.0), (440.0, 260.0), (400.0, 480.0), (400.0, 568.0)], width: 7.0)],
+    houses: [(x: 470.0, y: 330.0, facing: West), (x: 482.0, y: 356.0, facing: South), (x: 380.0, y: 300.0, facing: East)],
+    castle: Some((
+        name: "Hill Fort",
+        tiers: [
+            (x: 336.0, y: 580.0, w: 128.0, h: 112.0, wall: 4.0,
+             gates: [(side: South, at: 400.0), (side: North, at: 420.0)], towers: [SouthWest, SouthEast]),
+            (x: 364.0, y: 616.0, w: 72.0, h: 64.0, wall: 8.0, gates: [(side: South, at: 384.0)], towers: [SouthEast]),
+        ],
+        keep: (x: 402.0, y: 654.0, storeys: 3),
+        barricades: [[(416.0, 602.0), (440.0, 602.0)]],
+    )),
+)

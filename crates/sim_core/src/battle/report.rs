@@ -7,17 +7,77 @@ use crate::math::Vec2;
 /// Things that happened during the last tick, for effects, audio and logs.
 #[derive(Clone, Debug, PartialEq)]
 pub enum BattleEvent {
-    Killed { pos: Vec2, side: u8 },
-    MeleeHit { pos: Vec2 },
-    Fired { pos: Vec2, kind: MissileKind, unit: UnitId },
-    Impact { pos: Vec2, kind: MissileKind },
-    Charge { pos: Vec2, braced: bool },
-    Routed { unit: UnitId },
-    Rallied { unit: UnitId },
-    Shattered { unit: UnitId },
-    GeneralKilled { side: u8 },
-    RallyCry { unit: UnitId },
-    BattleEnded { winner: Option<u8> },
+    Killed {
+        pos: Vec2,
+        side: u8,
+    },
+    MeleeHit {
+        pos: Vec2,
+    },
+    Fired {
+        pos: Vec2,
+        kind: MissileKind,
+        unit: UnitId,
+    },
+    Impact {
+        pos: Vec2,
+        kind: MissileKind,
+    },
+    Charge {
+        pos: Vec2,
+        braced: bool,
+    },
+    Routed {
+        unit: UnitId,
+    },
+    Rallied {
+        unit: UnitId,
+    },
+    Shattered {
+        unit: UnitId,
+    },
+    GeneralKilled {
+        side: u8,
+    },
+    RallyCry {
+        unit: UnitId,
+    },
+    /// A siege engine shot, and what it threw came down.
+    EngineFired {
+        pos: Vec2,
+        unit: UnitId,
+    },
+    EngineHit {
+        pos: Vec2,
+        piece: Option<u16>,
+    },
+    /// Men are ramming a gate or hacking at a barricade.
+    Rammed {
+        pos: Vec2,
+    },
+    /// A piece of the castle fell, by fire or by force.
+    PieceFell {
+        piece: u16,
+        burnt: bool,
+    },
+    GateTaken {
+        piece: u16,
+        side: u8,
+    },
+    LadderRaised {
+        pos: Vec2,
+    },
+    LadderFell {
+        pos: Vec2,
+    },
+    /// A man lost his hold on a wall.
+    Fell {
+        pos: Vec2,
+        height: f32,
+    },
+    BattleEnded {
+        winner: Option<u8>,
+    },
 }
 
 #[derive(Clone, Debug)]

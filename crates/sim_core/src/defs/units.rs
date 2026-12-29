@@ -54,6 +54,38 @@ pub struct MissileDef {
     pub speed: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EngineKind {
+    /// Shoots flat, and breaks stone.
+    Cannon,
+    /// Throws stones and fire in a high arc.
+    Mangonel,
+}
+
+/// What a unit that serves siege engines shoots with. Its men are the crews.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct EngineDef {
+    pub kind: EngineKind,
+    /// Men it takes to serve one.
+    pub crew: u32,
+    pub range: f32,
+    #[serde(default)]
+    pub min_range: f32,
+    pub reload: f32,
+    /// Shots for each.
+    pub ammo: u32,
+    pub speed: f32,
+    /// Metres it goes astray for every hundred it flies.
+    pub spread: f32,
+    /// Damage to walls and buildings, and to men within `splash` metres.
+    pub structure: f32,
+    pub damage: f32,
+    pub splash: f32,
+    /// How much of a building one hit sets alight, 0..1.
+    #[serde(default)]
+    pub ignites: f32,
+}
+
 fn d_stamina() -> f32 {
     1.0
 }
@@ -115,9 +147,19 @@ pub struct UnitDef {
     pub sight: f32,
     #[serde(default)]
     pub missile: Option<MissileDef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<EngineDef>,
 }
 
 impl UnitDef {
+    /// Neither mounted nor bound to an engine: its men can climb.
+    pub fn on_foot(&self) -> bool {
+        !self.class.is_cavalry() && self.engine.is_none()
+    }
+    /// How many engines a full unit serves.
+    pub fn engines(&self) -> u32 {
+        self.engine.as_ref().map_or(0, |e| self.soldiers.div_ceil(e.crew.max(1)))
+    }
     /// Body height in metres (used for missile hits and line of sight).
     pub fn body_height(&self) -> f32 {
         if self.class.is_cavalry() {
@@ -130,7 +172,8 @@ impl UnitDef {
     pub fn power(&self) -> f32 {
         let melee = self.melee_attack + self.melee_defence + self.armour * 0.4 + self.charge_bonus * 0.3;
         let missile = self.missile.as_ref().map(|m| (m.damage + m.ap_damage) * m.accuracy * 60.0 / m.reload).unwrap_or(0.0);
-        (melee + missile) * (self.hp / 40.0) * if self.class.is_cavalry() { 1.6 } else { 1.0 }
+        let engine = self.engine.as_ref().map(|e| (e.structure + e.damage) * 8.0 / e.reload).unwrap_or(0.0);
+        (melee + missile + engine) * (self.hp / 40.0) * if self.class.is_cavalry() { 1.6 } else { 1.0 }
     }
 }
 

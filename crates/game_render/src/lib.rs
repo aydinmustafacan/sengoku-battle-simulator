@@ -1,6 +1,7 @@
 //! 2D and 3D battle views.
 pub mod banner;
 pub mod burning;
+mod castle;
 mod contact;
 pub mod effects;
 mod grass;

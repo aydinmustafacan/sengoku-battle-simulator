@@ -12,6 +12,7 @@
 //! - [`regroup`]: Hard's units that have fled go back together
 //! - [`pursuit`]: Hard's horsemen after the fleeing
 //! - [`targets`]: whom each of Hard's units charges
+//! - [`siege`]: castles, in place of all the others
 //! - [`stance`]: what a learned judge makes of the situation
 //! - [`missile`], [`reserve`], [`cavalry`] (incl. horse archers), [`general_unit`]
 mod assault;
@@ -27,6 +28,7 @@ mod pursuit;
 mod regroup;
 mod reserve;
 mod search;
+mod siege;
 mod stance;
 mod targets;
 #[cfg(test)]
@@ -115,6 +117,8 @@ pub struct AiCommander {
     pub odds: Option<f32>,
     /// The last tick with an enemy in sight.
     last_contact: u64,
+    /// Before or in a castle.
+    siege: siege::Siege,
     rng: ChaCha8Rng,
     /// Human-readable trace of recent decisions (debug overlay).
     pub thoughts: Vec<String>,
@@ -172,6 +176,7 @@ impl AiCommander {
             closest: None,
             odds: None,
             last_contact: 0,
+            siege: Default::default(),
             rng,
             thoughts: Vec::new(),
         }
@@ -206,6 +211,10 @@ impl AiCommander {
     /// Deployment: choose an opening plan and arrange the army for it.
     pub fn deploy(&mut self, b: &mut Battle) {
         self.assign_roles(b);
+        if b.terrain.castle.is_some() {
+            // The garrison is on the walls already, and the others are to see where.
+            return;
+        }
         let (zmin, zmax) = b.map().deploy_zone(self.side);
         let enemy_zone = b.map().deploy_zone(1 - self.side);
         let enemy_c = (enemy_zone.0 + enemy_zone.1) * 0.5;
@@ -295,6 +304,10 @@ impl AiCommander {
         let view = SideView::new(b, self.side, self.cfg.cheat_vision);
         let mut out: Vec<(UnitId, Command)> = Vec::new();
 
+        if b.terrain.castle.is_some() {
+            self.siege_layer(b, &view, &mut out);
+            return self.new_orders(b, out);
+        }
         if b.tick >= self.next_general {
             self.next_general = b.tick + self.cfg.difficulty.think_interval() * 3;
             self.look(b, &view);
@@ -319,7 +332,11 @@ impl AiCommander {
         self.pull_back(b, &view, &mut out);
         self.general_unit_layer(b, &view, &mut out);
 
-        // Drop orders identical (or nearly) to what each unit is already doing.
+        self.new_orders(b, out)
+    }
+
+    /// Drops orders identical (or nearly) to what each unit is already doing.
+    fn new_orders(&mut self, b: &Battle, out: Vec<(UnitId, Command)>) -> Vec<Command> {
         let mut cmds = Vec::new();
         for (id, cmd) in out {
             let dup = match (self.last.get(&id), &cmd) {

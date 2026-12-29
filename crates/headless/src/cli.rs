@@ -23,6 +23,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("forks", "--a= --foes= --battles= --seed= --tries= --for= --horizon= --csv= --weather= --attacker-more="),
     ("learn", "--data= --fresh= --out="),
     ("fights", "--n= --seed= --csv="),
+    ("siege", "--battles= --seed= --map= --budget= --a= --b= --weather= --attacker-more= --trace --every="),
     ("scenarios", "--battles= --a= --b="),
     ("naval", "--battles= --a= --b= --map= --budget= --seed= --weather= --fleet-a= --fleet-b= --mirror --scenarios --check"),
 ];

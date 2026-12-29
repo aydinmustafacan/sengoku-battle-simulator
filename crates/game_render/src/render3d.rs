@@ -3,6 +3,7 @@
 //! time-of-day lighting. Banners, smoke, traces and so on have their own files.
 use crate::banner::{self, BannerMaterial, BannerPlugin};
 use crate::burning;
+use crate::castle;
 use crate::contact::{self, ContactMap};
 use crate::effects::{self, Effects};
 use crate::grass::{self, GrassMaterial, GrassPlugin};
@@ -161,7 +162,14 @@ impl Plugin for Render3dPlugin {
                 )
                     .chain(),
                 grass::follow_camera.after(CursorSet),
-                (nature::plant_models, nature::plant_levels.after(CursorSet), nature::break_fences, burning::show).chain(),
+                (
+                    nature::plant_models,
+                    (castle::build, castle::ladders, castle::engines, castle::shots, castle::blasts, castle::fires).chain(),
+                    nature::plant_levels.after(CursorSet),
+                    nature::break_fences,
+                    burning::show,
+                )
+                    .chain(),
                 (banner::sync_banners.after(CursorSet), effects::move_lamps).chain(),
                 sync_projectiles,
                 (effects::spawn_puffs, effects::burn_houses, effects::move_puffs).chain(),
@@ -511,7 +519,8 @@ fn camera_3d(session: Res<BattleSession>, mut steering: Steering) {
 
 fn cursor_3d(session: Res<BattleSession>, mut picking: Picking) {
     let t = &session.land.shape;
-    picking.pick(|p| t.height_at(p), |p| t.in_bounds(p));
+    // The roofs of a castle are in the way as well.
+    picking.pick(|p| t.height_at(p) + castle::overhead(&session.battle, p), |p| t.in_bounds(p));
 }
 
 fn fit_shadows(session: Res<BattleSession>, mut shadows: Shadows) {
@@ -570,10 +579,28 @@ fn sync_soldiers(
         let mut rot = Transform::IDENTITY.looking_to(dir, Vec3::Y).rotation;
         let mounted = s3.look.1.mounted();
         let pos;
-        if s.alive() {
-            pos = w3(t, p, 0.0);
+        // Off a wall: how long he has been falling, or since he hit the ground.
+        let drop = s.fall.map(|f| (f, (b.tick.saturating_sub(f.tick)) as f32 * DT + since_tick));
+        let falling = drop.filter(|(f, age)| *age < f.time());
+        if s.alive() || falling.is_some() {
+            let face = castle::at_the_face(&b.terrain, p);
+            pos = match (falling, face) {
+                (Some((f, age)), _) => {
+                    let at = f.from.lerp(s.pos, age / f.time());
+                    let low = t.height_at(s.pos);
+                    Vec3::new(at.x, low + f.height - 0.5 * GRAVITY * age * age, -at.y)
+                }
+                // Clear of the stones.
+                (_, Some((ahead, _))) => w3(t, p, 0.0) + Vec3::new(-ahead.x, 0.15, ahead.y) * 0.35,
+                _ => w3(t, p, 0.0),
+            };
+            if let Some((ahead, _)) = face.filter(|_| falling.is_none()) {
+                rot = tf
+                    .rotation
+                    .slerp(Transform::IDENTITY.looking_to(Vec3::new(ahead.x, 0.0, -ahead.y), Vec3::Y).rotation, (dt * 8.0).min(1.0));
+            }
             // Nobody stands perfectly square in the ranks.
-            rot *= Quat::from_rotation_y((hash01(s3.idx as u32, 3) - 0.5) * 0.24);
+            rot *= if face.is_none() { Quat::from_rotation_y((hash01(s3.idx as u32, 3) - 0.5) * 0.24) } else { Quat::IDENTITY };
             // Jumps (spawning, coming back into view) are not steps.
             let moved = Vec2::new(tf.translation.x, tf.translation.z).distance(Vec2::new(pos.x, pos.z));
             let (moved, speed) = (if moved < 3.0 { moved } else { 0.0 }, s.vel.length());
@@ -594,7 +621,10 @@ fn sync_soldiers(
                     stun: s.stun - since_tick,
                     routing: u.is_routing(),
                     cheering: scene.cheers.get(&s.unit).is_some_and(|&until| b.tick < until),
-                    now: b.time_s(),
+                    now: b.time_s() + since_tick,
+                    climbed: face.map(|f| f.1),
+                    falling: falling.map(|(f, age)| age / f.time()),
+                    hauling: hauling(b, u),
                 };
                 let strides = strides[s3.figure as usize];
                 s3.motion.advance(doing, strides, battle_dt)
@@ -607,6 +637,8 @@ fn sync_soldiers(
             rot = tf.rotation;
         } else {
             let age = b.tick.saturating_sub(s.died_at) as f32 * DT + since_tick;
+            // Whom the fall killed lies down when he lands.
+            let age = (age - s.fall.filter(|f| f.tick == s.died_at).map_or(0.0, |f| f.time())).max(0.0);
             let (p, height) = s.body(age);
             if let Some(away) = s.thrown.try_normalize() {
                 // He flies on his back, so a man hit from behind is spun round.
@@ -652,6 +684,18 @@ fn sync_soldiers(
         counts.soldiers[s3.lod] += 1;
         counts.triangles += s3.triangles as u64;
     }
+}
+
+/// Whether a unit is busy with a ram or with the ropes of its mangonels.
+fn hauling(b: &Battle, u: &Unit) -> bool {
+    let Order::Assault { piece, .. } = u.order else { return false };
+    let gate = || b.terrain.castle.as_ref().is_some_and(|c| c.pieces[piece as usize].kind == PieceKind::Gate);
+    !u.marching
+        && !u.in_melee
+        && match &b.def_of(u.id).engine {
+            Some(e) => e.kind == EngineKind::Mangonel && u.engines.iter().any(|g| g.reload > 0.0 && g.fired > 3.0),
+            None => b.def_of(u.id).missile.is_none() && gate(),
+        }
 }
 
 /// Men cheer when their own rally or win, and when enemies nearby run.
@@ -806,10 +850,11 @@ fn sync_projectiles(
         let v = Vec3::new(p.vel.x, p.vel.z, -p.vel.y);
         *tf = Transform::from_translation(pos).looking_to(v.normalize_or(Vec3::NEG_Z), Vec3::Y);
         let (m, mt) = match p.kind {
+            MissileKind::Arrow if p.lit => (&scene.arrow_mesh, &scene.bullet_mat),
             MissileKind::Arrow => (&scene.arrow_mesh, &scene.arrow_mat),
             MissileKind::Bullet => (&scene.bullet_mesh, &scene.bullet_mat),
         };
-        if mesh.0 != *m {
+        if mesh.0 != *m || mat.0 != *mt {
             mesh.0 = m.clone();
             mat.0 = mt.clone();
         }

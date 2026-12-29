@@ -72,7 +72,11 @@ fn warn_of_time(session: &mut BattleSession) {
         _ => return,
     };
     let attacking = attacker == session.player;
-    let rest = if attacking { "destroy the enemy or they hold the field" } else { "hold on" };
+    let rest = match (attacking, b.terrain.castle.is_some()) {
+        (true, true) => "take the castle or they keep it",
+        (true, false) => "destroy the enemy or they hold the field",
+        _ => "hold on",
+    };
     session.push_log(format!("{left} left: {rest}!"), !attacking);
 }
 
@@ -100,6 +104,27 @@ fn narrate(session: &mut BattleSession, e: &BattleEvent) {
         }
         BattleEvent::RallyCry { unit } if side_of(unit) == player => {
             session.push_log("The general rallies the troops!".into(), true);
+        }
+        BattleEvent::PieceFell { piece, burnt } => {
+            let Some(castle) = &session.battle.terrain.castle else { return };
+            let p = &castle.pieces[piece as usize];
+            let storey = p.tier + 1;
+            let text = match (p.kind, burnt) {
+                (PieceKind::Wall, false) => format!("The wall of storey {storey} is breached!"),
+                (PieceKind::Gate, false) => format!("The gate of storey {storey} is broken!"),
+                (PieceKind::Gate, true) => format!("The gate of storey {storey} has burnt down!"),
+                (PieceKind::Tower, _) => format!("A tower of storey {storey} has come down!"),
+                (PieceKind::Keep, _) => "The keep has collapsed!".into(),
+                _ => return,
+            };
+            let ours = castle.side == player;
+            session.push_log(text, !ours);
+        }
+        BattleEvent::GateTaken { piece, side } => {
+            let Some(castle) = &session.battle.terrain.castle else { return };
+            let storey = castle.pieces[piece as usize].tier + 1;
+            let ours = side == player;
+            session.push_log(format!("{} the gate of storey {storey}", if ours { "We have taken" } else { "The enemy has taken" }), ours);
         }
         _ => {}
     }

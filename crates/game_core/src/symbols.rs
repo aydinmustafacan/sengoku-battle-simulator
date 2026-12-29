@@ -1,6 +1,6 @@
 //! Pictograms for the kinds of units and the crests of both clans, drawn from
 //! a few lines and discs. Banners and unit cards show the same ones.
-use sim_core::{MissileKind, UnitClass, UnitDef, Vec2};
+use sim_core::{EngineKind, MissileKind, UnitClass, UnitDef, Vec2};
 
 /// The order is that of the cells in [`sheet`]; `banner.wesl` relies on it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -26,7 +26,8 @@ impl Symbol {
     };
 
     pub fn of(def: &UnitDef) -> Symbol {
-        let gun = def.missile.as_ref().is_some_and(|m| m.kind == MissileKind::Bullet);
+        let gun = def.missile.as_ref().is_some_and(|m| m.kind == MissileKind::Bullet)
+            || def.engine.as_ref().is_some_and(|e| e.kind == EngineKind::Cannon);
         match def.class {
             UnitClass::SpearInfantry => Symbol::Spear,
             UnitClass::SwordInfantry => Symbol::Sword,

@@ -72,6 +72,13 @@ it. Enter saves a picture to `pictures/`, Space lets the battle go on, P or Esc 
 - **Bridges, palisades and houses**: a bridge carries a road over deep water. Men climb a
   palisade slowly, horses go round it, and it stops half of the low missiles. Nobody enters a
   house, and it blocks sight and missiles. See [ADR 8](docs/adr/0008-works-are-a-layer-of-their-own.md).
+- **Castles**: up to four storeys of stone, open to the sky, with ramps and gates between them.
+  Men on foot climb every wall, slowly by hand or faster and safer by ladder, and may fall: from
+  12 m hardly anybody survives. Cannon and mangonels break walls into rubble that can be walked
+  up, gates are rammed, burnt or taken from within, and fire spreads through towers and keeps
+  but leaves the stone. The attacker wins by routing the garrison or by holding the highest
+  storey for 3 minutes. Right-click a piece of a castle to bombard, burn, ram or climb it, or to
+  man it if it is yours. See [ADR 11](docs/adr/0011-castles-are-ground.md).
 - **Melee**: hit chance from attack against defence, with modifiers for flank and
   rear attacks, slope, fatigue, wavering, stun and fighting more than one enemy.
   Armour reduces damage; armour-piercing damage ignores it.
@@ -99,7 +106,8 @@ it. Enter saves a picture to `pictures/`, Space lets the battle go on, P or Esc 
   has been no fighting for a minute
   ([why](docs/adr/0001-time-limit-and-battle-roles.md), and
   [why 30](docs/adr/0006-thirty-minutes.md)). In custom battles the
-  attacker may spend 10% more ([why](docs/adr/0005-slower-fights-and-weaker-missiles.md)).
+  attacker may spend 10% more ([why](docs/adr/0005-slower-fights-and-weaker-missiles.md)),
+  and 60% more before a castle.
 
 ## Battles at sea
 
@@ -230,6 +238,7 @@ pnpm build    # to wiki/dist; the web server must answer unknown paths with inde
 
 ```sh
 cargo run --release -p headless -- ai-vs-ai --battles 20 [--map river_crossing] [--a hard --b easy] [--mirror]
+cargo run --release -p headless -- siege --battles 16 --a hard --b hard [--map castle_fushimi] [--trace]   # AIs storm and hold the castles
 cargo run --release -p headless -- duel --a hard/cunning --b v4:hard [--seeds 40] [--asym] [--list] [--held-out] [--params FILE]
 cargo run --release -p headless -- exam --a hard --b v4:hard [--held-out] [--new]   # small situations with a known answer (half a minute)
 cargo run --release -p headless -- evaluate --a hard --b v4:hard  # new seeds, maps, army mixes, opponents and situations, one at a time (10 minutes)
@@ -381,9 +390,10 @@ results and replay (49 checks; it saves a replay into `replays/`);
 `tutorial.ron` plays the tutorial by its checklist and wins;
 `rout_and_rally.ron` has a unit break, flee, regroup and be rallied;
 `time_limit.ron` lets the clock run out;
+`siege_attack.ron` and `siege_defence.ron` give orders to those who storm and who hold a castle;
 `naval.ron` covers the naval page of the menu and all controls at sea, and `kizugawaguchi.ron` has two AI
 fleets fight a historical battle.
-The others let two AI armies fight to a result: `fight.ron`, the three historical
+The others let two AI armies fight to a result: `fight.ron`, the four historical
 scenarios, and three more maps in rain, in fog and by night. The steps they share are
 in `assets/scripts/parts/`.
 

@@ -14,6 +14,7 @@ export const NAVIGATION: { part: string; about: string; pages: NavPage[] }[] = [
       { path: '/compare', title: 'Compare units', about: 'All units and all their stats in one table.' },
       { path: '/combat', title: 'Combat', about: 'Who hits, how hard, and what armour is worth.' },
       { path: '/terrain', title: 'Terrain and weather', about: 'Speed, slopes, cover, rain and the dark.' },
+      { path: '/sieges', title: 'Sieges', about: 'Walls, gates, fire, and the long way down.' },
       { path: '/fatigue', title: 'Fatigue', about: 'What tires men, and what it costs them.' },
       { path: '/morale', title: 'Morale', about: 'Why units break and how they come back.' },
     ],

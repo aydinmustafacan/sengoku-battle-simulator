@@ -50,6 +50,20 @@ fn ground_color(t: &Terrain, noise: &ValueNoise, p: sim_core::Vec2) -> [f32; 3] 
                 return [0.30, 0.20, 0.12];
             }
         }
+        Work::Face => return [0.50, 0.49, 0.46],
+        Work::Rubble => {
+            let light = 0.5 + 0.22 * noise.noise(p / 1.3);
+            return [light, light * 0.97, light * 0.90];
+        }
+        Work::Rampart => return [0.66, 0.60, 0.48],
+        Work::Bailey => {
+            let light = 1.0 + 0.10 * noise.fbm(p / 9.0, 3);
+            return [0.62 * light, 0.55 * light, 0.42 * light];
+        }
+        Work::Ramp => return [0.70, 0.62, 0.46],
+        Work::Gate => return [0.40, 0.28, 0.18],
+        Work::Tower => return [0.55, 0.50, 0.46],
+        Work::Keep => return [0.86, 0.85, 0.80],
         Work::None => {}
     }
     let k = t.kind_at(p);

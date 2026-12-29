@@ -113,6 +113,8 @@ pub struct Selection {
     pub units: Vec<UnitId>,
     pub groups: [Vec<UnitId>; 10],
     pub hovered: Option<UnitId>,
+    /// What of a castle is under the cursor.
+    pub piece: Option<u16>,
 }
 
 impl Selection {

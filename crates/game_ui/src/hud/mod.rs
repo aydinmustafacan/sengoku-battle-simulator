@@ -79,6 +79,8 @@ fn hud(
     }
     common::battle_log(ctx, &session.log);
     overlays::hover_tooltip(ctx, &session, &selection, &drag);
+    overlays::piece_tooltip(ctx, &session, &selection, &drag);
+    overlays::siege(ctx, &session);
     common::selection_box(ctx, drag.box_rect);
     overlays::hints(ctx, &session, &clock, &hs, &drag);
     if hs.ai_debug {

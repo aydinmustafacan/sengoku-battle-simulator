@@ -52,9 +52,8 @@ fn speed_of(b: &Battle, u: &Unit) -> f32 {
 /// What feet sound like on the ground at `p`.
 fn footing(b: &Battle, p: Vec2) -> Sound {
     let kind = b.terrain.kind_at(p);
-    match b.terrain.work_at(p) {
-        Work::Bridge { .. } => return Sound::MarchWood,
-        Work::None | Work::Palisade | Work::House => {}
+    if let Work::Bridge { .. } = b.terrain.work_at(p) {
+        return Sound::MarchWood;
     }
     let winter = b.setup.map.season == Season::Winter;
     match kind {

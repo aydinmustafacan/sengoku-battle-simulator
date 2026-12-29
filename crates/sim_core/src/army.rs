@@ -2,6 +2,7 @@ use crate::defs::UnitDef;
 use crate::math::Vec2;
 use crate::orders::Command;
 use crate::systems::fatigue::can_run;
+use crate::world::Flow;
 use serde::{Deserialize, Serialize};
 
 pub type UnitId = u32;
@@ -40,9 +41,28 @@ pub struct Soldier {
     pub died_at: u64,
     /// How far the charge that killed him throws his body from `pos`, in metres.
     pub thrown: Vec2,
+    /// His latest fall from a wall, whether he lived or not.
+    pub fall: Option<Fall>,
+    /// His health when his grip on a wall was last looked at.
+    pub(crate) hp_seen: f32,
     pub is_general: bool,
     /// Personal offset used for loose order (rout, skirmish jitter).
     pub loose_offset: Vec2,
+}
+
+/// A fall from a wall to where the man then is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fall {
+    pub from: Vec2,
+    pub height: f32,
+    pub tick: u64,
+}
+
+impl Fall {
+    /// Seconds in the air.
+    pub fn time(&self) -> f32 {
+        (2.0 * self.height / crate::GRAVITY).sqrt()
+    }
 }
 
 impl Soldier {
@@ -95,8 +115,20 @@ impl MoraleState {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Order {
     Idle,
-    Move { dest: Vec2, facing: Vec2, run: bool },
-    Attack { target: UnitId, run: bool },
+    Move {
+        dest: Vec2,
+        facing: Vec2,
+        run: bool,
+    },
+    Attack {
+        target: UnitId,
+        run: bool,
+    },
+    /// Ram, burn or bombard a piece of the castle.
+    Assault {
+        piece: u16,
+        run: bool,
+    },
     Flee,
 }
 
@@ -106,6 +138,14 @@ pub enum Pace {
     Standing,
     Walking,
     Running,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Engine {
+    pub reload: f32,
+    pub ammo: u32,
+    /// Seconds since its last shot.
+    pub fired: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -161,6 +201,14 @@ pub struct Unit {
     pub cohesion_err: f32,
     /// The way round for men cut off from their places by deep water.
     pub(crate) detour: Vec<Vec2>,
+    /// The way to the anchor from all over the castle.
+    pub(crate) flow: Option<Flow>,
+    /// The castle's version its path was planned for.
+    pub(crate) path_version: u32,
+    /// Ladders its men still carry.
+    pub ladders: u8,
+    /// Its siege engines.
+    pub engines: Vec<Engine>,
     pub repath_timer: f32,
     pub path_goal: Vec2,
     pub hidden: bool,

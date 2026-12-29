@@ -19,6 +19,14 @@ pub enum Command {
         target: UnitId,
         run: bool,
     },
+    /// Bring down a piece of the castle: archers and mangonels set it alight,
+    /// guns break it, all others ram a gate or put torches to it. For men on
+    /// foot a wall is something to climb over.
+    Assault {
+        unit: UnitId,
+        piece: u16,
+        run: bool,
+    },
     Halt {
         unit: UnitId,
     },
@@ -42,7 +50,7 @@ pub enum Command {
         files: Option<u32>,
     },
     StartBattle,
-    /// Carry out a `Move` or `Attack` once the unit is done with all it was
+    /// Carry out a `Move`, `Attack` or `Assault` once the unit is done with all it was
     /// told before. Any such order without `Queue`, or a `Halt`, drops the rest.
     Queue(Box<Command>),
 }
@@ -52,6 +60,7 @@ impl Command {
         match *self.order() {
             Command::Move { unit, .. }
             | Command::Attack { unit, .. }
+            | Command::Assault { unit, .. }
             | Command::Halt { unit }
             | Command::SetRun { unit, .. }
             | Command::FireAtWill { unit, .. }

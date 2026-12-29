@@ -93,8 +93,84 @@ pub fn unit_at(session: &BattleSession, clock: &SimClock, p: Vec2) -> Option<Uni
     best.map(|b| b.1)
 }
 
+/// The wall, gate, tower or keep at a point: not the ground behind a parapet.
+pub fn piece_under(b: &Battle, p: Vec2) -> Option<u16> {
+    let piece = b.terrain.piece_at(p)?;
+    let (cx, cy) = b.terrain.cell_of(p)?;
+    b.terrain.castle.as_ref()?.pieces[piece as usize].cells.has(cx, cy).then_some(piece)
+}
+
+/// The enemy whom a right-click at `p` is meant for. Men stand close behind walls
+/// and in gateways: who points at the stone means the stone, if he has anybody
+/// who can do something about it.
+fn enemy_at(session: &BattleSession, clock: &SimClock, units: &[UnitId], p: Vec2) -> Option<UnitId> {
+    let b = &session.battle;
+    if piece_under(b, p).is_some_and(|i| units.iter().any(|&u| b.can_assault(u, i))) {
+        return None;
+    }
+    unit_at(session, clock, p).filter(|&t| b.units[t as usize].side != session.player)
+}
+
+/// What a click on a piece of the castle tells each unit to do. An enemy's is
+/// attacked, by those who can; side by side, if it is a wall they are to climb.
+/// One's own is manned. None for a plain march.
+fn castle_orders(session: &BattleSession, units: &[UnitId], piece: u16, run: bool) -> Option<Vec<Command>> {
+    let b = &session.battle;
+    let castle = b.terrain.castle.as_ref()?;
+    let p = &castle.pieces[piece as usize];
+    let near = |at: Vec2| at.distance(p.centre());
+    if castle.side == session.player && (p.kind != PieceKind::Gate || p.holder == session.player) {
+        // The middle of each stretch, the nearest first.
+        let mut posts: Vec<Post> = castle.posts().into_iter().filter(|q| q.tier == p.tier).collect();
+        posts.sort_by(|x, y| near(x.at).total_cmp(&near(y.at)));
+        if !matches!(p.kind, PieceKind::Wall | PieceKind::Flank | PieceKind::Gate | PieceKind::Corner) || !p.stands() {
+            return None;
+        }
+        let orders = units.iter().zip(posts).map(|(&unit, post)| {
+            let (dest, facing, files) = b.at_post(unit, &post);
+            Command::Move { unit, dest, facing: Some(facing), files: Some(files), run }
+        });
+        return Some(orders.collect());
+    }
+    if !units.iter().any(|&u| b.can_assault(u, piece)) {
+        return None;
+    }
+    let climbs = |u: UnitId| {
+        let def = b.def_of(u);
+        p.has_parapet() && def.engine.is_none() && (def.missile.is_none() || b.unit_ammo(u as usize) == 0)
+    };
+    let mut walls: Vec<u16> = (0..castle.pieces.len() as u16)
+        .filter(|&i| {
+            let q = &castle.pieces[i as usize];
+            q.kind == PieceKind::Wall && q.tier == p.tier && q.facing == p.facing && q.stands()
+        })
+        .collect();
+    walls.sort_by(|x, y| near(castle.pieces[*x as usize].centre()).total_cmp(&near(castle.pieces[*y as usize].centre())));
+    let mut climbers = 0;
+    let orders = units.iter().map(|&unit| {
+        let piece = match walls.len() {
+            n if n > 0 && climbs(unit) => {
+                climbers += 1;
+                walls[(climbers - 1) % n]
+            }
+            _ => piece,
+        };
+        Command::Assault { unit, piece, run }
+    });
+    Some(orders.collect())
+}
+
 fn update_hover(cursor: Res<CursorWorld>, session: Res<BattleSession>, clock: Res<SimClock>, mut selection: ResMut<Selection>) {
-    selection.hovered = cursor.pos.and_then(|p| unit_at(&session, &clock, p));
+    selection.hovered = cursor.pos.and_then(|p| {
+        let unit = unit_at(&session, &clock, p)?;
+        let own = session.battle.units[unit as usize].side == session.player;
+        if own {
+            Some(unit)
+        } else {
+            enemy_at(&session, &clock, &selection.units, p)
+        }
+    });
+    selection.piece = cursor.pos.and_then(|p| piece_under(&session.battle, p));
 }
 
 /// Where a unit stands when it gets to its next order.
@@ -113,6 +189,9 @@ fn stand(session: &BattleSession, unit: UnitId, queued: bool) -> Stand {
             let (at, facing) = match step {
                 Command::Move { dest, facing, .. } => (Some(dest), facing),
                 Command::Attack { target, .. } => (session.seen_at(target), None),
+                Command::Assault { piece, .. } => {
+                    (session.battle.terrain.castle.as_ref().and_then(|c| c.pieces.get(piece as usize)).map(|p| p.centre()), None)
+                }
                 _ => continue,
             };
             let Some(at) = at else { continue };
@@ -321,11 +400,18 @@ fn mouse_orders(
                 });
                 session.issue_all(orders, CommandFeedback::FormationChanged)
             } else {
-                let target = unit_at(&session, &clock, world).filter(|&t| session.battle.units[t as usize].side != session.player);
+                let target = enemy_at(&session, &clock, &ordered, world);
                 match target {
                     Some(target) => {
                         let done = if run { CommandFeedback::Charge } else { CommandFeedback::Attack };
                         session.issue_all(ordered.iter().map(|&unit| when(Command::Attack { unit, target, run })), done)
+                    }
+                    None if let Some(orders) =
+                        piece_under(&session.battle, world).and_then(|p| castle_orders(&session, &ordered, p, run)) =>
+                    {
+                        let own = matches!(orders.first(), Some(Command::Move { .. }));
+                        let done = if own { CommandFeedback::Move } else { CommandFeedback::Attack };
+                        session.issue_all(orders.into_iter().map(when), done)
                     }
                     None => {
                         let places = group_placements(&session, &ordered, world, queued);

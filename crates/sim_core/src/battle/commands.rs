@@ -21,12 +21,18 @@ impl Battle {
                 return Err(CommandError::UnitCannotObey);
             }
         }
-        if matches!(&cmd, Command::Queue(next) if !matches!(**next, Command::Move { .. } | Command::Attack { .. })) {
+        if matches!(&cmd, Command::Queue(next) if !matches!(**next, Command::Move { .. } | Command::Attack { .. } | Command::Assault { .. }))
+        {
             return Err(CommandError::CannotQueue);
         }
         if let Command::Attack { target, .. } = *cmd.order() {
             let t = self.units.get(target as usize).ok_or(CommandError::BadTarget)?;
             if t.side == side || t.alive == 0 {
+                return Err(CommandError::BadTarget);
+            }
+        }
+        if let Command::Assault { unit, piece, .. } = *cmd.order() {
+            if !self.can_assault(unit, piece) {
                 return Err(CommandError::BadTarget);
             }
         }
@@ -84,7 +90,7 @@ impl Battle {
         }
         match cmd {
             Command::Queue(next) => return self.queue(*next),
-            Command::Move { .. } | Command::Attack { .. } | Command::Halt { .. } => self.units[ui].queue.clear(),
+            Command::Move { .. } | Command::Attack { .. } | Command::Assault { .. } | Command::Halt { .. } => self.units[ui].queue.clear(),
             _ => {}
         }
         self.obey(side, ui, cmd);
@@ -109,13 +115,14 @@ impl Battle {
         let now = match u.order {
             Order::Move { dest, facing, run } => Some(Command::Move { unit, dest, facing: Some(facing), files: Some(u.files), run }),
             Order::Attack { target, run } => Some(Command::Attack { unit, target, run }),
+            Order::Assault { piece, run } => Some(Command::Assault { unit, piece, run }),
             Order::Idle | Order::Flee => None,
         };
         let mut plan: Vec<Command> = now.into_iter().chain(u.queue.iter().cloned()).collect();
         for (_, cmd) in self.pending.iter().filter(|(side, cmd)| *side == u.side && cmd.unit() == Some(unit)) {
             match cmd {
                 Command::Queue(next) => plan.push((**next).clone()),
-                Command::Move { .. } | Command::Attack { .. } => plan = vec![cmd.clone()],
+                Command::Move { .. } | Command::Attack { .. } | Command::Assault { .. } => plan = vec![cmd.clone()],
                 Command::Halt { .. } => plan.clear(),
                 _ => {}
             }
@@ -123,7 +130,7 @@ impl Battle {
         plan
     }
 
-    fn obey(&mut self, side: u8, ui: usize, cmd: Command) {
+    pub(crate) fn obey(&mut self, side: u8, ui: usize, cmd: Command) {
         match cmd {
             Command::Move { dest, facing, files, run, .. } => {
                 let dest = self.terrain.nearest_passable(dest);
@@ -153,16 +160,17 @@ impl Battle {
                     u.missile_target = Some(target);
                 }
             }
+            Command::Assault { piece, run, .. } => self.order_assault(ui, piece, run),
             Command::Halt { .. } => self.halt(ui),
             Command::SetRun { run, .. } => {
                 let u = &mut self.units[ui];
                 u.run = run;
                 match &mut u.order {
-                    Order::Move { run: r, .. } | Order::Attack { run: r, .. } => *r = run,
+                    Order::Move { run: r, .. } | Order::Attack { run: r, .. } | Order::Assault { run: r, .. } => *r = run,
                     _ => {}
                 }
                 for next in &mut u.queue {
-                    if let Command::Move { run: r, .. } | Command::Attack { run: r, .. } = next {
+                    if let Command::Move { run: r, .. } | Command::Attack { run: r, .. } | Command::Assault { run: r, .. } = next {
                         *r = run;
                     }
                 }

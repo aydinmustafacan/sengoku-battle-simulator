@@ -29,7 +29,7 @@ pub mod plan;
 mod test_util;
 pub mod view;
 
-pub use army::{army_cost, compose_army, ArmyStyle};
+pub use army::{army_cost, compose_army, compose_siege_army, ArmyStyle};
 pub use commander::{AiCommander, Manoeuvre};
 pub use composition::ArmyKind;
 pub use config::{AiConfig, Difficulty};

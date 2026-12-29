@@ -2,7 +2,7 @@
 //! plus the results screen.
 use crate::theme::{graphics_settings, heading, outcome, rule, title, ThemeSet, VERMILION};
 use crate::uitarget::{track, UiExt};
-use ai::{army_cost, compose_army, ArmyStyle, Difficulty, Personality};
+use ai::{army_cost, compose_army, compose_siege_army, ArmyStyle, Difficulty, Personality};
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
 use game_audio::AudioSettings;
@@ -184,7 +184,7 @@ fn menu_ui(
                                 if let Some(map) = content.map(&sc.map) {
                                     start = Some(StartArgs {
                                         setup: BattleSetup {
-                                            map: map.clone(),
+                                            map: map.for_attacker(sc.attacker),
                                             armies: sc.armies.clone(),
                                             seed: m.seed,
                                             weather: sc.weather,
@@ -279,6 +279,7 @@ fn custom_tab(ui: &mut egui::Ui, m: &mut MenuState, content: &Content, start: &m
             }
         });
         track(&combo.response, "Map");
+        let siege = content.maps.get(m.map).is_some_and(|(_, md)| md.castle.is_some());
         if let Some((_, md)) = content.maps.get(m.map) {
             ui.label(egui::RichText::new(&md.description).italics());
             ui.label(format!("{:.0} m x {:.0} m", md.width, md.depth));
@@ -312,7 +313,11 @@ fn custom_tab(ui: &mut egui::Ui, m: &mut MenuState, content: &Content, start: &m
             ui.tselectable_value(&mut m.attacker, 1, "Defends");
         });
         let minutes = TIME_LIMIT_S / 60.0;
-        ui.label(egui::RichText::new(if m.attacker == 0 {
+        ui.label(egui::RichText::new(if siege && m.attacker == 0 {
+            format!("Take the castle within {minutes:.0} minutes: rout the garrison, or hold its highest storey for {:.0} minutes. Bring guns or mangonels to break the walls; men on foot can also climb them.", HOLD_S / 60.0)
+        } else if siege {
+            format!("Hold the castle for {minutes:.0} minutes. Your men start on its walls; those who stand behind a parapet are hard to hit.")
+        } else if m.attacker == 0 {
             format!("Destroy 80% of the enemy within {minutes:.0} minutes, or they hold the field.")
         } else {
             format!("Keep more than 20% of your army in the fight for {minutes:.0} minutes.")
@@ -354,11 +359,15 @@ fn custom_tab(ui: &mut egui::Ui, m: &mut MenuState, content: &Content, start: &m
         let ui = &mut cols[1];
         heading(ui, "Recruit units");
         ui.add(egui::Slider::new(&mut m.budget, 3000..=25000).step_by(500.0).text("budget (koku)"));
-        ui.label(format!("You: {}, enemy: {}. The attacker gets {ATTACKER_MORE}% more.", army_budget(m.budget, m.attacker == 0), army_budget(m.budget, m.attacker == 1)));
+        let field = &content.maps[m.map.min(content.maps.len() - 1)].1;
+        let limits = |side: u8| army_limits(field, m.budget, m.attacker == side);
+        let ((budget, most), (enemy_budget, _)) = (limits(0), limits(1));
+        let more = if siege { STORMERS_MORE } else { ATTACKER_MORE };
+        ui.label(format!("You: {budget}, enemy: {enemy_budget}. The attacker gets {more}% more."));
         egui::ScrollArea::vertical().id_salt("recruit").max_height(480.0).show(ui, |ui| {
             for d in defs.defs.iter().filter(|d| d.class != UnitClass::General) {
                 ui.horizontal(|ui| {
-                    if ui.tbutton_named("+", &format!("+ {}", d.name)).clicked() && m.units.len() + 1 < max_units(m.attacker == 0) {
+                    if ui.tbutton_named("+", &format!("+ {}", d.name)).clicked() && m.units.len() + 1 < most {
                         m.units.push(d.id.clone());
                     }
                     ui.label(egui::RichText::new(format!("{} ({})", d.name, d.cost)).strong())
@@ -366,7 +375,8 @@ fn custom_tab(ui: &mut egui::Ui, m: &mut MenuState, content: &Content, start: &m
                             "{}\n\n{} soldiers | attack {:.0} defence {:.0} armour {:.0}\ncharge {:.0} vs cavalry +{:.0} | morale {:.0} | speed {:.1}/{:.1} m/s{}",
                             d.description, d.soldiers, d.melee_attack, d.melee_defence, d.armour, d.charge_bonus, d.bonus_vs_cavalry,
                             d.morale, d.walk_speed, d.run_speed,
-                            d.missile.as_ref().map(|mm| format!("\nrange {:.0} m, reload {:.0} s, ammo {}", mm.range, mm.reload, mm.ammo)).unwrap_or_default()
+                            d.missile.as_ref().map(|mm| (mm.range, mm.reload, mm.ammo)).or(d.engine.as_ref().map(|e| (e.range, e.reload, e.ammo)))
+                                .map(|(range, reload, ammo)| format!("\nrange {range:.0} m, reload {reload:.0} s, ammo {ammo}")).unwrap_or_default()
                         ));
                 });
             }
@@ -378,9 +388,8 @@ fn custom_tab(ui: &mut egui::Ui, m: &mut MenuState, content: &Content, start: &m
         let mut all = vec!["hatamoto".to_string()];
         all.extend(m.units.iter().cloned());
         let cost = army_cost(defs, &all);
-        let budget = army_budget(m.budget, m.attacker == 0);
-        let over = cost > budget || all.len() > max_units(m.attacker == 0);
-        ui.label(egui::RichText::new(format!("Cost {cost} / {budget} | units {} / {}", all.len(), max_units(m.attacker == 0))).color(if over { egui::Color32::RED } else { egui::Color32::LIGHT_GREEN }));
+        let over = cost > budget || all.len() > most;
+        ui.label(egui::RichText::new(format!("Cost {cost} / {budget} | units {} / {}", all.len(), most)).color(if over { egui::Color32::RED } else { egui::Color32::LIGHT_GREEN }));
         ui.label("General's Hatamoto (always present)");
         let mut remove = None;
         egui::ScrollArea::vertical().id_salt("army").max_height(380.0).show(ui, |ui| {
@@ -399,7 +408,11 @@ fn custom_tab(ui: &mut egui::Ui, m: &mut MenuState, content: &Content, start: &m
         ui.horizontal(|ui| {
             if ui.tbutton("Random army").clicked() {
                 let mut rng = ChaCha8Rng::seed_from_u64(m.seed.wrapping_mul(7919) + m.units.len() as u64);
-                let mut v = compose_army(defs, budget, ArmyStyle::Balanced, &mut rng, max_units(m.attacker == 0));
+                let mut v = if siege {
+                    compose_siege_army(defs, budget, m.attacker == 0, &mut rng, most)
+                } else {
+                    compose_army(defs, budget, ArmyStyle::Balanced, &mut rng, most)
+                };
                 v.retain(|u| u != "hatamoto");
                 m.units = v;
                 m.seed += 1;
@@ -438,8 +451,13 @@ fn custom_tab(ui: &mut egui::Ui, m: &mut MenuState, content: &Content, start: &m
         track(&fight, "FIGHT!");
         if fight.clicked() {
             let mut rng = ChaCha8Rng::seed_from_u64(m.seed ^ 0xBEEF);
-            let enemy = compose_army(defs, army_budget(m.budget, m.attacker == 1), m.ai_style, &mut rng, max_units(m.attacker == 1));
-            let mut map = content.maps[m.map].1.clone();
+            let (enemy_budget, most) = army_limits(field, m.budget, m.attacker == 1);
+            let enemy = if siege {
+                compose_siege_army(defs, enemy_budget, m.attacker == 1, &mut rng, most)
+            } else {
+                compose_army(defs, enemy_budget, m.ai_style, &mut rng, most)
+            };
+            let mut map = field.for_attacker(m.attacker);
             map.season = m.season.unwrap_or(map.season);
             *start = Some(StartArgs {
                 setup: BattleSetup {

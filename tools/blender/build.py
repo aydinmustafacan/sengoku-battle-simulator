@@ -188,6 +188,11 @@ def main():
     if "--motion" in args:
         print("animation texture:", write_animation())
         reach_report()
+        if "--preview" in args:
+            import preview
+
+            objects = {(kind, 0): make_object(f"{kind}_0", build(kind, 0)) for kind in MODELS}
+            preview.render(Path(args[args.index("--preview") + 1]), objects, only)
         return
     if "--wiki" in args:
         import wiki
