@@ -342,7 +342,8 @@ def curtain(m, w, y0, y1, z, high):
         n = max(round((y1 - y0) / 1.6), 1)
         for k in range(n):
             p, q = a + (b - a) * k / n, a + (b - a) * (k + 1) / n
-            uv = [(0, 0.45), (1, 0.45), (1, 0.03), (0, 0.03)]
+            # As much of the banner as leaves its crest round.
+            uv = [(-0.1, 0.353), (1.1, 0.353), (1.1, 0.147), (-0.1, 0.147)]
             m.quad(p, q, q + Z * high, p + Z * high, "banner", uv=uv, levers=(0.25, 0.25, 0, 0), both=True)
     m.part, m.gone = RIGID, 0.0
 
