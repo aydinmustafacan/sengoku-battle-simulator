@@ -14,10 +14,10 @@ LAYERS = ("hull", "deck", "beam", "boards", "tiles", "sail", "banner", "iron", "
 METRES = {"hull": 2.4, "deck": 2.4, "beam": 1.6, "boards": 2.4, "tiles": 2.4, "iron": 2.4, "rope": 0.6, "plaster": 2.0, "lacquer": 1.0}
 
 
-def tiling(cells, seed):
+def tiling(cells, seed, n=N):
     """Smooth noise in 0..1 that repeats, with `cells` = (down, across) bumps."""
     g = np.random.default_rng(seed).random(cells)
-    y, x = np.arange(N)[:, None] / N * cells[0], np.arange(N)[None] / N * cells[1]
+    y, x = np.arange(n)[:, None] / n * cells[0], np.arange(n)[None] / n * cells[1]
     yi, xi = y.astype(int), x.astype(int)
     s = lambda t: t * t * (3 - 2 * t)
     fy, fx = s(y - yi), s(x - xi)

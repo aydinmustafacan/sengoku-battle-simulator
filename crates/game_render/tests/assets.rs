@@ -8,6 +8,7 @@ use bevy::mesh::{MeshPlugin, VertexAttributeValues};
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::world_serialization::WorldSerializationPlugin;
+use game_render::castle_material::LAYERS;
 use game_render::nature::{self, Plant};
 use game_render::soldier_model::{ClipTable, Figure, LEVELS};
 use std::path::{Path, PathBuf};
@@ -51,6 +52,16 @@ fn soldier_textures_load() {
 fn foliage_texture_loads() {
     let d = texture("foliage.ktx2", true).texture_descriptor;
     assert_eq!((d.format, d.size.width, d.size.height, d.mip_level_count), (TextureFormat::Bc3RgbaUnormSrgb, 1024, 3072, 6));
+}
+
+#[test]
+fn castle_textures_load() {
+    for (name, format) in [("castle_color.ktx2", TextureFormat::Bc3RgbaUnormSrgb), ("castle_normal.ktx2", TextureFormat::Bc5RgUnorm)] {
+        let d = texture(name, format.is_srgb()).texture_descriptor;
+        assert_eq!(d.format, format, "{name}");
+        assert_eq!((d.size.width, d.size.height, d.size.depth_or_array_layers), (1024, 1024, LAYERS), "{name}");
+        assert_eq!(d.mip_level_count, 11, "{name}: needs every mip, or the distance shimmers");
+    }
 }
 
 #[test]
@@ -153,7 +164,10 @@ fn plant_models_load_and_keep_to_their_budget() {
             for (level, budget) in PLANTS.into_iter().enumerate() {
                 let name = format!("{}_{shape}_{level}", plant.name());
                 for [pass, sway] in models.load(&name, budget) {
-                    assert!([0.0, 1.0, 2.0, 3.0].contains(&pass.round()) && (pass - pass.round()).abs() < 1e-3, "{name}: pass {pass}");
+                    // The parts of castles also say which texture they show.
+                    let layers = if plant as usize >= Plant::StoneWall as usize { LAYERS } else { 0 };
+                    let most = 3.0 + 4.0 * layers as f32;
+                    assert!((0.0..=most).contains(&pass.round()) && (pass - pass.round()).abs() < 1e-3, "{name}: pass {pass}");
                     assert!((-1e-3..=1.001).contains(&sway), "{name}: sway {sway}");
                 }
             }

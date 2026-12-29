@@ -1,9 +1,10 @@
 """Builds the parts of castles and the engines that break them.
 
-    blender -b --factory-startup -P tools/blender/build_castle.py [-- --preview DIR] [--only tower,ram]
+    blender -b --factory-startup -P tools/blender/build_castle.py [-- --preview DIR] [--only tower,ram] [--no-textures]
 
 Writes assets/models/<part>_<which>_<level>.glb and assets/siege/pieces.ron,
-which sim_core reads. The texture is the plants' (build_nature.py).
+which sim_core reads, and assets/textures/castle_*.ktx2. What those don't show
+comes from the plants' texture (build_nature.py).
 """
 import sys
 from pathlib import Path
@@ -15,11 +16,12 @@ from mathutils import Vector
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "textures")]
 
-import castle  # noqa: E402
+import castle_paint  # noqa: E402
 import foliage  # noqa: E402
+from bcn import BC3_SRGB, BC5_UNORM, bc3, bc5, ktx2  # noqa: E402
 from build_nature import make_object, plant_material  # noqa: E402
 from castle import BASE, CELL, GATE_CELLS, HEIGHTS, KEEPS, PARTS, RAMP_RUN  # noqa: E402
-from export import ASSETS, export, triangles  # noqa: E402
+from export import ASSETS, export, linear, srgb, triangles  # noqa: E402
 from nature import LEVELS  # noqa: E402
 
 
@@ -46,13 +48,60 @@ def pieces():
 """
 
 
-def lay_out(objects, mat, items):
+def halve(a):
+    return (a[::2, ::2] + a[1::2, ::2] + a[::2, 1::2] + a[1::2, 1::2]) / 4
+
+
+def write_textures():
+    count = castle_paint.N.bit_length()
+    colors, normals = [], []
+    for layer, size in castle_paint.paint():
+        img, slope = layer.image(), layer.slopes(*size)
+        img = np.dstack([linear(img[..., :3]), img[..., 3]])
+        color, normal = [], []
+        for k in range(count):
+            color.append(bc3(np.dstack([srgb(img[..., :3]), img[..., 3]]) * 255))
+            normal.append(bc5(slope * 255))
+            if k + 1 < count:
+                img, slope = halve(img), halve(slope)
+        colors.append(color)
+        normals.append(normal)
+    for name, fmt, part in (("castle_color", BC3_SRGB, colors), ("castle_normal", BC5_UNORM, normals)):
+        ktx2(ASSETS / f"textures/{name}.ktx2", fmt, castle_paint.N, [b"".join(c[k] for c in part) for k in range(count)], len(part))
+
+
+def materials():
+    """How the previews paint each layer: the atlas, then those of castle_paint."""
+    out = [plant_material(foliage.paint())]
+    for name, (layer, _) in zip(castle_paint.LAYERS, castle_paint.paint()):
+        mat = out[0].copy()
+        mat.name = name
+        n = castle_paint.N
+        img = bpy.data.images.new(name, n, n, alpha=True)
+        pixels = layer.image()
+        pixels[..., 3] = 1
+        img.pixels.foreach_set(np.asarray(pixels[::-1], np.float32).ravel())
+        img.pack()
+        next(k for k in mat.node_tree.nodes if k.type == "TEX_IMAGE").image = img
+        out.append(mat)
+    return out
+
+
+def dress(data, mats):
+    for mat in mats:
+        data.materials.append(mat)
+    passes = data.uv_layers["Passes"].data
+    for p in data.polygons:
+        p.material_index = round(passes[p.loop_start].uv[0]) // 4
+
+
+def lay_out(objects, mats, items):
     made = []
     for name, which, at, turn in items:
         c = objects[name, which, 0].copy()
         c.location, c.rotation_euler, c.hide_render = Vector(at), (0, 0, turn), False
         c.data = c.data.copy()
-        c.data.materials.append(mat)
+        dress(c.data, mats)
         bpy.context.collection.objects.link(c)
         made.append(c)
     return made
@@ -63,12 +112,12 @@ def preview(out, objects):
 
     out.mkdir(parents=True, exist_ok=True)
     scene_setup()
-    mat = plant_material(foliage.paint())
+    mats = materials()
     for o in objects.values():
         o.hide_render = True
     for name, which in dict.fromkeys((n, w) for n, w, _ in objects):
         size = max(max(abs(v) for v in corner) for corner in objects[name, which, 0].bound_box)
-        made = lay_out(objects, mat, [(name, which, (0, 0, 0), 0)])
+        made = lay_out(objects, mats, [(name, which, (0, 0, 0), 0)])
         low = min(c[2] for c in objects[name, which, 0].bound_box)
         for o in made:
             o.location.z = -low if low < -1 else 0
@@ -103,7 +152,7 @@ def preview(out, objects):
     items.append(("ladder", 1, (30, 54, 0), 0))
     for k, name in enumerate(("cannon", "mangonel", "ram")):
         items.append((name, 0, (-34 + 14 * k, 82, -8), np.pi))
-    lay_out(objects, mat, items)
+    lay_out(objects, mats, items)
     shot(out / "castle.png", (0, 0, 4), 190, 0.45, 0.6, (1800, 1100))
     shot(out / "castle_gate.png", (0, 56, 0), 60, 0.22, 0.4, (1800, 1100))
 
@@ -125,6 +174,8 @@ def main():
             print(f"{name}_{which}: triangles", [triangles(objects[name, which, k]) for k in range(LEVELS)])
     (ASSETS / "siege").mkdir(exist_ok=True)
     (ASSETS / "siege/pieces.ron").write_text(pieces())
+    if "--no-textures" not in args:
+        write_textures()
     if "--preview" in args:
         preview(Path(args[args.index("--preview") + 1]), objects)
 

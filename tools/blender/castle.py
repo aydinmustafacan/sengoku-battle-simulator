@@ -1,5 +1,6 @@
 """The parts castles are built from, and what armies bring to take them, at four
-levels of detail. They use the atlas and the vertex layout of the plants.
+levels of detail. They have the vertex layout of the plants. What there is much of comes from
+the repeating textures of castle_paint.py, the rest from the plants' atlas.
 
 Parts stand on the game's grid of `CELL` metres. Outside is +y, z = 0 is the
 ground on top of the wall. Faces follow the ground the simulation climbs on:
@@ -9,9 +10,11 @@ import math
 
 import numpy as np
 
+import nature
 from buildings import X, Y, gable, keep, pole, skirt, stone_base, walls
-from nature import SEEN, SEEN_AND_SHADOW, Plant, Z
-from shapes import vec
+from castle_paint import LAYERS, METRES
+from nature import SEEN, SEEN_AND_SHADOW, Z
+from shapes import unit, vec
 
 CELL = 4.0
 # Heights walls come in, by shape.
@@ -23,12 +26,46 @@ RAMP_RUN = 2.0
 PROUD = 0.10
 
 
-def fitted(j, v0=0.0, v1=1.0, u0=0.0, u1=0.5):
-    """Where the `j`th course of stones lies in the texture, which shows 8 m by 4
-    and may not repeat: courses are mirrored by turns, in height and sideways."""
-    if j % 2:
-        v0, v1, u0, u1 = 1 - v0, 1 - v1, 1 - u0, 1 - u1
-    return u0, v0, u1, v1
+# What the regions of the atlas become here.
+REPEATS = {"ishigaki": "ishigaki", "tiles": "tiles", "castle": "storey", "white": "plaster", "planks": "planks", "stone": "stone"}
+
+
+class Plant(nature.Plant):
+    """Its panels carry metres instead of a place in the atlas, wherever there is
+    a repeating texture. Of the fitted stones only the metres up from the `foot`
+    count: castle.wesl takes the way along a wall from where it stands, so that
+    no two cells look alike. `rise`: metres of wall per metre of height."""
+
+    foot, rise = 0.0, 1.0
+
+    def panel(self, a, b, c, d, region, uv=(0, 0, 1, 1), leaf=0.0, sway=0.0, shade=(1.0, 1.0), passes=SEEN_AND_SHADOW, normal=None):
+        if region not in REPEATS:
+            return super().panel(a, b, c, d, region, uv, leaf, sway, shade, passes, normal)
+        name = REPEATS[region]
+        n = np.cross(b - a, d - a)
+        n = unit(normal if normal is not None else n if np.linalg.norm(n) > 1e-9 else np.cross(c - b, d - b))
+        # Along the ground: x or y, whichever the face runs along more.
+        along = X if abs(n[1]) >= abs(n[0]) else Y
+        tall = np.linalg.norm((c + d - a - b) / 2)
+        if name == "storey":
+            windows = max(1, round(np.linalg.norm(b - a) / (METRES[name] / 4)))
+            # Clear of the edges, where the next repeat shines through.
+            uvs = [(windows / 4 * u, v) for u, v in ((0, 0.99), (1, 0.99), (1, 0.01), (0, 0.01))]
+        elif name == "ishigaki":
+            uvs = [(np.dot(p, along), -(p[2] - self.foot) * self.rise) for p in (a, b, c, d)]
+        elif name == "plaster":
+            uvs = [(np.dot(p, along), v) for p, v in ((a, tall), (b, tall), (c, 0), (d, 0))]
+        elif abs(n[2]) > 0.98:
+            uvs = [(p[0], p[1]) for p in (a, b, c, d)]
+        else:
+            uvs = [(np.dot(p, along), v) for p, v in ((a, 0), (b, 0), (c, -tall), (d, -tall))]
+        if name != "storey":
+            uvs = [(u / METRES[name], v / METRES[name]) for u, v in uvs]
+        face = []
+        for p, at, k in zip((a, b, c, d), uvs, (0, 0, 1, 1)):
+            face.append(self.vertex(p, n, (0, 0), passes + 4 * (LAYERS.index(name) + 1), 0, shade[k], leaf))
+            self.uvs[-1] = (at[0], 1 - at[1])
+        self.faces.append(tuple(face))
 
 
 def face(m, at, us, vs, region="ishigaki", shade=(0.78, 1.0), light=1.0):
@@ -43,7 +80,7 @@ def face(m, at, us, vs, region="ishigaki", shade=(0.78, 1.0), light=1.0):
             if np.linalg.norm(n) < 1e-12:
                 continue
             s = lambda v: (shade[0] + (shade[1] - shade[0]) * v) * light
-            m.panel(*p, region, uv=fitted(j, u0=u0 / 2, u1=u1 / 2), shade=(s(v0), s(v1)), normal=n / np.linalg.norm(n))
+            m.panel(*p, region, shade=(s(v0), s(v1)), normal=n / np.linalg.norm(n))
 
 
 def stones(m, n, spread, size, z=lambda x, y: 0.0, seed=0, region="rock"):
@@ -54,25 +91,25 @@ def stones(m, n, spread, size, z=lambda x, y: 0.0, seed=0, region="rock"):
         r = rng.uniform(0.5, 1.0) * size
         a = rng.uniform(0, math.pi)
         s, t = vec(math.cos(a), math.sin(a), rng.uniform(-0.3, 0.3)), vec(-math.sin(a), math.cos(a), rng.uniform(-0.3, 0.3))
-        m.block(vec(x, y, z(x, y) + r * 0.25), s * r, t * r * rng.uniform(0.6, 0.9), Z * r * 0.55, "ishigaki" if region == "rock" else region, shade=(0.55, 0.9))
+        m.block(vec(x, y, z(x, y) + r * 0.25), s * r, t * r * rng.uniform(0.6, 0.9), Z * r * 0.55, "stone" if region == "rock" else region, shade=(0.55, 0.9))
+
+
+def wall_plant(detail, seed):
+    """For what stands on a slope of `h` metres a cell, and that height."""
+    m, h = Plant(detail, seed), HEIGHTS[seed - 1]
+    m.foot, m.rise = -h, math.hypot(h, CELL) / h
+    return m, h
 
 
 def stone_wall(detail, seed):
     """One cell of a wall's face."""
-    m, h = Plant(detail, seed), HEIGHTS[seed - 1]
+    m, h = wall_plant(detail, seed)
     rows = max(1, round(math.hypot(h, CELL) / m.pick(4.0, 4.0, 4.0, 7.0)))
-    rng = np.random.default_rng(seed)
     bulge = lambda u, v: PROUD * (1 + 0.6 * math.sin(math.pi * v))
     n = np.array((0.0, h, CELL)) / math.hypot(h, CELL)
     at = lambda u, v: vec(2.0 - CELL * u, 2.0 - CELL * v, -h + h * v) + n * bulge(u, v)
     # Seen from outside, left is +x.
     face(m, at, 1, rows)
-    if m.detail < 2:
-        # A few stones stand out.
-        for _ in range(int(h * m.pick(0.7, 0.35))):
-            u, v = rng.uniform(0.12, 0.88), rng.uniform(0.06, 0.92)
-            r = rng.uniform(0.25, 0.5)
-            m.block(at(u, v), X * r, n * 0.07, np.cross(n, X) * r * 0.65, "stone", shade=(0.42, 0.55))
     m.block(vec(0, -1.92, 0.02), X * 2.0, Y * 0.26, Z * 0.12, "stone", shade=(0.7, 0.9))
     return m
 
@@ -80,7 +117,7 @@ def stone_wall(detail, seed):
 def stone_corner(detail, seed):
     """Where two faces meet, at the angle of either: the ground beneath may be
     folded along the edge or across it, and must not come through."""
-    m, h = Plant(detail, seed), HEIGHTS[seed - 1]
+    m, h = wall_plant(detail, seed)
     k = m.pick(6, 4, 3, 2)
     lift = lambda u, v: vec(1, 1, 0.6) / 1.54 * PROUD * 1.3
     # The outer corner is at +x +y; two halves meet on the diagonal.
@@ -91,7 +128,7 @@ def stone_corner(detail, seed):
             p = [surf(u0, v0), surf(u1, v0), surf(u1, v1), surf(u0, v1)]
             n = np.cross(p[1] - p[0], p[3] - p[0])
             low, high = 0.75 + 0.2 * u0 * v0, 0.75 + 0.25 * u1 * v1
-            m.panel(*p, "ishigaki", uv=(u0 / 2, v0, u1 / 2, v1), shade=(low, high), normal=n / max(np.linalg.norm(n), 1e-9))
+            m.panel(*p, "ishigaki", shade=(low, high), normal=n / max(np.linalg.norm(n), 1e-9))
     if m.detail < 3:
         # Long and short stones by turns hold the edge together.
         n = int(h / 0.9)
@@ -176,7 +213,7 @@ def parapet(detail, seed):
 def ramp(detail, seed):
     """The way up to a gate, two cells wide, from the wall's foot. Its middle top
     edge is the origin; it runs out along +y. The sides are as steep as walls."""
-    m, h = Plant(detail, seed), HEIGHTS[seed - 1]
+    m, h = wall_plant(detail, seed)
     long, half = h * RAMP_RUN, GATE_CELLS * CELL / 2
     n = max(2, round(long / m.pick(2.0, 4.0, 8.0, 12.0)))
     drop = lambda y: -h * y / long
@@ -200,9 +237,7 @@ def ramp(detail, seed):
                 p = [q + nn * PROUD for q in p]
                 if s > 0:
                     p = [p[1], p[0], p[2], p[2]]
-                uv = lambda q: ((q[1] % (2 * CELL)) / (2 * CELL) * 0.5, (q[2] + h) / h)
-                (ua, va), (ub, vb) = uv(p[0]), uv(p[2])
-                m.panel(*p, "ishigaki", uv=(ua, min(va, vb), max(ub, ua + 0.2), max(va, vb)), shade=(0.75, 0.9), normal=nn)
+                m.panel(*p, "ishigaki", shade=(0.75, 0.9), normal=nn)
     # Beside the gate the wall's face runs out into the ramp: of its cell only
     # the outer far corner is down.
     k = m.pick(4, 3, 2, 1)
@@ -214,7 +249,7 @@ def ramp(detail, seed):
                 if s > 0:
                     q = [q[1], q[0], q[3], q[2]]
                 nn = np.cross(q[1] - q[0], q[3] - q[0])
-                m.panel(*q, "ishigaki", uv=(i / k / 2, j / k, (i + 1) / k / 2, (j + 1) / k), shade=(0.75, 0.9), normal=nn / max(np.linalg.norm(nn), 1e-9))
+                m.panel(*q, "ishigaki", shade=(0.75, 0.9), normal=nn / max(np.linalg.norm(nn), 1e-9))
     if m.detail < 3:
         # Kerbs, and logs across the way to hold the earth.
         for s in (1, -1):
@@ -318,6 +353,7 @@ def tenshu(detail, seed):
     m = Plant(detail, seed)
     floors = KEEPS[seed - 1]
     w, d = floors[0][0] + 0.5, floors[0][1] + 0.5
+    m.rise = 1.25
     stone_base(m, 9.8, 9.4, -0.2, w, d, BASE)
     keep(m, floors, vec(0, 0, 0))
     if m.detail < 3:
@@ -336,6 +372,7 @@ def tenshu_ruin(detail, seed):
     m = Plant(detail, seed)
     w, d = KEEPS[seed - 1][0][0], KEEPS[seed - 1][0][1]
     r = np.random.default_rng(seed + 20)
+    m.rise = 1.25
     stone_base(m, 9.8, 9.4, -0.2, w + 0.5, d + 0.5, BASE)
     for x in np.linspace(-w, w, 6):
         for y in np.linspace(-d, d, 5):
