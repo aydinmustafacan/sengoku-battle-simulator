@@ -194,9 +194,9 @@ impl Look {
         (damage.clamp(0.0, 1.0) * Look::STEPS as f32).round() as u32
     }
 
-    /// Whether `ship_model.wesl` leaves out the mast at this step.
-    pub fn breaks_mast(step: u32) -> bool {
-        step as f32 / Look::STEPS as f32 >= 0.72
+    /// Whether `ship_model.wesl` leaves out what goes at `damage` at this step.
+    pub fn gone(step: u32, damage: f32) -> bool {
+        step as f32 / Look::STEPS as f32 >= damage
     }
 
     /// Bits: 0-7 phase, 8-10 stroke, 11-16 sail, 17-21 damage, 22-26 burnt,

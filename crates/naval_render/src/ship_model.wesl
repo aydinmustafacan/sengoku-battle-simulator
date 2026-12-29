@@ -96,7 +96,7 @@ fn vertex(packed: Vertex) -> VertexOutput {
     }
 }
     let part = i32(v.uv_b.x + 0.5) / 32;
-    let lever = v.uv_b.y;
+    var lever = v.uv_b.y;
     let world_from_local = mesh_functions::get_world_from_local(i);
     let root = world_from_local[3].xz;
     let own = dot(root, vec2(0.021, 0.037));
@@ -113,6 +113,16 @@ fn vertex(packed: Vertex) -> VertexOutput {
         p.z += (1.0 - s.sail) * 0.25 * sin(lever * 9.0);
         p.z -= s.sail * 0.10 * sin(globals.time * 1.7 + p.x * 0.8 + lever * 0.6 + own) * min(lever, 2.0);
     } else if part == CLOTH {
+@if(VERTEX_COLORS) {
+        // Flags burn away towards their poles, one after the other. Not by
+        // `discard`: the depth is drawn before that, and the sky would show.
+        if v.color.g > 0.8 {
+            let pole = sin(p.x * 2.1 + (p.z - lever) * 1.7);
+            let left = 1.0 - smoothstep(0.35, 0.70, s.burnt + 0.15 * pole);
+            p.z -= lever * (1.0 - left);
+            lever *= left;
+        }
+}
         let gust = 0.35 + 0.65 * params.weather.y + 0.25 * sin(globals.time * 0.8 + own);
         let flap = sin(globals.time * 6.0 - lever * 5.0 + p.y * 1.4 + own * 3.0) + 0.4 * sin(globals.time * 10.5 - lever * 9.0 + p.y * 3.0);
         p.x += flap * lever * 0.17 * gust;
@@ -188,10 +198,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     color = mix(color, vec3(0.012, 0.011, 0.010), burn * 0.94);
     metal *= 1.0 - 0.7 * burn;
     let edge = burn * (1.0 - burn) * 4.0;
-    // Sails and flags burn away altogether.
-    if !wood && s.burnt > 0.12 && burn > 0.85 {
-        discard;
-    }
     // The sea wets her sides as it rises and falls along them.
     let above = at.y - swell(params.waves, at.xz, 20.0, globals.time).x;
     let washed = max(smoothstep(1.0, 0.2, height), smoothstep(0.75, 0.15, above + 0.35 * (blotch - 0.5)));

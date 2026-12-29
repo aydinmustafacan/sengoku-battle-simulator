@@ -207,7 +207,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     if soot {
         // Black over the flames, greyer the further it has drifted.
         color *= mix(vec3(0.055, 0.050, 0.048), vec3(0.26, 0.26, 0.27), smoothstep(0.0, 0.8, age));
-        color += vec3(0.55, 0.16, 0.03) * smoothstep(0.10, 0.0, age);
+        color += vec3(0.50, 0.15, 0.03) * smoothstep(0.035, 0.0, age);
     }
     if gust {
         // The flash still glows in it, and it is dirtier than a musket's.

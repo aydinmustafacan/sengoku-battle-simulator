@@ -27,6 +27,8 @@ pub struct Afloat {
     level: usize,
     /// For her mast alone, when it comes down.
     pub mast: Handle<ShipMaterial>,
+    /// Seconds since she went under.
+    under: f32,
     /// How she lies in the water, eased: height, pitch and roll.
     lie: Vec3,
 }
@@ -90,11 +92,14 @@ pub fn spawn_ships(
             MeshTag::default(),
             at,
             (NoAutoAabb, Aabb { center: middle.into(), half_extents: half.into() }),
-            Afloat { ship: s.id, phase, model, level: LEVELS - 1, mast: mast.clone(), lie: Vec3::ZERO },
+            Afloat { ship: s.id, phase, model, level: LEVELS - 1, mast: mast.clone(), under: 0.0, lie: Vec3::ZERO },
             View3d,
         ));
     }
 }
+
+/// Seconds until the wreckage of a ship that sank has come up.
+const WRECK_RISES_S: f32 = 4.0;
 
 /// How badly a ship is damaged, 0 to 1.
 pub fn hurt(s: &Ship) -> f32 {
@@ -165,7 +170,11 @@ pub fn sync_ships(
         }
         let model = if s.fate == Fate::Sunk { WRECK } else { a.model };
         if model == WRECK {
-            lie = ride(waves, &scene, deck, at, facing, now) * Vec3::new(1.0, 1.0, 1.0);
+            // What floats comes up again after a while.
+            a.under += dt * pace;
+            let up = (a.under / WRECK_RISES_S).min(1.0);
+            lie = ride(waves, &scene, deck, at, facing, now);
+            lie.x -= 2.5 * (1.0 - up) * (1.0 - up);
         }
         let turn = heading(facing) * Quat::from_rotation_x(lie.y) * Quat::from_rotation_z(lie.z);
         *tf = Transform::from_translation(world(at, lie.x)).with_rotation(turn);

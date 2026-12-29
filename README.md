@@ -365,6 +365,9 @@ label, then checks the result:
 )
 ```
 
+- `{}` in the name of a `Screenshot` becomes the number of the picture, so that
+  `Repeat(24, [Screenshot("{}.png"), Wait(0.2)])` shows a movement. With
+  `--offscreen` nothing can cover the picture.
 - The script is checked before it starts: misspelled fields, launch flags, map
   names, keys and unit types are reported as `file:line`, and the game exits
   with code 2. `cargo test -p game_devtools` checks the shipped scripts too.

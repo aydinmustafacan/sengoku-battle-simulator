@@ -286,7 +286,7 @@ pub fn mirror_lights(
         let params = &mut m.extension.params;
         params.tide.z = lights.len() as f32;
         // Daylight drowns them.
-        let dim = if session.battle.setup.time_of_day == TimeOfDay::Day { 0.5 } else { 1.0 };
+        let dim = if session.battle.setup.time_of_day == TimeOfDay::Day { 0.22 } else { 1.0 };
         lights.iter_mut().for_each(|l| l.w *= dim);
         params.lights[..lights.len()].copy_from_slice(&lights);
     }
