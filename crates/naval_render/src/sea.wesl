@@ -294,9 +294,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let light = sea.lights[i];
         let way = light.xyz - in.world_position.xyz;
         let reach = max(dot(way, back), 0.0);
-        let miss = way - back * reach;
+        // Waves draw it out towards the eye.
+        let miss = (way - back * reach) * vec3(1.0, 0.55, 1.0);
         let wide = 0.9 + 0.045 * reach;
-        seen += vec3(2.6, 0.95, 0.24) * light.w * exp(-dot(miss, miss) / (wide * wide)) * (0.05 + 0.6 * shine) * (1.0 - foam);
+        seen += vec3(2.6, 0.95, 0.24) * light.w * exp(-dot(miss, miss) / (wide * wide)) * (0.05 + 0.6 * shine) * (0.55 + 0.9 * lace) * (1.0 - foam);
     }
     out.color = main_pass_post_lighting_processing(pbr, vec4(seen, 1.0));
     return out;

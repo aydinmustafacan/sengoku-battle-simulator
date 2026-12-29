@@ -9,12 +9,14 @@ use crate::world;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;
+use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use game_core::camera::MainCam;
 use game_core::session::SimClock;
 use game_render::effects::Effects;
 use game_render::smoke::PuffKind;
-use game_render::stage::{hash01, View3d};
+use game_render::stage::{dyed, hash01, View3d};
 use naval_core::{DeckPlan, Fate, NavalBattle, NavalEvent, ShipId, ShotKind};
 use naval_session::NavalSession;
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -33,7 +35,13 @@ enum Piece {
     Plank,
     Splinter,
     Shield,
+    /// Of this side, on a ship with this heading.
+    Banner(u8, Quat),
 }
+
+/// The damage at which a ship's mast and flags go, as in ships.py.
+const MAST_GOES: f32 = 0.72;
+const FLAGS_GO: f32 = 0.85;
 
 /// A hole in a ship's side.
 struct Hole {
@@ -55,8 +63,9 @@ pub struct Wreckage {
     /// How hurt each ship looked in the last frame, in the steps of `Look::tag`.
     steps: Vec<Option<u32>>,
     count: u32,
-    pieces: [Handle<Mesh>; 3],
+    pieces: [Handle<Mesh>; 5],
     woods: [Handle<StandardMaterial>; 3],
+    cloth: Handle<StandardMaterial>,
     pane: Handle<Mesh>,
     gaps: [Handle<StandardMaterial>; 3],
 }
@@ -66,13 +75,28 @@ impl Wreckage {
         *self = Wreckage::default();
     }
 
-    pub fn load(&mut self, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, images: &mut Assets<Image>) {
+    pub fn load(
+        &mut self,
+        b: &NavalBattle,
+        meshes: &mut Assets<Mesh>,
+        materials: &mut Assets<StandardMaterial>,
+        images: &mut Assets<Image>,
+    ) {
         // Somewhat larger than life, to be seen from where the player looks on.
         let sizes = [Vec3::new(1.7, 0.08, 0.26), Vec3::new(0.8, 0.06, 0.08), Vec3::new(0.85, 0.05, 0.95)];
-        self.pieces = sizes.map(|s| meshes.add(Cuboid::from_size(s)));
+        let [plank, splinter, shield] = sizes.map(|s| meshes.add(Cuboid::from_size(s)));
+        let [ours, theirs] = [0, 1].map(|side: usize| meshes.add(banner(dyed(b.setup.fleets[side].color))));
+        self.pieces = [plank, splinter, shield, ours, theirs];
         // Old planks, and wood where it broke.
         self.woods = [(0.23, 0.15, 0.09), (0.55, 0.40, 0.24), (0.34, 0.25, 0.16)].map(|(r, g, b)| {
             materials.add(StandardMaterial { base_color: Color::srgb(r, g, b), perceptual_roughness: 0.9, reflectance: 0.2, ..default() })
+        });
+        self.cloth = materials.add(StandardMaterial {
+            perceptual_roughness: 0.95,
+            reflectance: 0.1,
+            double_sided: true,
+            cull_mode: None,
+            ..default()
         });
         self.pane = meshes.add(Rectangle::new(2.0, 2.0));
         self.gaps = [0, 1, 2].map(|k| {
@@ -111,6 +135,41 @@ impl Wreckage {
             self.holes.push(Hole { ship, at, size });
         }
     }
+}
+
+/// A flag on its pole as it falls: X along the pole, Y through the cloth.
+fn banner(dye: [f32; 3]) -> Mesh {
+    const PARTS: usize = 12;
+    const LONG: f32 = 2.9;
+    const WIDE: f32 = 0.62;
+    // Darker than the clan's colour, as on the ships, whose cloth is woven.
+    let dye = (Color::srgb(dye[0], dye[1], dye[2]).to_linear() * 0.5).with_alpha(1.0).to_f32_array();
+    let (mut at, mut normal, mut color, mut index) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut strip = |a: Vec3, b: Vec3, across: Vec3, paint: [f32; 4]| {
+        let n = across.cross(b - a).normalize().to_array();
+        let first = at.len() as u32;
+        at.extend([a, a + across, b, b + across].map(|p| p.to_array()));
+        normal.extend([n; 4]);
+        color.extend([paint; 4]);
+        index.extend([0, 1, 2, 2, 1, 3].map(|k| first + k));
+    };
+    // The cloth hangs in folds, with two pale bands as on the ships.
+    let fold = |x: f32| 0.045 * (x * 4.2).sin();
+    for k in 0..PARTS {
+        let [a, b] = [k, k + 1].map(|k| LONG * (k as f32 / PARTS as f32 - 0.5));
+        let paint = if k == 3 || k == 5 { [0.42, 0.40, 0.35, 1.0] } else { dye };
+        strip(Vec3::new(a, fold(a), 0.0), Vec3::new(b, fold(b), 0.0), Vec3::Z * WIDE, paint);
+    }
+    let wood = [0.05, 0.035, 0.022, 1.0];
+    for across in [Vec3::Y, Vec3::Z] {
+        let from = -across * 0.03;
+        strip(from - Vec3::X * (LONG * 0.5 + 0.7), from + Vec3::X * LONG * 0.5, across * 0.06, wood);
+    }
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normal)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, color)
+        .with_inserted_indices(Indices::U32(index))
 }
 
 /// Where a hit at a place on the ship (starboard, ahead) opens her side, in the
@@ -282,37 +341,60 @@ pub fn fly(
     (session, scene, decks): (Res<NavalSession>, Res<Scene>, Res<Decks>),
     mut wreck: ResMut<Wreckage>,
     (mut fx, mut foam): (ResMut<Effects>, ResMut<Foam>),
+    cam: Single<&GlobalTransform, With<MainCam>>,
     mut q: Query<(Entity, &mut Loose, &mut Transform)>,
 ) {
-    let mut count = q.iter().len();
     // Battles the player can't see throw up nothing.
     let seen = |at: Vec3| {
         let near = |i: usize| decks.shown[i] && decks.at[i].translation.xz().distance_squared(at.xz()) < 900.0;
         !session.fog_of_war || (0..decks.at.len()).any(near)
     };
-    for (at, speed, what) in std::mem::take(&mut wreck.torn) {
-        if count >= PIECES || !seen(at) {
-            continue;
+    let mut torn = std::mem::take(&mut wreck.torn);
+    torn.retain(|(at, ..)| seen(*at));
+    // If there are too many, those farthest from the player go.
+    let eye = cam.translation();
+    let mut reach = f32::INFINITY;
+    if !torn.is_empty() {
+        let there = q.iter().map(|(_, _, tf)| tf.translation);
+        let mut far: Vec<f32> = there.chain(torn.iter().map(|t| t.0)).map(|at| at.distance_squared(eye)).collect();
+        if far.len() > PIECES {
+            reach = *far.select_nth_unstable_by(PIECES, f32::total_cmp).1;
         }
-        count += 1;
+    }
+    torn.retain(|(at, ..)| at.distance_squared(eye) < reach);
+    for (at, speed, what) in torn {
         let r: [f32; 7] = std::array::from_fn(|_| wreck.roll());
-        let look = if matches!(what, Piece::Shield) { 2 } else { (r[0] < 0.45) as usize };
+        let wood = wreck.woods[(r[0] < 0.45) as usize].clone();
+        let (piece, paint) = match what {
+            Piece::Plank => (0, wood),
+            Piece::Splinter => (1, wood),
+            Piece::Shield => (2, wreck.woods[2].clone()),
+            Piece::Banner(side, _) => (3 + side as usize, wreck.cloth.clone()),
+        };
+        let mut turn = Quat::from_euler(EulerRot::YXZ, r[1] * TAU, r[2] * TAU, 0.0);
+        let mut size = Vec3::new(0.6 + 0.7 * r[3], 1.0, 0.8 + 0.4 * r[4]);
+        let mut spin = (Vec3::new(r[4], r[5], r[6]) - 0.5) * 14.0;
+        if let Piece::Banner(_, ship) = what {
+            // It stands upright yet, and topples outwards.
+            turn = ship * Quat::from_rotation_z(FRAC_PI_2);
+            size = Vec3::ONE;
+            spin = Vec3::Y.cross(speed).normalize_or_zero() * (1.2 + r[4]);
+        }
         commands.spawn((
-            Mesh3d(wreck.pieces[what as usize].clone()),
-            MeshMaterial3d(wreck.woods[look].clone()),
-            Transform::from_translation(at)
-                .with_rotation(Quat::from_euler(EulerRot::YXZ, r[1] * TAU, r[2] * TAU, 0.0))
-                .with_scale(Vec3::new(0.6 + 0.7 * r[3], 1.0, 0.8 + 0.4 * r[4])),
-            Loose {
-                speed,
-                heavy: !matches!(what, Piece::Splinter) && r[6] < 0.5,
-                spin: (Vec3::new(r[4], r[5], r[6]) - 0.5) * 14.0,
-                wet: None,
-                life: AFLOAT_S * (0.6 + 0.8 * r[5]),
-            },
+            Mesh3d(wreck.pieces[piece].clone()),
+            MeshMaterial3d(paint),
+            Transform { translation: at, rotation: turn, scale: size },
+            Loose { speed, heavy: !matches!(what, Piece::Splinter) && r[6] < 0.5, spin, wet: None, life: AFLOAT_S * (0.6 + 0.8 * r[5]) },
             NotShadowCaster,
             View3d,
         ));
+    }
+    if reach.is_finite() {
+        for (e, _, tf) in &q {
+            if tf.translation.distance_squared(eye) >= reach {
+                commands.entity(e).try_despawn();
+            }
+        }
     }
     let dt = if clock.paused { 0.0 } else { time.delta_secs() * clock.speed };
     if dt == 0.0 {
@@ -339,7 +421,7 @@ pub fn fly(
         };
         l.wet = Some(wet + dt);
         if wet > l.life + 6.0 {
-            commands.entity(e).despawn();
+            commands.entity(e).try_despawn();
             continue;
         }
         // It bobs up, comes to lie flat, and soaks until it goes under.
@@ -453,7 +535,19 @@ pub fn lose(
             let out = decks.at[i].rotation * Vec3::X * x;
             wreck.tear(1, at, out * 2.5 + Vec3::Y * 2.5, Piece::Shield);
         }
-        if Look::breaks_mast(before) || !Look::breaks_mast(now) {
+        // Her flags stand at the stern, if they haven't burnt.
+        let goes = |damage| !Look::gone(before, damage) && Look::gone(now, damage);
+        if goes(FLAGS_GO) && scene.burnt.get(i).is_none_or(|b| *b < 0.4) {
+            for k in 0..if deck.deck < 1.0 { 1 } else { 4 } {
+                let x = if k % 2 == 0 { -1.0 } else { 1.0 } * deck.half * 0.8;
+                let at = decks.place(a.ship, Vec2::new(x, deck.stern + 1.2 * (k / 2) as f32), deck.deck + 2.8);
+                // Clear of the rail before it is down.
+                let turn = decks.at[i].rotation;
+                let way = turn * Vec3::X * x.signum() * (3.0 + wreck.roll()) + Vec3::Y * (1.0 + wreck.roll());
+                wreck.torn.push((at, way, Piece::Banner(s.side, turn)));
+            }
+        }
+        if !goes(MAST_GOES) {
             continue;
         }
         let side = if hash01(a.ship, 330) < 0.5 { -1.0 } else { 1.0 };

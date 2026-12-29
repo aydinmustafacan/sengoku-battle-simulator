@@ -23,6 +23,7 @@
 //! 1 otherwise (unless `keep_open: true`).
 use crate::naval::{self, ShipCond, ShipRef};
 use crate::validate::{cond_units, Loaded};
+use bevy::camera::RenderTarget;
 use bevy::input::keyboard::{Key, KeyboardFocusLost, KeyboardInput};
 use bevy::input::mouse::{MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel};
 use bevy::input::{ButtonState, InputSystems};
@@ -274,7 +275,8 @@ pub enum Step {
     DumpUnits,
     /// Print every UI widget drawn last frame.
     DumpUi,
-    /// Relative paths go into the output directory.
+    /// Relative paths go into the output directory. `{}` in one becomes the
+    /// number of the picture, so that `Repeat` makes a sequence.
     Screenshot(String),
     /// One frame of recorded input.
     Raw(RawFrame),
@@ -352,6 +354,8 @@ pub struct ScriptRunner {
     passed: u32,
     failed: u32,
     fail_shots: u32,
+    /// Pictures that the script asked for.
+    shots: u32,
     lines: Vec<String>,
     done: Option<f32>,
 }
@@ -440,6 +444,7 @@ impl Plugin for ScriptPlugin {
                 passed: 0,
                 failed: 0,
                 fail_shots: 0,
+                shots: 0,
                 lines: Vec::new(),
                 done: None,
             });
@@ -464,6 +469,8 @@ struct Io<'w, 's> {
     time: Res<'w, Time>,
     window: Query<'w, 's, (Entity, &'static Window), With<PrimaryWindow>>,
     cams: Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<MainCam>>,
+    /// The window, or the image of `--offscreen`.
+    targets: Query<'w, 's, &'static RenderTarget, With<MainCam>>,
     mode: Option<Res<'w, State<ViewMode>>>,
     photo: Res<'w, game_core::camera::PhotoMode>,
     intro: Res<'w, game_core::camera::Intro>,
@@ -491,6 +498,15 @@ struct Io<'w, 's> {
 }
 
 impl Io<'_, '_> {
+    /// Saves what the player would see.
+    fn photograph(&mut self, path: PathBuf) {
+        let shot = match self.targets.iter().next() {
+            Some(RenderTarget::Image(target)) => Screenshot::image(target.handle.clone()),
+            _ => Screenshot::primary_window(),
+        };
+        self.commands.spawn(shot).observe(save_to_disk(path));
+    }
+
     /// Drops the real input that arrived this frame.
     fn drop_real_input(&mut self) {
         self.ev_cursor.clear();
@@ -1152,8 +1168,8 @@ fn record(run: &mut ScriptRunner, io: &mut Io, pass: bool, what: String) {
     if run.fail_shots < 10 {
         run.fail_shots += 1;
         let shot = run.out_dir.join(format!("fail_step{}.png", run.idx + 1));
-        io.commands.spawn(Screenshot::primary_window()).observe(save_to_disk(shot.clone()));
         run.lines.push(format!("           screenshot: {}", shot.display()));
+        io.photograph(shot);
     }
     let mut ui: Vec<String> = io.ui_targets().into_iter().map(|t| t.label).collect();
     ui.dedup();
@@ -1446,10 +1462,12 @@ fn exec(run: &mut ScriptRunner, io: &mut Io, step: &Step, dt: f32) -> Flow {
             Flow::Next
         }
         Step::Screenshot(path) => {
-            let p = Path::new(path);
+            run.shots += 1;
+            let path = path.replace("{}", &format!("{:03}", run.shots));
+            let p = Path::new(&path);
             let p = if p.is_absolute() { p.to_path_buf() } else { run.out_dir.join(p) };
-            io.commands.spawn(Screenshot::primary_window()).observe(save_to_disk(p.clone()));
             note(run, format!("screenshot -> {}", p.display()));
+            io.photograph(p);
             Flow::NextFrame
         }
         Step::Raw(f) => {

@@ -63,7 +63,12 @@ pub struct Foam {
 impl Foam {
     /// A splash as wide as `radius`.
     pub fn splash(&mut self, at: Vec2, radius: f32) {
-        self.stirs.push(Stir { at, side: Vec2::ZERO, half: radius, strength: 0.6, age: 0.0, life: 3.0 + radius * 1.5 });
+        self.churn(at, radius, 0.6);
+    }
+
+    /// Water stirred less than by a splash, or more. Where many overlap they add up.
+    pub fn churn(&mut self, at: Vec2, radius: f32, strength: f32) {
+        self.stirs.push(Stir { at, side: Vec2::ZERO, half: radius, strength, age: 0.0, life: 3.0 + radius * 1.5 });
     }
 }
 

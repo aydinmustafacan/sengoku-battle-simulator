@@ -163,7 +163,7 @@ fn spawn_scene(
     effects.set_wind(world(b.sea.wind, 0.0));
     spawn_lamps(&mut commands, conditions.0);
     gear.begin(conditions.0, &mut meshes, &mut materials.standard);
-    wreck.load(&mut meshes, &mut materials.standard, &mut images);
+    wreck.load(b, &mut meshes, &mut materials.standard, &mut images);
     let corners = images.add(level_image(b.sea.size, 40.0));
     spawn_falling(&mut commands, b.sea.size, 40.0, season, conditions.1, conditions.0, &corners, &mut meshes, &mut materials.rains);
     scene.relief = Some(relief);

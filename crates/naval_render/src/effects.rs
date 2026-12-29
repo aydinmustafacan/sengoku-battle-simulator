@@ -292,7 +292,7 @@ pub fn boil(
             let big = 0.35 + 0.6 * t * r(&fx, 6);
             fx.sized_puff(&mut commands, world(p, 0.0), PuffKind::Plume, Vec3::ZERO, big);
         }
-        foam.splash(at + facing * (r(&fx, 5) - 0.5) * deck.length, 2.0 + 2.0 * t);
+        foam.churn(at + facing * (r(&fx, 5) - 0.5) * deck.length, 2.0 + 2.0 * t, 0.13);
     }
 }
 
