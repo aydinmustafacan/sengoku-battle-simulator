@@ -5,6 +5,7 @@
 //! only stand there, so a frame costs nothing for them unless the camera moves.
 //! Where they grow depends on the map alone. Without the files the box trees
 //! of `meshes.rs` stand in.
+use crate::bailey::{bailey, FLAMES};
 use crate::castle_material::{CastleMaterial, CastleMaterialPlugin, CastleTextures};
 use crate::effects::Effects;
 use crate::ground::matte_light;
@@ -31,7 +32,7 @@ use game_core::feedback::FenceBroken;
 use game_core::session::BattleSession;
 use game_core::state::AppState;
 use sim_core::mapgen::{Facing, ValueNoise};
-use sim_core::{MapDef, Season, Terrain, TerrainKind, Work};
+use sim_core::{MapDef, Season, Terrain, TerrainKind, TimeOfDay, Work};
 
 pub type NatureMaterial = ExtendedMaterial<StandardMaterial, NatureExt>;
 
@@ -143,7 +144,7 @@ pub enum Plant {
     /// These two are modelled at a sixth of their size.
     Castle,
     Temple,
-    /// From here on the kit of `tools/blender/castle.py`; see `castle.rs`.
+    /// From here on the kit of `tools/blender/castle.py` and `castle_yard.py`; see `castle.rs`.
     StoneWall,
     StoneCorner,
     Rubble,
@@ -158,10 +159,15 @@ pub enum Plant {
     Ram,
     Cannon,
     Mangonel,
+    /// In the baileys, see `bailey.rs`: barracks, storehouse, stable, hall.
+    House,
+    Brazier,
+    /// Spears, rice, water.
+    Stores,
 }
 
 impl Plant {
-    pub const ALL: [Plant; 52] = {
+    pub const ALL: [Plant; 55] = {
         use Plant::*;
         [
             Cedar,
@@ -216,6 +222,9 @@ impl Plant {
             Ram,
             Cannon,
             Mangonel,
+            House,
+            Brazier,
+            Stores,
         ]
     };
 
@@ -273,6 +282,9 @@ impl Plant {
             "ram",
             "cannon",
             "mangonel",
+            "house",
+            "brazier",
+            "stores",
         ][self as usize]
     }
 
@@ -287,6 +299,8 @@ impl Plant {
             Plant::StoneWall | Plant::StoneCorner | Plant::Rubble | Plant::Ramp | Plant::Ladder => 3,
             // Shut, open, burnt; or whole, shot through, burnt.
             Plant::Gatehouse | Plant::Parapet => 3,
+            Plant::House => 4,
+            Plant::Stores => 3,
             Plant::Tower | Plant::Tenshu | Plant::TenshuRuin | Plant::Barricade | Plant::Mangonel => 2,
             _ => 1,
         }
@@ -300,14 +314,20 @@ impl Plant {
             Plant::Reeds | Plant::Sapling | Plant::Lantern | Plant::Campfire => 220.0,
             Plant::Bush | Plant::Rock | Plant::Fence | Plant::Stack => 420.0,
             Plant::Well | Plant::Cart | Plant::Garden | Plant::Command => 420.0,
+            Plant::Brazier | Plant::Stores => 420.0,
             Plant::Wall => 900.0,
             _ => f32::INFINITY,
         }
     }
 
-    /// Whether it is one of the few that a castle's outline is made of.
+    /// Whether it is one of the few large buildings of a castle.
     pub fn is_castle_building(self) -> bool {
-        matches!(self, Plant::Gatehouse | Plant::Tower | Plant::Tenshu | Plant::TenshuRuin)
+        matches!(self, Plant::Gatehouse | Plant::Tower | Plant::Tenshu | Plant::TenshuRuin | Plant::House)
+    }
+
+    /// Whether it is made of what castles are, see `castle_material.rs`.
+    pub fn is_castle_kit(self) -> bool {
+        self as usize >= Plant::StoneWall as usize
     }
 
     /// Whether it has a crown overhead.
@@ -705,6 +725,7 @@ fn works(map: &MapDef, t: &Terrain) -> Vec<Growth> {
         out[g].shape = Some(shape);
         out[g].lift = lift;
     }
+    out.extend(bailey(map, t));
     out
 }
 
@@ -779,7 +800,13 @@ pub(crate) fn plant_models(
     let snow = Palette::of(&setup.map).snow;
     let material = materials.add(models.material(snow, valley.clone()));
     models.material = Some(material.clone());
-    models.castle = Some(castles.add(models.castle_textures.material(&models.atlas, snow, valley)));
+    let lit = match setup.time_of_day {
+        TimeOfDay::Day => 0.0,
+        TimeOfDay::Dusk => 0.55,
+        TimeOfDay::Night => 1.0,
+    };
+    let castle = castles.add(models.castle_textures.material(&models.atlas, snow, lit, valley));
+    models.castle = Some(castle.clone());
     let season = session.battle.setup.map.season;
     for (plant, seed, mesh) in far_woods(t) {
         commands.spawn((
@@ -796,8 +823,8 @@ pub(crate) fn plant_models(
     for (g, outside) in inside.map(|g| (g, false)).chain(around.into_iter().map(|g| (g, true))) {
         let Some(g) = in_season(season, g) else { continue };
         let shape = match (g.plant, g.side) {
-            // By crest: coins, then stars.
-            (Plant::Curtain | Plant::Nobori, Some(side)) => 1 - side as usize,
+            // By crest: stars, then coins, as on the soldiers' flags.
+            (Plant::Curtain | Plant::Nobori, Some(side)) => side as usize,
             _ if g.shape.is_some() => g.shape.unwrap(),
             (Plant::Fence, _) => 0,
             _ => (hash01(g.seed, 17) * g.plant.shapes() as f32) as usize,
@@ -807,18 +834,26 @@ pub(crate) fn plant_models(
         if g.plant == Plant::Campfire {
             effects.spawn_fire(&mut commands, at, g.seed);
         }
+        // By day the baskets stand cold.
+        if g.plant == Plant::Brazier && setup.time_of_day != TimeOfDay::Day {
+            effects.spawn_fire(&mut commands, at + Vec3::Y * FLAMES, g.seed);
+        }
         // Rocks lie as they fell, and reach into the slope.
         let tilt = if g.plant == Plant::Rock { Quat::from_rotation_x((g.hue - 0.5) * 0.5) } else { Quat::IDENTITY };
         let detail = LEVELS - 1;
         let mut e = commands.spawn((
             Mesh3d(models.meshes[g.plant as usize][shape][detail].clone()),
-            MeshMaterial3d(material.clone()),
             MeshTag::new(g.side.map_or(tint(&g, season), |side| clan_tint(clans[side as usize]))),
             Transform::from_translation(at).with_rotation(turn * tilt).with_scale(Vec3::splat(g.scale)),
             Planted { plant: g.plant, shape, level: detail, outside },
             View3d,
             DespawnOnExit(AppState::Battle),
         ));
+        if g.plant.is_castle_kit() {
+            e.insert(MeshMaterial3d(castle.clone()));
+        } else {
+            e.insert(MeshMaterial3d(material.clone()));
+        }
         if matches!(g.plant, Plant::Reeds | Plant::Fern | Plant::Grass | Plant::Flowers) {
             e.insert(NotShadowCaster);
         }

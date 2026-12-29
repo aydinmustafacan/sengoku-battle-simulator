@@ -92,7 +92,7 @@ impl Effects {
         let scene = View3d;
         commands.spawn((Transform::from_translation(at + Vec3::Y * 0.9), Fire(1.0), scene.clone()));
         for k in 0..3 {
-            let r = |salt| hash01(seed * 3 + k, salt);
+            let r = |salt| hash01(seed.wrapping_mul(3) + k, salt);
             let off = Vec3::new(r(70) - 0.5, 0.0, r(71) - 0.5) * 0.4;
             commands.spawn((
                 Mesh3d(self.mesh.clone()),

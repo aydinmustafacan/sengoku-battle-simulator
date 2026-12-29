@@ -25,7 +25,7 @@ import package::valley::{Valley, in_valley};
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var layer_sampler: sampler;
 @if(!PREPASS_PIPELINE)
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var slopes: texture_2d_array<f32>;
-/// x: how much snow lies on what looks up.
+/// x: how much snow lies on what looks up, y: how bright windows are.
 @if(!PREPASS_PIPELINE)
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var<uniform> season: vec4<f32>;
 @if(!PREPASS_PIPELINE)
@@ -36,7 +36,7 @@ import package::valley::{Valley, in_valley};
 const SEEN = 1;
 const SHADOW = 2;
 const ISHIGAKI = 1;
-const TILES = 2;
+const STOREY = 3;
 /// Metres that a repeat of the fitted stones covers.
 const STONES = 8.0;
 
@@ -92,6 +92,22 @@ fn bump(n: vec3<f32>, position: vec3<f32>, uv: vec2<f32>, slope: vec2<f32>) -> v
     return normalize(n + (t * slope.x + b * slope.y) * inverseSqrt(scale));
 }
 
+/// The light behind some windows of a storey: `wall` differs from one wall to the
+/// next. They are where `storey` in castle_paint.py puts them, four to a repeat.
+@if(!PREPASS_PIPELINE)
+fn window(uv: vec2<f32>, wall: f32, green: f32) -> vec3<f32> {
+    let u = uv.x * 4.0;
+    let soft = vec2(fwidth(u), fwidth(uv.y)) * 0.7 + 0.008;
+    let off = abs(vec2(fract(u) - 0.5, (1.0 - uv.y) - 0.640));
+    let half = vec2(0.185, 0.122);
+    let inside = smoothstep(half + soft, half - soft, off);
+    let pick = fract(sin(dot(vec2(floor(u), floor(wall * 997.0)), vec2(12.9898, 4.1414))) * 43758.547);
+    let lit = smoothstep(0.42, 0.48, pick) * (0.55 + 0.45 * fract(pick * 17.0));
+    // The bars stand before the light.
+    let bars = 1.0 - 0.72 * smoothstep(0.06, 0.28, green);
+    return vec3(1.25, 0.56, 0.17) * inside.x * inside.y * lit * bars;
+}
+
 @if(!PREPASS_PIPELINE)
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
@@ -130,10 +146,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let moss = clamp(damp * 0.75 + smoothstep(0.58, 0.85, wide) * 0.30, 0.0, 1.0) * smoothstep(0.98, 0.45, paint.a - 0.30 * near);
         color = mix(color, vec3(0.050, 0.058, 0.030), moss * 0.60);
     }
+    var glow = vec3(0.0);
+    if layer == STOREY && season.y > 0.0 {
+        glow = window(uv, in.uv_b.y, paint.g) * season.y;
+    }
     // Fire blackens from the eaves up, in patches.
     if (tag & 0xffffffu) == 0u && tint.a > 0.0 {
         let licked = smoothstep(0.0, 0.45, tint.a * 1.5 - 0.5 * near - 0.25 * in.color.r);
         color *= mix(vec3(1.0), vec3(0.24, 0.215, 0.20), licked);
+        glow *= 1.0 - smoothstep(0.0, 0.2, tint.a);
     }
     if season.x > 0.0 {
         // Only on ledges of a steep wall, but all over a roof.
@@ -149,6 +170,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr.world_normal = n;
     var out: FragmentOutput;
     out.color = matte_light(pbr);
+    out.color = vec4(out.color.rgb + glow, out.color.a);
     out.color = vec4(in_valley(valley, out.color.rgb, at), out.color.a);
     return out;
 }

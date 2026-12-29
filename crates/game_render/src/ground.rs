@@ -5,6 +5,7 @@
 //! gives stair-stepped roads, so the shader works from a mask texture instead:
 //! exact distances for roads (from the map's polylines) and blurred cell
 //! coverage for the other areas.
+use crate::bailey::{ways, WAY};
 use crate::mist::Valley;
 use crate::palette::Palette;
 use crate::sky::Sky;
@@ -204,7 +205,8 @@ const MASK_TEXEL: f32 = 2.0;
 /// Row 0 is y = 0 (the south edge).
 fn mask_image(map: &MapDef, t: &Terrain) -> Image {
     let (w, h) = ((t.width() / MASK_TEXEL) as usize, (t.depth() / MASK_TEXEL) as usize);
-    let roads: Vec<_> = map.roads.iter().map(|r| (points(&r.points), r.width)).collect();
+    let mut roads: Vec<_> = map.roads.iter().map(|r| (points(&r.points), r.width)).collect();
+    roads.extend(t.castle.iter().flat_map(ways).map(|way| (way, WAY)));
     let soft = [TerrainKind::Forest, TerrainKind::Rough, TerrainKind::Paddy].map(|k| coverage(t, k));
     let mut data = Vec::with_capacity(w * h * 4);
     for iy in 0..h {

@@ -49,6 +49,8 @@ class Plant(nature.Plant):
         along = X if abs(n[1]) >= abs(n[0]) else Y
         tall = np.linalg.norm((c + d - a - b) / 2)
         if name == "storey":
+            # Which wall it is: at night other windows are lit in each.
+            sway = (0.618 * a[2] + 0.27 * n[0] + 0.41 * n[1] + 0.13 * a[0]) % 1.0
             windows = max(1, round(np.linalg.norm(b - a) / (METRES[name] / 4)))
             # Clear of the edges, where the next repeat shines through.
             uvs = [(windows / 4 * u, v) for u, v in ((0, 0.99), (1, 0.99), (1, 0.01), (0, 0.01))]
@@ -64,7 +66,7 @@ class Plant(nature.Plant):
             uvs = [(u / METRES[name], v / METRES[name]) for u, v in uvs]
         face = []
         for p, at, k in zip((a, b, c, d), uvs, (0, 0, 1, 1)):
-            face.append(self.vertex(p, n, (0, 0), passes + 4 * (LAYERS.index(name) + 1), 0, shade[k], leaf))
+            face.append(self.vertex(p, n, (0, 0), passes + 4 * (LAYERS.index(name) + 1), sway, shade[k], leaf))
             self.uvs[-1] = (at[0], 1 - at[1])
         self.faces.append(tuple(face))
 

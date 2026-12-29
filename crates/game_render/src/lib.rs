@@ -1,4 +1,5 @@
 //! 2D and 3D battle views.
+mod bailey;
 pub mod banner;
 pub mod burning;
 mod castle;
