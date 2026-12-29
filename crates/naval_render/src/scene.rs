@@ -8,6 +8,7 @@ use crate::sea::{self, Relief, SeaMaterial, SeaPlugin};
 use crate::ship_model::{ShipMaterial, ShipModelPlugin, ShipModels};
 use crate::ships::{self, Decks};
 use crate::waves::Waves;
+use crate::wreckage::{self, Wreckage};
 use crate::{chart, effects as fx, lanterns, marks, world};
 use bevy::asset::RenderAssetUsages;
 use bevy::ecs::system::SystemParam;
@@ -58,11 +59,12 @@ impl Plugin for NavalRenderPlugin {
             .init_resource::<Foam>()
             .init_resource::<FoamMap>()
             .init_resource::<Gear>()
+            .init_resource::<Wreckage>()
             .add_systems(OnEnter(AppState::NavalBattle), (begin, chart::make_chart))
             .add_systems(OnExit(ViewMode::ThreeD), forget)
             .add_systems(OnExit(AppState::NavalBattle), forget)
             .add_systems(OnExit(ViewMode::TwoD), chart::clear)
-            .add_systems(Update, ships::char_ships.after(SimSet).run_if(at_sea))
+            .add_systems(Update, (ships::char_ships, wreckage::note).after(SimSet).run_if(at_sea))
             .add_systems(Update, (spawn_scene, man_ships, coast::plant).chain().run_if(in_3d.clone()))
             .add_systems(Update, game_render::photo::take_picture.run_if(in_3d.clone()))
             .add_systems(Update, (steer, pick).chain().in_set(CursorSet).run_if(in_3d.clone()))
@@ -77,6 +79,7 @@ impl Plugin for NavalRenderPlugin {
                         lanterns::hang,
                         ships::sync_ships,
                         lanterns::sync,
+                        (wreckage::cut, wreckage::lose, wreckage::topple, wreckage::fly).chain().after(wreckage::note),
                         crew::note_cheers,
                         crew::sync_crews,
                         crew::sync_rowers,
@@ -100,7 +103,8 @@ impl Plugin for NavalRenderPlugin {
 }
 
 /// A new battle: nothing of the last one stays.
-fn begin(mut scene: ResMut<Scene>, mut foam: ResMut<Foam>, mut cheers: ResMut<Cheers>) {
+fn begin(mut scene: ResMut<Scene>, mut foam: ResMut<Foam>, mut cheers: ResMut<Cheers>, mut wreck: ResMut<Wreckage>) {
+    wreck.begin();
     *scene = Scene::default();
     *foam = Foam::default();
     *cheers = Cheers::default();
@@ -128,7 +132,7 @@ fn spawn_scene(
     mut scene: ResMut<Scene>,
     session: Res<NavalSession>,
     (rig, tuning, ground, foam): (Res<CamRig>, Res<RenderTuning>, Res<GroundTextures>, Res<FoamMap>),
-    (mut effects, mut gear): (ResMut<Effects>, ResMut<Gear>),
+    (mut effects, mut gear, mut wreck): (ResMut<Effects>, ResMut<Gear>, ResMut<Wreckage>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
     mut media: ResMut<Assets<ScatteringMedium>>,
@@ -159,6 +163,7 @@ fn spawn_scene(
     effects.set_wind(world(b.sea.wind, 0.0));
     spawn_lamps(&mut commands, conditions.0);
     gear.begin(conditions.0, &mut meshes, &mut materials.standard);
+    wreck.load(&mut meshes, &mut materials.standard, &mut images);
     let corners = images.add(level_image(b.sea.size, 40.0));
     spawn_falling(&mut commands, b.sea.size, 40.0, season, conditions.1, conditions.0, &corners, &mut meshes, &mut materials.rains);
     scene.relief = Some(relief);

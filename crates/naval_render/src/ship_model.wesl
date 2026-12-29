@@ -23,7 +23,8 @@ import game_render::matte_light::{lattice, shade_from, through_clouds};
 struct Params {
     /// Linear colours of both sides.
     clans: array<vec4<f32>, 2>,
-    /// x: how wet everything is, y: how hard it blows, z: height of her deck.
+    /// x: how wet everything is, y: how hard it blows, z: height of her deck,
+    /// w: 1 for a mast that has come down, and nothing else of her.
     weather: vec4<f32>,
     /// Lanterns in the model's axes, and how bright they are.
     lanterns: array<vec4<f32>, 4>,
@@ -49,6 +50,11 @@ const TILES = 4;
 const LAYER_SAIL = 5;
 const BANNER = 6;
 const IRON = 7;
+const ROPE = 8;
+const SHIELD = 9;
+
+// When the mast goes, as in ships.py.
+const MAST_GOES = 0.72;
 
 struct State {
     phase: f32,
@@ -80,7 +86,11 @@ fn vertex(packed: Vertex) -> VertexOutput {
     var out: VertexOutput;
 @if(VERTEX_COLORS) {
     // Shields, mast and flags go overboard one by one.
-    if v.color.g > 0.0 && s.damage >= v.color.g {
+    // Her ropes snap when it falls.
+    let made_of = i32(v.uv_b.x + 0.5) % 32;
+    let mast = abs(v.color.g - MAST_GOES) < 0.002 && made_of != SHIELD && made_of != ROPE;
+    let gone = v.color.g > 0.0 && s.damage >= v.color.g;
+    if select(gone, !mast, params.weather.w > 0.5) {
         out.position = vec4(0.0, 0.0, -1.0, 1.0);
         return out;
     }

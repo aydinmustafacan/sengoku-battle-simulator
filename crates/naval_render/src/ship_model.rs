@@ -42,7 +42,8 @@ pub struct ShipExt {
 #[derive(ShaderType, Clone, Debug)]
 struct ShipParams {
     clans: [Vec4; 2],
-    /// x: how wet everything is, y: how hard it blows, z: height of her deck.
+    /// x: how wet everything is, y: how hard it blows, z: height of her deck,
+    /// w: 1 to draw only her mast.
     weather: Vec4,
     /// Her lanterns, in her own axes, and how bright they are.
     lanterns: [Vec4; LANTERNS],
@@ -105,6 +106,13 @@ impl FromWorld for ShipModels {
                 .load("textures/ships_surface.ktx2"),
         }
     }
+}
+
+/// The same, but only for the mast and sail.
+pub fn mast_only(of: &ShipMaterial) -> ShipMaterial {
+    let mut m = of.clone();
+    m.extension.params.weather.w = 1.0;
+    m
 }
 
 impl ShipModels {
@@ -178,6 +186,19 @@ pub struct Look {
 }
 
 impl Look {
+    /// Steps between unhurt and sunk that `tag` can tell apart.
+    const STEPS: u32 = (1 << 5) - 1;
+
+    /// The step that `damage` shows as.
+    pub fn step(damage: f32) -> u32 {
+        (damage.clamp(0.0, 1.0) * Look::STEPS as f32).round() as u32
+    }
+
+    /// Whether `ship_model.wesl` leaves out the mast at this step.
+    pub fn breaks_mast(step: u32) -> bool {
+        step as f32 / Look::STEPS as f32 >= 0.72
+    }
+
     /// Bits: 0-7 phase, 8-10 stroke, 11-16 sail, 17-21 damage, 22-26 burnt,
     /// 27 side, 28-31 fire. Must match `ship_model.wesl`.
     pub fn tag(self) -> MeshTag {
