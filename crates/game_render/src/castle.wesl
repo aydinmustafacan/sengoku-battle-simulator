@@ -37,6 +37,7 @@ const SEEN = 1;
 const SHADOW = 2;
 const ISHIGAKI = 1;
 const STOREY = 3;
+const STONE = 6;
 /// Metres that a repeat of the fitted stones covers.
 const STONES = 8.0;
 
@@ -152,7 +153,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
     // Fire blackens from the eaves up, in patches.
     if (tag & 0xffffffu) == 0u && tint.a > 0.0 {
-        let licked = smoothstep(0.0, 0.45, tint.a * 1.5 - 0.5 * near - 0.25 * in.color.r);
+        var licked = smoothstep(0.0, 0.45, tint.a * 1.5 - 0.5 * near - 0.25 * in.color.r);
+        if stones {
+            // They don't burn; soot runs down from what does, at the top.
+            licked *= 0.75 * smoothstep(0.87, 1.0, in.color.r - 0.05 * near);
+        } else if layer == STONE {
+            licked *= 0.35;
+        }
         color *= mix(vec3(1.0), vec3(0.24, 0.215, 0.20), licked);
         glow *= 1.0 - smoothstep(0.0, 0.2, tint.a);
     }

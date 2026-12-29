@@ -57,17 +57,88 @@ pub(crate) struct ShotPart(usize);
 pub(crate) struct Look {
     stands: bool,
     open: bool,
-    /// Of its parapet: whole, shot through, burnt.
+    /// Of its parapet: whole, chipped here and there, chipped, shot through here
+    /// and there, shot through, burnt.
     parapet: u8,
+    /// How badly it was shot or hacked at, and burnt: hardly, badly, about to go.
+    shot: u8,
+    burnt: u8,
 }
 
 fn look(p: &Piece, tick: u64) -> Look {
-    let parapet = match p.parapet {
-        _ if p.burnt >= 1.0 => 2,
-        v if v > 0.5 => 0,
-        _ => 1,
+    // The larger of the losses that each step takes.
+    let step = |lost: f32, steps: [f32; 2]| steps.iter().filter(|s| lost >= **s).count() as u8;
+    let parapet = match p.parapet.min(1.0 - 0.6 * p.burnt) {
+        _ if p.burnt >= 1.0 => 5,
+        v if v > 0.9 => 0,
+        v if v > 0.7 => 1,
+        v if v > 0.5 => 2,
+        v if v > 0.25 => 3,
+        _ => 4,
     };
-    Look { stands: p.stands(), open: p.open_until > tick || p.hp <= 0.0, parapet }
+    // Some stones stand for ever, and their strength is no number to divide by.
+    let shot = if p.max_hp.is_finite() { step(1.0 - p.hp / p.max_hp, [0.25, 0.6]) } else { 0 };
+    let has_roof = matches!(p.kind, PieceKind::Gate | PieceKind::Tower | PieceKind::Keep);
+    let burnt = if has_roof { step(p.burnt, [0.35, 0.7]) } else { 0 };
+    let parapet = if p.has_parapet() { parapet } else { 0 };
+    Look { stands: p.stands(), open: p.open_until > tick || p.hp <= 0.0, parapet, shot, burnt }
+}
+
+impl Look {
+    /// Of a wall's `n`th cell, whose `lot` is its own: the parapet's shape.
+    fn parapet_of(self, lot: f32) -> usize {
+        const WHOLE: usize = 0;
+        const SHOT_THROUGH: usize = 1;
+        const BURNT: usize = 2;
+        const CHIPPED: usize = 3;
+        match self.parapet {
+            0 => WHOLE,
+            1 => [WHOLE, CHIPPED][usize::from(lot < 0.5)],
+            2 => CHIPPED,
+            3 => [CHIPPED, SHOT_THROUGH][usize::from(lot < 0.5)],
+            4 => SHOT_THROUGH,
+            _ => BURNT,
+        }
+    }
+
+    /// The same for the stones below, by height: whole, shot at, about to fall.
+    fn stones_of(self, height: usize, lot: f32) -> usize {
+        let worn = match self.shot {
+            0 => 0,
+            // Not every cell was struck.
+            1 if lot > 0.7 => 0,
+            1 => 1,
+            _ if lot > 0.8 => 1,
+            _ => 3,
+        };
+        let other = usize::from(worn > 0 && (lot * 10.0).fract() > 0.5);
+        height + 3 * (worn + other)
+    }
+
+    fn gatehouse(self) -> usize {
+        match (self.stands, self.open, self.burnt > 0) {
+            (_, true, true) => 6,
+            (_, false, true) => 5,
+            (false, _, false) => 4,
+            (_, true, _) => 1,
+            _ if self.shot > 0 => 3,
+            _ => 0,
+        }
+    }
+
+    fn tower(self) -> usize {
+        match (self.burnt, self.shot) {
+            _ if !self.stands => 1,
+            (0, 0) => 0,
+            (0, _) => 2,
+            _ => 3,
+        }
+    }
+
+    /// How much worse it looks than before, if it still stands.
+    fn worse_than(self, before: Look) -> bool {
+        self.stands && (self.shot > before.shot || self.burnt > before.burnt || self.parapet > before.parapet)
+    }
 }
 
 /// The models of a piece, and which way each of them looks.
@@ -82,6 +153,7 @@ fn parts(c: &Castle, i: u16, tick: u64, cell: f32) -> Vec<Growth> {
     };
     let front = p.facing.dir();
     let middle = |(x, y): (usize, usize)| Vec2::new(x as f32 + 0.5, y as f32 + 0.5) * cell;
+    let lot = |(x, y): (usize, usize)| hash01((y * 1024 + x) as u32, 260);
     // The corner of the storey that it is at, and the turn of a model whose
     // outer sides are the north and the east.
     let quarter = {
@@ -95,27 +167,30 @@ fn parts(c: &Castle, i: u16, tick: u64, cell: f32) -> Vec<Growth> {
     };
     match p.kind {
         PieceKind::Wall => {
-            for at in p.cells.cells().map(middle) {
+            for (at, lot) in p.cells.cells().map(|c| (middle(c), lot(c))) {
                 if look.stands {
-                    add(Plant::StoneWall, shape, at, front);
-                    add(Plant::Parapet, look.parapet as usize, at, front);
+                    add(Plant::StoneWall, look.stones_of(shape, lot), at, front);
+                    add(Plant::Parapet, look.parapet_of(lot), at, front);
                 } else {
                     add(Plant::Rubble, shape, at, front);
                 }
             }
         }
-        PieceKind::Flank => p.cells.cells().map(middle).for_each(|at| add(Plant::Parapet, look.parapet as usize, at, front)),
+        PieceKind::Flank => p.cells.cells().for_each(|c| add(Plant::Parapet, look.parapet_of(lot(c)), middle(c), front)),
         PieceKind::Corner => add(Plant::StoneCorner, shape, p.centre(), quarter),
         PieceKind::Gate => {
             add(Plant::Ramp, shape, p.centre() + front * cell * 0.5, front);
-            add(Plant::Gatehouse, if p.burnt >= 1.0 { 2 } else { usize::from(look.open) }, p.centre(), front);
+            add(Plant::Gatehouse, if p.burnt >= 1.0 { 2 } else { look.gatehouse() }, p.centre(), front);
         }
-        PieceKind::Tower => add(Plant::Tower, usize::from(!look.stands), p.centre(), quarter),
+        PieceKind::Tower => add(Plant::Tower, look.tower(), p.centre(), quarter),
         PieceKind::Keep => {
-            add(if look.stands { Plant::Tenshu } else { Plant::TenshuRuin }, usize::from(c.keep_is_great()), p.centre(), front)
+            let great = usize::from(c.keep_is_great());
+            let (plant, worn) = if look.stands { (Plant::Tenshu, look.shot.max(look.burnt)) } else { (Plant::TenshuRuin, 0) };
+            add(plant, great + 2 * worn as usize, p.centre(), front)
         }
         PieceKind::Barricade => {
-            p.cells.cells().map(middle).for_each(|at| add(Plant::Barricade, usize::from(!look.stands), at, front));
+            let hacked = if look.stands { 2 * usize::from(look.shot > 0) } else { 1 };
+            p.cells.cells().map(middle).for_each(|at| add(Plant::Barricade, hacked, at, front));
         }
     }
     out
@@ -127,9 +202,11 @@ fn stand(c: &Castle, piece: u16, g: &Growth) -> Transform {
     Transform::from_xyz(g.at.x, height, -g.at.y).with_rotation(Quat::from_rotation_y(g.turn.unwrap_or(0.0)))
 }
 
-fn blackened(p: &Piece) -> MeshTag {
+fn blackened(p: &Piece, plant: Plant) -> MeshTag {
+    // On a wall only the parapet burns.
+    let much = if plant == Plant::StoneWall { 0.35 } else { 1.0 };
     // The burnt models are painted black already.
-    burnt_tint(if p.burnt >= 1.0 { 0.35 } else { (p.burnt * 0.9 * 32.0).round() / 32.0 })
+    burnt_tint(much * if p.burnt >= 1.0 { 0.35 } else { (p.burnt * 0.9 * 32.0).round() / 32.0 })
 }
 
 /// Puts up the castle, and changes what has been changed.
@@ -137,8 +214,9 @@ pub(crate) fn build(
     session: Res<BattleSession>,
     models: Res<NatureModels>,
     mut commands: Commands,
+    mut fx: ResMut<Effects>,
     mut shown: Local<Vec<Look>>,
-    mut standing: Query<(Entity, &Part, &mut MeshTag)>,
+    mut standing: Query<(Entity, &Part, &Planted, &mut MeshTag)>,
 ) {
     let b = &session.battle;
     let (Some(c), Some(material)) = (&b.terrain.castle, &models.castle) else { return };
@@ -146,24 +224,27 @@ pub(crate) fn build(
         shown.clear();
     }
     let all: Vec<Look> = c.pieces.iter().map(|p| look(p, b.tick)).collect();
-    for (e, part, mut tag) in &mut standing {
+    for (e, part, planted, mut tag) in &mut standing {
         let i = part.0 as usize;
         if shown.get(i) != Some(&all[i]) {
             commands.entity(e).despawn();
         } else if c.pieces[i].burnt > 0.0 {
-            tag.set_if_neq(blackened(&c.pieces[i]));
+            tag.set_if_neq(blackened(&c.pieces[i], planted.plant));
         }
     }
     for (i, p) in c.pieces.iter().enumerate() {
         if shown.get(i) == Some(&all[i]) {
             continue;
         }
+        if shown.get(i).is_some_and(|before| all[i].worse_than(*before)) {
+            crumble(&mut commands, &mut fx, c, i as u32, all[i].burnt > shown[i].burnt);
+        }
         for g in parts(c, i as u16, b.tick, b.terrain.cell) {
             let planted = Planted::new(g.plant, g.shape.unwrap_or(0));
             commands.spawn((
                 Mesh3d(models.mesh(&planted)),
                 MeshMaterial3d(material.clone()),
-                if p.burnt > 0.0 { blackened(p) } else { plain(&g) },
+                if p.burnt > 0.0 { blackened(p, g.plant) } else { plain(&g) },
                 stand(c, i as u16, &g),
                 planted,
                 Part(i as u16),
@@ -173,6 +254,36 @@ pub(crate) fn build(
         }
     }
     *shown = all;
+}
+
+/// Dust where something came off a piece, which hides that its model changes;
+/// embers if its roof fell in.
+fn crumble(commands: &mut Commands, fx: &mut Effects, c: &Castle, piece: u32, burnt: bool) {
+    let p = &c.pieces[piece as usize];
+    let (min, max) = p.cells.metres();
+    let (low, high, n) = match p.kind {
+        PieceKind::Wall => (-0.7 * p.wall, 1.0, 6),
+        PieceKind::Gate => (0.5, 7.5, 8),
+        PieceKind::Tower => (2.5, 9.0, 8),
+        PieceKind::Keep => (5.0, KEEP_HEIGHTS[usize::from(c.keep_is_great())] - 3.0, 20),
+        _ => (0.2, 1.2, 3),
+    };
+    let top = c.storeys[p.tier as usize].height;
+    let out = p.facing.dir();
+    for k in 0..n {
+        let r = |salt| hash01(k * 13 + piece * 89, salt);
+        let up = r(261);
+        // Down a wall's face, which leans back a cell.
+        let ahead = if p.kind == PieceKind::Wall { 2.0 - CASTLE_CELL * up } else { 0.0 };
+        let at = min + (max - min) * Vec2::new(r(262), r(263)) * if p.kind == PieceKind::Wall { out.perp().abs() } else { Vec2::ONE };
+        let at = if p.kind == PieceKind::Wall { at + (max - min) * 0.5 * out.abs() + out * ahead } else { at };
+        let at = Vec3::new(at.x, top + low + (high - low) * up, -at.y);
+        let away = Vec3::new(r(264) - 0.5 + out.x * 0.4, 0.15, r(265) - 0.5 - out.y * 0.4) * 3.0;
+        fx.puff(commands, at, PuffKind::Cloud, away);
+        if burnt {
+            fx.puff(commands, at, PuffKind::Ember, Vec3::Y * 3.5 + away);
+        }
+    }
 }
 
 /// Neither dyed nor burnt.
@@ -686,15 +797,52 @@ mod tests {
         for stem in ["castle_hill_fort", "castle_fushimi", "castle_great"] {
             let mut t = castle(stem);
             let c = t.castle.as_mut().unwrap();
-            for broken in [false, true] {
+            for worn in 0..=20 {
+                let left = 1.0 - worn as f32 / 20.0;
                 for i in 0..c.pieces.len() {
-                    if broken {
-                        (c.pieces[i].hp, c.pieces[i].burnt) = (0.0, 1.0);
-                    }
+                    // Every other one burns, too.
+                    let p = &mut c.pieces[i];
+                    p.hp = if left > 0.0 { p.max_hp * left } else { 0.0 };
+                    p.parapet = left;
+                    p.burnt = if i % 2 == 0 || left == 0.0 { 1.0 - left } else { 0.0 };
                     let all = parts(c, i as u16, 0, CASTLE_CELL);
                     assert!(!all.is_empty(), "{:?}", c.pieces[i]);
                     assert!(all.iter().all(|g| g.shape.unwrap() < g.plant.shapes()), "{all:?}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn pieces_only_ever_look_worse() {
+        let mut t = castle("castle_fushimi");
+        let c = t.castle.as_mut().unwrap();
+        for i in 0..c.pieces.len() {
+            let whole = c.pieces[i].clone();
+            assert_eq!(look(&whole, 0), Look { stands: true, ..default() }, "{whole:?}");
+            for fire in [false, true] {
+                let mut before = look(&whole, 0);
+                let mut seen = 1;
+                for k in 1..100 {
+                    let lost = k as f32 / 100.0;
+                    let p = &mut c.pieces[i];
+                    if fire {
+                        p.burnt = lost;
+                    } else {
+                        (p.hp, p.parapet) = (p.max_hp * (1.0 - lost), 1.0 - lost);
+                    }
+                    let now = look(p, 0);
+                    assert!(now.stands && now.shot >= before.shot && now.burnt >= before.burnt && now.parapet >= before.parapet);
+                    seen += usize::from(now != before);
+                    before = now;
+                }
+                c.pieces[i] = whole.clone();
+                let shows = match whole.kind {
+                    PieceKind::Corner => false,
+                    PieceKind::Barricade => !fire,
+                    _ => true,
+                };
+                assert_eq!(seen > 1, shows, "{:?}, fire: {fire}", whole.kind);
             }
         }
     }

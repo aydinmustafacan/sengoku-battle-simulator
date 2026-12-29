@@ -14,6 +14,7 @@ import nature
 from buildings import X, Y, pole, stone_base, walls
 from castle_paint import LAYERS, METRES
 from castle_roof import balcony, gable, hip_and_gable, quad, quoins, skirt, trim, wavy
+from castle_wear import gone, hollow, keep_holes, tear
 from nature import SEEN, SEEN_AND_SHADOW, Z
 from shapes import unit, vec
 
@@ -38,9 +39,17 @@ class Plant(nature.Plant):
     no two cells look alike. `rise`: metres of wall per metre of height."""
 
     foot, rise = 0.0, 1.0
+    # What shot and fire took, see castle_wear.py; `whole` while it doesn't count.
+    holes, charred, whole = (), False, False
+    # How much larger than usual the bits are that a hole leaves out.
+    coarse = 1.0
+    # Whether its edge follows the hole, rather than whole tiles and boards.
+    round = False
 
     def panel(self, a, b, c, d, region, uv=(0, 0, 1, 1), leaf=0.0, sway=0.0, shade=(1.0, 1.0), passes=SEEN_AND_SHADOW, normal=None):
         if region not in REPEATS:
+            if gone(self, (a + b + c + d) / 4):
+                return
             return super().panel(a, b, c, d, region, uv, leaf, sway, shade, passes, normal)
         name = REPEATS[region]
         n = np.cross(b - a, d - a)
@@ -64,13 +73,24 @@ class Plant(nature.Plant):
             uvs = [(np.dot(p, along), v) for p, v in ((a, 0), (b, 0), (c, -tall), (d, -tall))]
         if name != "storey":
             uvs = [(u / METRES[name], v / METRES[name]) for u, v in uvs]
+        left = tear(self, (a, b, c, d), uvs, (shade[0], shade[0], shade[1], shade[1]), [n] * 4, lath=name in ("storey", "plaster"))
+        for kind, p, at, dark, _ in [("face", (a, b, c, d), uvs, (shade[0], shade[0], shade[1], shade[1]), None)] if left is None else left:
+            if kind == "lath":
+                # The plaster is off, and shows what it was put on.
+                super().panel(*(q - n * 0.05 for q in p), "mud_wall", (0, 0, 1, 1), 0, 0, (dark[0] * 0.62, dark[2] * 0.62), passes, n)
+            else:
+                self.sheet(p, n, at, passes, name, sway, dark, leaf)
+
+    def sheet(self, points, n, uvs, passes, name, sway, shade, leaf):
         face = []
-        for p, at, k in zip((a, b, c, d), uvs, (0, 0, 1, 1)):
-            face.append(self.vertex(p, n, (0, 0), passes + 4 * (LAYERS.index(name) + 1), sway, shade[k], leaf))
+        for p, at, dark in zip(points, uvs, shade):
+            face.append(self.vertex(p, n, (0, 0), passes + 4 * (LAYERS.index(name) + 1), sway, dark, leaf))
             self.uvs[-1] = (at[0], 1 - at[1])
         self.faces.append(tuple(face))
 
     def block(self, c, x, y, z, *args, **more):
+        if max(np.linalg.norm(a) for a in (x, y, z)) < 0.7 and gone(self, c):
+            return
         # Its axes may be given in any order, but not leave it inside out.
         super().block(c, x if np.dot(np.cross(x, y), z) > 0 else -np.asarray(x), y, z, *args, **more)
 
@@ -103,20 +123,61 @@ def stones(m, n, spread, size, z=lambda x, y: 0.0, seed=0, region="rock"):
 
 def wall_plant(detail, seed):
     """For what stands on a slope of `h` metres a cell, and that height."""
-    m, h = Plant(detail, seed), HEIGHTS[seed - 1]
+    m, h = Plant(detail, seed), HEIGHTS[(seed - 1) % 3]
     m.foot, m.rise = -h, math.hypot(h, CELL) / h
     return m, h
 
 
 def stone_wall(detail, seed):
-    """One cell of a wall's face."""
+    """One cell of a wall's face, for each height; then twice with stones shot out
+    of it, and twice about to come down."""
     m, h = wall_plant(detail, seed)
+    worn = (seed - 1) // 3
     rows = max(1, round(math.hypot(h, CELL) / m.pick(4.0, 4.0, 4.0, 7.0)))
     bulge = lambda u, v: PROUD * (1 + 0.6 * math.sin(math.pi * v))
     n = np.array((0.0, h, CELL)) / math.hypot(h, CELL)
-    at = lambda u, v: vec(2.0 - CELL * u, 2.0 - CELL * v, -h + h * v) + n * bulge(u, v)
-    # Seen from outside, left is +x.
-    face(m, at, 1, rows)
+    plane = lambda u, v, out: vec(2.0 - CELL * u, 2.0 - CELL * v, -h + h * v) + n * out
+    if not worn:
+        # Seen from outside, left is +x.
+        face(m, lambda u, v: plane(u, v, bulge(u, v)), 1, rows)
+    else:
+        badly, other = worn > 2, worn % 2 == 0
+        long = math.hypot(h, CELL)
+        # Where shot struck: how far along, how far up, and its size in metres.
+        spots = [(0.42, 0.56, 1.35), (0.68, 0.40, 1.0)] if badly else [(0.40, 0.60, 0.72)]
+        if h > 5:
+            spots += [(0.60, 0.80, 0.85), (0.36, 0.24, 0.9)] if badly else [(0.66, 0.34, 0.6)]
+        if other:
+            spots = [(1 - u, 0.94 - v, r * 0.95) for u, v, r in spots]
+        # The fill presses the stones out before they go.
+        push = 0.36 if badly else 0.12
+        swell = lambda u, v: bulge(u, v) + push * math.sin(math.pi * u) ** 2 * math.sin(math.pi * v)
+        m.holes, m.coarse, m.round = [(plane(u, v, swell(u, v)), r) for u, v, r in spots], 0.6, True
+        # The edges stay, for the cells beside it.
+        ground = lambda u, v: plane(u, v, 0.05)
+        for k, (u, v, r) in enumerate(spots):
+            du, dv = min(r * 1.35 / CELL, u - 0.02, 0.98 - u), min(r * 1.35 / long, v - 0.02, 0.98 - v)
+            high = 0.05 + 0.012 * k + (0.35 if m.detail > 2 and badly else 0.10 if m.detail > 2 else 0)
+            p = [plane(u + x * du, v + y * dv, high) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            m.whole = True
+            m.panel(*p, "soil", shade=(0.65, 1.0))
+            m.whole = False
+        face(m, lambda u, v: plane(u, v, swell(u, v)), m.pick(6, 4, 2, 1), m.pick(2, 2, 1, 1) * max(rows, 2))
+        m.whole = True
+        r = np.random.default_rng(seed + 80)
+        if m.detail < 2:
+            # Some hang loose at the edge of the hole.
+            for u, v, size in spots:
+                for _ in range(m.pick(11, 5)):
+                    a, far = r.uniform(0, 2 * math.pi), size * r.uniform(0.5, 1.0)
+                    x, y = u + math.cos(a) * far / CELL, v + math.sin(a) * far / long
+                    if 0.08 < x < 0.92:
+                        g, a = r.uniform(0.09, 0.22), r.uniform(-0.5, 0.5)
+                        up = np.cross(n, X)
+                        m.block(ground(x, y) + n * g * 0.4, (X * math.cos(a) + up * math.sin(a)) * g * 1.3, (up * math.cos(a) - X * math.sin(a)) * g, n * g * 0.8, "stone", shade=(0.25, 0.7))
+        # What fell lies at the foot.
+        stones(m, m.pick(22, 12, 6, 2) if badly else m.pick(7, 4, 2, 0), (-1.9, 1.9, 2.0, 3.6 if badly else 2.9), 0.42 if badly else 0.30, lambda x, y: -h, seed)
+        m.whole = False
     m.block(vec(0, -1.92, 0.02), X * 2.0, Y * 0.26, Z * 0.12, "stone", shade=(0.7, 0.9))
     return m
 
@@ -168,7 +229,7 @@ def rubble(detail, seed):
 
 def parapet(detail, seed):
     """A plastered dobei with loopholes and a little roof, one cell long, on the
-    outer edge of the wall's top. Seeds: whole, shot through, burnt."""
+    outer edge of the wall's top. Seeds: whole, shot through, burnt, chipped."""
     m = Plant(detail, seed)
     y, thick, top = -2.0 - 0.32, 0.14, 1.55
     if seed == 3:
@@ -178,6 +239,11 @@ def parapet(detail, seed):
         m.block(vec(0, y, 0.10), X * 2.0, Y * 0.2, Z * 0.14, "mud_wall", shade=(0.30, 0.38))
         m.block(vec(-0.6, y - 0.5, 0.12), vec(0.95, 0.35, 0.05), vec(-0.03, 0.08, 0), Z * 0.07, "beam", shade=(0.2, 0.3))
         return m
+    if seed == 4:
+        m.holes = [(vec(-0.95, y + 0.35, 1.62), 0.62), (vec(1.55, y - 0.25, 1.72), 0.50), (vec(0.70, y + 0.12, 0.92), 0.42)]
+        m.whole = True
+        stones(m, m.pick(6, 3, 0, 0), (-1.6, 1.8, y - 0.9, y + 0.1), 0.13, seed=6, region="tiles")
+        m.whole = False
     holes = [(-1.25, "square"), (0.0, "slot"), (1.25, "square")]
     parts = [(-2.0, 2.0, 0.0, top)]
     if seed == 2:
@@ -268,7 +334,8 @@ def ramp(detail, seed):
 
 def gatehouse(detail, seed):
     """A yagura-mon over a way of two cells: great posts, two leaves, and a storey
-    of white walls above. Seeds: shut, open, burnt."""
+    of white walls above. Seeds: shut, open, burnt; battered, broken in; and with
+    its roof burnt open, shut and open."""
     m = Plant(detail, seed)
     half, lintel = 3.75, 4.0
     if seed == 3:
@@ -279,6 +346,9 @@ def gatehouse(detail, seed):
         m.block(vec(3.2, 1.0, 0.75), vec(0.7, 1.4, 0.55), vec(0.2, -0.1, 0), Z * 0.18, "beam", shade=(0.18, 0.30), bottom=True)
         stones(m, m.pick(20, 10, 5, 2), (-4.6, 4.6, -1.8, 1.8), 0.35, seed=9, region="tiles")
         return m
+    if seed > 5:
+        m.charred = True
+        m.holes = [(vec(2.7, 0.9, 7.9), 1.9), (vec(-4.3, -1.0, 7.3), 1.5), (vec(-1.7, 1.4, 5.7), 0.95), (vec(3.9, -2.2, 5.6), 1.0)]
     for s in (1, -1):
         m.block(vec(s * half, 0.55, lintel / 2), X * 0.36, Y * 0.30, Z * lintel / 2, "beam", shade=(0.75, 0.95))
         m.block(vec(s * half, -1.35, lintel / 2), X * 0.24, Y * 0.24, Z * lintel / 2, "beam", shade=(0.65, 0.85))
@@ -305,9 +375,16 @@ def gatehouse(detail, seed):
             x = -5.6 + 11.2 * k / (m.pick(13, 7) - 1)
             m.block(vec(x, 1.55, lintel + 0.27), X * 0.09, Y * 0.62, Z * 0.10, "beam", shade=(0.6, 0.8), bottom=True)
     # The leaves: planks under straps of iron with studs.
+    shut = seed in (1, 4, 6)
+    if seed in (4, 6):
+        # Where the ram struck, and axes.
+        keep, m.holes = m.holes, [(vec(0.15, 0.5, 1.55), 0.85), (vec(-1.75, 0.5, 2.5), 0.55), (vec(2.1, 0.5, 0.75), 0.50)]
     for s in (1, -1):
         wide = half - 0.38
-        if seed == 1:
+        if seed == 5:
+            broken_leaf(m, s, wide)
+            continue
+        if shut:
             c, along, out = vec(s * wide / 2, 0.50, 1.88), X * wide / 2, Y
         else:
             c, along, out = vec(s * (half - 0.42), 0.40 - wide / 2, 1.88), Y * wide / 2, X
@@ -317,7 +394,7 @@ def gatehouse(detail, seed):
                 for o in (1, -1):
                     q = c + Z * z + out * 0.10 * o
                     trim(m, q - along * 0.99 - Z * 0.12, q + along * 0.99 - Z * 0.12, q + along * 0.99 + Z * 0.12, q - along * 0.99 + Z * 0.12, "iron", out * o, passes=SEEN)
-    if seed == 1 and m.detail < 2:
+    if shut and m.detail < 2:
         m.block(vec(0, 0.32, 1.9), X * (half - 0.3), Y * 0.10, Z * 0.13, "beam", shade=(0.7, 0.9))
         # A frame to each leaf, and a wicket in one of them.
         for s in (1, -1):
@@ -326,16 +403,51 @@ def gatehouse(detail, seed):
         for x in (1.0, 2.1):
             m.block(vec(x, 0.62, 0.85), X * 0.05, Y * 0.05, Z * 0.85, "beam", shade=(0.5, 0.7))
         m.block(vec(1.55, 0.62, 1.70), X * 0.60, Y * 0.05, Z * 0.06, "beam", shade=(0.5, 0.7))
+    if seed in (4, 6):
+        m.holes = keep
+        r = np.random.default_rng(31)
+        for k in range(m.pick(9, 5, 3, 0)):
+            # Splinters: still in place, or on the ground before it.
+            x, a = r.uniform(-1.0, 1.3), r.uniform(-0.5, 0.5)
+            c = vec(x, 0.62, r.uniform(0.7, 2.4)) if k % 2 else vec(x * 1.8, r.uniform(1.0, 2.0), 0.08)
+            up = vec(math.sin(a), 0.1, math.cos(a)) if k % 2 else vec(math.cos(a), math.sin(a), 0.05)
+            m.block(c, np.cross(up, Y if k % 2 else Z) * 0.09, (Y if k % 2 else Z) * 0.03, up * r.uniform(0.3, 0.65), "beam", shade=(0.8, 1.0))
     low, high = lintel + 0.55, lintel + 3.0
     at = vec(0, -0.4, 0)
     walls(m, 5.5, 1.75, low, high, "castle", at)
+    hollow(m, 5.5, 1.75, low, high, at)
     hip_and_gable(m, (6.95, 3.2), high - 0.28, (5.35, 1.6), high + 0.62, high + 1.72, (5.5, 1.75, high - 0.02), at, 0.45, ("stone", 0.75), curl=0.45)
     return m
 
 
+def broken_leaf(m, s, wide):
+    """A leaf of a gate that was broken in: one hangs from a hinge, the other lies
+    on the ground behind."""
+    if s > 0:
+        out, up = unit(vec(1, 0.35, 0.10)), unit(vec(-0.16, 0.05, 1))
+        along = unit(np.cross(up, out))
+        c = vec(3.30, 0.25, 1.80) - along * wide / 2 * np.sign(along[1])
+    else:
+        out, along, up = vec(0.06, 0.03, 1), unit(vec(1, 0.25, 0)), unit(vec(-0.25, 1, 0))
+        c = vec(-1.7, -1.5, 0.14)
+    m.holes = [(c + up * 0.5 + along * 0.7, 0.75), (c - up * 1.5 - along * 0.9, 0.6)]
+    m.block(c, along * wide / 2, out * 0.08, up * 1.84, "planks", shade=(0.55, 0.75))
+    if m.detail < 3:
+        for z in (-1.45, -0.50, 0.45, 1.40):
+            for o in (1, -1):
+                q = c + up * z + out * 0.10 * o
+                trim(m, q - along * wide * 0.49 - up * 0.12, q + along * wide * 0.49 - up * 0.12, q + along * wide * 0.49 + up * 0.12, q - along * wide * 0.49 + up * 0.12, "iron", out * o, passes=SEEN)
+    m.holes = ()
+    r = np.random.default_rng(40 + s)
+    for _ in range(m.pick(9, 5, 3, 1)):
+        a = r.uniform(0, math.pi)
+        m.block(vec(r.uniform(-3, 3), r.uniform(-2.8, 1.6), 0.09), vec(math.cos(a), math.sin(a), 0.06) * r.uniform(0.3, 0.9), vec(-math.sin(a), math.cos(a), 0) * 0.10, Z * 0.035, "beam", shade=(0.75, 0.95))
+
+
 def tower(detail, seed):
     """A corner yagura of two by two cells. Men stand between the posts of its
-    open ground floor behind breast-high boards. Seeds: whole, burnt."""
+    open ground floor behind breast-high boards. Seeds: whole, burnt; shot at, and
+    with its roof burnt open."""
     m = Plant(detail, seed)
     w = 3.55
     if seed == 2:
@@ -348,6 +460,11 @@ def tower(detail, seed):
             m.block(vec(r.uniform(-2.6, 2.6), r.uniform(-2.6, 2.6), r.uniform(0.12, 0.6)), vec(math.cos(a), math.sin(a), 0.1) * l, vec(-math.sin(a), math.cos(a), 0) * 0.12, Z * 0.12, "beam", shade=(0.2, 0.32))
         stones(m, m.pick(16, 9, 5, 2), (-3.4, 3.4, -3.4, 3.4), 0.34, seed=4, region="tiles")
         return m
+    if seed == 3:
+        m.holes = [(vec(w, 1.0, 4.1), 1.15), (vec(0.4, w, 3.9), 0.95), (vec(2.9, 3.4, 5.5), 1.35), (vec(0.9, 2.6, 7.2), 0.80), (vec(-1.6, 2.9, 8.4), 1.10), (vec(3.5, 2.1, 0.8), 0.6)]
+    elif seed == 4:
+        m.charred = True
+        m.holes = [(vec(1.9, 0.4, 9.2), 2.2), (vec(-2.9, 3.5, 5.6), 1.5), (vec(1.3, w, 4.0), 1.1), (vec(4.0, -1.8, 5.5), 1.3), (vec(-1.5, -2.6, 7.3), 0.9)]
     ceiling = 2.7
     for x in (-1, 0, 1):
         for y in (-1, 0, 1):
@@ -371,8 +488,10 @@ def tower(detail, seed):
                         pole(m, p, q, 0.07, "beam", 4)
     at = vec(0, 0, 0)
     walls(m, w, w, ceiling + 0.1, ceiling + 2.6, "castle", at)
+    hollow(m, w, w, ceiling + 0.1, ceiling + 2.6)
     skirt(m, (w + 1.3, w + 1.3), ceiling + 2.3, (2.6, 2.6), ceiling + 3.6, (w, w, ceiling + 2.58), at)
     walls(m, 2.6, 2.6, ceiling + 3.3, ceiling + 5.5, "castle", at)
+    hollow(m, 2.6, 2.6, ceiling + 3.3, ceiling + 5.5)
     hip_and_gable(m, (3.9, 3.9), ceiling + 5.2, (2.0, 2.0), ceiling + 6.2, ceiling + 7.5, (2.6, 2.6, ceiling + 5.48), at, 0.45, ("stone", 0.7), curl=0.45)
     if m.detail < 3:
         # Gables on the two outer sides.
@@ -407,13 +526,17 @@ KEEPS = (
 
 def tenshu(detail, seed):
     """The keep, five by five cells, of three storeys or five. It closes the top
-    of a castle; nobody goes in."""
+    of a castle; nobody goes in. Then both with holes, and both about to go."""
     m = Plant(detail, seed)
+    worn, seed = (seed - 1) // 2, (seed - 1) % 2 + 1
     floors = KEEPS[seed - 1]
     base(m, seed)
+    if worn:
+        m.charred, m.holes, m.coarse = True, keep_holes(floors, worn > 1), 1.7
     top = len(floors) - 1
     for k, (a, b, z, tall) in enumerate(floors):
         walls(m, a, b, z, z + tall, "castle", vec(0, 0, 0))
+        hollow(m, a, b, z, z + tall)
         low, eave, wall = (a + EAVES, b + EAVES), z + tall - 0.32, (a, b, z + tall - 0.02)
         if k == top:
             balcony(m, a, b, z + 0.80)
@@ -503,15 +626,17 @@ def tenshu_ruin(detail, seed):
 
 
 def barricade(detail, seed):
-    """Boards, bundles of bamboo and sacks across a bailey. Seeds: whole, broken."""
+    """Boards, bundles of bamboo and sacks across a bailey. Seeds: whole, broken,
+    hacked at."""
     m = Plant(detail, seed)
-    r = np.random.default_rng(seed + 30)
-    if seed == 1:
+    r = np.random.default_rng(seed % 3 + 30)
+    if seed != 2:
         for k in range(m.pick(9, 7, 4, 2)):
             n = m.pick(9, 7, 4, 2)
             x = -2 + 4 * (k + 0.5) / n
-            pole(m, vec(x, 0.35, -0.2), vec(x + r.uniform(-0.05, 0.05), 0.15, 1.35), 0.17 * (9 / n) ** 0.6, "culm", m.pick(7, 5, 4, 4))
-        m.block(vec(0, 0.02, 0.95), X * 2.0, Y * 0.06, Z * 0.10, "planks", shade=(0.7, 0.9))
+            tall = 1.35 if seed == 1 else (1.35, 0.55, 1.2, 0.8, 0.3)[k * 2 % 5]
+            pole(m, vec(x, 0.35, -0.2), vec(x + r.uniform(-0.05, 0.05) * (1 if seed == 1 else 6), 0.15, tall), 0.17 * (9 / n) ** 0.6, "culm", m.pick(7, 5, 4, 4))
+        m.block(*((vec(0, 0.02, 0.95), X * 2.0) if seed == 1 else (vec(-0.7, 0.02, 0.80), vec(1.25, 0, 0.2))), Y * 0.06, Z * 0.10, "planks", shade=(0.7, 0.9))
         m.block(vec(0, 0.02, 0.40), X * 2.0, Y * 0.06, Z * 0.10, "planks", shade=(0.7, 0.9))
         for k in range(m.pick(6, 6, 3, 0)):
             m.block(vec(-1.65 + 0.66 * k, 0.75, 0.18), X * 0.31, Y * 0.20, Z * 0.17, "straw_rope", shade=(0.7, 0.95))
@@ -635,7 +760,7 @@ def mangonel(detail, seed):
 
 # name: (shape, how many). The order is that of `Part` in game_render's castle.rs.
 PARTS = {
-    "stone_wall": (stone_wall, 3), "stone_corner": (stone_corner, 3), "rubble": (rubble, 3), "ramp": (ramp, 3),
-    "parapet": (parapet, 3), "gatehouse": (gatehouse, 3), "tower": (tower, 2), "tenshu": (tenshu, 2), "tenshu_ruin": (tenshu_ruin, 2),
-    "barricade": (barricade, 2), "ladder": (ladder, 3), "ram": (ram, 1), "cannon": (cannon, 1), "mangonel": (mangonel, 2),
+    "stone_wall": (stone_wall, 15), "stone_corner": (stone_corner, 3), "rubble": (rubble, 3), "ramp": (ramp, 3),
+    "parapet": (parapet, 4), "gatehouse": (gatehouse, 7), "tower": (tower, 4), "tenshu": (tenshu, 6), "tenshu_ruin": (tenshu_ruin, 2),
+    "barricade": (barricade, 3), "ladder": (ladder, 3), "ram": (ram, 1), "cannon": (cannon, 1), "mangonel": (mangonel, 2),
 }

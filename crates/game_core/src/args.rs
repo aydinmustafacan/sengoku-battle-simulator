@@ -42,6 +42,7 @@ const FLAGS: &[(&str, bool)] = &[
     ("--time-limit", true),
     ("--unit", true),
     ("--weather", true),
+    ("--worn", true),
     ("--yaw", true),
     ("--zoom", true),
 ];

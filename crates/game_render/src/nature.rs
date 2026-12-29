@@ -296,12 +296,16 @@ impl Plant {
             // The last one is broken.
             Plant::Fence | Plant::Garden | Plant::Nobori => 2,
             Plant::Palisade => 3,
-            Plant::StoneWall | Plant::StoneCorner | Plant::Rubble | Plant::Ramp | Plant::Ladder => 3,
-            // Shut, open, burnt; or whole, shot through, burnt.
-            Plant::Gatehouse | Plant::Parapet => 3,
+            // For each height: whole, twice shot at, twice about to fall.
+            Plant::StoneWall => 15,
+            Plant::StoneCorner | Plant::Rubble | Plant::Ramp | Plant::Ladder => 3,
+            // See `parts` in `castle.rs` for which is which.
+            Plant::Gatehouse => 7,
+            Plant::Parapet | Plant::Tower => 4,
+            Plant::Tenshu => 6,
             Plant::House => 4,
-            Plant::Stores => 3,
-            Plant::Tower | Plant::Tenshu | Plant::TenshuRuin | Plant::Barricade | Plant::Mangonel => 2,
+            Plant::Stores | Plant::Barricade => 3,
+            Plant::TenshuRuin | Plant::Mangonel => 2,
             _ => 1,
         }
     }
