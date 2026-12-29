@@ -43,11 +43,19 @@ blender -b --factory-startup -P tools/blender/build.py -- --motion          # on
 What the game expects of the files is described in
 `crates/game_render/src/soldier_model.rs`. A vertex follows at most two bones:
 they are packed in the second UV channel as `first + 64 * second`, and the
-second one's share. The vertex colour's red is baked occlusion; green marks a
-horse's hair, which the game colours; blue is a sixteenth of the number of a part
+second one's share. The vertex colour's red is baked occlusion; green is 1 on
+a horse's coat and a half on its mane and tail, which the game colours; blue is a sixteenth of the number of a part
 that only some men wear (another helmet or crest, a cowl, a beard, a cape, a surcoat). `motion.py` holds 31 clips; their order is that of `Clip` in
 `soldier_model.rs`. Plants and buildings are described in
 `crates/game_render/src/nature.rs`.
+
+A horse's texture is grey, for `coat_of` in `soldier_model.wesl` to dye: a dozen
+coats from bay to palomino. Two of its channels mean something of their own. The
+clan's share is how soon a place turns white, so one texture gives a star, a
+blaze, a coronet or a stocking, by how much white `markings` lets a horse have.
+Metal is where a bay is black: legs, muzzle, ears; at 1 it is hoof or eye, which
+keep their colour. The previews, the unit cards and the wiki show a bay
+(`preview.py`, `wiki/src/three/soldier.ts`).
 
 The parts of castles have metres in their first UV channel wherever
 `castle_paint.py` has a texture for them, and that texture's layer in the second

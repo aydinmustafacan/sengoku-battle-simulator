@@ -48,6 +48,7 @@ REGIONS = {
     "gold_flag": (1792, 512, 256, 512),
     "horse": (1024, 640, 512, 384),
     "horse_hair": (1536, 768, 256, 128),
+    "mane": (1536, 896, 256, 128),
     "foot": (832, 896, 192, 128),
     # Monks.
     "robe": (128, 896, 256, 128),
@@ -470,14 +471,17 @@ def cloud(p, seed):
 
 def sculpted(region, body, paint, base, metal=None):
     """Paints a sculpt by where each texel lies on it. `paint` returns colour,
-    clan share, height and roughness for points."""
+    clan share, height and roughness for points, and perhaps what goes in the
+    place of metal."""
 
     def of(w, h):
         p = Patch(w, h, base, 0.6)
         where, chart = body().paint(region, w, h)
         on = chart >= 0
-        color, clan, height, rough = paint(where[on], cloud)
+        color, clan, height, rough, *metal = paint(where[on], cloud)
         p.color[on], p.clan[on], p.height[on], p.rough[on] = color, clan, height, rough
+        if metal:
+            p.metal[on] = metal[0]
         p.chart = chart
         return p
 
@@ -504,6 +508,15 @@ def horse_hair(w, h):
     return p
 
 
+def mane(w, h):
+    """The hair of manes and tails, light enough for the game to dye it."""
+    p = Patch(w, h, (0.66,) * 3, 0.58)
+    strands = p.noise(3, 60, 180) * 0.6 + p.noise(5, 110, 181) * 0.4
+    p.height += 6 * strands
+    p.shade(0.55 + 0.80 * strands)
+    return p
+
+
 PAINT = {
     "kabuto": kabuto,
     "gold": plain((0.74, 0.55, 0.20), 0.30, 0.95, 0.2),
@@ -517,6 +530,7 @@ PAINT = {
     "horse": flesh("horse", "animal", "paint", (0.6,) * 3),
     "foot": flesh("foot", "foot", "paint_foot"),
     "horse_hair": horse_hair,
+    "mane": mane,
     "robe": robe,
     "cowl": cowl,
     "cuirass": cuirass,

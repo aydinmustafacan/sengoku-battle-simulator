@@ -9,6 +9,9 @@ import atlas
 import motion
 from soldiers import MODELS
 
+# What the paint of coat and mane is multiplied by: a bay of `coat_of` in
+# soldier_model.wesl.
+BAY, POINTS, MANE = (0.40, 0.155, 0.060, 1), (0.035, 0.030, 0.030, 1), (0.038, 0.034, 0.034, 1)
 CLANS = [(0.62, 0.035, 0.025), (0.03, 0.07, 0.42)]
 
 
@@ -31,7 +34,6 @@ def material(clan, color, surface):
     tint = n.new("ShaderNodeMix")
     tint.data_type, tint.blend_type = "RGBA", "MULTIPLY"
     tint.inputs["B"].default_value = (*clan, 1)
-    l.new(c.outputs["Alpha"], tint.inputs["Factor"])
     l.new(c.outputs["Color"], tint.inputs["A"])
     dark = n.new("ShaderNodeMix")
     dark.data_type, dark.blend_type = "RGBA", "MULTIPLY"
@@ -39,18 +41,43 @@ def material(clan, color, surface):
     parts = n.new("ShaderNodeSeparateColor")
     l.new(shade.outputs["Color"], parts.inputs["Color"])
     l.new(parts.outputs["Red"], dark.inputs["B"])
-    # A bay horse.
-    coat = n.new("ShaderNodeMix")
-    coat.data_type, coat.blend_type = "RGBA", "MULTIPLY"
-    coat.inputs["B"].default_value = (0.30, 0.13, 0.06, 1)
-    l.new(parts.outputs["Green"], coat.inputs["Factor"])
-    l.new(tint.outputs["Result"], coat.inputs["A"])
-    l.new(coat.outputs["Result"], dark.inputs["A"])
+    # A bay horse, without white. Green is 1 on its coat and a half on its mane;
+    # the textures' alpha channels mean something else there, see horse_body.py.
+    def math_node(kind, a, b, clamp=True):
+        m = n.new("ShaderNodeMath")
+        m.operation, m.use_clamp = kind, clamp
+        for slot, value in zip(m.inputs, (a, b)):
+            if isinstance(value, (int, float)):
+                slot.default_value = value
+            else:
+                l.new(value, slot)
+        return m.outputs["Value"]
+
+    def mixed(kind, factor, a, b):
+        m = n.new("ShaderNodeMix")
+        m.data_type, m.blend_type = "RGBA", kind
+        for slot, value in (("Factor", factor), ("A", a), ("B", b)):
+            if isinstance(value, (int, float, tuple)):
+                m.inputs[slot].default_value = value
+            else:
+                l.new(value, m.inputs[slot])
+        return m.outputs["Result"]
+
+    green = parts.outputs["Green"]
+    hair, body = math_node("GREATER_THAN", green, 0.25), math_node("GREATER_THAN", green, 0.75)
+    man = math_node("SUBTRACT", 1.0, hair)
+    l.new(math_node("MULTIPLY", c.outputs["Alpha"], man), tint.inputs["Factor"])
+    points = math_node("MULTIPLY", s.outputs["Alpha"], 1.4)
+    fur = mixed("MIX", points, BAY, POINTS)
+    fur = mixed("MIX", body, MANE, fur)
+    # Hooves and eyes have their own colour.
+    fur = mixed("MIX", math_node("MULTIPLY", body, math_node("GREATER_THAN", s.outputs["Alpha"], 0.9)), fur, (1, 1, 1, 1))
+    l.new(mixed("MULTIPLY", hair, tint.outputs["Result"], fur), dark.inputs["A"])
+    l.new(math_node("MULTIPLY", s.outputs["Alpha"], man), bsdf.inputs["Metallic"])
     l.new(dark.outputs["Result"], bsdf.inputs["Base Color"])
     sep = n.new("ShaderNodeSeparateColor")
     l.new(s.outputs["Color"], sep.inputs["Color"])
     l.new(sep.outputs["Blue"], bsdf.inputs["Roughness"])
-    l.new(s.outputs["Alpha"], bsdf.inputs["Metallic"])
     # Threads, lacing, veins: the slopes that `bump` in soldier_model.wesl adds
     # to the normal, which is why the blue is 1.
     slopes, bump = n.new("ShaderNodeCombineColor"), n.new("ShaderNodeNormalMap")

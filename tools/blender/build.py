@@ -49,7 +49,7 @@ def occlusion(obj, pieces, regions, rays=48, reach=0.45):
     def tree(of, piece):
         if (of, piece) not in trees:
             # Tassels and hair swing about, so their shade can't be baked either.
-            loose = ("cord", "horse_hair") if of == "horse" else ()
+            loose = ("cord", "mane") if of == "horse" else ()
             inside = [tuple(p.vertices) for p in mesh.polygons if regions[p.vertices[0]] not in loose and all(parts[v] == of and pieces[v] in (0, piece) for v in p.vertices)]
             trees[of, piece] = BVHTree.FromPolygons(points, inside or [(0, 0, 0)])
         return trees[of, piece]
@@ -105,10 +105,10 @@ def make_object(name, shape):
         mesh.normals_split_custom_set_from_vertices([tuple(shape.normals.get(i, (0, 0, 0))) for i in range(len(shape.points))])
     shade = occlusion(obj, shape.parts, shape.regions)
     color = mesh.color_attributes.new("Shade", "FLOAT_COLOR", "POINT")
-    # Red: occlusion. Green: where the game puts the horse's own colour. Blue:
-    # what only some wear, in sixteenths.
+    # Red: occlusion. Green: 1 on a horse's coat, a half on its mane and tail.
+    # Blue: what only some wear, in sixteenths.
     for d, s, region, part in zip(color.data, shade, shape.regions, shape.parts):
-        d.color = (s, float(region == "horse"), part / 16, 1)
+        d.color = (s, {"horse": 1.0, "mane": 0.5}.get(region, 0.0), part / 16, 1)
     mesh.color_attributes.active_color = color
     return obj
 
