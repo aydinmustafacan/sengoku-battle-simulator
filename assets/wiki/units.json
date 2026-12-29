@@ -63,6 +63,30 @@
     "model": "yumi_ashigaru",
     "wears": []
   },
+  "naginata_monk": {
+    "model": "naginata_monk",
+    "wears": [
+      11
+    ]
+  },
+  "yumi_monk": {
+    "model": "yumi_monk",
+    "wears": [
+      2
+    ]
+  },
+  "teppo_samurai": {
+    "model": "teppo_samurai",
+    "wears": [
+      4
+    ]
+  },
+  "katana_cavalry": {
+    "model": "katana_cavalry",
+    "wears": [
+      1
+    ]
+  },
   "hatamoto": {
     "model": "general",
     "wears": []

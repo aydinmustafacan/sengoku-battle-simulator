@@ -1,12 +1,21 @@
 //! Morale, rout and rally. Runs every SLOW_TICKS (0.5 s).
 use crate::army::*;
 use crate::battle::{Battle, BattleEvent};
+use crate::defs::UnitDef;
 use crate::math::*;
 use crate::systems::siege::HOLD_S;
 use crate::{DT, SLOW_TICKS};
 
 pub const STEADY_THRESHOLD: f32 = 15.0;
 pub const GENERAL_AURA: f32 = 70.0;
+/// How near a unit must be to be inspired by another.
+pub const INSPIRING_RANGE: f32 = 50.0;
+
+/// The morale a unit gets from friends that inspire others: each with its
+/// place. The best of them counts, not their sum.
+pub fn inspiration<'a>(at: Vec2, radius: f32, friends: impl Iterator<Item = (Vec2, &'a UnitDef)>) -> f32 {
+    friends.filter(|(p, _)| p.distance(at) < INSPIRING_RANGE + radius).map(|(_, d)| d.inspires).fold(0.0, f32::max)
+}
 
 impl Battle {
     pub(crate) fn update_morale(&mut self) {
@@ -100,10 +109,15 @@ impl Battle {
                     mods.push(("The castle is falling", -8.0 - 10.0 * self.top_held / HOLD_S));
                 }
             }
+            let friends = self.units.iter().filter(|f| f.side == u.side && f.id != u.id && f.is_active());
+            let inspired = inspiration(u.centroid, u.radius, friends.map(|f| (f.centroid, &self.defs.defs[f.def])));
+            if inspired > 0.0 {
+                mods.push(("Inspired by friends nearby", inspired));
+            }
             if self.general_dead[side] {
                 mods.push(("General killed", -15.0));
             }
-            if !u.is_routing() {
+            if !u.is_routing() && !def.fearless {
                 let rcount = routers.iter().filter(|(s, p)| *s as usize == side && p.distance(u.centroid) < 100.0).count();
                 if rcount > 0 {
                     mods.push(("Allies fleeing", -(rcount as f32 * 6.0).min(24.0)));

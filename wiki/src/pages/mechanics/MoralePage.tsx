@@ -13,7 +13,7 @@ import { Columns, Page, Prose, Section } from '../../components/Page';
 import { Panel } from '../../components/Panel';
 import { routs } from '../../data/reports';
 import { round, share, signed } from '../../format';
-import { GENERAL_AURA, moraleModifiers, moraleState, STEADY_THRESHOLD, type MoraleSituation, type MoraleState } from '../../game/mechanics';
+import { GENERAL_AURA, INSPIRING_RANGE, moraleModifiers, moraleState, STEADY_THRESHOLD, type MoraleSituation, type MoraleState } from '../../game/mechanics';
 import { RULES, UNITS, unitById } from '../../game/units';
 
 const MEANING: Record<MoraleState, { severity: 'success' | 'warning' | 'error'; text: string }> = {
@@ -22,9 +22,12 @@ const MEANING: Record<MoraleState, { severity: 'success' | 'warning' | 'error'; 
   Routing: { severity: 'error', text: 'It breaks and runs for its own edge of the map.' },
 };
 
-const CALM: Omit<MoraleSituation, 'base'> = {
+/** The most that a friend can inspire. */
+const INSPIRES = Math.max(...UNITS.map((u) => u.inspires));
+
+const CALM: Omit<MoraleSituation, 'base' | 'fearless'> = {
   lost: 0.15, recentMelee: 0.03, recentShot: 0, armyLost: 0.1, fatigue: 0.3, struck: 'front',
-  general: 'away', alliesFleeing: 0, underFire: false, winning: false, rallyCry: false,
+  general: 'away', inspired: 0, alliesFleeing: 0, underFire: false, winning: false, rallyCry: false,
 };
 
 /** Bars to the left or right of zero; morale is a sum, so the reader can add them up. */
@@ -60,7 +63,8 @@ function Calculator() {
   const [unitId, setUnit] = useState('yari_ashigaru');
   const [s, setSituation] = useState(CALM);
   const set = (change: Partial<typeof CALM>) => setSituation({ ...s, ...change });
-  const items = moraleModifiers({ ...s, base: unitById(unitId).morale });
+  const { morale: base, fearless } = unitById(unitId);
+  const items = moraleModifiers({ ...s, base, fearless });
   const total = items.reduce((sum, m) => sum + m.value, 0);
   const state = moraleState(total);
 
@@ -106,6 +110,7 @@ function Calculator() {
             {toggle('Under heavy fire', 'underFire')}
             {toggle('Winning its fight', 'winning')}
             {toggle("General's rally", 'rallyCry')}
+            <FormControlLabel label="Warrior monks nearby" control={<Switch size="small" checked={s.inspired > 0} onChange={(e) => set({ inspired: e.target.checked ? INSPIRES : 0 })} />} />
           </Box>
         </Box>
         <Box>
@@ -158,12 +163,13 @@ export default function MoralePage() {
               ['Shock', 'Down to −35', 'Charges, the noise of guns and the death of the general. Fades within seconds.'],
               ['Attacked from the rear', signed(-20 * RULES.flank_morale), 'More than one enemy behind for every ten men.'],
               ['Attacked in the flank', signed(-10 * RULES.flank_morale), 'The same from the side, for every seven men.'],
-              ['Allies fleeing', '−6 each, down to −24', 'Within 100 m. This is how a line collapses.'],
+              ['Allies fleeing', '−6 each, down to −24', 'Within 100 m. This is how a line collapses. Warrior monks do not care.'],
               ['Under missile fire', `Down to ${signed(-12 * RULES.missile_morale)}`, 'Being shot at, whether men fall or not.'],
               ['Tired, exhausted', '−6, −14', 'Above 70% and 90% fatigue.'],
               ['Army losing', '−3 for each 10%', 'Once the army has lost 30%. Units that flee count half.'],
               ['General killed', '−15', 'For the rest of the battle, with a shock of 10 on top.'],
               ['General nearby', '+12', `Within ${GENERAL_AURA} m of the unit's edge.`],
+              ['Inspired by friends nearby', signed(INSPIRES), `Warrior monks within ${INSPIRING_RANGE} m of the unit's edge. Several count once.`],
               ['Winning the fight', '+8', 'Killing clearly more than it loses.'],
               ['Rallied by the general', '+25', 'Fades in about 20 seconds.'],
             ]}

@@ -430,7 +430,9 @@ fn spawn_scene(
     });
     for side in 0..2u8 {
         let team = team_rgb(&session, side);
-        for kind in [Kind::Spear, Kind::Sword, Kind::Polearm, Kind::Bow, Kind::Gun, Kind::CavSpear, Kind::CavBow, Kind::General] {
+        for kind in
+            [Kind::Spear, Kind::Sword, Kind::Polearm, Kind::Bow, Kind::Gun, Kind::CavSpear, Kind::CavSword, Kind::CavBow, Kind::General]
+        {
             for v in 0..VARIANTS {
                 let look = (side, kind, v);
                 for (level, mesh) in [(SoldierMesh::Near, soldier_mesh(kind, team, v)), (SoldierMesh::Far, soldier_lod_mesh(kind, team, v))]
@@ -443,7 +445,7 @@ fn spawn_scene(
     for (i, s) in b.soldiers.iter().enumerate() {
         let u = &b.units[s.unit as usize];
         let def = &b.defs.defs[u.def];
-        let kind = Kind::of(def.class, def.missile.as_ref().map(|m| m.kind));
+        let kind = Kind::of(def);
         let kind = if s.is_general {
             Kind::General
         } else if kind == Kind::General {
@@ -452,8 +454,8 @@ fn spawn_scene(
             kind
         };
         // The box soldiers know no bodyguards.
-        let guard = !s.is_general && Kind::of(def.class, None) == Kind::General;
-        let figure = if guard { Figure::Hatamoto } else { Figure::of(kind, def.id.ends_with("_samurai")) };
+        let guard = !s.is_general && Kind::of(def) == Kind::General;
+        let figure = if guard { Figure::Hatamoto } else { Figure::of(&def.id, kind) };
         let look = (s.side, kind, (hash01(i as u32, 1) * VARIANTS as f32) as usize);
         let (mesh, triangles) = scene.soldiers[&(SoldierMesh::Far, look)].clone();
         commands.spawn((

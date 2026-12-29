@@ -17,12 +17,14 @@ pub enum Symbol {
     Stars,
     /// Six coins, side 1's.
     Coins,
+    /// A mounted swordsman.
+    Rider,
 }
 
 impl Symbol {
-    pub const ALL: [Symbol; 10] = {
+    pub const ALL: [Symbol; 11] = {
         use Symbol::*;
-        [Spear, Sword, Naginata, Bow, Gun, Lancer, HorseArcher, General, Stars, Coins]
+        [Spear, Sword, Naginata, Bow, Gun, Lancer, HorseArcher, General, Stars, Coins, Rider]
     };
 
     pub fn of(def: &UnitDef) -> Symbol {
@@ -34,6 +36,7 @@ impl Symbol {
             UnitClass::PolearmInfantry => Symbol::Naginata,
             UnitClass::MissileInfantry if gun => Symbol::Gun,
             UnitClass::MissileInfantry => Symbol::Bow,
+            UnitClass::Cavalry if def.is_mounted_swordsman() => Symbol::Rider,
             UnitClass::Cavalry => Symbol::Lancer,
             UnitClass::MissileCavalry => Symbol::HorseArcher,
             UnitClass::General => Symbol::General,
@@ -92,6 +95,14 @@ impl Symbol {
                     || line(v(0.34, 0.64), v(0.28, 0.78), 0.05)
             }
             Symbol::Lancer => horse(p) || line(v(0.86, 0.06), v(0.86, 0.72), 0.05) || blade(v(0.86, 0.66), v(0.86, 0.98), 0.12),
+            Symbol::Rider => {
+                // A drawn sword beside the horse's neck.
+                let c = v(0.10, 0.62);
+                horse((p - v(-0.06, 0.0)) / 0.86)
+                    || (arc(c, 0.80, 0.0, 0.10, 0.075) || arc(c, 0.80, 0.93, 1.0, 0.075)) && p.y > 0.30
+                    || line(v(0.72, 0.27), v(0.95, 0.33), 0.055)
+                    || line(v(0.80, 0.26), v(0.73, 0.08), 0.085)
+            }
             Symbol::HorseArcher => horse((p - v(-0.06, 0.0)) / 0.86) || bow(v(0.76, 0.60), 0.46),
             Symbol::General => {
                 // A war fan.

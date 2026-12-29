@@ -31,6 +31,8 @@ impl AiCommander {
         for u in units {
             let def = &b.defs.defs[u.def];
             let spirit = if general.is_some_and(|g| g.distance(u.centroid) < 90.0) { 12.0 } else { 0.0 };
+            let friends = b.units.iter().filter(|f| f.side == self.side && f.id != u.id && f.is_active());
+            let spirit = spirit + inspiration(u.centroid, u.radius, friends.map(|f| (f.centroid, &b.defs.defs[f.def])));
             let us = Troop { fatigue: u.fatigue, spirit, ..Troop::new(def, u.alive, &b.defs.rules) };
             let (mut hits, mut k, mut opening) = (0.0, 1.0f32, 0.0);
             for (e, d, t) in foes.iter().filter(|f| f.0.class.is_missile() && !f.0.in_melee) {

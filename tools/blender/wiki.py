@@ -9,7 +9,7 @@ from mathutils import Vector
 
 import atlas
 from preview import CLANS, dressed, image, material, posed, scene_setup, shot
-from soldiers import ANTLERS, BEARD, CAP, COAT, CRESCENT, DISC, HAT, HORNS, MODELS, TALL
+from soldiers import ANTLERS, BEARD, CAP, COAT, COWL, CRESCENT, DISC, HAT, HEADBAND, HORNS, MODELS, TALL
 
 SIZE = 800
 # By the unit's id in units.ron: the model, and what the man wears of the things
@@ -26,6 +26,10 @@ UNITS = {
     "bow_cavalry": ("bow_cavalry", (ANTLERS,)),
     "ozutsu": ("teppo_ashigaru", ()),
     "mangonel": ("yumi_ashigaru", ()),
+    "naginata_monk": ("naginata_monk", (COWL,)),
+    "yumi_monk": ("yumi_monk", (HEADBAND,)),
+    "teppo_samurai": ("teppo_samurai", (ANTLERS,)),
+    "katana_cavalry": ("katana_cavalry", (HORNS,)),
     # The general leads the unit; the model called hatamoto is his bodyguard.
     "hatamoto": ("general", ()),
 }

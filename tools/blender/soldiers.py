@@ -5,6 +5,8 @@ with a skirt of lames (okegawa-do, kusazuri), armoured sleeves and shins (kote,
 suneate), straw sandals and a flag on the back (sashimono). Samurai: a ribbed
 helmet with neck guard and crest (kabuto, shikoro, maedate), an iron half mask,
 laced armour with large shoulder plates (sode) and thigh guards (haidate).
+Warrior monks (sohei): a dark robe with wide sleeves over a plain cuirass, a
+stole (kesa) in the clan's colour and a white cowl that leaves only the eyes.
 The shapes are a little bolder than life, so that they read from far away."""
 import math
 
@@ -31,6 +33,10 @@ MODELS = {
     "general": ("cav_katana", "general"),
     # The general's mounted bodyguard.
     "hatamoto": ("cav_yari", "hatamoto"),
+    "naginata_monk": ("naginata", "monk"),
+    "yumi_monk": ("yumi", "monk"),
+    "teppo_samurai": ("teppo", "samurai"),
+    "katana_cavalry": ("cav_katana", "samurai"),
 }
 
 
@@ -42,6 +48,8 @@ HORNS, CRESCENT, DISC, ANTLERS, TALL = 1, 2, 3, 4, 5
 # What some have besides: a beard, a straw cape in rain and snow, an iron mask,
 # a surcoat.
 BEARD, CAPE, MASK, COAT = 7, 8, 9, 10
+# Monks wear this or the headband.
+COWL = 11
 
 
 def ring(c, rx, ry, v, skin=None, tilt=0.0):
@@ -360,6 +368,7 @@ def torso(m, plate_region="cuirass", lames="lames"):
 
 
 def arms(m, lames="lames", big=1.0):
+    """`big` is the size of the shoulder guards; 0 for none."""
     n = m.pick(20, 9, 4, 3)
     for side in ("r", "l"):
         a, b, c = REST["arm_" + side], REST["fore_" + side], REST["hand_" + side]
@@ -377,7 +386,9 @@ def arms(m, lames="lames", big=1.0):
             limb_ring(a - up * 0.17 - X * s * 0.055, up, 0.040, 1.0, on("chest", arm, 0.2)),
         ]
         push = folds(17 + s, m.pick(0.0068, 0.005), bunch=((0.18, 0.10, 0.0060), (0.80, 0.14, 0.0035)))
-        garment(m, [sleeve[i] for i in m.pick(range(7), (0, 1, 3, 4, 6), (0, 3, 6), (0, 6))], "sleeve", n, m.pick(3, 1), push)
+        # From afar a monk's wide sleeves hide these.
+        if big or m.detail < 2:
+            garment(m, [sleeve[i] for i in m.pick(range(7), (0, 1, 3, 4, 6), (0, 3, 6), (0, 6))], "sleeve", n, m.pick(3, 1), push)
         guard = [
             limb_ring(c + low * 0.02, low, 0.0275, 0.0, on(fore, hand, 0.5), 1.15),
             limb_ring(b + low * 0.82, low, 0.0310, 0.18, on(fore), 1.1),
@@ -386,7 +397,7 @@ def arms(m, lames="lames", big=1.0):
             limb_ring(b - low * 0.02, low, 0.0470, 1.0, on(fore, arm, 0.30)),
         ]
         garment(m, [guard[i] for i in m.pick(range(5), (0, 2, 4), (0, 4), (0, 4))], "splints", m.pick(18, 8, 4, 3), m.pick(2, 1))
-        if m.detail < 2:
+        if m.detail < 2 and big:
             # Shoulder guards of lames that curve round the arm.
             rows = m.pick(3 if big == 1 else 6, 1 if big == 1 else 2)
             top, tall, wide = (1.392, 0.135, 0.92) if big == 1 else (1.402, 0.255, 1.02)
@@ -575,7 +586,7 @@ def horo(m):
             cordon(m, dense([vec(s * 0.085, -0.19, 1.93), vec(s * 0.12, -0.06, 1.66), vec(s * 0.10, 0.050, 1.395)], m.pick(9, 3)), 0.0070, "cord", on("chest"), m.pick(6, 3))
 
 
-def headband(m, c, skin):
+def headband(m, c, skin, knot=True):
     """Hachimaki: a band in the clan's colour, tied behind, and the hair in a topknot."""
     m.part = HEADBAND
     n = m.pick(30, 12, 5)
@@ -583,17 +594,19 @@ def headband(m, c, skin):
     wrap = lambda a, t: 0.0012 * math.sin(a * 9 + t * 5) + 0.0010 * math.sin(a * 4 + t * 11)
     garment(m, [ring(c + vec(0, -0.010 + 0.004 * k / 4, z), x, y, k / 4, skin, 0.10) for k, (z, x, y) in enumerate(edge) if k in m.pick(range(5), (0, 2, 4), (0, 4))], "sleeve", n, 1, wrap, turn=-math.pi / 2)
     if m.detail < 2:
-        # Hair drawn together at the crown, folded forward and tied twice.
-        knot = [c + vec(0, y, z) for y, z in ((-0.082, 0.078), (-0.078, 0.108), (-0.062, 0.126), (-0.036, 0.130), (-0.006, 0.124), (0.016, 0.114))]
-        thick = (0.0200, 0.0105, 0.0120, 0.0135, 0.0125, 0.0040)
-        rings = []
-        for k, p in enumerate(knot):
-            d = unit(knot[min(k + 1, 5)] - knot[max(k - 1, 0)])
-            rings.append((p, X * thick[k] * 1.15, np.cross(d, X) * thick[k], k / 5, skin))
-        m.loft(finer(rings, m.pick(2, 1)), "horse_hair", m.pick(12, 5), caps=(True, True))
+        if knot:
+            # Hair drawn together at the crown, folded forward and tied twice.
+            knot = [c + vec(0, y, z) for y, z in ((-0.082, 0.078), (-0.078, 0.108), (-0.062, 0.126), (-0.036, 0.130), (-0.006, 0.124), (0.016, 0.114))]
+            thick = (0.0200, 0.0105, 0.0120, 0.0135, 0.0125, 0.0040)
+            rings = []
+            for k, p in enumerate(knot):
+                d = unit(knot[min(k + 1, 5)] - knot[max(k - 1, 0)])
+                rings.append((p, X * thick[k] * 1.15, np.cross(d, X) * thick[k], k / 5, skin))
+            m.loft(finer(rings, m.pick(2, 1)), "horse_hair", m.pick(12, 5), caps=(True, True))
+            if m.detail == 0:
+                for p, d, r in ((knot[1], unit(knot[2] - knot[0]), 0.0118),):
+                    m.loft([(p + d * k * 0.004, X * r * 1.1, np.cross(d, X) * r, k, skin) for k in (-1, 1)], "string", 10)
         if m.detail == 0:
-            for p, d, r in ((knot[1], unit(knot[2] - knot[0]), 0.0118),):
-                m.loft([(p + d * k * 0.004, X * r * 1.1, np.cross(d, X) * r, k, skin) for k in (-1, 1)], "string", 10)
             for s in (1, -1):
                 line = [c + vec(s * 0.010, -0.104, 0.052), c + vec(s * 0.022, -0.118, 0.030), c + vec(s * 0.030, -0.112, -0.020), c + vec(s * 0.040, -0.118, -0.066)]
                 plate(m, lambda q, t, line=line: curve(np.array(line), t * 3) + X * (q - 0.5) * 0.022, 7, 3, "sleeve", skin, 0.002)
@@ -867,10 +880,10 @@ def weapon(m, kind, long=3.85):
                 m.faces += [(a, b, c, d), (d, c, b, a)]
     else:
         # Origin at the trigger; the barrel points along +z, sights towards +y.
-        m.tube(vec(0, 0.012, 0.06), vec(0, 0.012, 1.02), 0.015, 0.013, "iron", m.pick(8, 5, 3, 3), w)
-        m.tube(vec(0, -0.010, -0.02), vec(0, -0.006, 0.90), 0.019, 0.013, "wood", n, w)
+        m.tube(vec(0, 0.012, 0.06), vec(0, 0.012, 1.02), 0.015, 0.013, "iron", m.pick(8, 5, 3, 3), w, caps=(m.detail < 2, True))
+        m.tube(vec(0, -0.010, -0.02), vec(0, -0.006, 0.90), 0.019, 0.013, "wood", n, w, caps=(m.detail < 2, True))
         stock = [(vec(0, -0.010, 0.02), 0.020, 0.024), (vec(0, -0.040, -0.12), 0.017, 0.026), (vec(0, -0.075, -0.24), 0.018, 0.030)]
-        m.loft([(c, X * a, unit(vec(0, 1, -0.25)) * b, k / 2, w) for k, (c, a, b) in enumerate(stock)][::-1], "wood", n, caps=(True, False))
+        m.loft([(c, X * a, unit(vec(0, 1, -0.25)) * b, k / 2, w) for k, (c, a, b) in enumerate(stock)][:: m.pick(-1, -1, -1, -2)], "wood", n, caps=(True, False))
         if m.detail == 0:
             m.box(vec(0.022, 0.0, 0.05), Z * 0.055, X * 0.003, Y * 0.014, "brass", w)
             m.tube(vec(0.024, 0.0, 0.03), vec(0.024, 0.050, 0.075), 0.004, 0.003, "brass", 4, w)
@@ -905,12 +918,141 @@ def bow_points(n):
     return [p - Y * grip for p in out]
 
 
+def robe(m):
+    """The skirts and wide sleeves of a monk's robe."""
+    n, rows = m.pick(40, 16, 7, 5), m.pick(9, 4, 2, 2)
+    push = folds(31, m.pick(0.020, 0.014), across=9, down=0.3)
+
+    def row(f, inside=0.0):
+        """Around the body, f from 0 at the waist to 1 at the hem."""
+        line = []
+        for i in range(n + 1):
+            a = i / n * math.tau - math.pi / 2
+            out = 1 + (push(a, f) * f / 0.2 if m.detail < 2 else 0)
+            p = vec(math.cos(a) * ((0.172 + 0.085 * f**0.8) * out - inside), 0.004 + math.sin(a) * ((0.142 + 0.105 * f**0.8) * out - inside), 1.0 - 0.46 * f)
+            # Each side goes with its leg, the middle with the hips.
+            leg = "thigh_r" if p[0] > 0 else "thigh_l"
+            line.append(m.vertex(p, m.uv("robe", i / n, 1 - f), on("hips", leg, min(f / 0.45, 1) * min(abs(p[0]) / 0.07, 1))))
+        return line
+
+    up = np.linspace(1, 0, rows)
+    # Its lining shows when he runs or falls.
+    sides = [[row(f) for f in up]] + ([[row(f, 0.006) for f in up[: m.pick(6, 3)][::-1]]] if m.detail < 2 else [])
+    for grid in sides:
+        for below, above in zip(grid, grid[1:]):
+            for i in range(n):
+                m.faces.append((below[i], below[i + 1], above[i + 1], above[i]))
+    for side, s in (("r", 1), ("l", -1)):
+        a, b, c = REST["arm_" + side], REST["fore_" + side], REST["hand_" + side]
+        up, low = b - a, c - b
+        arm, fore = "arm_" + side, "fore_" + side
+        # Hangs a little behind and below the arm.
+        back = vec(0, -0.022, 0)
+        sleeve = [
+            limb_ring(b + low * 0.10 + back, low, 0.070, 0.10, on(fore, arm, 0.35)),
+            limb_ring(b + low * 0.50 + back * 1.5, low, 0.094, 0.05, on(fore), 1.2),
+            limb_ring(b + low * 0.52 + back * 1.5, low, 0.102, 0.0, on(fore), 1.2),
+            limb_ring(b + low * 0.20 + back, low, 0.090, 0.25, on(fore, arm, 0.20), 1.15),
+            limb_ring(b - low * 0.06 + back * 0.6, up, 0.080, 0.42, on(arm, fore, 0.45), 1.1),
+            limb_ring(a + up * 0.55, up, 0.073, 0.62, on(arm)),
+            limb_ring(a + up * 0.18, up, 0.072, 0.82, on(arm, "chest", 0.08)),
+            limb_ring(a - up * 0.10 - X * s * 0.020, up, 0.062, 0.93, on(arm, "chest", 0.40)),
+            limb_ring(a - up * 0.24 - X * s * 0.070, up, 0.036, 1.0, on("chest", arm, 0.2)),
+        ]
+        garment(m, [sleeve[i] for i in m.pick(range(9), (0, 1, 2, 4, 6, 7, 8), (2, 5, 8), (2, 8))], "robe", m.pick(22, 10, 5, 3), m.pick(2, 1), folds(23 + s, m.pick(0.010, 0.007)))
+
+
+def stole(m):
+    """Kesa: a band of cloth edged with gold, from the left shoulder to the right hip and back."""
+    if m.detail >= 3:
+        return
+    # Over the shoulder from behind, down across the chest and round under the right arm.
+    turns = np.linspace(0.55, -math.pi - 0.55, m.pick(31, 13, 7))
+    line = [trunk(a, 1.075 + 0.285 * abs((a + math.pi / 2) / (math.pi / 2 + 0.55)) ** 1.15, 0.020) for a in turns]
+    line = [vec(-0.108, -0.045, 1.440), vec(-0.112, 0.025, 1.440), *line, vec(-0.108, -0.045, 1.440)]
+    dirs = [unit(line[min(k + 1, len(line) - 1)] - line[max(k - 1, 0)]) for k in range(len(line))]
+    wide = 0.105
+
+    def band(q, t):
+        k = round(q * (len(line) - 1))
+        p = line[k]
+        out = unit(vec(p[0], p[1], 0.0) if p[2] < 1.40 else Z)
+        across = unit(np.cross(out, dirs[k]))
+        return p + across * (0.5 - t) * wide * (0.75 if p[2] >= 1.40 else 1.0) + out * 0.004 * math.sin(t * math.pi * 3)
+
+    plate(m, band, m.pick(5, 3, 2), len(line), "sleeve", lambda p: on("spine", "chest", float(np.clip((p[2] - 1.02) / 0.14, 0, 1))), 0.005, (0, 0.35, 1, 0.55))
+    if m.detail < 2:
+        for t in (0.0, 1.0):
+            cordon(m, [band(k / (len(line) - 1), t) for k in range(len(line))], m.pick(0.0045, 0.006), "gold", on("chest", "spine", 0.3), m.pick(5, 3))
+
+
+def cowl(m):
+    """Kato: a white cloth wound about the head and the lower face, its ends
+    spread over the shoulders. Some go with a shaven head and a headband."""
+    # From afar everybody wears it, and it hides the whole head.
+    c = skull(m) if m.detail < 2 else REST["head"] + vec(0, 0.012, 0.085)
+    skin = on("head")
+    if m.detail < 2:
+        headband(m, c, skin, knot=False)
+        m.part = COWL
+    n = m.pick(36, 14, 6, 5)
+    wrap = folds(57, m.pick(0.0050, 0.004), across=6, down=2.0)
+    low = on("head", "chest", 0.55)
+    below = [
+        (-0.190, -0.012, 0.185, 0.150, 0.00, on("chest", "head", 0.10)),
+        (-0.160, -0.012, 0.158, 0.140, 0.12, on("chest", "head", 0.25)),
+        (-0.125, -0.004, 0.106, 0.118, 0.26, low),
+        (-0.085, 0.006, 0.086, 0.112, 0.38, skin),
+        (-0.040, 0.004, 0.088, 0.112, 0.50, skin),
+        (-0.018, 0.002, 0.089, 0.110, 0.55, skin),
+    ]
+    above = [
+        (0.022, -0.004, 0.090, 0.108, 0.64, skin),
+        (0.060, -0.006, 0.088, 0.105, 0.74, skin),
+        (0.095, -0.008, 0.070, 0.084, 0.84, skin),
+        (0.116, -0.010, 0.040, 0.050, 0.93, skin),
+        (0.124, -0.010, 0.002, 0.002, 1.00, skin),
+    ]
+    rounds = lambda part: [ring(c + vec(0, y, z), x, d, v, sk) for z, y, x, d, v, sk in part]
+    if m.detail >= 2:
+        # A polygon with few corners must be wider to hold the head.
+        rings = rounds([below[0], below[3], above[1], above[2], above[4]] if m.detail == 2 else [below[0], above[1], above[4]])
+        garment(m, [(at + Z * (0.012 * (v == 1)), x * 1.18, y * 1.18, v, sk) for at, x, y, v, sk in rings], "cowl", n, 1, turn=-math.pi / 2)
+        return
+    garment(m, rounds([below[i] for i in m.pick(range(6), (0, 2, 3, 5))]), "cowl", n, m.pick(2, 1), wrap, turn=-math.pi / 2)
+    garment(m, rounds([above[i] for i in m.pick(range(5), (0, 1, 2, 4))]), "cowl", n, m.pick(2, 1), wrap, turn=-math.pi / 2)
+
+    def sides(q, t):
+        # Between the two, open over the eyes.
+        a = -math.pi / 2 + (q - 0.5) * math.radians(266)
+        z = 0.027 - 0.050 * t
+        return c + vec(math.cos(a) * 0.0905, -0.002 + math.sin(a) * 0.1105, z)
+
+    plate(m, sides, m.pick(4, 2), m.pick(27, 11), "cowl", skin, 0.004, (0.1, 0.5, 0.9, 0.7))
+    if m.detail == 0:
+        # Two turns of cloth over the brow.
+        for z in (0.034, 0.052):
+            cordon(m, [c + vec(math.cos(a) * 0.0915, -0.005 + math.sin(a) * 0.110, z + 0.004 * math.sin(a * 2)) for a in np.linspace(0, math.tau, 31)], 0.0060, "cowl", skin, 6, 1.4)
+    m.part = 0
+
+
 def build(name, level):
     moves, rank = MODELS[name]
     kind = moves.removeprefix("cav_")
     m = Shape(level)
+    if rank == "monk":
+        m.instead = {"sleeve": "robe", "hemp": "cowl", "splints": "cowl"}
     legs(m)
-    if rank == "ashigaru":
+    if rank == "monk":
+        torso(m)
+        arms(m, big=0)
+        m.instead = {}
+        robe(m)
+        stole(m)
+        cowl(m)
+        cape(m)
+        weapon(m, kind)
+    elif rank == "ashigaru":
         skirt(m)
         torso(m)
         arms(m)

@@ -130,7 +130,8 @@ fn the_garrison_starts_on_the_walls_and_stays_there() {
 
 #[test]
 fn men_climb_walls_and_horses_and_guns_do_not() {
-    for (unit, climbs) in [("katana_samurai", true), ("yari_ashigaru", true), ("yari_cavalry", false), ("ozutsu", false)] {
+    let climbers = ["katana_samurai", "yari_ashigaru", "naginata_monk", "yumi_monk", "teppo_samurai"].map(|u| (u, true));
+    for (unit, climbs) in climbers.into_iter().chain(["yari_cavalry", "katana_cavalry", "ozutsu"].map(|u| (u, false))) {
         let mut b = siege(castle(8.0), &[unit], &["yari_ashigaru"], Weather::Clear);
         out_of_the_way(&mut b, 1);
         put(&mut b, 0, Vec2::new(350.0, 490.0), Vec2::Y);

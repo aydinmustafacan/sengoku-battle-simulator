@@ -26,6 +26,8 @@ class Shape:
         self.level, self.detail = level, (0, 1, 1, 2, 3)[level]
         self.points, self.faces, self.uvs, self.skins, self.regions = [], [], [], [], []
         self.region = None
+        # Regions of the atlas to use for others: the same garment in other cloth.
+        self.instead = {}
         # Of sculpted parts, which know better than their triangles.
         self.normals = {}
         # Headgear that only some men wear: 0 for what everyone has. See PARTS in soldiers.py.
@@ -37,6 +39,7 @@ class Shape:
         return max(round(c * 0.62), 5) if self.level == 2 and type(c) is int and c > 7 else c
 
     def uv(self, region, u, v, exact=False):
+        region = self.instead.get(region, region)
         self.region = region
         x, y, w, h = REGIONS[region]
         if exact:

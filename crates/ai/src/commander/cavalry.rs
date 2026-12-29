@@ -29,6 +29,9 @@ pub(super) enum CavState {
     },
 }
 
+/// How much longer horsemen with swords stay in a fight than those with spears.
+const SWORDS_STAY: f32 = 3.0;
+
 impl AiCommander {
     pub(super) fn cavalry_layer(&mut self, b: &Battle, view: &SideView, out: &mut Vec<(UnitId, Command)>) {
         let cav = self.own(b, Role::Cavalry);
@@ -87,7 +90,9 @@ impl AiCommander {
                 }
                 CavState::Charge { target, since } => {
                     let te = view.enemies.iter().find(|e| e.id == target);
-                    let fighting_long = b.tick.saturating_sub(since) > ticks(p.cav_fight_s) && u.in_melee;
+                    // Swordsmen are at their best after the charge.
+                    let stays = p.cav_fight_s * if b.def_of(u.id).is_mounted_swordsman() { SWORDS_STAY } else { 1.0 };
+                    let fighting_long = b.tick.saturating_sub(since) > ticks(stays) && u.in_melee;
                     match te {
                         None => CavState::Wait,
                         Some(te) if te.routing => {

@@ -9,7 +9,7 @@ import { Columns, Page, Section } from '../../components/Page';
 import { Panel } from '../../components/Panel';
 import { UnitViewer } from '../../components/UnitViewer';
 import { round } from '../../format';
-import { secondsToFell, strikesToFell } from '../../game/mechanics';
+import { secondsToFell, strikesToFell, traitsOf } from '../../game/mechanics';
 import { showStat, STATS } from '../../game/stats';
 import { CLASS_LABELS, UNITS } from '../../game/units';
 import { NotFoundPage } from '../NotFoundPage';
@@ -37,6 +37,7 @@ export default function UnitPage() {
             {CLASS_LABELS[unit.class]}, {unit.soldiers} men for {unit.cost}. The lines are ten metres apart.
             {unit.can_brace && ' Braces against horsemen when it stands still.'}
           </Typography>
+          {traitsOf(unit).map((t) => <Typography key={t} variant="body2" sx={{ mt: 0.5 }}>{t}</Typography>)}
         </div>
       </Box>
 
