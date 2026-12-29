@@ -1,6 +1,7 @@
 //! Ships made in Blender; see `tools/blender/ships.py`. Everything about one
 //! that changes, from the stroke of her oars to the shields shot off her sides,
 //! travels in her [`MeshTag`], so that ships of a kind draw together.
+use crate::waves::{Waves, COUNT};
 use bevy::asset::{embedded_asset, LoadState};
 use bevy::gltf::GltfAssetLabel;
 use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
@@ -41,9 +42,16 @@ pub struct ShipExt {
 #[derive(ShaderType, Clone, Debug)]
 struct ShipParams {
     clans: [Vec4; 2],
-    /// x: how wet everything is, y: how hard it blows.
+    /// x: how wet everything is, y: how hard it blows, z: height of her deck.
     weather: Vec4,
+    /// Her lanterns, in her own axes, and how bright they are.
+    lanterns: [Vec4; LANTERNS],
+    /// The swell that washes her sides.
+    waves: [Vec4; COUNT],
 }
+
+/// Most lanterns on a ship. As in ship_model.wesl.
+pub const LANTERNS: usize = 4;
 
 impl MaterialExtension for ShipExt {
     fn vertex_shader() -> ShaderRef {
@@ -115,15 +123,43 @@ impl ShipModels {
         &self.meshes[model][level]
     }
 
-    pub fn material(&self, clans: [LinearRgba; 2], wetness: f32, wind: f32) -> ShipMaterial {
+    /// For one kind of ship. `lit`: how bright her lanterns are.
+    pub fn material(&self, clans: [LinearRgba; 2], wetness: f32, wind: f32, waves: &Waves, deck: &DeckPlan, lit: f32) -> ShipMaterial {
+        let mut lanterns = [Vec4::ZERO; LANTERNS];
+        for (slot, at) in lanterns.iter_mut().zip(lantern_seats(deck)) {
+            *slot = at.extend(lit);
+        }
         ShipMaterial {
             base: StandardMaterial { cull_mode: None, ..default() },
             extension: ShipExt {
-                params: ShipParams { clans: clans.map(|c| c.to_vec4()), weather: Vec4::new(wetness, wind, 0.0, 0.0) },
+                params: ShipParams {
+                    clans: clans.map(|c| c.to_vec4()),
+                    weather: Vec4::new(wetness, wind, deck.deck, 0.0),
+                    lanterns,
+                    waves: waves.0,
+                },
                 color: self.color.clone(),
                 surface: self.surface.clone(),
             },
         }
+    }
+}
+
+/// Height of a lantern's flame above the deck.
+pub const LANTERN_UP: f32 = 2.5;
+
+/// Where a ship's lanterns burn, in the axes of her model: one or two on poles
+/// at the stern, and on the larger ones as many at the bow.
+pub fn lantern_seats(deck: &DeckPlan) -> Vec<Vec3> {
+    let up = deck.deck + LANTERN_UP;
+    let (stern, bow) = (-deck.stern - 0.3, -deck.bow + 1.0);
+    let x = deck.half * 0.8;
+    if deck.length < 18.0 {
+        vec![Vec3::new(0.0, up, stern)]
+    } else if deck.length < 30.0 {
+        vec![Vec3::new(-x, up, stern), Vec3::new(x, up, bow)]
+    } else {
+        vec![Vec3::new(-x, up, stern), Vec3::new(x, up, stern), Vec3::new(-x, up, bow), Vec3::new(x, up, bow)]
     }
 }
 
@@ -137,11 +173,13 @@ pub struct Look {
     pub sail: f32,
     pub damage: f32,
     pub burnt: f32,
+    /// How hard she burns now.
+    pub fire: f32,
 }
 
 impl Look {
     /// Bits: 0-7 phase, 8-10 stroke, 11-16 sail, 17-21 damage, 22-26 burnt,
-    /// 27 side. Must match `ship_model.wesl`.
+    /// 27 side, 28-31 fire. Must match `ship_model.wesl`.
     pub fn tag(self) -> MeshTag {
         let steps = |v: f32, bits: u32| (v.clamp(0.0, 1.0) * ((1 << bits) - 1) as f32).round() as u32;
         MeshTag::new(
@@ -150,7 +188,8 @@ impl Look {
                 | steps(self.sail, 6) << 11
                 | steps(self.damage, 5) << 17
                 | steps(self.burnt, 5) << 22
-                | (self.side as u32) << 27,
+                | (self.side as u32) << 27
+                | steps(self.fire, 4) << 28,
         )
     }
 }
@@ -175,9 +214,10 @@ mod tests {
             one(Look { damage: 1.0, ..default() }),
             one(Look { burnt: 1.0, ..default() }),
             one(Look { side: 1, ..default() }),
+            one(Look { fire: 1.0, ..default() }),
         ];
         assert_eq!(parts.iter().sum::<u32>(), parts.iter().fold(0, |a, b| a | b));
-        assert_eq!(parts.iter().sum::<u32>(), (1 << 28) - 1);
+        assert_eq!(parts.iter().sum::<u32>(), u32::MAX);
     }
 
     #[test]

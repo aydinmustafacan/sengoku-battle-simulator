@@ -1,5 +1,6 @@
 //! Smoke, fire, splinters and spray.
 use crate::foam::Foam;
+use crate::sea::Glow;
 use crate::ships::Decks;
 use crate::world;
 use bevy::prelude::*;
@@ -8,7 +9,7 @@ use game_render::effects::{Effects, Fire, Flame, Puff};
 use game_render::smoke::PuffKind;
 use game_render::stage::{hash01, View3d};
 use naval_core::math::{right_of, safe_norm};
-use naval_core::{Fate, NavalBattle, NavalEvent, ShipId, ShotKind, DT, SINKING_S};
+use naval_core::{DeckPlan, Fate, NavalBattle, NavalEvent, ShipId, ShotKind, DT, SINKING_S};
 use naval_session::NavalSession;
 
 /// Most puffs in the air at once.
@@ -25,26 +26,47 @@ pub struct ShipFire {
     late: f32,
 }
 
-const FLAMES: u32 = 18;
+/// Places where a ship burns, one after the other as the fire grows, and the
+/// flames that crowd together at each.
+const HEARTHS: u32 = 5;
+const TONGUES: u32 = 7;
+
+/// Where a ship's `n`th hearth is, how high, and how far the fire must have
+/// grown to get there.
+fn hearth(ship: ShipId, deck: &DeckPlan, n: u32) -> (Vec3, f32) {
+    let r = |salt| hash01(ship * 64 + n, salt);
+    // Spread along the ship, in no order.
+    let slot = (n * 2 + ship) % HEARTHS;
+    let along = (slot as f32 + 0.2 + 0.6 * r(241)) / HEARTHS as f32;
+    let place = Vec2::new((r(240) * 2.0 - 1.0) * deck.half * 0.7, deck.stern + (deck.bow - deck.stern) * along);
+    // Cabins and keeps burn from their roofs.
+    let up = if deck.block_at(place) { deck.deck + 2.0 + 2.0 * r(242) } else { deck.deck + 0.1 };
+    (place.extend(up), n as f32 / HEARTHS as f32 * 0.75)
+}
 
 pub fn spawn_fires(commands: &mut Commands, b: &NavalBattle, fx: &Effects) {
     for s in &b.ships {
         let deck = b.deck_of(s.id);
         let light = ShipFire { ship: s.id, seat: Vec3::new(0.0, 0.0, deck.deck + 2.5), size: Vec2::ZERO, late: 0.0 };
-        commands.spawn((Transform::default(), Fire(0.0), light, View3d));
-        for k in 0..FLAMES {
+        commands.spawn((Transform::default(), Fire(0.0), Glow(0.0), light, View3d));
+        for k in 0..HEARTHS * TONGUES {
+            let (seat, late) = hearth(s.id, deck, k / TONGUES);
             let r = |salt| hash01(s.id * 64 + k, salt);
-            let place = Vec2::new((r(240) * 2.0 - 1.0) * deck.half, deck.stern + (deck.bow - deck.stern) * r(241));
-            // Cabins and keeps burn from their roofs.
-            let up = if deck.block_at(place) { deck.deck + 2.0 + 2.5 * r(242) } else { deck.deck + 0.1 };
             let big = (deck.length / 26.0).clamp(0.6, 1.25);
-            let size = Vec2::new(0.8 + 0.7 * r(243), 1.3 + 1.6 * r(244)) * big;
-            let fire = ShipFire { ship: s.id, seat: place.extend(up), size, late: k as f32 / FLAMES as f32 * 0.85 };
+            // A tall one in the middle, lower ones around it that catch later.
+            let rank = (k % TONGUES) as f32 / TONGUES as f32;
+            let off = Vec2::from_angle(r(246) * std::f32::consts::TAU) * Vec2::new(1.0, 1.7) * rank.sqrt() * 1.5 * big;
+            let x = (seat.x + off.x).clamp(-deck.half, deck.half);
+            let size = Vec2::new(1.0 + 0.7 * r(243), (1.5 + 1.5 * r(244)) * (1.35 - 0.7 * rank)) * big;
+            let fire = ShipFire { ship: s.id, seat: Vec3::new(x, seat.y + off.y, seat.z), size, late: late + 0.10 * rank };
             let flame = fx.flame((r(245) * 255.0) as u8, PuffKind::Blaze);
             commands.spawn((flame, Transform::from_scale(Vec3::ZERO), Flame, fire));
         }
     }
 }
+
+/// A flame, or with the last two the light of them all.
+type FirePart = (&'static ShipFire, &'static mut Transform, Option<(&'static mut Fire, &'static mut Glow)>);
 
 /// Flames, sparks and black smoke of ships that burn.
 pub fn burn(
@@ -56,7 +78,7 @@ pub fn burn(
     mut fx: ResMut<Effects>,
     mut wait: Local<f32>,
     puffs: Query<(), With<Puff>>,
-    mut parts: Query<(&ShipFire, &mut Transform, Option<&mut Fire>)>,
+    mut parts: Query<FirePart>,
 ) {
     let ships = &session.battle.ships;
     for (part, mut tf, light) in &mut parts {
@@ -64,8 +86,9 @@ pub fn burn(
         let lit = decks.shown[part.ship as usize] && !matches!(s.fate, Fate::Sunk);
         let fire = if lit { s.fire } else { 0.0 };
         let at = decks.place(part.ship, part.seat.truncate(), part.seat.z);
-        if let Some(mut light) = light {
+        if let Some((mut light, mut glow)) = light {
             light.0 = 12.0 * fire;
+            glow.0 = 2.2 * fire;
             tf.translation = at;
             continue;
         }
@@ -86,12 +109,22 @@ pub fn burn(
     for s in ships.iter().filter(|s| s.fire > 0.03 && s.afloat() && decks.shown[s.id as usize]) {
         let deck = session.battle.deck_of(s.id);
         let r = |k: u32| hash01(fx.count.wrapping_add(s.id * 31), 230 + k);
-        let p = Vec2::new((r(0) - 0.5) * deck.half * 1.4, deck.stern + (deck.bow - deck.stern) * r(1));
-        let at = decks.place(s.id, p, deck.deck + 1.5);
+        // It rises from what burns, so that the puffs make columns.
+        let lit = (0..HEARTHS).map(|n| hearth(s.id, deck, n)).filter(|(_, late)| s.fire > *late).count().max(1) as f32;
+        let (seat, _) = hearth(s.id, deck, (r(0) * lit) as u32);
+        let at = decks.place(s.id, seat.truncate() + Vec2::new(r(4) - 0.5, r(5) - 0.5) * 1.6, seat.z + 1.6);
+        if at.y < 0.5 {
+            continue;
+        }
         let (dark, sparks) = (r(2) < 0.35 + s.fire, r(3) < s.fire * 0.8);
         if dark && count < MANY {
-            fx.puff(&mut commands, at, PuffKind::Soot, Vec3::Y * 1.8);
+            fx.puff(&mut commands, at, PuffKind::Soot, Vec3::Y * 2.4);
             count += 1;
+            // A great fire makes more of it, while there is room.
+            if s.fire > 0.45 && count < MANY / 2 {
+                fx.puff(&mut commands, at + Vec3::Y * 0.8, PuffKind::Soot, Vec3::Y * 3.2);
+                count += 1;
+            }
         }
         if sparks && count < MANY {
             fx.puff(&mut commands, at + Vec3::Y, PuffKind::Ember, Vec3::Y * 2.6);

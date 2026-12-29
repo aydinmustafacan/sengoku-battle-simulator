@@ -13,6 +13,7 @@ import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
 };
+import package::waves::{Waves, swell};
 @if(!PREPASS_PIPELINE)
 import game_render::matte_light::{lattice, shade_from, through_clouds};
 
@@ -22,8 +23,11 @@ import game_render::matte_light::{lattice, shade_from, through_clouds};
 struct Params {
     /// Linear colours of both sides.
     clans: array<vec4<f32>, 2>,
-    /// x: how wet everything is, y: how hard it blows.
+    /// x: how wet everything is, y: how hard it blows, z: height of her deck.
     weather: vec4<f32>,
+    /// Lanterns in the model's axes, and how bright they are.
+    lanterns: array<vec4<f32>, 4>,
+    waves: Waves,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> params: Params;
@@ -53,6 +57,7 @@ struct State {
     damage: f32,
     burnt: f32,
     side: u32,
+    fire: f32,
 }
 
 fn state(tag: u32) -> State {
@@ -63,6 +68,7 @@ fn state(tag: u32) -> State {
         f32((tag >> 17u) & 31u) / 31.0,
         f32((tag >> 22u) & 31u) / 31.0,
         (tag >> 27u) & 1u,
+        f32(tag >> 28u) / 15.0,
     );
 }
 
@@ -176,10 +182,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if !wood && s.burnt > 0.12 && burn > 0.85 {
         discard;
     }
-    let wet = max(params.weather.x, smoothstep(1.0, 0.2, height) * 0.8 * f32(layer == HULL || layer == IRON));
+    // The sea wets her sides as it rises and falls along them.
+    let above = at.y - swell(params.waves, at.xz, 20.0, globals.time).x;
+    let washed = max(smoothstep(1.0, 0.2, height), smoothstep(0.75, 0.15, above + 0.35 * (blotch - 0.5)));
+    let wet = max(params.weather.x, washed * 0.9 * f32(layer == HULL || layer == IRON));
 
     var pbr = pbr_input_from_standard_material(in, is_front);
-    pbr.material.base_color = vec4(color * (0.58 + 0.42 * open) * (1.0 - 0.30 * wet), 1.0);
+    pbr.material.base_color = vec4(color * (0.58 + 0.42 * open) * (1.0 - 0.42 * wet), 1.0);
     pbr.material.perceptual_roughness = mix(rough, 0.95, burn) * (1.0 - 0.38 * wet);
     pbr.material.metallic = metal;
     pbr.diffuse_occlusion *= open;
@@ -190,13 +199,33 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     var out: FragmentOutput;
     let lit = apply_pbr_lighting(pbr);
-    let root = mesh_functions::get_world_from_local(in.instance_index)[3].xyz;
+    let world_from_local = mesh_functions::get_world_from_local(in.instance_index);
+    let root = world_from_local[3].xyz;
     var light = lit.rgb * (0.25 + 0.75 * through_clouds(root));
     // Light shines through sails and flags.
     if !wood {
         light += color * lit.rgb * 0.25;
     }
-    light += vec3(3.2, 0.75, 0.08) * edge * s.burnt * smoothstep(0.35, 0.7, lattice(at.xz * 2.1 + globals.time * 0.7 + height)) * f32(char_);
+    // Embers glow while she burns, on deck and just below it.
+    let deck = params.weather.z;
+    let grain = lattice(vec2(at.x + at.z, height * 1.7) * 2.6) * 0.6 + 0.4 * lattice(at.xz * 2.1 + globals.time * 0.7 + height);
+    let embers = smoothstep(0.42, 0.72, grain) * smoothstep(deck * 0.35, deck, height);
+    light += vec3(3.2, 0.75, 0.08) * edge * s.fire * embers * f32(char_);
+    // The flames light up what stands around them.
+    let flicker = 0.80 + 0.14 * sin(globals.time * 9.0 + root.x) + 0.08 * sin(globals.time * 23.0 + root.z);
+    let flames = smoothstep(deck - 2.2, deck + 0.8, height) * (0.35 + 0.65 * smoothstep(0.3, 0.7, lattice(at.xz * 0.35 + globals.time * 0.25)));
+    light += pbr.material.base_color.rgb * vec3(1.9, 0.62, 0.13) * s.fire * flicker * flames * open;
+    for (var i = 0; i < 4; i++) {
+        let lantern = params.lanterns[i];
+        if lantern.w <= 0.0 {
+            break;
+        }
+        let there = (world_from_local * vec4(lantern.xyz, 1.0)).xyz;
+        let way = there - at;
+        let d2 = dot(way, way);
+        let faces = 0.35 + 0.65 * max(dot(pbr.N, way * inverseSqrt(d2 + 0.01)), 0.0);
+        light += pbr.material.base_color.rgb * vec3(1.5, 0.78, 0.30) * lantern.w * faces * step(0.0, there.y) / (0.6 + 0.10 * d2);
+    }
     out.color = main_pass_post_lighting_processing(pbr, vec4(light, 1.0));
     return out;
 }

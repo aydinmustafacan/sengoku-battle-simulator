@@ -7,6 +7,7 @@ mod crew;
 mod effects;
 mod foam;
 mod gear;
+mod lanterns;
 mod marks;
 mod scene;
 mod sea;
