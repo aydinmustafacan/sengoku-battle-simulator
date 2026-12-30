@@ -245,13 +245,15 @@ def render(out, objects, only=None):
         if wide:
             for row in ("climb", "gaits", "blow", "more"):
                 del rows[row]
+            rows["unseated"] = [(c, t) for c in ("death_tipped", "death_toppled") for t in (0.15, 0.36, 0.54, 1.0)]
+            rows["graze"] = [("graze", t) for t in (0.0, 0.25, 0.5, 0.75)]
             rows |= {c: [(c, t / 6) for t in range(6)] for c in ("walk", "trot", "canter", "run")}
         if moves.removeprefix("cav_") in ("yumi", "teppo"):
             rows["shoot"] = [("shoot", t) for t in (0.0, 0.45)] + [("reload", t) for t in (0.05, 0.22, 0.42, 0.63, 0.85)]
         for row, items in rows.items():
             if only and row not in only:
                 continue
-            made = line([(model, 0, c, t, i % 2) for i, (c, t) in enumerate(items)], (3.4 if "death" in row else 2.6) if wide else 1.8 if "death" in row else 1.6)
+            made = line([(model, 0, c, t, i % 2) for i, (c, t) in enumerate(items)], (3.4 if "death" in row or row == "unseated" else 2.6) if wide else 1.8 if "death" in row else 1.6)
             shot(out / f"{row}_{moves}.png", (0, 0, 1.0), 27 if wide else 16, 0.35 if "death" in row else 0.10, 0.5 if "death" in row else 0.95, (2000, 800))
             clear(made)
     bpy.ops.wm.save_as_mainfile(filepath=str(out / "soldiers.blend"))

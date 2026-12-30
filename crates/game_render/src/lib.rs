@@ -26,6 +26,7 @@ pub mod smoke;
 pub mod soldier_anim;
 pub mod soldier_model;
 pub mod stage;
+pub mod strays;
 pub mod terrain_tex;
 pub mod traces;
 pub mod tuning;

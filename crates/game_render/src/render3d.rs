@@ -25,6 +25,7 @@ use crate::stage::{
     apply_quality, apply_tuning, bullet_material, bullet_mesh, dyed, hash01, trail_material, trail_mesh, Lighting, Picking, Shadows,
     Steering, View3d,
 };
+use crate::strays::{self, Herd, HERD};
 use crate::terrain_tex::{grass_color, kind_color};
 use crate::traces::{self, RelicAssets, Traces};
 use crate::tuning::{LodCounts, RenderTuning, Soldiers};
@@ -65,6 +66,19 @@ struct Soldier3d {
     who: Person,
     wear: Wear,
     bearing: Bearing,
+}
+
+/// A horse whose rider has fallen; see strays.rs.
+#[derive(Component)]
+struct Stray3d {
+    /// Its slot in the herd, and whose it was.
+    slot: usize,
+    rider: usize,
+    lod: usize,
+    figure: Figure,
+    motion: Motion,
+    who: Person,
+    wear: Wear,
 }
 
 /// Which soldier mesh an entity uses: side, kind and variant.
@@ -115,6 +129,8 @@ struct Scene3d {
     spawned: bool,
     /// Whether soldiers wear their models.
     modelled: bool,
+    /// The material of each model.
+    dress: HashMap<Figure, Handle<ModelMaterial>>,
     /// Soldier meshes and their triangle counts.
     soldiers: HashMap<(SoldierMesh, Look), (Handle<Mesh>, u32)>,
     proj_pool: usize,
@@ -149,6 +165,8 @@ impl Plugin for Render3dPlugin {
         .init_resource::<RelicAssets>()
         .init_resource::<burning::Blazes>()
         .init_resource::<ContactMap>()
+        .init_resource::<Herd>()
+        .add_systems(Update, strays::roam.after(game_core::session::SimSet).before(sync_strays).run_if(in_state(AppState::Battle)))
         .add_systems(Update, (traces::gather, burning::spread).after(game_core::session::SimSet).run_if(in_state(AppState::Battle)))
         .add_systems(OnExit(ViewMode::ThreeD), forget_scene)
         .add_systems(OnExit(AppState::Battle), forget_scene)
@@ -163,6 +181,8 @@ impl Plugin for Render3dPlugin {
                     fit_shadows.after(CursorSet),
                     apply_quality,
                     adopt_models,
+                    // Before it, as a horse goes on from where its rider was.
+                    sync_strays.run_if(|t: Res<RenderTuning>| t.soldiers != Soldiers::Frozen),
                     sync_soldiers.run_if(|t: Res<RenderTuning>| t.soldiers != Soldiers::Frozen),
                     soldier_shadows,
                     cull_on_gpu,
@@ -200,6 +220,7 @@ fn forget_scene(mut scene: ResMut<Scene3d>, mut traces: ResMut<Traces>) {
     scene.modelled = false;
     scene.proj_pool = 0;
     scene.cheers.clear();
+    scene.dress.clear();
     scene.blows = default();
     traces.leave_view();
 }
@@ -544,7 +565,7 @@ fn sync_soldiers(
     mut scene: ResMut<Scene3d>,
     time: Res<Time>,
     cams: Query<&GlobalTransform, With<MainCam>>,
-    tuning: Res<RenderTuning>,
+    (tuning, herd): (Res<RenderTuning>, Res<Herd>),
     models: Res<SoldierModels>,
     (mut counts, mut roster, mut images, mut fx): (ResMut<LodCounts>, ResMut<Roster>, ResMut<Assets<Image>>, ResMut<Effects>),
     mut odd: Local<bool>,
@@ -693,7 +714,10 @@ fn sync_soldiers(
             if s3.modelled {
                 // The clip does the falling.
                 let struck = scene.blows.at(b, s3.idx, since_tick);
+                let unhorsed = herd.parted(s3.idx);
+                s3.who.parted = unhorsed;
                 let cause = match () {
+                    _ if unhorsed => Cause::Unhorsed,
                     _ if s.thrown != Vec2::ZERO => Cause::Thrown,
                     _ if s.stun > 0.6 => Cause::Charge,
                     _ if struck.is_some() || b.units[s.unit as usize].in_melee => Cause::Blow,
@@ -705,7 +729,9 @@ fn sync_soldiers(
                 // The whole body lies along the slope.
                 roster.set(s3.idx, s3.stance, s3.who, Bearing { close: s3.lod < CLOSE, ..default() }, s3.wear);
                 pos = w3(t, p, height);
-                rot = Quat::IDENTITY.slerp(slope, fall.tilt()) * rot * fall.turn();
+                // Turning would bring him back under his horse.
+                let turn = if unhorsed { Quat::IDENTITY } else { fall.turn() };
+                rot = Quat::IDENTITY.slerp(slope, fall.tilt()) * rot * turn;
             } else {
                 tag.set_if_neq(fall.tag());
                 pos = w3(t, p, fall.lift() + height);
@@ -732,6 +758,90 @@ fn sync_soldiers(
         counts.triangles += s3.triangles as u64;
     }
     roster.upload(&mut images);
+}
+
+/// Moves the horses that have no rider. Each has a texel in the roster after
+/// all the soldiers, and the model of its rider, of whom the shader shows nothing.
+fn sync_strays(
+    mut commands: Commands,
+    (session, clock, herd, time): (Res<BattleSession>, Res<SimClock>, Res<Herd>, Res<Time>),
+    (scene, models, tuning): (Res<Scene3d>, Res<SoldierModels>, Res<RenderTuning>),
+    (mut roster, mut fx): (ResMut<Roster>, ResMut<Effects>),
+    cams: Query<&GlobalTransform, With<MainCam>>,
+    riders: Query<&Soldier3d>,
+    mut q: Query<(Entity, &mut Stray3d, &mut Transform, &mut Mesh3d)>,
+) {
+    if !scene.modelled {
+        return;
+    }
+    let (b, t) = (&session.battle, &session.land.shape);
+    let place = |s: &strays::Stray| {
+        let (p, way) = (s.at(clock.alpha), s.facing());
+        (w3(t, p, 0.0), Transform::IDENTITY.looking_to(Vec3::new(way.x, 0.0, -way.y), Vec3::Y).rotation)
+    };
+    let mut slots = [None; HERD];
+    if tuning.soldiers != Soldiers::Hidden {
+        herd.strays().for_each(|(k, s)| slots[k] = Some(s));
+    }
+    let cam = cams.single().map(|g| g.translation()).unwrap_or(Vec3::ZERO);
+    let battle_dt = if clock.paused { 0.0 } else { time.delta_secs() * clock.speed };
+    let wet = wetness(b) > 0.0;
+    let men = b.soldiers.len();
+    for (e, mut s3, mut tf, mut mesh) in &mut q {
+        // Its slot may have gone to another since.
+        let Some(s) = slots[s3.slot].take_if(|s| s.rider == s3.rider) else {
+            commands.entity(e).despawn();
+            continue;
+        };
+        let (pos, rot) = place(s);
+        let moved = Vec2::new(tf.translation.x, tf.translation.z).distance(Vec2::new(pos.x, pos.z));
+        let moved = if moved < 3.0 { moved } else { 0.0 };
+        let scale = tf.scale;
+        tf.set_if_neq(Transform { translation: pos, rotation: rot, scale });
+        let s3 = &mut *s3;
+        let stance = if s.grazes(b) {
+            s3.motion.graze(battle_dt)
+        } else {
+            let doing = Doing { moved, speed: s.speed, hp: 1.0, health: 1.0, now: b.time_s() + clock.alpha * DT, ..default() };
+            s3.motion.advance(doing, models.pace(s3.figure), battle_dt)
+        };
+        s3.wear.run_on(moved, wet, battle_dt);
+        let d = cam.distance(pos);
+        if let Some(tread) = s3.motion.take_tread().filter(|_| d < effects::TREADS && !clock.paused) {
+            fx.treads.push((tread, pos, rot));
+        }
+        let lod = tuning.lods.level(d, s3.lod);
+        if lod != s3.lod {
+            s3.lod = lod;
+            mesh.0 = models.mesh(s3.figure, lod).clone();
+        }
+        roster.set(men + s3.slot, stance, s3.who, Bearing { close: lod < CLOSE, ..default() }, s3.wear);
+    }
+    // Those that have only just lost their riders.
+    if slots.iter().all(Option::is_none) {
+        return;
+    }
+    let mut fresh: HashMap<usize, (usize, &strays::Stray)> =
+        slots.into_iter().enumerate().filter_map(|(k, s)| s.map(|s| (s.rider, (k, s)))).collect();
+    for r in &riders {
+        let Some((slot, s)) = fresh.remove(&r.idx) else { continue };
+        let Some(material) = scene.dress.get(&r.figure) else { continue };
+        let (pos, rot) = place(s);
+        let mut who = r.who;
+        who.parted = true;
+        roster.set(men + slot, r.motion.now(), who, Bearing::default(), r.wear);
+        commands.spawn((
+            Stray3d { slot, rider: r.idx, lod: r.lod, figure: r.figure, motion: r.motion, who, wear: r.wear },
+            Mesh3d(models.mesh(r.figure, r.lod).clone()),
+            MeshMaterial3d(material.clone()),
+            NoAutoAabb,
+            r.figure.bounds(),
+            MeshTag::new((men + slot) as u32),
+            Transform { translation: pos, rotation: rot, scale: build_of(r.idx as u32, true) },
+            View3d,
+            DespawnOnExit(AppState::Battle),
+        ));
+    }
 }
 
 /// Levels of detail at which scratches, swaying cloth and the like show.
@@ -846,7 +956,7 @@ fn adopt_models(
         Color::srgb(r, g, b).to_linear()
     });
     let wetness = wetness(&session.battle);
-    let table = roster.begin(session.battle.soldiers.len(), &mut images);
+    let table = roster.begin(session.battle.soldiers.len() + HERD, &mut images);
     let mut dress = HashMap::new();
     for figure in Figure::ALL {
         for level in 0..LEVELS {
@@ -856,8 +966,9 @@ fn adopt_models(
         }
         dress.extend(models.material(figure, clans, wetness, &contact.0, &table).map(|m| (figure, materials.add(m))));
     }
+    scene.dress = dress;
     for (e, mut s) in &mut q {
-        let Some(material) = dress.get(&s.figure) else { continue };
+        let Some(material) = scene.dress.get(&s.figure) else { continue };
         s.modelled = true;
         s.wear = Wear::begin(s.idx as u32, roster.worn);
         commands.entity(e).remove::<MeshMaterial3d<SoldierMaterial>>().insert((
@@ -880,7 +991,7 @@ fn add_soldier_mesh(scene: &mut Scene3d, meshes: &mut Assets<Mesh>, level: Soldi
 }
 
 /// What there are thousands of.
-type Numerous = Or<(With<Soldier3d>, With<nature::Planted>)>;
+type Numerous = Or<(With<Soldier3d>, With<Stray3d>, With<nature::Planted>)>;
 
 /// Bevy looks for what is in view twice: here for every object, camera and
 /// shadow map, and then once more on the graphics card. With this many objects
@@ -902,12 +1013,15 @@ fn cull_on_gpu(
     }
 }
 
+/// Everyone with a soldier's model.
+type Figures = Or<(With<Soldier3d>, With<Stray3d>)>;
+
 /// Stops soldiers beyond `RenderTuning::soldier_shadows` casting shadows.
 fn soldier_shadows(
     tuning: Res<RenderTuning>,
     mut commands: Commands,
     cams: Query<&GlobalTransform, With<MainCam>>,
-    q: Query<(Entity, &Transform, Has<NotShadowCaster>), With<Soldier3d>>,
+    q: Query<(Entity, &Transform, Has<NotShadowCaster>), Figures>,
 ) {
     let reach = tuning.soldier_shadows;
     if reach == f32::INFINITY && !tuning.is_changed() {

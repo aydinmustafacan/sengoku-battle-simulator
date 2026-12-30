@@ -27,7 +27,7 @@ import package::{contact::crowded, matte_light::{shade_from, through_clouds}};
 
 /// How many clips there are, and the first in which someone dies: as in `Clip`
 /// in soldier_model.rs, which has a test for it.
-const CLIPS = 40u;
+const CLIPS = 42u;
 const FIRST_DEATH = 33u;
 const WALK = 2u;
 const RUN = 3u;
@@ -86,6 +86,8 @@ struct Man {
     /// What he wears of all that the model has.
     kit: u32,
     flag_broken: bool,
+    /// The dead man alone, or his horse alone. See `strays.rs`.
+    parted: bool,
     /// Near enough to the camera for the details to show.
     close: bool,
     /// Each 0 to 1.
@@ -113,6 +115,7 @@ fn man_of(instance: u32) -> Man {
         (t.y >> 19u) & 3u,
         t.w >> 24u,
         ((t.y >> 22u) & 1u) == 1u,
+        ((t.y >> 21u) & 1u) == 1u,
         ((t.y >> 23u) & 1u) == 1u,
         f32(t.y >> 24u) / 255.0,
         bearing.xy * 0.7,
@@ -186,6 +189,16 @@ fn wears(piece: u32, kit: u32) -> bool {
 /// kinds are 256 x 512 texels.
 fn on_flag(at: vec2<f32>) -> bool {
     return at.x > 1792.0 || (at.x > 768.0 && at.x < 1024.0 && at.y < 512.0);
+}
+
+/// Whether a vertex is the horse's, or something it wears. The stirrups go with
+/// the rider's feet; nothing else there has the colours of lacquer, iron, gold
+/// or leather. `at` is its place in the atlas.
+fn of_horse(bone: u32, at: vec2<f32>) -> bool {
+    let stirrup = (at.x > 896.0 && at.x < 1024.0 && at.y > 512.0 && at.y < 576.0)
+        || (at.x > 768.0 && at.x < 896.0 && at.y > 640.0 && at.y < 768.0)
+        || (at.x > 1536.0 && at.x < 1792.0 && at.y < 128.0);
+    return bone >= 21u || ((bone == 12u || bone == 15u) && stirrup);
 }
 
 /// How far a flag's cloth is blown out of its plane, in metres, and the slope
@@ -328,8 +341,23 @@ fn vertex(packed: Vertex) -> VertexOutput {
         return none;
     }
 }
-    let rest = v.position;
     let at = v.uv * vec2(2048.0, 1024.0);
+    let pair = u32(v.uv_b.x + 0.5);
+    let bone = pair % 64u;
+    if man.parted {
+        let horse = of_horse(bone, at);
+        if horse == (clip_now(man.stance) >= FIRST_DEATH) {
+            var none: VertexOutput;
+            none.position = vec4(0.0, 0.0, -1.0, 1.0);
+            return none;
+        }
+        // Nobody holds the reins: they drop onto the mane.
+        let rein = bone >= 21u && at.x > 768.0 && at.x < 896.0 && at.y > 512.0 && at.y < 576.0;
+        if rein && v.position.y > 1.42 && v.position.z < -0.25 {
+            v.position.y -= 0.075 * smoothstep(-0.50, -0.38, v.position.z);
+        }
+    }
+    let rest = v.position;
     if on_flag(at) {
         let blown = flutter(fract(at.x / 256.0), fract(at.y / 512.0), man.seed);
         v.position.z += blown.x;
@@ -339,8 +367,6 @@ fn vertex(packed: Vertex) -> VertexOutput {
         v.normal = normalize(v.normal - vec3(blown.yz, 0.0) * facing);
     }
     }
-    let pair = u32(v.uv_b.x + 0.5);
-    let bone = pair % 64u;
     if bone == FLAG_BONE {
         v.position = hoisted(v.position, man);
     }
