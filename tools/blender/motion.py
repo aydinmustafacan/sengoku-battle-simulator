@@ -860,7 +860,8 @@ def lance(kind):
     if kind == "yumi":
         up, _, _ = holds("yumi")
         # Drawn sword in hand-to-hand fighting; the bow stays in the left.
-        up = pose(up, at=(-0.42, 0.20, 0.98), dir=(0.10, 0.50, 1), top=(0, 1, -0.5), free_r=(0.24, 0.20, 0.98))
+        # The right hand rests on the reins, which lie on the pommel.
+        up = pose(up, at=(-0.42, 0.20, 0.98), dir=(0.10, 0.50, 1), top=(0, 1, -0.5), free_r=vec(0.035, 0.190, 1.560) - (SADDLE - b["hip"]), elbow_r=(1, -0.6, -0.6))
         return up, pose(up, blade=1, free_r=(0.42, 0.22, 1.12), blade_dir=(0.1, 0.6, 0.9), elbow_r=(1, -0.6, -0.5))
     if kind == "yari":
         up = pose(b, at=(0.44, 0.14, -0.10), dir=(0.03, -0.03, 1), grip_r=1, along_r=1.10, elbow_r=(0.9, -1, -0.4))
@@ -993,11 +994,11 @@ def riding(kind, clip, t):
         p = gait(mount(ready if clip in ("run", "canter") and kind != "yumi" else rest), t, clip)
         if run:
             # Up in the stirrups and bent forward; the seat evens out the rocking.
-            p = add(p, hip=(0, 0.02, 0.05 + 0.02 * math.sin(beat)), hip_rot=(0.30 - 0.06 * math.sin(beat), 0, 0), chest_rot=(0.10, 0, 0), head_rot=(-0.34, 0, 0), at=(0, 0.13, -0.01), free_r=(0, 0.13, -0.02), flag_rot=(-0.10 + 0.05 * math.sin(beat), 0, 0))
+            p = add(p, hip=(0, 0.02, 0.05 + 0.02 * math.sin(beat)), hip_rot=(0.30 - 0.06 * math.sin(beat), 0, 0), chest_rot=(0.10, 0, 0), head_rot=(-0.34, 0, 0), at=(0, 0.13, -0.01), flag_rot=(-0.10 + 0.05 * math.sin(beat), 0, 0))
         elif clip == "canter":
             # Deep in the saddle, rocking with the horse.
             beat = math.tau * (t - 0.30)
-            p = add(p, hip=(0, 0.01, 0.015 + 0.015 * math.cos(math.tau * (t - 0.95))), hip_rot=(0.14 - 0.07 * math.sin(beat), 0, 0), chest_rot=(0.05, 0, 0), head_rot=(-0.17 + 0.03 * math.sin(beat), 0, 0), at=(0, 0.06, 0), free_r=(0, 0.06, 0), flag_rot=(-0.07 + 0.05 * math.sin(beat), 0, 0))
+            p = add(p, hip=(0, 0.01, 0.015 + 0.015 * math.cos(math.tau * (t - 0.95))), hip_rot=(0.14 - 0.07 * math.sin(beat), 0, 0), chest_rot=(0.05, 0, 0), head_rot=(-0.17 + 0.03 * math.sin(beat), 0, 0), at=(0, 0.06, 0), flag_rot=(-0.07 + 0.05 * math.sin(beat), 0, 0))
         elif clip == "trot":
             # The rider is thrown up a little after the horse, and gives in the waist.
             beat = math.tau * 2 * (t - 0.50)

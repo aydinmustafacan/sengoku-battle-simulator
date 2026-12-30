@@ -204,9 +204,10 @@ def tassel(m, p, long, skin):
     m.hang = None
 
 
-def fringe(m, line, long, skin):
+def fringe(m, line, long):
     """Atsubusa: cords hanging side by side from a strap, on the horses of men
-    of rank."""
+    of rank. They go along with the skin behind them, or the shoulders would
+    come through at a gallop."""
     n = m.pick(46, 16)
     top = dense(line, n + 1)
     for k, (p, q) in enumerate(zip(top, top[1:])):
@@ -215,11 +216,12 @@ def fringe(m, line, long, skin):
         m.hang = lambda x, z=max(p[2], q[2]): 0.5 * (z - x[2] - 0.03) / long
         # Wider than its share, so that neighbours overlap.
         wide = (q - p) * 0.12
-        rows = [[c + out * (0.004 + 0.020 * f + 0.006 * (k % 2)) - Z * end * f for c in (p - wide, q + wide)] for f in m.pick((0, 0.5, 1), (0, 1))]
+        rows = [[c + out * (0.004 + 0.034 * f + 0.006 * (k % 2)) - Z * end * f for c in (p - wide, q + wide)] for f in m.pick((0, 0.5, 1), (0, 1))]
         start = len(m.points)
-        m.sheet(rows, "cord", skin, thickness=0.004)
+        m.sheet(rows, "cord", on("h_body"), thickness=0.004)
         # A few cords each, not the whole width of the paint.
         for i in range(start, len(m.points)):
+            m.skins[i] = horse_body.skin(np.array(m.points[i]))
             u, v = m.uvs[i]
             x, _, w, _ = REGIONS["cord"]
             m.uvs[i] = ((x + 6 + ((u * W - x) - 6) * 0.14 + (k * 7 % 10) * 0.08 * w) / W, v)
@@ -300,7 +302,7 @@ def tack(m, rank=False, held=True):
     for line, big in ((breast, 1.0), (rump, 0.9)):
         pts = strap(m, line, 0.0150, 0.007, "cord", body, 0.007)
         if rank:
-            fringe(m, pts, 0.165 * big, body)
+            fringe(m, pts, 0.165 * big)
         for k in range(1, len(pts) - 1, 2):
             tassel(m, pts[k] + vec(0, 0, -0.006) + unit(vec(pts[k][0], pts[k][1] * 0.5, 0)) * (0.026 if rank else 0.012), 0.120 * big, body)
     if m.detail == 0:

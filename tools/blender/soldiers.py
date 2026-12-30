@@ -906,11 +906,13 @@ def weapon(m, kind, long=3.85):
         if m.detail < 3:
             nock = vec(0, 0, 0)
             for end in (tips[0], tips[-1]):
-                a = m.vertex(end + X * 0.003, m.uv("string", 0, 0), w)
-                b = m.vertex(end - X * 0.003, m.uv("string", 1, 0), w)
-                c = m.vertex(nock - X * 0.003, m.uv("string", 1, 1), on("nock"))
-                d = m.vertex(nock + X * 0.003, m.uv("string", 0, 1), on("nock"))
-                m.faces += [(a, b, c, d), (d, c, b, a)]
+                # Each side has points of its own: Blender drops a second face on the same ones.
+                for s in (1, -1):
+                    a = m.vertex(end + X * s * 0.003, m.uv("string", 0, 0), w)
+                    b = m.vertex(end - X * s * 0.003, m.uv("string", 1, 0), w)
+                    c = m.vertex(nock - X * s * 0.003, m.uv("string", 1, 1), on("nock"))
+                    d = m.vertex(nock + X * s * 0.003, m.uv("string", 0, 1), on("nock"))
+                    m.faces.append((a, b, c, d))
     else:
         # Origin at the trigger; the barrel points along +z, sights towards +y.
         m.tube(vec(0, 0.012, 0.06), vec(0, 0.012, 1.02), 0.015, 0.013, "iron", m.pick(8, 5, 3, 3), w, caps=(m.detail < 2, True))

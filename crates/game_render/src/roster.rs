@@ -72,11 +72,26 @@ mod piece {
     pub const SURCOAT: u8 = 10;
 }
 
+/// The rolls that `coat_of` in `soldier_model.wesl` makes a white horse of.
+const WHITE: std::ops::Range<u32> = 55..57;
+
+/// `roll(seed, 13)` in `soldier_model.wesl`, which decides the coat.
+fn coat_roll(seed: u16) -> u32 {
+    (seed as u32 + 1).wrapping_mul(27u32.wrapping_mul(0x9E37_79B1)) >> 20 & 63
+}
+
 impl Person {
     /// `capes`: whether straw capes are out.
     pub fn new(idx: u32, side: u8, variant: usize, rank: Rank, figure: Figure, capes: bool) -> Person {
         let kits = [false, true].map(|hatless| Person::kit(idx, rank, figure.wardrobe(), capes, hatless));
-        Person { seed: (hash01(idx, 23) * 65535.0) as u16, side, variant: variant as u8 & 3, rank, mounted: figure.mounted(), kits }
+        let seed = (hash01(idx, 23) * 65535.0) as u16;
+        // The general rides a white horse, as on his card.
+        let seed = if figure == Figure::General {
+            (0..=u16::MAX).map(|k| seed.wrapping_add(k)).find(|&s| WHITE.contains(&coat_roll(s))).unwrap_or(seed)
+        } else {
+            seed
+        };
+        Person { seed, side, variant: variant as u8 & 3, rank, mounted: figure.mounted(), kits }
     }
 
     /// Bits 0-3: the piece on his head, 0 for a bare helmet. 4-7: beard, straw
@@ -372,6 +387,19 @@ mod tests {
         let capes =
             |out| (0..500).filter(|&idx| Person::new(idx, 0, 0, Rank::Ordinary, Figure::YariAshigaru, out).kits[0] >> 5 & 1 == 1).count();
         assert!(capes(false) == 0 && (200..400).contains(&capes(true)));
+    }
+
+    #[test]
+    fn generals_ride_white_horses() {
+        let horses = |figure| (0..300).map(move |idx| coat_roll(Person::new(idx, 0, 0, Rank::Ordinary, figure, false).seed));
+        assert!(horses(Figure::General).all(|r| WHITE.contains(&r)));
+        assert!(horses(Figure::Hatamoto).filter(|r| WHITE.contains(r)).count() < 30);
+        // The shader must agree on what a roll means.
+        let shader = include_str!("soldier_model.wesl");
+        assert!(shader.contains("return (((seed + 1u) * ((salt * 2u + 1u) * 0x9E3779B1u)) >> 20u) & 63u;"));
+        assert!(shader.contains("let horse = roll(man, 13u);"));
+        let (before, white) = shader.split_once("if roll < 57u { return Coat(vec3(0.600,").expect("the white coat");
+        assert!(before.trim_end().ends_with('}') && before.contains("if roll < 55u {") && !white.is_empty());
     }
 
     #[test]
