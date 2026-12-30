@@ -47,7 +47,8 @@ second one's share. The vertex colour's red is baked occlusion; green is 1 on
 a horse's coat and a half on its mane and tail, which the game colours; alpha is how far wind and
 stride move that hair, 0 at the roots; blue is a sixteenth of the number of a part
 that only some men wear (another helmet or crest, a cowl, a beard, a cape, a surcoat). `motion.py` holds 31 clips; their order is that of `Clip` in
-`soldier_model.rs`. Plants and buildings are described in
+`soldier_model.rs`. A horse's trot and canter take the places of two that riders
+never need, `climb` and `haul`: 32 are the most that a soldier's tag can name. Plants and buildings are described in
 `crates/game_render/src/nature.rs`.
 
 A horse's texture is grey, for `coat_of` in `soldier_model.wesl` to dye: a dozen

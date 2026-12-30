@@ -49,11 +49,18 @@ CLIPS = [
     ("death_spin", 34, False),
     ("death_slump", 36, False),
 ]
+# Riders neither climb nor haul: their horses' other gaits take those places.
+MOUNTED_CLIPS = {"climb": ("trot", 28, True), "haul": ("canter", 28, True)}
 ATTACKS = ("attack", "attack_b", "attack_c")
 DEATHS = ("death_back", "death_front", "death_side", "death_knees", "death_flung", "death_spin", "death_slump")
 # Metres covered by one turn of the clip.
 STRIDE = {"walk": 1.15, "run": 2.3, "rout": 2.3}
-HORSE_STRIDE = {"walk": 1.7, "run": 3.9, "rout": 3.9}
+HORSE_STRIDE = {"walk": 1.7, "trot": 2.5, "canter": 3.5, "run": 4.5, "rout": 4.5}
+
+
+def clips(kind):
+    """The clips of a kind of soldier, in the order of `CLIPS`."""
+    return [MOUNTED_CLIPS.get(c[0], c) if kind.startswith("cav_") else c for c in CLIPS]
 
 
 def stride(kind, clip):
@@ -711,14 +718,28 @@ def hoof(phase, a, duty, lift, center, fold):
     return center + a * (2 * s - 1), 0.11 + 0.05 * (1 - s) + lift * math.sin(math.pi * t) ** 1.2, -0.5 * (1 - s) - fold * math.sin(math.pi * t)
 
 
-def gait(p, t, run):
-    if run:
+def gait(p, t, clip):
+    if clip == "run":
         # Gallop: hind pair, fore pair, then all four in the air.
-        start, duty, lift, fold = {"bl": 0.0, "br": 0.12, "fl": 0.36, "fr": 0.50}, 0.21, (0.36, 0.24), 1.5
+        start, duty, lift, fold = {"bl": 0.0, "br": 0.12, "fl": 0.36, "fr": 0.50}, 0.19, (0.36, 0.24), 1.5
         beat = math.tau * (t - 0.06)
-        p = add(p, h_at=(0, 0, -0.045 + 0.055 * math.sin(beat - 1.9)), h_rot=(0.075 * math.sin(beat), 0, 0), h_neck=(0.42 + 0.13 * math.sin(beat + 0.5), 0, 0), h_head=(-0.28 - 0.08 * math.sin(beat + 0.5), 0, 0), h_tail=(1.10, 0, 0))
+        p = add(p, h_at=(0, 0, -0.060 + 0.050 * math.cos(math.tau * (t - 0.84))), h_rot=(0.075 * math.sin(beat), 0, 0), h_neck=(0.42 + 0.13 * math.sin(beat + 0.5), 0, 0), h_head=(-0.28 - 0.08 * math.sin(beat + 0.5), 0, 0), h_tail=(1.10, 0, 0))
         p = add(swish(p, beat, up=0.20), h_tail2=(0, 0.06 * math.sin(beat - 1), 0), h_tail3=(0, 0.10 * math.sin(beat - 2), 0))
         a = HORSE_STRIDE["run"] * duty / 2
+    elif clip == "canter":
+        # Three beats: a hind hoof, a diagonal pair, the other fore, and a leap.
+        start, duty, lift, fold = {"bl": 0.0, "br": 0.25, "fl": 0.27, "fr": 0.50}, 0.24, (0.28, 0.19), 1.3
+        beat = math.tau * (t - 0.30)
+        p = add(p, h_at=(0, 0, -0.050 + 0.040 * math.cos(math.tau * (t - 0.87))), h_rot=(0.060 * math.sin(beat), 0, 0), h_neck=(0.20 + 0.10 * math.sin(beat), 0, 0), h_head=(-0.12 - 0.06 * math.sin(beat), 0, 0), h_tail=(0.72, 0, 0))
+        p = add(swish(p, beat, up=0.17), h_tail2=(0, 0.06 * math.sin(beat - 1), 0), h_tail3=(0, 0.10 * math.sin(beat - 2), 0))
+        a = HORSE_STRIDE["canter"] * duty / 2
+    elif clip == "trot":
+        # Two beats: the hooves go in diagonal pairs, with a spring between.
+        start, duty, lift, fold = {"bl": 0.0, "fr": 0.01, "br": 0.5, "fl": 0.51}, 0.30, (0.22, 0.15), 1.2
+        beat = math.tau * 2 * (t - 0.43)
+        p = add(p, h_at=(0, 0, -0.050 + 0.030 * math.cos(beat)), h_rot=(0, 0.012 * math.sin(beat / 2), 0), h_neck=(-0.02 + 0.025 * math.sin(beat), 0, 0), h_head=(0.02, 0, 0), h_tail=(0.38, 0, 0))
+        p = swish(swish(p, beat, up=0.07), beat / 2, side=0.10)
+        a = HORSE_STRIDE["trot"] * duty / 2
     else:
         # Walk: one hoof after the other, hind before fore on each side.
         start, duty, lift, fold = {"bl": 0.0, "fl": 0.25, "br": 0.5, "fr": 0.75}, 0.62, (0.13, 0.10), 0.8
@@ -730,7 +751,7 @@ def gait(p, t, run):
         rest = REST[f"h_{leg}3"]
         front = leg[0] == "f"
         y, z, toe = hoof(t - at, a, duty, lift[0 if front else 1], rest[1] + (0.05 if front else 0.0), fold)
-        p[f"h_{leg}"], p[f"h_{leg}_toe"] = vec(rest[0] * (0.7 if run else 0.9), y, z), toe
+        p[f"h_{leg}"], p[f"h_{leg}_toe"] = vec(rest[0] * {"run": 0.7, "canter": 0.8}.get(clip, 0.9), y, z), toe
     return p
 
 
@@ -798,15 +819,24 @@ def riding(kind, clip, t):
         else:
             p = add(p, at=(0, 0.02, 0.20 + 0.28 * beat))
         return paw(p, {"fl": (0.12 * beat, 0.03), "fr": (0.12 * (1 - beat), 0.03)})
-    if clip in ("walk", "run", "rout"):
+    if clip in ("walk", "trot", "canter", "run", "rout"):
         flight = clip == "rout"
         clip = "run" if flight else clip
         run = clip == "run"
         beat = math.tau * (t if run else 2 * t)
-        p = gait(mount(ready if run and kind != "yumi" else rest), t, run)
+        p = gait(mount(ready if clip in ("run", "canter") and kind != "yumi" else rest), t, clip)
         if run:
             # Up in the stirrups and bent forward; the seat evens out the rocking.
             p = add(p, hip=(0, 0.02, 0.05 + 0.02 * math.sin(beat)), hip_rot=(0.30 - 0.06 * math.sin(beat), 0, 0), chest_rot=(0.10, 0, 0), head_rot=(-0.34, 0, 0), at=(0, 0.13, -0.01), free_r=(0, 0.13, -0.02), flag_rot=(-0.10 + 0.05 * math.sin(beat), 0, 0))
+        elif clip == "canter":
+            # Deep in the saddle, rocking with the horse.
+            beat = math.tau * (t - 0.30)
+            p = add(p, hip=(0, 0.01, 0.015 + 0.015 * math.cos(math.tau * (t - 0.95))), hip_rot=(0.14 - 0.07 * math.sin(beat), 0, 0), chest_rot=(0.05, 0, 0), head_rot=(-0.17 + 0.03 * math.sin(beat), 0, 0), at=(0, 0.06, 0), free_r=(0, 0.06, 0), flag_rot=(-0.07 + 0.05 * math.sin(beat), 0, 0))
+        elif clip == "trot":
+            # The rider is thrown up a little after the horse, and gives in the waist.
+            beat = math.tau * 2 * (t - 0.50)
+            bump = 0.018 * math.cos(beat)
+            p = add(p, hip=(0, 0, 0.018 + bump), at=(0, 0, bump), hip_rot=(0.07 + 0.03 * math.sin(beat), 0, 0), chest_rot=(0.02 - 0.03 * math.sin(beat), 0, 0), head_rot=(-0.05, 0, 0), flag_rot=(-0.05 + 0.05 * math.sin(beat), 0, 0))
         else:
             p = add(p, hip_rot=(0.02 + 0.02 * math.sin(beat), 0, 0), flag_rot=(-0.04 + 0.02 * math.sin(beat), 0, 0))
         if flight:
@@ -1094,6 +1124,6 @@ def skin_matrices(solved):
 def bake(kind):
     """Yields (clip, frames × bones × 3 × 4). Repeating clips leave out the
     last frame, which equals the first."""
-    for name, n, loop in CLIPS:
+    for name, n, loop in clips(kind):
         times = [i / (n if loop else n - 1) for i in range(n)]
         yield name, np.stack([skin_matrices(solve(kind, clip_pose(kind, name, t))) for t in times])

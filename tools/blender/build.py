@@ -152,7 +152,7 @@ def write_animation():
     rows, table, clips_of = [], [], {}
     for kind in dict.fromkeys(moves for moves, _ in MODELS.values()):
         clips = clips_of[kind] = []
-        for (name, frames, loops), (_, m) in zip(motion.CLIPS, motion.bake(kind)):
+        for (name, frames, loops), (_, m) in zip(motion.clips(kind), motion.bake(kind)):
             g = np.concatenate([turn @ m[..., :3] @ turn.T, (turn @ m[..., 3:])], axis=-1)
             clips.append(f"(name: \"{name}\", first: {sum(len(r) for r in rows)}, frames: {frames}, loops: {str(loops).lower()}, stride: {motion.stride(kind, name)})")
             rows.append(g.reshape(frames, -1, 4))
@@ -171,7 +171,7 @@ def reach_report():
     """Worst distance between a hand and the grip it should be on."""
     for kind in dict.fromkeys(moves for moves, _ in MODELS.values()):
         worst = {}
-        for name, n, _ in motion.CLIPS:
+        for name, n, _ in motion.clips(kind):
             for i in range(n):
                 p = motion.clip_pose(kind, name, i / n)
                 s = motion.solve(kind, p)

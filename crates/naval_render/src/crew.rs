@@ -294,7 +294,7 @@ pub fn sync_rowers(
         tag.set_if_neq(if s.stroke > 0.06 {
             r.motion.row(pull.rem_euclid(1.0), dt)
         } else {
-            r.motion.advance(Doing { hp: 1.0, now: b.time_s(), ..default() }, Pace::new([1.0, 1.0], false), dt)
+            r.motion.advance(Doing { hp: 1.0, now: b.time_s(), ..default() }, Pace::new([1.0; 4], false), dt)
         });
         let scale = tf.scale;
         tf.set_if_neq(Transform { translation: at, rotation: turn, scale });

@@ -28,6 +28,12 @@ import package::{contact::crowded, matte_light::{shade_from, through_clouds}};
 /// in soldier_model.rs, which has a test for it.
 const CLIPS = 31u;
 const FIRST_DEATH = 24u;
+const WALK = 2u;
+const RUN = 3u;
+const ROUT = 11u;
+// Of horses; for men on foot these are other clips.
+const TROT = 18u;
+const CANTER = 19u;
 
 struct Params {
     /// Linear colours of both sides.
@@ -148,8 +154,16 @@ fn flutter(q: f32, t: f32, man: u32) -> vec3<f32> {
 /// How far a horse's stride throws its mane at one moment of a clip: how much
 /// at all, and where in the stride it is.
 fn bounce(clip: u32, time: f32) -> vec2<f32> {
-    // The walk, the run and the rout.
-    let much = select(select(0.0, 0.22, clip == 2u), 1.0, clip == 3u || clip == 11u);
+    var much = 0.0;
+    if clip == WALK {
+        much = 0.22;
+    } else if clip == TROT {
+        much = 0.55;
+    } else if clip == CANTER {
+        much = 0.80;
+    } else if clip == RUN || clip == ROUT {
+        much = 1.0;
+    }
     return vec2(much, time * 6.2832);
 }
 
