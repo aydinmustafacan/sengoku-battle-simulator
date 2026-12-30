@@ -78,7 +78,7 @@ fn clips_lie_inside_the_animation() {
     for c in clips {
         assert_eq!(c.first, next, "{} leaves a gap or overlaps", c.name);
         assert!(c.frames >= 2, "{}", c.name);
-        assert!(!matches!(c.name.as_str(), "walk" | "run") || c.stride > 0.5, "{} has no stride", c.name);
+        assert!(!matches!(c.name.as_str(), "walk" | "trot" | "canter" | "run") || c.stride > 0.5, "{} has no stride", c.name);
         next += c.frames;
     }
     assert_eq!(next, d.size.height);
