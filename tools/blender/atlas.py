@@ -50,6 +50,7 @@ REGIONS = {
     "horse_hair": (1536, 768, 256, 128),
     "mane": (1536, 896, 256, 128),
     "foot": (832, 896, 192, 128),
+    "saddle": (640, 960, 192, 64),
     # Monks.
     "robe": (128, 896, 256, 128),
     "cowl": (384, 896, 256, 128),
@@ -432,13 +433,29 @@ def gold_flag(w, h):
 
 
 def coat(w, h):
-    """Brocade in the clan's colour with a gold hem: surcoats and saddle cloths."""
+    """Brocade in the clan's colour with a gold hem: surcoats."""
     p = cloth(w, h, (0.72,) * 3, 1.0, seed=160)
     p.height *= 0.5
-    flower = smooth(0.30, 0.24, np.hypot((p.u * 6) % 1 - 0.5, (p.v * 6 + 0.5 * (np.floor(p.u * 6) % 2)) % 1 - 0.5))
-    p.lay(flower * 0.55, (0.62, 0.47, 0.18), 0.5, 0.5, 0.0)
+    # Four petals.
+    x, y = (p.u * 9) % 1 - 0.5, (p.v * 9 + 0.5 * (np.floor(p.u * 9) % 2)) % 1 - 0.5
+    flower = smooth(0.03, -0.03, np.hypot(x, y) - 0.17 - 0.09 * np.cos(4 * np.arctan2(y, x)))
+    p.lay(flower * 0.50, (0.62, 0.47, 0.18), 0.5, 0.5, 0.0)
     edge = np.minimum(np.minimum(p.u, 1 - p.u), np.minimum(p.v, 1 - p.v))
     p.lay(smooth(0.055, 0.045, edge), (0.64, 0.48, 0.17), 0.45, 0.7, 0.0)
+    return p
+
+
+def saddle(w, h):
+    """A saddle cloth: woven lozenges in the clan's colour, and a gold hem. u
+    runs round the horse."""
+    p = cloth(w, h, (0.60,) * 3, 1.0, seed=170, relief=0.5)
+    # As wide as high on the horse.
+    x, y = p.u * 17, p.v * 9
+    net = np.abs(np.abs((x + y) % 1 - 0.5) - 0.5), np.abs(np.abs((x - y) % 1 - 0.5) - 0.5)
+    p.lay(smooth(0.12, 0.05, np.minimum(*net)) * 0.48, (0.62, 0.52, 0.30), 0.7, 0.2, 0.0)
+    edge = np.minimum(np.minimum(p.u, 1 - p.u) * 1.9, np.minimum(p.v, 1 - p.v))
+    p.lay(smooth(0.105, 0.085, edge), (0.50, 0.36, 0.13), 0.45, 0.6, 0.0)
+    p.lay(smooth(0.020, 0.0, np.abs(edge - 0.135)), (0.50, 0.36, 0.13), 0.45, 0.6, 0.0)
     return p
 
 
@@ -520,12 +537,13 @@ def mane(w, h):
 PAINT = {
     "kabuto": kabuto,
     "gold": plain((0.74, 0.55, 0.20), 0.30, 0.95, 0.2),
-    "leather": plain((0.17, 0.095, 0.06), 0.5, mottle=0.6),
+    "leather": plain((0.17, 0.095, 0.06), 0.78, mottle=0.6),
     "odoshi": odoshi,
     "laced": laced,
     "menpo": flesh("menpo", "mask", "paint_mask", (0.18, 0.06, 0.045)),
     "samurai_flag": samurai_flag,
     "coat": coat,
+    "saddle": saddle,
     "gold_flag": gold_flag,
     "horse": flesh("horse", "animal", "paint", (0.6,) * 3),
     "foot": flesh("foot", "foot", "paint_foot"),
