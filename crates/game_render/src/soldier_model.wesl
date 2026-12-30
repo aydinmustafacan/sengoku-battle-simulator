@@ -145,6 +145,38 @@ fn flutter(q: f32, t: f32, man: u32) -> vec3<f32> {
     return vec3(out * loose, (across * loose + out * (0.12 + 0.88 * t) * gust) / 0.33, -(down * loose + out * 0.88 * q * gust) / 0.62);
 }
 
+/// How far a horse's stride throws its mane at one moment of a clip: how much
+/// at all, and where in the stride it is.
+fn bounce(clip: u32, time: f32) -> vec2<f32> {
+    // The walk, the run and the rout.
+    let much = select(select(0.0, 0.22, clip == 2u), 1.0, clip == 3u || clip == 11u);
+    return vec2(much, time * 6.2832);
+}
+
+/// How far wind and stride move a horse's hair, in the world. `loose` is 0 at
+/// the roots and 1 at the tips, `rest` the place on the horse at rest.
+fn sway(loose: f32, rest: vec3<f32>, tag: u32, man: u32, back: vec3<f32>) -> vec3<f32> {
+    let give = loose * loose;
+    let own = f32(man) * 1.7;
+    let t = globals.time;
+    let gust = 0.6 + 0.4 * sin(t * 0.8 + own);
+    // Neighbouring locks move almost, but not quite, together.
+    let wave = 0.6 * sin(t * 2.7 + own - loose * 2.0 + rest.z * 7.0) + 0.4 * sin(t * 5.3 + own - loose * 3.0 - rest.z * 13.0 + rest.x * 25.0);
+    // The way the clouds pass.
+    var drift = vec3(0.91, 0.0, 0.42) * (0.022 + 0.030 * wave) * gust;
+    // Bones move the tail already.
+    if rest.z < 0.0 {
+        let now = bounce(tag & 31u, f32((tag >> 5u) & 1023u) / 1023.0);
+        let before = bounce((tag >> 15u) & 31u, f32((tag >> 20u) & 31u) / 31.0);
+        let fade = f32((tag >> 25u) & 15u) / 15.0;
+        let s = mix(now, before, fade).x;
+        let beat = select(now.y, before.y, before.x * fade > now.x * (1.0 - fade)) - loose * 1.6 - rest.z * 1.5;
+        drift += s * (back * (0.075 + 0.030 * sin(beat)) + vec3(0.0, 0.050 + 0.055 * sin(beat), 0.0));
+    }
+    // It lies still under whoever is dead.
+    return drift * give * select(1.0, 0.15, (tag & 31u) >= FIRST_DEATH);
+}
+
 @vertex
 fn vertex(packed: Vertex) -> VertexOutput {
     let i = packed.instance_index;
@@ -179,6 +211,12 @@ fn vertex(packed: Vertex) -> VertexOutput {
 
     var out: VertexOutput;
     out.world_position = mesh_functions::mesh_position_local_to_world(world_from_local, vec4(position, 1.0));
+@if(VERTEX_COLORS) {
+    if v.color.g > 0.25 && v.color.g < 0.75 {
+        let back = normalize(world_from_local[2].xyz);
+        out.world_position = vec4(out.world_position.xyz + sway(v.color.a, v.position, tag, number(i), back), 1.0);
+    }
+}
     out.position = position_world_to_clip(out.world_position.xyz);
 @if(PREPASS_PIPELINE && UNCLIPPED_DEPTH_ORTHO_EMULATION) {
     out.unclipped_depth = out.position.z;

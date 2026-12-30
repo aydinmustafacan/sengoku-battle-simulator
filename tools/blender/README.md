@@ -44,7 +44,8 @@ What the game expects of the files is described in
 `crates/game_render/src/soldier_model.rs`. A vertex follows at most two bones:
 they are packed in the second UV channel as `first + 64 * second`, and the
 second one's share. The vertex colour's red is baked occlusion; green is 1 on
-a horse's coat and a half on its mane and tail, which the game colours; blue is a sixteenth of the number of a part
+a horse's coat and a half on its mane and tail, which the game colours; alpha is how far wind and
+stride move that hair, 0 at the roots; blue is a sixteenth of the number of a part
 that only some men wear (another helmet or crest, a cowl, a beard, a cape, a surcoat). `motion.py` holds 31 clips; their order is that of `Clip` in
 `soldier_model.rs`. Plants and buildings are described in
 `crates/game_render/src/nature.rs`.

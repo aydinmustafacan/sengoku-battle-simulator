@@ -41,7 +41,7 @@ def lock(m, line, wide, thin, face, skin, u=0.0, region="horse_hair"):
         w = wide * (0.75 + 0.6 * f - 1.32 * f * f * f)
         rings.append((p, side * w, np.cross(d, side) * thin * (1 - 0.7 * f), 1 - f, skin(p) if callable(skin) else skin))
     start = len(m.points)
-    m.loft(rings, region, m.pick(4, 3), u0=u, u1=u + 0.24)
+    m.loft(rings, region, 3 if region == "mane" else m.pick(4, 3), u0=u, u1=u + 0.24)
     # Lit as one mass, not lock by lock.
     if m.detail < 2:
         for i in range(start, len(m.points)):
@@ -57,6 +57,19 @@ def crest(t):
     return vec(0, np.interp(t, s, line[:, 0]), np.interp(t, s, line[:, 1]))
 
 
+def tail_skin(p):
+    """Down the tail from bone to bone."""
+    f = float(np.interp(p[2], (0.62, 0.86, 0.90, 1.14), (2, 1, 1, 0)))
+    return on("h_tail", "h_tail2", f) if f <= 1 else on("h_tail2", "h_tail3", f - 1)
+
+
+def loose(p):
+    """How freely the hair at a place swings, 0 at the root to 1 at the tip."""
+    if p[1] < -0.70:
+        return float(np.clip((1.20 - p[2]) / 0.80, 0, 1))
+    return float(np.clip(min(np.linalg.norm(p - crest(t)) for t in np.linspace(0, 1, 24)) / 0.26, 0, 1))
+
+
 def hair(m):
     rng = np.random.default_rng(5)
     if m.detail >= 2:
@@ -66,10 +79,27 @@ def hair(m):
         for i in range(at0, len(m.points)):
             m.skins[i] = horse_body.skin(np.array(m.points[i]))
         tail = [vec(0, -0.80, 1.25), vec(0, -0.93, 1.02), vec(0, -0.93, 0.42)]
-        m.loft([(p, X * w, Y * w, k / 2, on("h_tail")) for k, (p, w) in enumerate(zip(tail, (0.03, 0.085, 0.045)))][::-1], "mane", m.pick(0, 0, 4, 3), caps=(True, True))
+        m.loft([(p, X * w, Y * w, k / 2, tail_skin(p)) for k, (p, w) in enumerate(zip(tail, (0.03, 0.085, 0.045)))][::-1], "mane", m.pick(0, 0, 4, 3), caps=(True, True))
         return
+    # What lies next to the neck, so that no skin shows between the locks.
+    for s, long in ((1, 0.150), (-1, 0.050)):
+        cols, rows = m.pick(34, 12), m.pick(5, 2)
+        grid = []
+        for r in range(rows):
+            q, row = r / (rows - 1), []
+            for t in np.linspace(0.0, 0.97, cols):
+                # Shorter at both ends, and ragged.
+                deep = long * (0.45 + 0.55 * math.sin(math.pi * min(t * 1.1 + 0.05, 1))) * (1 + 0.22 * math.sin(t * 61) * q)
+                p = crest(t) + vec(s * (0.004 + 0.075 * q), -0.05 * q, 0.004 - deep * q)
+                row.append(outside(p, 0.004 + 0.003 * math.sin(q * math.pi)) if r else p)
+            grid.append(row)
+        start = len(m.points)
+        m.sheet(grid if s > 0 else [row[::-1] for row in grid], "mane", on("h_neck"), thickness=0.003)
+        for i in range(start, len(m.points)):
+            m.skins[i] = horse_body.skin(np.array(m.points[i]))
+            m.normals[i] = unit(vec(s, 0, 0.45))
     # The mane falls to the right in overlapping locks, some to the other side.
-    count = m.pick(150, 30)
+    count = m.pick(198, 24)
     bold = m.pick(1.0, 2.0)
     for k in range(count):
         t = (k + rng.uniform(-0.4, 0.4)) / count
@@ -81,7 +111,7 @@ def hair(m):
         for q in m.pick((0.10, 0.40, 0.72, 1.0), (0.25, 1.0)):
             p = root + vec(s * (0.030 + 0.075 * q), -0.10 * q * long / 0.2 + 0.012 * math.sin(k * 2.4 + q * 3), 0.024 * (q < 0.2) - long * q)
             line.append(outside(p, 0.006 + 0.012 * q + rng.uniform(0, 0.007)))
-        lock(m, line, 0.0120 * bold * rng.uniform(0.6, 1.3), 0.0030, vec(s, 0, 0.35), skin, rng.uniform(0, 0.75), "mane")
+        lock(m, line, 0.0100 * bold * rng.uniform(0.6, 1.3), 0.0030, vec(s, 0, 0.35), skin, rng.uniform(0, 0.75), "mane")
     # The forelock hangs between the eyes.
     for k in range(m.pick(20, 4)):
         a = rng.uniform(-1, 1)
@@ -90,15 +120,15 @@ def hair(m):
         lock(m, line, 0.0095 * bold, 0.003, BROW, on("h_head"), rng.uniform(0, 0.75), "mane")
     # The tail: from the dock down to the hocks.
     dock = vec(0, -0.800, 1.235)
-    for k in range(m.pick(84, 18)):
+    for k in range(m.pick(120, 18)):
         a, r = rng.uniform(0, math.tau), math.sqrt(rng.random())
         o = vec(math.cos(a), math.sin(a), 0) * r
-        end = rng.uniform(0.34, 0.62) if r < 0.8 else rng.uniform(0.45, 0.80)
-        line = [dock + vec(o[0] * 0.018, 0.02, o[1] * 0.015)]
+        end = rng.uniform(0.34, 0.66) if r < 0.7 else rng.uniform(0.42, 0.86)
+        line = [dock + vec(o[0] * 0.026, 0.035, o[1] * 0.022)]
         for q in m.pick((0.10, 0.28, 0.50, 0.76, 1.0), (0.12, 0.45, 1.0)):
-            swell = math.sin(math.pi * min(0.12 + q * 0.75, 1)) * 0.075
+            swell = math.sin(math.pi * min(0.16 + q * 0.58, 1)) * 0.078
             line.append(vec(o[0] * swell + 0.010 * math.sin(q * 5 + k), -0.835 - 0.105 * math.sin(min(q * 2.6, 1.57)) + 0.02 * q + o[1] * swell * 0.8, 1.245 + (end - 1.245) * q ** 1.15 + 0.012 * (q < 0.2)))
-        lock(m, line, 0.0140 * bold, 0.0055, vec(o[0], o[1] - 0.2, 0.01), on("h_tail"), rng.uniform(0, 0.75), "mane")
+        lock(m, line, 0.0115 * bold, 0.0045, vec(o[0], o[1] - 0.2, 0.01), tail_skin, rng.uniform(0, 0.75), "mane")
 
 
 def strap(m, line, wide, thick, region, skin, gap=0.004, snug=True):

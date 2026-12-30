@@ -107,7 +107,7 @@ def base():
         "prop": 0.0, "ram": 0.5, "string": 0.0, "blade": 0.0, "blade_dir": vec(0, 0.5, 1),
         # The horse: its body's shift and turn, and how much the rider shares them.
         "h_at": vec(0, 0, 0), "h_rot": vec(0, 0, 0), "seat": 0.0,
-        "h_neck": vec(0, 0, 0), "h_head": vec(0, 0, 0), "h_tail": vec(0, 0, 0),
+        "h_neck": vec(0, 0, 0), "h_head": vec(0, 0, 0), "h_tail": vec(0, 0, 0), "h_tail2": vec(0, 0, 0), "h_tail3": vec(0, 0, 0),
         **{f"h_{leg}": REST[f"h_{leg}3"] for leg in LEGS}, **{f"h_{leg}_toe": 0.0 for leg in LEGS},
     }
 
@@ -716,19 +716,29 @@ def gait(p, t, run):
         # Gallop: hind pair, fore pair, then all four in the air.
         start, duty, lift, fold = {"bl": 0.0, "br": 0.12, "fl": 0.36, "fr": 0.50}, 0.21, (0.36, 0.24), 1.5
         beat = math.tau * (t - 0.06)
-        p = add(p, h_at=(0, 0, -0.045 + 0.055 * math.sin(beat - 1.9)), h_rot=(0.075 * math.sin(beat), 0, 0), h_neck=(0.42 + 0.13 * math.sin(beat + 0.5), 0, 0), h_head=(-0.28 - 0.08 * math.sin(beat + 0.5), 0, 0), h_tail=(1.0 + 0.18 * math.sin(beat), 0.05 * math.sin(beat), 0))
+        p = add(p, h_at=(0, 0, -0.045 + 0.055 * math.sin(beat - 1.9)), h_rot=(0.075 * math.sin(beat), 0, 0), h_neck=(0.42 + 0.13 * math.sin(beat + 0.5), 0, 0), h_head=(-0.28 - 0.08 * math.sin(beat + 0.5), 0, 0), h_tail=(1.10, 0, 0))
+        p = add(swish(p, beat, up=0.20), h_tail2=(0, 0.06 * math.sin(beat - 1), 0), h_tail3=(0, 0.10 * math.sin(beat - 2), 0))
         a = HORSE_STRIDE["run"] * duty / 2
     else:
         # Walk: one hoof after the other, hind before fore on each side.
         start, duty, lift, fold = {"bl": 0.0, "fl": 0.25, "br": 0.5, "fr": 0.75}, 0.62, (0.13, 0.10), 0.8
         beat = math.tau * 2 * t
-        p = add(p, h_at=(0.010 * math.sin(beat / 2), 0, -0.028 + 0.010 * math.sin(beat)), h_rot=(0, 0.018 * math.sin(beat / 2), 0), h_neck=(0.10 + 0.05 * math.sin(beat + 0.8), 0, 0), h_head=(-0.05, 0, 0), h_tail=(0.12, 0.10 * math.sin(beat / 2), 0))
+        p = add(p, h_at=(0.010 * math.sin(beat / 2), 0, -0.028 + 0.010 * math.sin(beat)), h_rot=(0, 0.018 * math.sin(beat / 2), 0), h_neck=(0.10 + 0.05 * math.sin(beat + 0.8), 0, 0), h_head=(-0.05, 0, 0), h_tail=(0.14, 0, 0))
+        p = swish(p, beat / 2, side=0.13)
         a = HORSE_STRIDE["walk"] * duty / 2 * 0.80
     for leg, at in start.items():
         rest = REST[f"h_{leg}3"]
         front = leg[0] == "f"
         y, z, toe = hoof(t - at, a, duty, lift[0 if front else 1], rest[1] + (0.05 if front else 0.0), fold)
         p[f"h_{leg}"], p[f"h_{leg}_toe"] = vec(rest[0] * (0.7 if run else 0.9), y, z), toe
+    return p
+
+
+def swish(p, beat, up=0.0, side=0.0, lag=0.9):
+    """A wave that runs down the tail, each part later than the one above it."""
+    for k, bone in enumerate(("h_tail", "h_tail2", "h_tail3")):
+        a, much = beat - lag * k, (0.6, 0.9, 1.2)[k]
+        p = add(p, **{bone: (up * much * math.sin(a), side * much * math.sin(a), 0)})
     return p
 
 
@@ -755,11 +765,15 @@ def riding(kind, clip, t):
     if clip == "stand":
         b, s = math.sin(tau), math.sin(tau + 1.2)
         p = add(mount(rest), chest_rot=(-0.02 * b, 0, 0), head_rot=(0.012 * b, 0, 0.12 * s), flag_rot=(0.02 * s, 0.02 * b, 0))
-        return add(p, h_neck=(0.06 + 0.05 * b, 0, 0.05 * s), h_head=(0.04 * s, 0, 0.05 * b), h_tail=(0, 0.16 * s, 0.1 * b))
+        # Now and then it flicks its tail at the flies.
+        flick = max(math.sin(tau - 0.6), 0) ** 3
+        p = swish(p, 3 * tau, side=0.26 * flick)
+        return add(swish(p, tau, side=0.07), h_neck=(0.06 + 0.05 * b, 0, 0.05 * s), h_head=(0.04 * s, 0, 0.05 * b), h_tail=(0.03 + 0.10 * flick, 0, 0))
     if clip == "guard":
         # The horse dances on the spot.
         b, s = math.sin(tau), math.sin(tau + 1.3)
-        p = add(mount(ready), at=(0, 0.03 * b, 0.02 * s), free_r=(0.01 * s, 0.03 * b, 0.02 * s), chest_rot=(0.02 * b, 0, 0), h_at=(0.012 * s, 0, 0.012 * b), h_rot=(0.02 * b, 0, 0), h_neck=(-0.05 + 0.06 * b, 0, 0.06 * s), h_head=(0.14 - 0.06 * b, 0, 0), h_tail=(0.2, 0.2 * s, 0))
+        p = add(mount(ready), at=(0, 0.03 * b, 0.02 * s), free_r=(0.01 * s, 0.03 * b, 0.02 * s), chest_rot=(0.02 * b, 0, 0), h_at=(0.012 * s, 0, 0.012 * b), h_rot=(0.02 * b, 0, 0), h_neck=(-0.05 + 0.06 * b, 0, 0.06 * s), h_head=(0.14 - 0.06 * b, 0, 0), h_tail=(0.25, 0, 0))
+        p = swish(p, tau + 1.3, side=0.24)
         lift = lambda x: 0.16 * max(math.sin(tau + x), 0) ** 1.5
         return paw(p, {"fl": (lift(0), 0.02), "br": (lift(0.5) * 0.5, 0), "fr": (lift(math.pi), 0.02), "bl": (lift(math.pi + 0.5) * 0.5, 0)})
     if clip in ("fidget_a", "fidget_b"):
@@ -777,7 +791,8 @@ def riding(kind, clip, t):
         return paw(p, {"bl": (0.10 * max(math.sin(math.tau * 2 * t), 0), 0.0), "fl": (0.10 * max(-math.sin(math.tau * 2 * t), 0), 0.0)})
     if clip == "cheer":
         beat = 0.5 - 0.5 * math.cos(math.tau * 2 * t)
-        p = add(mount(rest), chest_rot=(-0.10, 0, -0.08), head_rot=(-0.18, 0, 0.08 * math.sin(tau)), h_neck=(-0.12 - 0.08 * beat, 0, 0.05 * math.sin(tau)), h_head=(0.16, 0, 0), h_tail=(0.25, 0.2 * math.sin(tau), 0), h_rot=(-0.02 * beat, 0, 0))
+        p = add(mount(rest), chest_rot=(-0.10, 0, -0.08), head_rot=(-0.18, 0, 0.08 * math.sin(tau)), h_neck=(-0.12 - 0.08 * beat, 0, 0.05 * math.sin(tau)), h_head=(0.16, 0, 0), h_tail=(0.25, 0, 0), h_rot=(-0.02 * beat, 0, 0))
+        p = swish(p, tau, side=0.22)
         if kind == "yumi":
             p = add(p, free_r=(0.04, 0.0, 0.50 + 0.24 * beat))
         else:
@@ -960,6 +975,10 @@ def solve(kind, p):
     child("h_neck", "h_body", euler(p["h_neck"]))
     child("h_head", "h_neck", euler(p["h_head"]))
     child("h_tail", "h_body", euler(p["h_tail"]))
+    # What the dock lifts and swings, its own weight bends back.
+    back = p["h_tail"] * vec(-0.20, -0.25, 0)
+    child("h_tail2", "h_tail", euler(p["h_tail2"] + back))
+    child("h_tail3", "h_tail2", euler(p["h_tail3"] + back))
     for leg in LEGS:
         one, two, three = (f"h_{leg}{k}" for k in "123")
         front = 1 if leg[0] == "f" else -1
