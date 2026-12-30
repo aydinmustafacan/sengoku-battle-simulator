@@ -22,9 +22,9 @@ blender -b --factory-startup -P tools/blender/build.py -- --motion          # on
 |---|---|
 | `skeleton.py` | names and resting places of the bones |
 | `soldiers.py` | who there is and what he wears, for every level of detail |
-| `sculpt.py` | shapes blended from distance fields, meshed at any number of triangles |
+| `sculpt.py` | shapes blended from distance fields, meshed at any number of triangles, more of them where `keep` says so (a horse's head) |
 | `man_body.py`, `horse_body.py` | heads, hands, feet and the horse, sculpted, and how their skin and coat are painted |
-| `horse.py` | the horse's hair and its tack |
+| `horse.py` | the horse's hair and its tack; at the coarser levels `tuck` draws the skin in under both, so that it doesn't cut through |
 | `atlas.py` | paints their textures; the clan's colour is a mask, so both armies share them |
 | `motion.py` | the clips, as functions of time; `mount` seats a standing pose on the horse |
 | `shapes.py` | tubes, lofts, boxes and sheets that know their bones and texture |

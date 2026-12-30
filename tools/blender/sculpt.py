@@ -158,8 +158,9 @@ def surface(clay, low, high, h, half=True):
     return points, quads
 
 
-def reduce(points, faces, triangles, half=True, uv=None):
-    """Fewer triangles where the surface is flat. The seam at x = 0 stays."""
+def reduce(points, faces, triangles, half=True, uv=None, fine=None):
+    """Fewer triangles where the surface is flat. The seam at x = 0 stays.
+    `fine` maps points to a share below 1: the higher, the more stay there."""
     mesh = bpy.data.meshes.new("clay")
     mesh.from_pydata(np.asarray(points).tolist(), [], np.asarray(faces).tolist() if not isinstance(faces, list) else faces)
     mesh.update()
@@ -172,6 +173,12 @@ def reduce(points, faces, triangles, half=True, uv=None):
     mod = obj.modifiers.new("fewer", "DECIMATE")
     mod.ratio = min(1, triangles / now)
     mod.use_collapse_triangulate = True
+    if fine is not None:
+        group = obj.vertex_groups.new(name="fine")
+        for i, w in enumerate(fine(np.asarray(points))):
+            # The more weight, the sooner it goes; at 0 it never would.
+            group.add([i], 1 - float(w), "REPLACE")
+        mod.vertex_group, mod.vertex_group_factor = "fine", 1
     done = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
     p = np.empty(len(done.vertices) * 3)
     done.vertices.foreach_get("co", p)
@@ -271,15 +278,16 @@ def spread(images, known, steps=12):
 class Sculpt:
     """A sculpted body at several levels of detail with one layout for its texture."""
 
-    def __init__(self, clay, low, high, h, triangles, half=True, angle=66):
+    def __init__(self, clay, low, high, h, triangles, half=True, angle=66, keep=None):
         self.clay, self.half = clay, half
         fine = surface(clay, low, high, h, half)
         self.levels = []
-        p, f, _ = reduce(*fine, triangles[0] // (2 if half else 1), half)
+        p, f, _ = reduce(*fine, triangles[0] // (2 if half else 1), half, fine=keep)
         uv = unwrap(p, f, angle)
         self.levels.append((p, f, uv))
-        for n in triangles[1:]:
-            self.levels.append(reduce(p, f, n // (2 if half else 1), half, uv))
+        for k, n in enumerate(triangles[1:]):
+            # From afar only the outline counts.
+            self.levels.append(reduce(p, f, n // (2 if half else 1), half, uv, keep if k == 0 else None))
 
     def paint(self, region, w, h):
         """Texel positions and charts, on the finest model, for a region that is
