@@ -14,6 +14,8 @@ BONES = [
     "h_body", "h_neck", "h_head", "h_tail",
     "h_fl1", "h_fl2", "h_fl3", "h_fr1", "h_fr2", "h_fr3",
     "h_bl1", "h_bl2", "h_bl3", "h_br1", "h_br2", "h_br3",
+    # The rest of its tail, below the dock.
+    "h_tail2", "h_tail3",
 ]
 # Held things, which don't shade the body.
 PROPS = ("weapon", "flag", "prop", "nock", "blade")
@@ -40,6 +42,8 @@ REST = {
     "h_neck": vec(0, 0.50, 1.20),
     "h_head": vec(0, 0.93, 1.70),
     "h_tail": vec(0, -0.76, 1.24),
+    "h_tail2": vec(0, -0.925, 1.02),
+    "h_tail3": vec(0, -0.930, 0.74),
     "h_fr1": vec(0.150, 0.42, 1.00),
     "h_fr2": vec(0.145, 0.45, 0.50),
     "h_fr3": vec(0.145, 0.43, 0.11),

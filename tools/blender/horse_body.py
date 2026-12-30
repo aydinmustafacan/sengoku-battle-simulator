@@ -169,6 +169,9 @@ def skin(p):
         if z > 1.40 and up > 0:
             return (B["h_neck"], B["h_head"], float(up))
         return (B["h_body"], B["h_neck"], float(smooth(0.0, 0.42, along)))
+    # The root of the tail moves with it.
+    if y < -0.74 and z > 1.10 and abs(x) < 0.07:
+        return (B["h_body"], B["h_tail"], float(smooth(-0.745, -0.80, y) * smooth(0.07, 0.04, abs(x)) * smooth(1.10, 1.16, z)))
     leg = "h_f" if y > 0.05 else "h_b"
     one, two, hoof = (REST[f"{leg}r{k}"] for k in "123")
     name = [f"{leg}{side}{k}" for k in "123"]

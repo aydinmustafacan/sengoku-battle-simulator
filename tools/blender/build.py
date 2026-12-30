@@ -21,6 +21,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "textures")]
 
 import atlas  # noqa: E402
+import horse  # noqa: E402
 import motion  # noqa: E402
 from soldiers import MODELS, build  # noqa: E402
 from bcn import BC3_SRGB, BC3_UNORM, RGBA16_FLOAT, bc3, ktx2  # noqa: E402
@@ -106,9 +107,10 @@ def make_object(name, shape):
     shade = occlusion(obj, shape.parts, shape.regions)
     color = mesh.color_attributes.new("Shade", "FLOAT_COLOR", "POINT")
     # Red: occlusion. Green: 1 on a horse's coat, a half on its mane and tail.
-    # Blue: what only some wear, in sixteenths.
-    for d, s, region, part in zip(color.data, shade, shape.regions, shape.parts):
-        d.color = (s, {"horse": 1.0, "mane": 0.5}.get(region, 0.0), part / 16, 1)
+    # Blue: what only some wear, in sixteenths. Alpha: how loose the mane and
+    # tail are.
+    for d, s, region, part, p in zip(color.data, shade, shape.regions, shape.parts, shape.points):
+        d.color = (s, {"horse": 1.0, "mane": 0.5}.get(region, 0.0), part / 16, horse.loose(np.array(p)) if region == "mane" else 1)
     mesh.color_attributes.active_color = color
     return obj
 

@@ -1,6 +1,6 @@
 // Written by tools/blender/build.py: where each clip lies in soldiers_anim.ktx2.
 (
-    bones: 37,
+    bones: 39,
     clips: {
         "yari_ashigaru": [
             (name: "stand", first: 0, frames: 40, loops: true, stride: 0.0),
