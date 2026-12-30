@@ -47,6 +47,9 @@ pub struct Person {
     pub variant: u8,
     pub rank: Rank,
     pub mounted: bool,
+    /// Man and horse have parted. Only one of them is drawn: the horse, or
+    /// the man if he is dying.
+    pub parted: bool,
     /// See [`Person::kit`]: with everything on his head, and without.
     kits: [u8; 2],
 }
@@ -91,7 +94,7 @@ impl Person {
         } else {
             seed
         };
-        Person { seed, side, variant: variant as u8 & 3, rank, mounted: figure.mounted(), kits }
+        Person { seed, side, variant: variant as u8 & 3, rank, mounted: figure.mounted(), parted: false, kits }
     }
 
     /// Bits 0-3: the piece on his head, 0 for a bare helmet. 4-7: beard, straw
@@ -245,6 +248,12 @@ impl Wear {
         }
     }
 
+    /// The same for a horse that runs on without its rider.
+    pub fn run_on(&mut self, moved: f32, wet: bool, dt: f32) {
+        let s = Strain { health: self.health, wounds_dealt: self.dealt, moved, wet, cavalry: true, ..default() };
+        self.advance(0, s, dt);
+    }
+
     /// He is dead: whatever killed him bleeds.
     pub fn fall(&mut self, idx: u32) {
         if self.health > 0.0 || !self.begun {
@@ -315,7 +324,7 @@ pub const LOOK: f32 = 1.2;
 pub const LEAN: f32 = 0.5;
 
 /// x: his stance, see [`Stance`]. y: bits 0-15 seed, 16 side, 17-18 variant,
-/// 19-20 rank, 22 broken flag, 23 close, 24-31 how soaked he is.
+/// 19-20 rank, 21 man and horse have parted, 22 broken flag, 23 close, 24-31 how soaked he is.
 /// z: slope to the right, slope ahead, look, lean or the sweat of his horse. w: six bits each of blood,
 /// spatter, dust and dents, then what he wears, see [`Person::kit`].
 fn pack(stance: Stance, who: Person, b: Bearing, w: Wear) -> [u32; 4] {
@@ -325,6 +334,7 @@ fn pack(stance: Stance, who: Person, b: Bearing, w: Wear) -> [u32; 4] {
             | (who.side as u32 & 1) << 16
             | (who.variant as u32 & 3) << 17
             | (who.rank as u32) << 19
+            | (who.parted as u32) << 21
             | (w.flag_broken as u32) << 22
             | (b.close as u32) << 23
             | share(w.soaked, 255) << 24,
@@ -463,6 +473,19 @@ mod tests {
         let bearing = Bearing { lean: LEAN, ..default() };
         assert_eq!(pack(Stance(0), man(false), bearing, w)[2] >> 24, 127);
         assert!(pack(Stance(0), man(true), bearing, Wear::default())[2] >> 24 == 0);
+    }
+
+    #[test]
+    fn a_horse_alone_is_marked_and_not_wounded_again() {
+        let who = Person { seed: 0xffff, side: 1, variant: 3, mounted: true, ..default() };
+        let pack = |parted| pack(Stance(0), Person { parted, ..who }, Bearing::default(), Wear::default())[1];
+        assert_eq!(pack(true) ^ pack(false), 1 << 21);
+        let mut w = Wear::default();
+        w.advance(3, Strain { health: 0.4, cavalry: true, ..default() }, DT);
+        w.fall(3);
+        let before = w;
+        (0..600).for_each(|_| w.run_on(10.0 * DT, false, DT));
+        assert!(w.blood == before.blood && w.dents == before.dents && w.lather > before.lather, "{w:?}");
     }
 
     #[test]

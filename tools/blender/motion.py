@@ -60,11 +60,17 @@ CLIPS = [
     ("death_flung", 36, False),
     ("death_spin", 34, False),
     ("death_slump", 36, False),
+    # Out of the saddle, over the croup and to the side; the horse runs off.
+    ("death_tipped", 32, False),
+    ("death_toppled", 32, False),
 ]
-# Riders neither climb nor haul: their horses' other gaits take those places.
-MOUNTED_CLIPS = {"climb": ("trot", 28, True), "haul": ("canter", 28, True)}
+# Riders neither climb nor haul, nor swim: what else their horses do takes
+# those places.
+MOUNTED_CLIPS = {"climb": ("trot", 28, True), "haul": ("canter", 28, True), "swim": ("graze", 48, True)}
 # What riders do instead of clips that only men on foot have.
 MOUNTED_SAME = {"trudge": "walk", "limp": "walk", "charge": "run", "stand_b": "stand", "guard_b": "guard", "attack_d": "attack", "hit_b": "hit", "hit_c": "hit", "rebound": "attack"}
+# And the other way round.
+FOOT_SAME = {"death_tipped": "death_back", "death_toppled": "death_side"}
 ATTACKS = ("attack", "attack_b", "attack_c", "attack_d")
 DEATHS = ("death_back", "death_front", "death_side", "death_knees", "death_flung", "death_spin", "death_slump")
 # Metres covered by one turn of the clip.
@@ -79,7 +85,7 @@ def clips(kind):
 
 def same_as(kind, clip):
     """The clip that this one only repeats, if it does."""
-    return MOUNTED_SAME.get(clip) if kind.startswith("cav_") else None
+    return (MOUNTED_SAME if kind.startswith("cav_") else FOOT_SAME).get(clip)
 
 
 def stride(kind, clip):
@@ -940,7 +946,7 @@ def paw(p, amounts):
 
 
 def riding(kind, clip, t):
-    if clip in ("row", "swim", "tumble"):
+    if clip in ("row", "tumble"):
         clip = "stand"  # No horse goes to sea.
     tau = math.tau * t
     rest, ready = lance(kind)
@@ -948,6 +954,16 @@ def riding(kind, clip, t):
         # The rider's left hand holds the reins, given by where it is once seated.
         down = {**REINS, "free_l": REINS["free_l"] - (SADDLE - base()["hip"])}
         rest, ready = pose(rest, **down), pose(ready, **down)
+    if clip in FOOT_SAME:
+        return unseated(kind, clip, t, mount(rest))
+    if clip == "graze":
+        # Only without a rider. Its muzzle goes from tuft to tuft, and one
+        # foreleg stands ahead of the other.
+        b, s = math.sin(tau), math.sin(2 * tau + 0.6)
+        p = add(mount(rest), h_at=(0, 0.03, -0.070), h_rot=(0.09, 0, 0), h_neck=(1.66 + 0.030 * s, 0, 0.10 * b), h_head=(-0.50 - 0.07 * s, 0, 0.06 * b), h_tail=(0.03, 0, 0),
+                h_fl=(0, 0.20, 0), h_fr=(0, -0.16, 0), h_bl=(0, -0.05, 0))
+        flick = max(math.sin(tau - 0.6), 0) ** 3
+        return swish(swish(p, 3 * tau, side=0.26 * flick), tau, side=0.07)
     if clip in DEATHS:
         return falling_off(kind, clip, t, mount(rest))
     if clip == "stand":
@@ -1172,6 +1188,33 @@ def falling_off(kind, clip, t, s):
         lift = lying(flat, vec(-0.55, 0.10, -0.66), vec(0.0, -2.30, turn), kick)
         flat = pose(flat, h_at=(-0.40, 0.10, -0.80))
     return keys(t, (0, s), (0.24, buckle), (0.52, thrown), (0.70, flat), (0.82, lift), (0.96, flat), (1, flat))
+
+
+def unseated(kind, clip, t, s):
+    """The man alone falls: the horse, which isn't drawn, runs on without him."""
+    solved = solve("cav_" + kind, s)
+    s = pose(s, free_r=solved["hand_r"][1], free_l=solved["hand_l"][1], grip_r=0, grip_l=0, prop=0, string=0, blade=0, seat=0.0)
+    back = clip == "death_tipped"
+    off = vec(0.15, -1.45, 0) if back else vec(1.25, -0.75, 0)
+    man = dying("yari" if kind == "yari" else "katana", FOOT_SAME[clip], 1.0, base())
+    down = {k: man[k] for k in ("hip_rot", "spine_rot", "chest_rot", "head_rot", "foot_r_rot", "foot_l_rot", "elbow_r", "elbow_l", "knee_r", "knee_l", "dir", "top", "flag_rot")}
+    down |= {k: man[k] + off for k in ("hip", "foot_r", "foot_l", "free_r", "free_l", "at")}
+    if back:
+        # Knocked flat on the croup, his feet leave the stirrups last.
+        struck = pose(add(s, hip=(0, -0.10, 0.06), hip_rot=(-0.60, 0, 0.05), chest_rot=(-0.20, 0, 0), head_rot=(0.30, 0, 0), foot_r=(0.04, 0.12, 0.14), foot_l=(-0.02, 0.16, 0.20), at=(0.10, -0.10, 0.05)), free_r=vec(0.55, 0.10, 2.15), free_l=vec(-0.55, 0.25, 2.05))
+        over = pose(struck, hip=vec(0.05, -0.85, 1.28), hip_rot=vec(-1.45, 0.05, 0.08), chest_rot=vec(0.15, 0, 0), foot_r=vec(0.28, -0.10, 1.62), foot_l=vec(-0.26, -0.02, 1.45), free_r=vec(0.62, -1.20, 1.62), free_l=vec(-0.55, -1.25, 1.52), at=vec(0.75, -0.55, 0.85), dir=vec(0.35, 0.8, 0.3))
+        lands = pose(over, **down)
+        # Shoulders first; his legs come down after them.
+        lands = pose(lands, hip=off + vec(0, 0.02, 0.26), foot_r=off + vec(0.24, 0.62, 0.62), foot_l=off + vec(-0.20, 0.70, 0.48), free_r=off + vec(0.62, -0.30, 0.35), free_l=off + vec(-0.60, -0.25, 0.30), at=off + vec(0.75, 0.2, 0.18), dir=vec(0.25, 0.95, 0.05))
+    else:
+        # He loses his seat, hangs beside the horse and rolls on his shoulder.
+        struck = pose(add(s, hip=(0.14, -0.05, 0.02), hip_rot=(-0.15, 0.55, -0.15), chest_rot=(-0.10, 0.30, -0.15), head_rot=(0.05, 0.25, 0), foot_l=(0.10, 0.05, 0.26), foot_r=(0.06, 0.02, -0.04), at=(0.20, -0.05, -0.10)), free_r=vec(0.78, 0.12, 1.62), free_l=vec(0.02, 0.30, 2.02))
+        over = pose(struck, hip=vec(0.72, -0.35, 1.02), hip_rot=vec(-0.10, 1.35, -0.35), foot_r=vec(0.36, -0.10, 0.45), foot_l=vec(0.20, -0.05, 1.10), free_r=vec(1.25, -0.10, 0.70), free_l=vec(1.10, 0.05, 1.32), at=vec(1.10, 0.10, 0.60), dir=vec(0.5, 0.8, 0.2))
+        lands = pose(over, **down)
+        lands = pose(lands, hip=off + vec(-0.10, 0, 0.24), foot_l=off + man["foot_l"] + vec(0.05, 0.05, 0.40), free_l=off + man["free_l"] + vec(-0.10, 0.10, 0.45))
+    flat = pose(lands, **down)
+    bounce = add(flat, hip=(0, 0, 0.05), foot_r=(0, 0, 0.06), foot_l=(0, 0, 0.09), free_l=(0, 0, 0.08), head_rot=(0.12, 0, 0))
+    return keys(t, (0, s), (0.15, struck), (0.36, over), (0.54, lands), (0.66, flat), (0.76, bounce), (0.88, flat), (1, flat))
 
 
 # --- Solving ---------------------------------------------------------------

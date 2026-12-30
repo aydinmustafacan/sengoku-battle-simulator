@@ -134,23 +134,67 @@ pub enum Clip {
     DeathFlung,
     DeathSpin,
     DeathSlump,
+    /// Out of the saddle, over the croup or to the side, while the horse runs
+    /// on. For men on foot the same as falling back and sideways.
+    DeathTipped,
+    DeathToppled,
 }
 
 impl Clip {
-    const COUNT: usize = 40;
+    const COUNT: usize = 42;
     const ALL: [Clip; Clip::COUNT] = {
         use Clip::*;
         [
-            Stand, Guard, Walk, Run, Attack, AttackB, AttackC, Parry, Hit, Shoot, Reload, Rout, Cheer, FidgetA, FidgetB, ParryB, Dodge,
-            Knockdown, Climb, Haul, Fall, Row, Swim, Tumble, Trudge, Limp, Charge, StandB, GuardB, AttackD, HitB, HitC, Rebound, DeathBack,
-            DeathFront, DeathSide, DeathKnees, DeathFlung, DeathSpin, DeathSlump,
+            Stand,
+            Guard,
+            Walk,
+            Run,
+            Attack,
+            AttackB,
+            AttackC,
+            Parry,
+            Hit,
+            Shoot,
+            Reload,
+            Rout,
+            Cheer,
+            FidgetA,
+            FidgetB,
+            ParryB,
+            Dodge,
+            Knockdown,
+            Climb,
+            Haul,
+            Fall,
+            Row,
+            Swim,
+            Tumble,
+            Trudge,
+            Limp,
+            Charge,
+            StandB,
+            GuardB,
+            AttackD,
+            HitB,
+            HitC,
+            Rebound,
+            DeathBack,
+            DeathFront,
+            DeathSide,
+            DeathKnees,
+            DeathFlung,
+            DeathSpin,
+            DeathSlump,
+            DeathTipped,
+            DeathToppled,
         ]
     };
 
-    /// Riders neither climb nor haul: in their tables, the other gaits of the
-    /// horse take those places.
+    /// Riders neither climb nor haul nor swim: in their tables, the other gaits
+    /// of the horse take those places, and what it does without a rider.
     const TROT: Clip = Clip::Climb;
     const CANTER: Clip = Clip::Haul;
+    const GRAZE: Clip = Clip::Swim;
     /// From slow to fast.
     const GAITS: [Clip; 4] = [Clip::Walk, Clip::TROT, Clip::CANTER, Clip::Run];
 
@@ -158,6 +202,7 @@ impl Clip {
         match self {
             Clip::TROT if mounted => return "trot",
             Clip::CANTER if mounted => return "canter",
+            Clip::GRAZE if mounted => return "graze",
             _ => {}
         }
         [
@@ -201,13 +246,16 @@ impl Clip {
             "death_flung",
             "death_spin",
             "death_slump",
+            "death_tipped",
+            "death_toppled",
         ][self as usize]
     }
 
     /// Seconds a turn takes, for clips that the shader runs on its own: men
     /// who only stand there then cost no updates.
-    fn own_time(self) -> f32 {
+    fn own_time(self, mounted: bool) -> f32 {
         match self {
+            Clip::GRAZE if mounted => 6.5,
             Clip::Stand => 4.2,
             Clip::StandB => 5.1,
             Clip::Guard => 2.3,
@@ -453,7 +501,7 @@ impl SoldierModels {
         let clips = &self.table.as_ref()?.clips[figure.name()];
         let row = |clip: Clip| {
             let c = &clips[clip as usize];
-            Vec4::new(c.first as f32, c.frames as f32, c.loops as u32 as f32, clip.own_time())
+            Vec4::new(c.first as f32, c.frames as f32, c.loops as u32 as f32, clip.own_time(figure.mounted()))
         };
         Some(ModelMaterial {
             base: StandardMaterial::default(),
@@ -744,6 +792,9 @@ impl Blows {
 
 /// What a horse does to the ground between two moments of a clip.
 fn trodden(clip: Clip, from: f32, to: f32) -> Option<Tread> {
+    if matches!(clip, Clip::DeathTipped | Clip::DeathToppled) {
+        return None;
+    }
     if clip as u32 >= Clip::DeathBack as u32 {
         return (from < CRASH && to >= CRASH).then_some(Tread::Crash);
     }
@@ -769,6 +820,8 @@ pub enum Cause {
     /// The same, so hard that his body flies.
     Thrown,
     Shot,
+    /// Any of these, but his horse lives and runs on.
+    Unhorsed,
 }
 
 /// How large the `idx`th man is: broad, tall and deep. Some are stout and some
@@ -951,6 +1004,17 @@ impl Motion {
         self.stance()
     }
 
+    /// The pose he is in, without advancing it.
+    pub fn now(&self) -> Stance {
+        self.stance()
+    }
+
+    /// A horse without a rider, with its head in the grass.
+    pub fn graze(&mut self, dt: f32) -> Stance {
+        self.enter(Clip::GRAZE, self.offset, dt);
+        self.stance()
+    }
+
     /// Someone who went overboard: on his way down, or in the water.
     pub fn overboard(&mut self, falling: bool, dt: f32) -> Stance {
         self.enter(if falling { Clip::Tumble } else { Clip::Swim }, self.offset, dt);
@@ -997,14 +1061,18 @@ impl Motion {
                 Cause::Charge => &[(0.65, DeathFlung), (0.85, DeathBack), (1.0, DeathSide)],
                 Cause::Thrown => &[(1.0, DeathFlung)],
                 Cause::Shot => &[(0.26, DeathSpin), (0.50, DeathSlump), (0.72, DeathBack), (0.86, DeathFront), (1.0, DeathSide)],
+                Cause::Unhorsed => &[(0.5, DeathTipped), (1.0, DeathToppled)],
             };
             let roll = hash01(self.idx, 10);
             let way = ways.iter().find(|w| roll <= w.0).unwrap_or(&ways[0]).1;
-            // The horse is what killed him, whoever else strikes at him.
-            let struck = struck.filter(|_| cause != Cause::Thrown);
+            // The horse is what killed him, whoever else strikes at him. And his
+            // own doesn't wait for the blow to land.
+            let struck = struck.filter(|_| !matches!(cause, Cause::Thrown | Cause::Unhorsed));
             (way, struck.map_or(0.0, |b| (age + b.left - (ATTACK_TIME - LANDS)).max(0.0)))
         });
-        let pace = if self.mounted {
+        let pace = if cause == Cause::Unhorsed {
+            1.25 + 0.3 * hash01(self.idx, 9)
+        } else if self.mounted {
             // A horse takes longer to come to rest.
             1.5 + 0.5 * hash01(self.idx, 9)
         } else if clip == Clip::DeathFlung {
@@ -1368,6 +1436,25 @@ mod tests {
         let mut m = Motion::new(0);
         let does = clip(&m.advance(Doing { reload: 2.9, ..default() }, ON_FOOT, DT));
         assert!(matches!(does, Clip::Stand | Clip::StandB));
+    }
+
+    #[test]
+    fn the_unhorsed_fall_alone() {
+        let mut ways = std::collections::HashSet::new();
+        for idx in 0..50 {
+            let mut m = Motion::new(idx);
+            m.advance(Doing { hp: 100.0, ..default() }, Pace { mounted: true, ..ON_FOOT }, DT);
+            // His horse has gone: he can't wait for the blow in the saddle.
+            let blow = Blow { by: 3, swing: 1, left: ATTACK_TIME, front: true };
+            m.die(Cause::Unhorsed, Some(blow), 0.0, DT);
+            assert!(time(&m.die(Cause::Unhorsed, Some(blow), 0.1, DT)) > 0);
+            for k in 6..130 {
+                ways.insert(clip(&m.die(Cause::Unhorsed, None, k as f32 * DT, DT)) as u32);
+                assert_eq!(m.take_tread(), None, "no horse comes down");
+            }
+            assert!(m.now().is_settled());
+        }
+        assert_eq!(ways.len(), 2);
     }
 
     #[test]

@@ -4,6 +4,7 @@
 //! Everybody near the camera is dabbed onto a small map of the ground every
 //! frame, which the shaders of ground, grass and soldiers read. That costs a
 //! fraction of ambient occlusion on the screen, and shades a crowd as a whole.
+use crate::strays::Herd;
 use crate::tuning::{RenderTuning, Soldiers};
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
@@ -58,7 +59,7 @@ pub fn draw(
     map: Res<ContactMap>,
     session: Res<BattleSession>,
     clock: Res<SimClock>,
-    tuning: Res<RenderTuning>,
+    (tuning, herd): (Res<RenderTuning>, Res<Herd>),
     cams: Query<&GlobalTransform, With<MainCam>>,
     mut images: ResMut<Assets<Image>>,
 ) {
@@ -70,8 +71,18 @@ pub fn draw(
         return;
     }
     let (b, middle) = (&session.battle, middle(cam));
+    let near = |p: Vec2| (Vec2::new(p.x, -p.y) - middle).abs().max_element() < SPAN * 0.5 - 1.5;
+    let under_horse = |texels: &mut [u8], at: Vec2, along: Vec2| {
+        dab(texels, at + along * 0.55, 0.90, 0.45);
+        dab(texels, at - along * 0.55, 0.90, 0.45);
+    };
+    for (_, s) in herd.strays() {
+        let (p, way) = (s.at(clock.alpha), s.facing());
+        if near(p) {
+            under_horse(texels, Vec2::new(p.x, -p.y), Vec2::new(way.x, -way.y));
+        }
+    }
     for (i, s) in b.soldiers.iter().enumerate() {
-        let near = |p: Vec2| (Vec2::new(p.x, -p.y) - middle).abs().max_element() < SPAN * 0.5 - 1.5;
         if !near(s.pos) || s.state == SoldierState::Escaped || (s.alive() && !session.unit_visible(s.unit)) {
             continue;
         }
@@ -82,8 +93,7 @@ pub fn draw(
         if !s.alive() {
             dab(texels, at, 0.95, 0.42);
         } else if s.is_general || class.is_cavalry() {
-            dab(texels, at + along * 0.55, 0.90, 0.45);
-            dab(texels, at - along * 0.55, 0.90, 0.45);
+            under_horse(texels, at, along);
         } else {
             dab(texels, at, 0.75, 0.62);
         }
