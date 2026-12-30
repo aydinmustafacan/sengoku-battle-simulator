@@ -939,9 +939,10 @@ impl Motion {
         self.stance()
     }
 
-    /// What his horse did to the ground in this frame.
-    pub fn tread(&self) -> Option<Tread> {
-        self.tread
+    /// What his horse did to the ground in this frame. Says so only once, as a
+    /// body that has come to rest is no longer advanced.
+    pub fn take_tread(&mut self) -> Option<Tread> {
+        self.tread.take()
     }
 
     /// A rower at his oar, 0..1 through the stroke.
@@ -1201,10 +1202,16 @@ mod tests {
         let crashes = (0..300)
             .filter(|k| {
                 m.die(Cause::Blow, None, *k as f32 * DT, DT);
-                m.tread() == Some(Tread::Crash)
+                m.take_tread() == Some(Tread::Crash)
             })
             .count();
         assert_eq!(crashes, 1);
+        // Also if a hitch takes him from the saddle straight to his rest.
+        let mut m = Motion::new(5);
+        m.advance(Doing { hp: 100.0, ..default() }, Pace { mounted: true, ..ON_FOOT }, DT);
+        m.die(Cause::Blow, None, 0.0, DT);
+        assert!(m.die(Cause::Blow, None, 3.0, 3.0).is_settled());
+        assert_eq!((m.take_tread(), m.take_tread()), (Some(Tread::Crash), None));
     }
 
     #[test]

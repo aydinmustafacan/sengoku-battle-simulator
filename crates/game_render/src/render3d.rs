@@ -717,7 +717,7 @@ fn sync_soldiers(
         tf.set_if_neq(Transform { translation: pos, rotation: rot, scale });
         // LOD swap with hysteresis.
         let d = cam.distance(pos);
-        if let Some(tread) = s3.motion.tread().filter(|_| s3.modelled && d < effects::TREADS && !clock.paused) {
+        if let Some(tread) = s3.motion.take_tread().filter(|_| s3.modelled && d < effects::TREADS && !clock.paused) {
             fx.treads.push((tread, pos, rot));
         }
         s3.lod = tuning.lods.level(d, s3.lod);

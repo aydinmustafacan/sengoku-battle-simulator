@@ -306,7 +306,12 @@ pub fn spawn_puffs(
         return;
     }
     fx.dust_timer = 0.25;
-    let wet = b.setup.weather == Weather::Rain;
+    let snowy = b.setup.map.season == Season::Winter;
+    let dusty = |at: Vec3| {
+        let ground = t.kind_at(t.clamp_inside(Vec2::new(at.x, -at.z)));
+        let damp = matches!(ground, TerrainKind::ShallowWater | TerrainKind::DeepWater | TerrainKind::Paddy | TerrainKind::Forest);
+        b.setup.weather != Weather::Rain && !snowy && !damp
+    };
     for u in b.units.iter().filter(|u| u.alive > 0 && session.unit_visible(u.id)) {
         let mounted = b.defs.defs[u.def].class.is_cavalry();
         // A few men stand for the whole unit; more in water, where all splash.
@@ -328,15 +333,23 @@ pub fn spawn_puffs(
                 let at = Vec3::new(foot.x, level.max(foot.y) + 0.15, foot.z);
                 fx.puff(&mut commands, at - back * 0.3, PuffKind::Splash, Vec3::Y * if mounted { 1.4 } else { 0.5 });
                 fx.puff(&mut commands, at - Vec3::Y * 0.10, PuffKind::Ring, Vec3::ZERO);
-            } else if !wet && ground != TerrainKind::Paddy && ground != TerrainKind::Forest && speed > if mounted { 5.0 } else { 2.2 } {
-                fx.puff(&mut commands, foot + back * 0.8 + Vec3::Y * 0.35, PuffKind::Dust, back * 0.4 + Vec3::Y * 0.3);
+            } else if speed > if mounted { 5.0 } else { 2.2 } {
+                // It hangs behind them, which may be over the water they came from.
+                let (low, high) = (foot + back * 0.8 + Vec3::Y * 0.35, foot + back * 2.2 + Vec3::Y * 0.9);
+                if dusty(foot) && dusty(low) {
+                    fx.puff(&mut commands, low, PuffKind::Dust, back * 0.4 + Vec3::Y * 0.3);
+                }
+                if !mounted || k >= 3 {
+                    continue;
+                }
                 // Galloping horses draw a cloud behind them, and throw up turf.
-                if mounted && k < 3 {
-                    fx.puff(&mut commands, foot + back * 2.2 + Vec3::Y * 0.9, PuffKind::Cloud, back * 0.6 + Vec3::Y * 0.35);
-                    // Near the camera the hooves see to that.
-                    if foot.distance(eye) > TREADS {
-                        fx.puff(&mut commands, foot + back * 0.6 + Vec3::Y * 0.2, PuffKind::Kick, back * 1.6 + Vec3::Y * 1.3);
-                    }
+                if dusty(foot) && dusty(high) {
+                    fx.puff(&mut commands, high, PuffKind::Cloud, back * 0.6 + Vec3::Y * 0.35);
+                }
+                // Near the camera the hooves see to that.
+                if foot.distance(eye) > TREADS && (snowy && ground != TerrainKind::DeepWater || dusty(foot)) {
+                    let kick = if snowy { PuffKind::Clods } else { PuffKind::Kick };
+                    fx.puff(&mut commands, foot + back * 0.6 + Vec3::Y * 0.2, kick, back * 1.6 + Vec3::Y * 1.3);
                 }
             }
         }
