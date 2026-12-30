@@ -6,7 +6,7 @@ import math
 import numpy as np
 
 import horse_body
-from horse_body import BROW, NOSE, TOP, at
+from horse_body import BROW, NOSE, TOP, at, smooth
 from sculpt import Sculpt
 from shapes import Shape, unit, vec
 from skeleton import REST, on
@@ -16,7 +16,7 @@ X, Y, Z = vec(1, 0, 0), vec(0, 1, 0), vec(0, 0, 1)
 
 @functools.cache
 def animal():
-    return Sculpt(horse_body.whole(), (0, -1.0, -0.01), (0.34, 1.36, 2.0), 0.006, (13000, 3600, 1300, 330, 110))
+    return Sculpt(horse_body.whole(), (0, -1.0, -0.01), (0.34, 1.36, 2.0), 0.006, (13000, 3600, 1300, 330, 110), keep=horse_body.face)
 
 
 def outside(p, gap):
@@ -52,7 +52,7 @@ def lock(m, line, wide, thin, face, skin, u=0.0, region="horse_hair"):
 
 def crest(t):
     """Where the mane grows, from the withers (0) to between the ears (1)."""
-    line = np.array([(0.33, 1.375), (0.45, 1.480), (0.60, 1.608), (0.74, 1.712), (0.85, 1.796), (0.905, 1.790)])
+    line = np.array([(0.33, 1.440), (0.45, 1.532), (0.60, 1.664), (0.74, 1.742), (0.85, 1.792), (0.905, 1.785)])
     s = np.linspace(0, 1, len(line))
     return vec(0, np.interp(t, s, line[:, 0]), np.interp(t, s, line[:, 1]))
 
@@ -61,6 +61,25 @@ def tail_skin(p):
     """Down the tail from bone to bone."""
     f = float(np.interp(p[2], (0.62, 0.86, 0.90, 1.14), (2, 1, 1, 0)))
     return on("h_tail", "h_tail2", f) if f <= 1 else on("h_tail2", "h_tail3", f - 1)
+
+
+def tuck(level):
+    """Where a point of the skin goes at a level: inwards under the mane and
+    the saddle cloth, or the big triangles of a horse far off would cut through
+    them."""
+    deep = (0, 0.026, 0.028, 0.035, 0.035)[level]
+    if not deep:
+        return lambda p: p
+    line = np.array([crest(t) for t in np.linspace(0, 0.97, 24)])
+    clay = animal().clay
+
+    def place(p):
+        mane = smooth(0.20, 0.15, np.linalg.norm((line - p) * (0.8, 1, 1), axis=1).min()) * smooth(0.89, 0.84, p[1])
+        cloth = smooth(-0.36, -0.30, p[1]) * smooth(0.30, 0.24, p[1]) * smooth(0.92, 0.98, p[2])
+        much = max(mane, cloth) * deep
+        return p - clay.slope(p[None] * (np.sign(p[0]) or 1, 1, 1), 0.004)[0] * (np.sign(p[0]) or 1, 1, 1) * much if much > 0 else p
+
+    return place
 
 
 def loose(p):
@@ -287,7 +306,7 @@ def stirrup(m, s, skin):
 @functools.cache
 def _dressed(level):
     m = Shape(level)
-    animal().into(m, level, "horse", horse_body.skin)
+    animal().into(m, level, "horse", horse_body.skin, tuck(level))
     hair(m)
     tack(m)
     return m
