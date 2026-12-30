@@ -100,8 +100,10 @@ pub enum Soldiers {
 pub struct LodPlan<const N: usize>(pub [f32; N]);
 
 /// The distances for soldiers. The first level has every finger and lace, so
-/// it is only for the few who stand in front of the camera.
-pub const SOLDIER_LODS: LodPlan<{ LEVELS - 1 }> = LodPlan([9.0, 20.0, 45.0, 135.0]);
+/// it is only for the few who stand in front of the camera. The third has seven
+/// times the triangles of the fourth, most of them smaller than a pixel by the
+/// time the fourth looks the same, and those cost the most to shade.
+pub const SOLDIER_LODS: LodPlan<{ LEVELS - 1 }> = LodPlan([9.0, 20.0, 36.0, 135.0]);
 
 impl<const N: usize> LodPlan<N> {
     /// Everyone at the same level, whatever the distance.
