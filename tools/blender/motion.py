@@ -40,6 +40,18 @@ CLIPS = [
     ("row", 32, True),
     ("swim", 32, True),
     ("tumble", 20, True),
+    # Marching when tired, when wounded, and at the enemy.
+    ("trudge", 32, True),
+    ("limp", 32, True),
+    ("charge", 24, True),
+    # Other ways to stand, to strike and to be struck.
+    ("stand_b", 40, True),
+    ("guard_b", 32, True),
+    ("attack_d", 20, False),
+    ("hit_b", 14, False),
+    ("hit_c", 14, False),
+    # What becomes of a blow that is parried, from the middle on.
+    ("rebound", 20, False),
     # The game knows by the order that everything from here on is a death.
     ("death_back", 32, False),
     ("death_front", 32, False),
@@ -51,10 +63,12 @@ CLIPS = [
 ]
 # Riders neither climb nor haul: their horses' other gaits take those places.
 MOUNTED_CLIPS = {"climb": ("trot", 28, True), "haul": ("canter", 28, True)}
-ATTACKS = ("attack", "attack_b", "attack_c")
+# What riders do instead of clips that only men on foot have.
+MOUNTED_SAME = {"trudge": "walk", "limp": "walk", "charge": "run", "stand_b": "stand", "guard_b": "guard", "attack_d": "attack", "hit_b": "hit", "hit_c": "hit", "rebound": "attack"}
+ATTACKS = ("attack", "attack_b", "attack_c", "attack_d")
 DEATHS = ("death_back", "death_front", "death_side", "death_knees", "death_flung", "death_spin", "death_slump")
 # Metres covered by one turn of the clip.
-STRIDE = {"walk": 1.15, "run": 2.3, "rout": 2.3}
+STRIDE = {"walk": 1.15, "run": 2.3, "rout": 2.3, "trudge": 0.98, "limp": 0.88, "charge": 2.45}
 HORSE_STRIDE = {"walk": 1.7, "trot": 2.5, "canter": 3.5, "run": 4.5, "rout": 4.5}
 
 
@@ -63,7 +77,13 @@ def clips(kind):
     return [MOUNTED_CLIPS.get(c[0], c) if kind.startswith("cav_") else c for c in CLIPS]
 
 
+def same_as(kind, clip):
+    """The clip that this one only repeats, if it does."""
+    return MOUNTED_SAME.get(clip) if kind.startswith("cav_") else None
+
+
 def stride(kind, clip):
+    clip = same_as(kind, clip) or clip
     return (HORSE_STRIDE if kind.startswith("cav_") else {**STRIDE, "climb": CLIMB}).get(clip, 0.0)
 
 
@@ -128,13 +148,48 @@ def mix(a, b, t):
 
 
 def keys(t, *frames):
-    """Eases from pose to pose; `frames` are (time, pose)."""
+    """Eases from pose to pose; `frames` are (time, pose) and perhaps one of `EASES`."""
     if t <= frames[0][0]:
         return frames[0][1]
-    for (t0, a), (t1, b) in zip(frames, frames[1:]):
+    for (t0, a, *_), (t1, b, *ease) in zip(frames, frames[1:]):
         if t <= t1:
-            return mix(a, b, smooth((t - t0) / (t1 - t0)))
+            return mix(a, b, EASES[ease[0] if ease else "smooth"]((t - t0) / (t1 - t0)))
     return frames[-1][1]
+
+
+# How to get from one pose to the next. A weapon is at its fastest when it
+# lands; what follows starts fast and dies away.
+EASES = {"smooth": smooth, "strike": lambda x: x**2.1, "settle": lambda x: 1 - (1 - x) ** 2.2, "even": lambda x: x}
+
+# How much sooner than the weapon each part of a man moves, in shares of the
+# clip: a blow starts in the feet and hips, runs up through the trunk and out
+# along the arms; the banner on his back only follows.
+LEAD = {
+    "hip": 0.050, "foot_r": 0.055, "foot_l": 0.055, "foot_r_rot": 0.055, "foot_l_rot": 0.055, "knee_r": 0.050, "knee_l": 0.050,
+    "hip_rot": 0.045, "spine_rot": 0.030, "chest_rot": 0.018, "head_rot": 0.040, "flag_rot": -0.070,
+}
+
+
+def flowing(t, *frames, much=1.0):
+    """Like `keys`, but no two parts of the body start or stop together."""
+    # Nothing is early or late at either end, where other clips join.
+    room = min(max(min(t, 1 - t) / 0.18, 0.0), 1.0)
+    at = {lead: keys(t + lead * room * much, *frames) for lead in {0.0, *LEAD.values()}}
+    return {k: at[LEAD.get(k, 0.0)][k] for k in at[0.0]}
+
+
+def strike(t, g, draw, hit, mid=None, thrust=False):
+    """A blow that lands half way through the clip. A cut goes on past its
+    target and is caught low; a thrust is torn back out. The clip ends before he
+    is back on guard: the game blends the rest, so that blows don't look clipped."""
+    if thrust:
+        past = add(hit, at=(0.012, -0.05, 0.0), free_r=(0, -0.05, 0), chest_rot=(0.03, 0, 0.03), hip=(0, 0.01, -0.01))
+        back = add(mix(hit, draw, 0.55), hip=(0, 0.03, -0.01))
+    else:
+        past = add(mix(draw, hit, 1.07), hip=(0, 0.02, -0.02), chest_rot=(0.05, 0, 0))
+        back = mix(past, g, 0.30)
+    way = [(0.44, mid, "strike")] if mid else []
+    return flowing(t, (0, g), (0.27, draw), (0.33, add(draw, hip=(0, 0.01, 0))), *way, (0.50, hit, "even" if mid else "strike"), (0.62, past, "settle"), (0.76, back), (1, mix(back, g, 0.62)))
 
 
 def add(p, **changes):
@@ -195,26 +250,53 @@ def step(phase, a, duty, lift, center, roll):
     return center + a * (2 * s - 1), 0.085 + roll * 0.11 * (1 - s) + lift * math.sin(math.pi * min(t * 1.08, 1)) ** 0.9, -0.62 * roll * (1 - s) - 0.35 * roll * math.sin(math.pi * t) + 0.22 * s
 
 
+# Of each gait: share of the stride a foot is on the ground, how high it is
+# lifted, where it lands, how it rolls, height of the hips and how they bob,
+# and how far he leans.
+GAITS = {
+    "walk": (0.58, 0.075, 0.0, 0.9, 0.862, 0.016, 0.05),
+    "run": (0.36, 0.26, -0.10, 1.35, 0.855, 0.034, 0.20),
+    "charge": (0.34, 0.30, -0.12, 1.45, 0.845, 0.040, 0.27),
+    "trudge": (0.64, 0.045, 0.0, 0.75, 0.848, 0.014, 0.12),
+    "limp": (0.64, 0.060, 0.0, 0.8, 0.850, 0.012, 0.10),
+}
+
+
 def striding(p, t, clip, arms_free):
-    run = clip == "run"
-    duty, lift, center, roll, hip, bob = (0.36, 0.26, -0.10, 1.35, 0.855, 0.030) if run else (0.58, 0.075, 0.0, 0.9, 0.862, 0.014)
-    a = STRIDE[clip] * duty / 2
-    ry, rz, rp = step(t, a, duty, lift, center, roll)
-    ly, lz, lp = step(t + 0.5, a, duty, lift, center, roll)
+    run = clip in ("run", "charge")
+    duty, lift, center, roll, hip, bob, lean = GAITS[clip]
+    # The bad leg bears him for as short a while as he can manage.
+    short = duty - (0.20 if clip == "limp" else 0)
+    ry, rz, rp = step(t, STRIDE[clip] * duty / 2, duty, lift, center, roll)
+    ly, lz, lp = step(t + 0.5, STRIDE[clip] * short / 2, short, lift * short / duty, center, roll * (0.5 if short < duty else 1))
     swing = math.sin(math.tau * (t + 0.06))  # +1: right leg forward
     beat = math.cos(math.tau * 2 * (t - (0.10 if run else 0.04)))
-    lean = 0.20 if run else 0.05
-    q = pose(p, foot_r=(0.085, ry, rz), foot_l=(-0.085, ly, lz), foot_r_rot=(rp, 0, -0.08), foot_l_rot=(lp, 0, 0.08), hip=(0, 0, hip - bob * beat))
-    q = add(q, hip_rot=(lean, 0, swing * 0.10), spine_rot=(lean * 0.4, 0, -swing * 0.10), chest_rot=(lean * 0.2, 0, -swing * 0.10), head_rot=(-lean * 1.3, 0, swing * 0.08),
-            flag_rot=(-0.05 - 0.10 * run + 0.03 * beat, 0.03 * swing, 0))
-    # The weapon rides with the body.
-    bounce = -bob * beat
-    q = add(q, at=(0, lean * 0.45 + 0.02 * swing, bounce))
-    reach = 0.30 if run else 0.19
+    # Over the foot that bears him: +1 the right one. The hips go there, and
+    # drop on the other side; the shoulders level it out.
+    over = math.cos(math.tau * (t - duty / 2))
+    late = math.sin(math.tau * (t + 0.06 - 0.07))  # arms and shoulders lag behind the legs
+    # Track narrows as he goes faster.
+    wide = 0.070 if run else 0.082
+    q = pose(p, foot_r=(wide, ry, rz), foot_l=(-wide, ly, lz), foot_r_rot=(rp, 0, -0.10), foot_l_rot=(lp, 0, 0.10), hip=((0.014 if run else 0.022) * over, 0, hip - bob * beat))
+    q = add(q, hip_rot=(lean, -0.045 * over, swing * (0.16 if run else 0.12)), spine_rot=(lean * 0.4 + 0.02 * beat, 0.035 * over, -late * (0.14 if run else 0.10)), chest_rot=(lean * 0.2, 0.030 * over, -late * (0.17 if run else 0.11)),
+            head_rot=(-lean * 1.3 - 0.02 * beat, -0.015 * over, late * (0.14 if run else 0.09)), flag_rot=(-0.05 - 0.10 * run + 0.05 * math.cos(math.tau * 2 * (t - 0.18)), 0.05 * math.sin(math.tau * (t - 0.10)), 0))
+    if clip == "trudge":
+        # Head down, shoulders rounded.
+        q = add(q, chest_rot=(0.10, 0, 0), spine_rot=(0.05, 0, 0), head_rot=(0.20, 0.04 * swing, 0), flag_rot=(0.05, 0.02 * swing, 0))
+    if clip == "limp":
+        # He falls onto the bad leg, and throws himself over the good one.
+        dip = max(0.0, -over) ** 2
+        q = add(q, hip=(0.018, 0, -0.030 * dip), hip_rot=(0.05 * dip, -0.07 * dip, 0), chest_rot=(0.12, -0.06 * dip, 0), head_rot=(0.06, 0.05 * dip, 0), flag_rot=(0, 0.08 * dip, 0))
+    # The weapon rides with the body, a moment late.
+    bounce = -bob * math.cos(math.tau * 2 * (t - (0.14 if run else 0.09)))
+    q = add(q, at=(0.012 * over, lean * 0.45 + 0.03 * late, bounce))
+    reach = 0.30 if run else 0.15 if clip in ("trudge", "limp") else 0.21
     for side, s in (("r", 1), ("l", -1)):
         if side in arms_free:
-            f = -s * swing
-            q["free_" + side] = vec(s * (0.27 - 0.03 * run), 0.10 * run + 0.05 + reach * f, 0.88 + bounce + (0.17 if run else 0.03) + 0.08 * max(f, 0))
+            f = -s * late
+            q["free_" + side] = vec(s * (0.27 - 0.03 * run) - 0.04 * s * max(f, 0), 0.10 * run + 0.05 + reach * f, 0.88 + bounce + (0.17 if run else 0.03) + (0.16 if run else 0.08) * max(f, 0))
+    if clip == "limp" and "l" in arms_free:
+        q["free_l"] = vec(-0.16, 0.13, 0.80 + bounce)  # pressed to the wound in his thigh
     return q
 
 
@@ -236,9 +318,35 @@ def clip_pose(kind, clip, t):
                    free_r=(0.01 * s, 0.03 * b, 0.02 * s), blade_dir=(0.05 * s, 0.05 * b, 0), flag_rot=(0.03 * b, 0.02 * s, 0))
     if clip == "walk":
         return striding(march, t, clip, {"yumi": "r", "teppo": ""}.get(kind, "l"))
-    if clip == "run":
+    if clip in ("trudge", "limp"):
+        return striding(march, t, clip, {"yumi": "r", "teppo": ""}.get(kind, "l"))
+    if clip in ("run", "charge"):
         hold = pose(level, hip_rot=level["hip_rot"] * 0.45, spine_rot=level["spine_rot"], head_rot=level["head_rot"] * 0.6) if kind in ("yari", "naginata") else march
-        return striding(hold, t, clip, {"yumi": "r", "katana": "l"}.get(kind, ""))
+        if clip == "charge":
+            # Point first, chin up and shouting; swords are held high.
+            if kind == "katana":
+                hold = pose(march, at=(0.20, 0.20, 1.34), dir=(0.02, -0.42, 0.95), top=(0, -0.9, -0.4), elbow_r=(1, -0.6, -0.1))
+            elif kind in ("yumi", "teppo"):
+                hold = pose(level, hip_rot=level["hip_rot"] * 0.35, head_rot=level["head_rot"] * 0.4, free_r=(0.30, 0.10, 1.42), blade_dir=(0.0, -0.25, 1.0))
+            hold = add(hold, head_rot=(-0.10, 0, 0))
+        return striding(hold, t, clip, {"yumi": "r", "katana": "l"}.get(kind, "") if clip == "run" or kind == "katana" else "")
+    if clip == "stand_b":
+        # All his weight on one leg.
+        b, sway = math.sin(tau), math.sin(tau + 0.7)
+        q = add(up, hip=(0.050 + 0.008 * sway, 0, -0.014 + 0.003 * b), hip_rot=(0, 0.075, 0.10), spine_rot=(0.02, -0.06, -0.03), chest_rot=(0.03 - 0.02 * b, -0.055, -0.05), head_rot=(0.03 + 0.012 * b, 0.04, -0.06 + 0.12 * sway),
+                foot_l=(-0.030, 0.090, 0), flag_rot=(0.02 * sway, 0.05, 0), free_l=(0.02, 0.02, 0.006 * b), free_r=(0.03, 0, 0.004 * b))
+        return pose(q, foot_l_rot=(0, 0, 0.55), foot_r_rot=(0, 0, -0.30))
+    if clip == "guard_b":
+        b, s = math.sin(tau), math.sin(tau + 1.3)
+        g = high_guard(kind, staggered(level))
+        return add(g, hip=(0.014 * s, 0.024 * b, -0.014 * abs(s)), chest_rot=(0.025 * b, 0, 0.02 * s), at=(0.010 * s, 0.03 * b, 0.014 * s), dir=(0.015 * b, 0, 0.012 * s),
+                   free_r=(0.01 * s, 0.03 * b, 0.02 * s), blade_dir=(0.05 * s, 0.05 * b, 0), flag_rot=(0.04 * b, 0.03 * s, 0))
+    if clip == "attack_d":
+        return fourth_attack(kind, staggered(level), t)
+    if clip == "rebound":
+        return rebounding(kind, staggered(level), t)
+    if clip in ("hit_b", "hit_c"):
+        return struck_otherwise(clip, staggered(level), t)
     if clip in ("climb", "haul"):
         return carried(climbing(kind, clip, t))
     if clip == "fall":
@@ -267,7 +375,7 @@ def clip_pose(kind, clip, t):
             # The rear hand drives the shaft; the front foot lunges with it.
             draw = add(g, at=(0.03, -0.30, 0.05), along_l=0.26, hip=(0, -0.07, 0.0), chest_rot=(-0.05, 0, -0.15), head_rot=(0, 0, 0.12))
             hit = add(g, at=(-0.02, 0.52, 0.10), along_l=-0.30, along_r=-0.05, hip=(0, 0.17, -0.05), foot_l=(0, 0.24, 0), hip_rot=(0.10, 0, 0.15), chest_rot=(0.18, 0, 0.30), head_rot=(-0.15, 0, -0.35), flag_rot=(-0.12, 0, 0))
-            return keys(t, (0, g), (0.28, draw), (0.48, hit), (0.60, hit), (1, g))
+            return strike(t, g, draw, hit, thrust=True)
         if kind == "katana":
             # Both hands swing it from above the head.
             draw = add(g, at=(0.03, -0.30, 0.62), hip=(0, -0.05, 0.02), chest_rot=(-0.14, 0, -0.12), head_rot=(0.08, 0, 0.1))
@@ -275,23 +383,23 @@ def clip_pose(kind, clip, t):
             over = pose(g, at=(0.03, 0.36, 1.62), dir=(0.0, 0.45, 0.9), top=(0, -0.9, 0.45))
             hit = add(g, at=(-0.03, 0.14, -0.10), hip=(0, 0.17, -0.06), foot_l=(0, 0.20, 0), hip_rot=(0.12, 0, 0), chest_rot=(0.26, 0, 0.12), head_rot=(-0.20, 0, -0.1), flag_rot=(-0.12, 0, 0))
             hit = pose(hit, dir=(-0.12, 0.98, -0.22), top=(0, 0.2, 1))
-            return keys(t, (0, g), (0.28, draw), (0.40, over), (0.50, hit), (0.64, hit), (1, g))
+            return strike(t, g, draw, hit, mid=over)
         if kind == "naginata":
             # A sweep from the right shoulder down across the front.
             draw = add(g, at=(0.02, 0.04, 0.10), hip=(0, -0.06, 0.0), chest_rot=(-0.08, 0, -0.30), head_rot=(0, 0, 0.25))
             draw = pose(draw, dir=(0.10, 0.45, 1.0), top=(-0.7, 0.6, 0.1), along_l=0.72)
             hit = add(g, at=(0.02, 0.24, 0.10), hip=(0, 0.16, -0.06), foot_l=(0, 0.22, 0), hip_rot=(0.10, 0, 0.2), chest_rot=(0.20, 0, 0.30), head_rot=(-0.15, 0, -0.4), flag_rot=(-0.12, 0, 0))
             hit = pose(hit, dir=(-0.42, 0.95, -0.12), top=(-1, -0.5, -0.2), along_l=0.80)
-            return keys(t, (0, g), (0.30, draw), (0.50, hit), (0.64, hit), (1, g))
+            return strike(t, g, draw, hit)
         # A cut from above the shoulder down to the left.
         draw = add(g, free_r=(0.02, -0.26, 0.42), blade_dir=(0.3, -1.3, 0.35), hip=(0, -0.05, 0.01), chest_rot=(-0.12, 0, -0.35), head_rot=(0.05, 0, 0.3))
         hit = add(g, free_r=(-0.22, 0.22, -0.10), blade_dir=(-0.35, 0.35, -0.95), hip=(0, 0.13, -0.05), foot_l=(0, 0.16, 0), hip_rot=(0.12, 0, 0.1), chest_rot=(0.22, 0, 0.35), head_rot=(-0.15, 0, -0.35), flag_rot=(-0.12, 0, 0))
-        return keys(t, (0, g), (0.30, draw), (0.50, hit), (0.62, hit), (1, g))
+        return strike(t, g, draw, hit)
     if clip == "hit":
         g = staggered(level)
         reel = add(g, hip=(0.02, -0.12, -0.04), hip_rot=(-0.12, 0.05, 0.12), chest_rot=(-0.22, 0.10, 0.22), head_rot=(-0.20, 0.08, -0.1), at=(0.05, -0.16, 0.10), dir=(0.10, 0, 0.14),
                    free_r=(0.08, -0.14, 0.10), foot_r=(0.03, -0.12, 0), flag_rot=(0.18, 0, 0))
-        return keys(t, (0, g), (0.30, reel), (1, g))
+        return flowing(t, (0, g), (0.30, reel, "settle"), (0.52, add(reel, hip=(0, -0.02, -0.02), head_rot=(0.14, 0, 0))), (1, mix(reel, g, 0.8)), much=-0.8)
     if clip in ("shoot", "reload"):
         return {"yumi": archer, "teppo": gunner}.get(kind, lambda *_: staggered(level))(clip, t, up)
     return dying(kind, clip, t, up if kind in ("yumi", "teppo") else staggered(level))
@@ -370,27 +478,27 @@ def other_attack(kind, clip, g, t):
             # A low thrust at the legs.
             draw = add(g, at=(0.02, -0.26, 0.12), dir=(0, 0, -0.10), along_l=0.22, hip=(0, -0.06, -0.03), chest_rot=(0.02, 0, -0.12), head_rot=(0, 0, 0.12))
             hit = lunge(g, 0.18, 0.12, 0.26, 0.26, at=(-0.02, 0.46, 0.08), dir=(0, 0, -0.17), along_l=-0.26)
-        return keys(t, (0, g), (0.30, draw), (0.50, hit), (0.62, hit), (1, g))
+        return strike(t, g, draw, hit)
     if kind == "katana":
         if b:
             # A level cut from the left hip across to the right.
             draw = pose(add(g, at=(-0.16, -0.20, -0.02), hip=(0, -0.05, -0.01), chest_rot=(0, 0, 0.35), head_rot=(0, 0, -0.3)), dir=(-0.75, -0.55, 0.25), top=(-0.3, 0.5, 0.2))
             mid = pose(lunge(g, 0.10, 0.04, 0, 0.12, at=(0.0, 0.12, 0.02)), dir=(-0.35, 0.92, 0.10), top=(0.9, 0.3, 0.1))
             hit = pose(lunge(g, 0.16, 0.06, -0.40, 0.14, at=(0.14, 0.02, 0.0)), dir=(0.75, 0.62, 0.05), top=(0.6, -0.7, 0.1))
-            return keys(t, (0, g), (0.28, draw), (0.42, mid), (0.52, hit), (0.64, hit), (1, g))
+            return strike(t, g, draw, hit, mid=mid)
         # A thrust from the chest.
         draw = pose(add(g, at=(0.06, -0.20, 0.06), hip=(0, -0.05, 0), chest_rot=(-0.04, 0, -0.2), head_rot=(0, 0, 0.2)), dir=(-0.05, 0.98, 0.12), top=(-0.8, 0, 0.6))
         hit = pose(lunge(g, 0.20, 0.07, 0.18, 0.16, at=(-0.04, 0.18, 0.16)), dir=(-0.02, 1, 0.05), top=(-0.8, 0, 0.6))
-        return keys(t, (0, g), (0.30, draw), (0.48, hit), (0.58, hit), (1, g))
+        return strike(t, g, draw, hit, thrust=True)
     if kind == "naginata":
         if b:
             # An upward cut from beside the right knee.
-            draw = pose(add(g, at=(0.04, -0.06, 0.12), hip=(0, -0.05, -0.05), chest_rot=(0.10, 0, -0.25), head_rot=(-0.05, 0, 0.2)), dir=(0.16, 0.92, -0.38), top=(0, 0.5, 0.9), along_l=0.70)
-            hit = pose(lunge(g, 0.14, 0.02, 0.25, 0.02, at=(0.0, 0.20, 0.10)), dir=(-0.18, 0.92, 0.45), top=(0, -0.5, 0.9), along_l=0.74)
+            draw = pose(add(g, at=(0.04, -0.06, 0.12), hip=(0, -0.05, -0.05), chest_rot=(0.10, 0, -0.25), head_rot=(-0.05, 0, 0.2)), dir=(0.16, 0.92, -0.38), top=(0, 0.5, 0.9), along_l=0.66)
+            hit = pose(lunge(g, 0.14, 0.02, 0.25, 0.02, at=(0.0, 0.16, 0.08)), dir=(-0.18, 0.92, 0.45), top=(0, -0.5, 0.9), along_l=0.68)
         else:
             draw = pose(add(g, at=(0.02, -0.24, 0.05), hip=(0, -0.06, 0), chest_rot=(-0.05, 0, -0.2), head_rot=(0, 0, 0.15)), along_l=0.80)
             hit = pose(lunge(g, 0.18, 0.06, 0.28, 0.18, at=(-0.02, 0.38, 0.14)), dir=(-0.14, 1, 0.12), along_l=0.72)
-        return keys(t, (0, g), (0.30, draw), (0.50, hit), (0.62, hit), (1, g))
+        return strike(t, g, draw, hit)
     # Archers and gunners, with the sword in their right hand.
     if b:
         draw = pose(add(g, free_r=(-0.34, -0.06, 0.10), hip=(0, -0.04, 0), chest_rot=(0, 0, 0.3), head_rot=(0, 0, -0.25)), blade_dir=(-1, -0.2, 0.35))
@@ -398,7 +506,64 @@ def other_attack(kind, clip, g, t):
     else:
         draw = pose(add(g, free_r=(0.04, -0.28, 0.0), hip=(0, -0.05, 0), chest_rot=(-0.04, 0, -0.3), head_rot=(0, 0, 0.25)), blade_dir=(-0.1, 1, 0.1))
         hit = pose(lunge(g, 0.18, 0.06, 0.30, 0.16, free_r=(-0.12, 0.30, 0.16)), blade_dir=(-0.05, 1, 0.0))
-    return keys(t, (0, g), (0.30, draw), (0.50, hit), (0.62, hit), (1, g))
+    return strike(t, g, draw, hit)
+
+
+def high_guard(kind, g):
+    """Another way to wait for a blow: spears held high, points down at faces,
+    swords upright beside the ear, naginata low and trailing."""
+    if kind == "yari":
+        return pose(add(g, at=(0.02, 0.06, 0.24), chest_rot=(-0.05, 0, 0)), dir=(-0.055, 1, -0.055))
+    if kind == "katana":
+        return pose(add(g, chest_rot=(0, 0, -0.22), head_rot=(0, 0, 0.22), hip_rot=(0, 0, -0.15)), at=(0.17, 0.22, 1.27), dir=(0.10, -0.24, 1), top=(0, -0.97, -0.24))
+    if kind == "naginata":
+        return pose(add(g, at=(0.0, 0.02, 0.18), chest_rot=(0.06, 0, 0)), dir=(-0.16, 1, -0.16), along_l=0.88)
+    return pose(add(g, free_r=(0.02, -0.14, 0.24), chest_rot=(0, 0, -0.15), head_rot=(0, 0, 0.15)), blade_dir=(0.05, -0.15, 1.0))
+
+
+def fourth_attack(kind, g, t):
+    if kind == "yari":
+        # At the face, from above the shoulder.
+        draw = add(g, at=(0.03, -0.24, 0.30), along_l=0.20, dir=(0, 0, -0.05), hip=(0, -0.06, 0.02), chest_rot=(-0.12, 0, -0.14), head_rot=(0.04, 0, 0.12))
+        hit = lunge(g, 0.15, 0.02, 0.28, 0.12, at=(-0.02, 0.44, 0.32), dir=(0, 0, 0.0), along_l=-0.24)
+        return strike(t, g, draw, hit, thrust=True)
+    if kind == "katana":
+        # Slantwise from the right shoulder to the left hip.
+        draw = pose(add(g, hip=(0.02, -0.06, 0.02), chest_rot=(-0.06, 0, -0.38), head_rot=(0, 0, 0.32)), at=(0.19, 0.14, 1.36), dir=(0.42, -0.55, 0.72), top=(0.2, -0.75, -0.6))
+        mid = pose(lunge(g, 0.10, 0.04, 0, 0.10), at=(0.08, 0.40, 1.32), dir=(0.25, 0.82, 0.50), top=(0.4, -0.5, 0.75))
+        hit = pose(lunge(g, 0.17, 0.08, 0.36, 0.26), at=(-0.12, 0.42, 0.98), dir=(-0.50, 0.82, -0.20), top=(0.5, 0.1, 0.85))
+        return strike(t, g, draw, hit, mid=mid)
+    if kind == "naginata":
+        # Straight down, with the whole length of it.
+        draw = pose(add(g, at=(0.0, 0.10, 0.16), hip=(0, -0.05, 0.02), chest_rot=(-0.14, 0, -0.12), head_rot=(0.04, 0, 0.1)), dir=(-0.12, 0.30, 1.0), top=(0, 1, -0.3), along_l=0.70)
+        hit = pose(lunge(g, 0.16, 0.08, 0.16, 0.28, at=(0.0, 0.18, 0.12)), dir=(-0.14, 1, -0.10), top=(0, -0.1, -1), along_l=0.76)
+        return strike(t, g, draw, hit)
+    # Down from above the head.
+    draw = pose(add(g, hip=(0, -0.05, 0.02), chest_rot=(-0.14, 0, -0.18), head_rot=(0.05, 0, 0.15)), free_r=(0.16, 0.02, 1.62), blade_dir=(0.05, -0.75, 0.6))
+    hit = pose(lunge(g, 0.16, 0.07, 0.22, 0.28), free_r=(0.04, 0.50, 1.08), blade_dir=(-0.10, 1, -0.15))
+    return strike(t, g, draw, hit)
+
+
+def rebounding(kind, g, t):
+    """His blow has met iron: it stops dead, the weapon springs back and he
+    must find his feet again. Only the second half is ever seen."""
+    stop = lunge(g, 0.15, 0.05, 0.22, 0.16, at=(0, 0.16, 0.04), free_r=(-0.06, 0.18, 0.02))
+    side = 1 if kind in ("yari", "naginata") else 0.6
+    thrown = add(g, at=(0.04 * side, -0.02, 0.10), dir=(0.10 * side, -0.03, 0.14), free_r=(0.12, -0.10, 0.16), blade_dir=(0.6, -0.4, 0.3), hip=(0.01, 0.02, -0.02), hip_rot=(-0.04, 0, -0.10), chest_rot=(-0.10, 0.05, -0.16), head_rot=(0.02, 0, 0.12), foot_l=(0, 0.12, 0), flag_rot=(0.14, 0, 0))
+    reel = add(g, at=(0.04, -0.08, 0.08), dir=(0.05, 0, 0.07), free_r=(0.06, -0.08, 0.06), hip=(0.02, -0.07, -0.03), hip_rot=(-0.05, 0.02, 0), chest_rot=(-0.04, 0, -0.06), foot_r=(0.02, -0.07, 0))
+    return flowing(t, (0, stop), (0.50, stop), (0.62, thrown, "settle"), (0.82, reel), (1, mix(reel, g, 0.5)), much=-0.5)
+
+
+def struck_otherwise(clip, g, t):
+    """`hit_b` turns him aside, `hit_c` doubles him up. What is struck moves
+    first here, so everything else lags behind it."""
+    if clip == "hit_b":
+        reel = add(g, hip=(-0.06, -0.06, -0.07), hip_rot=(0.02, -0.14, 0.24), spine_rot=(0.02, -0.10, 0.12), chest_rot=(0.02, -0.18, 0.34), head_rot=(0.06, -0.16, 0.10), at=(-0.05, -0.07, -0.05), dir=(-0.16, 0, -0.08),
+                   free_r=(-0.12, -0.02, -0.04), free_l=(-0.04, -0.10, 0.02), blade_dir=(-0.4, 0, -0.3), foot_l=(-0.07, -0.05, 0), flag_rot=(0.05, 0.20, 0))
+    else:
+        reel = add(g, hip=(0, -0.15, -0.09), hip_rot=(0.26, 0, 0.06), spine_rot=(0.14, 0, 0), chest_rot=(0.24, 0.04, 0.05), head_rot=(0.20, 0.05, 0), at=(0.01, -0.12, -0.12), dir=(0, 0, -0.08), free_r=(-0.06, -0.08, -0.16), free_l=(0.14, -0.05, 0.02),
+                   blade_dir=(0, 0.3, -0.5), foot_r=(0.02, -0.08, 0), flag_rot=(-0.20, 0, 0))
+    return flowing(t, (0, g), (0.32, reel, "settle"), (0.56, add(reel, hip=(0, 0, -0.015), head_rot=(0.05, 0, 0))), (1, mix(reel, g, 0.75)), much=-0.8)
 
 
 def parrying(kind, g, t):
@@ -418,7 +583,7 @@ def parrying(kind, g, t):
 def met(t, g, up, jolt, shove):
     """A defence that meets a blow. The game runs it on the attacker's clock,
     and every blow lands half way through."""
-    return keys(t, (0, g), (0.10, g), (0.38, up), (0.48, up), (0.55, jolt), (0.74, shove), (1, g))
+    return flowing(t, (0, g), (0.10, g), (0.38, up), (0.48, up), (0.54, jolt, "settle"), (0.74, shove), (1, mix(shove, g, 0.85)), much=0.3)
 
 
 def blocking(kind, g, t):
@@ -440,7 +605,7 @@ def dodging(g, t):
     lift = add(g, hip=(0.05, -0.16, 0.01), hip_rot=(-0.08, 0.03, 0.10), chest_rot=(0.05, 0, 0.15), foot_l=(0, -0.10, 0.10), at=(0.04, -0.16, 0.03), free_r=(0.04, -0.14, 0.02), free_l=(0, -0.12, 0.02), head_rot=(0.03, 0, -0.1))
     away = add(g, hip=(0.09, -0.38, -0.08), hip_rot=(-0.02, 0.05, 0.18), chest_rot=(0.16, 0, 0.22), foot_l=(0.02, -0.30, 0), foot_r=(0.06, -0.38, 0), at=(0.09, -0.38, -0.02), free_r=(0.08, -0.36, -0.04), free_l=(0.06, -0.34, 0), head_rot=(-0.08, 0, -0.22), flag_rot=(-0.14, 0, 0))
     back = add(g, hip=(0.03, -0.14, -0.02), foot_l=(0, -0.04, 0.07), foot_r=(0.02, -0.12, 0), at=(0.03, -0.14, 0), free_r=(0.03, -0.12, 0), free_l=(0, -0.12, 0))
-    return keys(t, (0, g), (0.06, g), (0.22, lift), (0.42, away), (0.60, away), (0.82, back), (1, g))
+    return flowing(t, (0, g), (0.06, g), (0.22, lift), (0.42, away), (0.60, away), (0.82, back), (1, g), much=0.6)
 
 
 def knocked_down(kind, g, t):
@@ -887,7 +1052,7 @@ def riding(kind, clip, t):
             hit = pose(add(g, **lean, free_r=(0.08 * s, 0.12, -0.20)), blade_dir=(0.65 * s, 0.6, -0.55))
         draw = add(draw, h_neck=(-0.10, 0, -0.10 * s), h_head=(0.18, 0, 0))
         hit = add(hit, h_neck=(0.08, 0, -0.14 * s), h_rot=(0.02, 0.03 * s, 0))
-        return keys(t, (0, g), (0.30, draw), (0.50, hit), (0.62, hit), (1, g))
+        return strike(t, g, draw, hit)
     if clip == "attack":
         # The horse half rears and comes down with the blow.
         if kind == "yari":
@@ -1123,7 +1288,10 @@ def skin_matrices(solved):
 
 def bake(kind):
     """Yields (clip, frames × bones × 3 × 4). Repeating clips leave out the
-    last frame, which equals the first."""
+    last frame, which equals the first. None for what only repeats another."""
     for name, n, loop in clips(kind):
+        if same_as(kind, name):
+            yield name, None
+            continue
         times = [i / (n if loop else n - 1) for i in range(n)]
         yield name, np.stack([skin_matrices(solve(kind, clip_pose(kind, name, t))) for t in times])

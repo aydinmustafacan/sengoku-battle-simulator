@@ -225,9 +225,13 @@ def render(out, objects, only=None):
                 "climb": [("climb", t) for t in (0.0, 0.25, 0.5, 0.75)] + [("haul", t) for t in (0.35, 0.68)] + [("fall", 0.2)],
                 "act2": [(c, t) for c in ("attack_b", "attack_c") for t in (0.3, 0.5)] + [("parry", 0.4)],
                 "sea": [(c, t) for c in ("row", "swim", "tumble") for t in (0.0, 0.25, 0.75)],
+                "gaits": [(c, t) for c in ("trudge", "limp", "charge") for t in (0.0, 0.3, 0.6)],
+                "blow": [(c, t) for c in ("attack", "attack_d") for t in (0.28, 0.42, 0.5, 0.64, 1.0)],
+                "more": [("stand_b", 0.2), ("guard_b", 0.2), ("hit", 0.35), ("hit_b", 0.35), ("hit_c", 0.35), ("rebound", 0.62), ("rebound", 0.82)],
                 "mood": [("rout", 0.1), ("rout", 0.45), ("cheer", 0.0), ("cheer", 0.25), ("fidget_a", 0.35), ("fidget_b", 0.3)]}
         if wide:
-            del rows["climb"]
+            for row in ("climb", "gaits", "blow", "more"):
+                del rows[row]
             rows |= {c: [(c, t / 6) for t in range(6)] for c in ("walk", "trot", "canter", "run")}
         if moves.removeprefix("cav_") in ("yumi", "teppo"):
             rows["shoot"] = [("shoot", t) for t in (0.0, 0.45)] + [("reload", t) for t in (0.05, 0.22, 0.42, 0.63, 0.85)]

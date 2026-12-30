@@ -55,6 +55,14 @@ horsecharge --map open_plains --melee --army yari_cavalry,katana_cavalry --focus
 horsefallen --map open_plains --melee --army yari_cavalry,katana_cavalry --focus 430,496 --dist 20 --pitch 0.6 --after 30
 horsecoats  --map open_plains --melee --walk --army yari_cavalry --unit cavalry --dist 13 --pitch 0.35 --yaw 1.2 --after 2
 samurai     --map open_plains --melee --unit katana --dist 5 --pitch 0.1 --yaw 2.6 --after 4
+footmarch   --map open_plains --melee --walk --army katana_samurai --focus 530,509 --dist 2.5 --pitch 0.05 --yaw 5.6 --after 3
+footline    --map open_plains --melee --walk --unit katana --dist 22 --pitch 0.2 --yaw 2.6 --after 3
+footfight   --map open_plains --melee --army katana_samurai,yari_ashigaru --unit katana --dist 7 --pitch 0.15 --yaw 1.57 --after 16
+footworn    --map open_plains --melee --walk --army yari_ashigaru,katana_samurai,naginata_monk --focus 530,509 --dist 2.5 --pitch 0.05 --yaw 5.6 --worn 0.8 --after 3
+footmid     --map open_plains --melee --army katana_samurai,yari_ashigaru --focus 500,500 --dist 80 --pitch 0.3 --after 14
+footfar     --map open_plains --melee --army katana_samurai,yari_ashigaru --focus 500,500 --dist 150 --pitch 0.4 --after 14
+foothill    --map mountain_pass --melee --army katana_samurai --unit katana --dist 6 --pitch 0.1 --yaw 1.9 --after 5
+footrain    --map open_plains --melee --army naginata_monk,naginata_samurai --weather rain --unit naginata --dist 7 --pitch 0.15 --yaw 1.9 --after 16
 fire        --map sekigahara --burn --focus 362,520 --dist 55 --pitch 0.22 --yaw 0.5 --after 58
 nightfire   --map sekigahara --burn --night --focus 362,520 --dist 50 --pitch 0.28 --yaw 0.5 --after 60
 siege       --map castle_fushimi --focus 500,740 --dist 110 --pitch 0.3 --yaw 0.4 --after 5
@@ -81,7 +89,12 @@ take() { # name flags...
     # Bevy sometimes hangs while it quits, with the picture already saved.
     perl -e 'alarm shift; exec @ARGV' 90 "$GAME" --quick --3d --spectate --mute --seed 7 --budget 9000 --offscreen 1600x900 "$@" ${VIEWS_FLAGS:-} \
         --screenshot "$out/$name.png" >"$out/$name.log" 2>&1 </dev/null
-    [ -s "$out/$name.png" ] && rm "$out/$name.log" || echo "FAIL $name: see $out/$name.log"
+    # A shader that fails to compile only leaves things out of the picture.
+    if [ -s "$out/$name.png" ] && ! grep -q "failed to process shader\|Shader validation error" "$out/$name.log"; then
+        rm "$out/$name.log"
+    else
+        echo "FAIL $name: see $out/$name.log"
+    fi
 }
 
 running=0
