@@ -20,7 +20,7 @@ RUMP = [(0.25, -0.26, 1.20), (0.235, -0.52, 1.15), (0.150, -0.76, 1.125), (0.0, 
 
 @functools.cache
 def animal():
-    return Sculpt(horse_body.whole(), (0, -1.0, -0.01), (0.34, 1.36, 2.0), 0.006, (13000, 3600, 1260, 330, 110), keep=horse_body.face)
+    return Sculpt(horse_body.whole(), (0, -1.0, -0.01), (0.34, 1.36, 2.0), 0.006, (13000, 3600, 1260, 316, 110), keep=horse_body.face)
 
 
 def outside(p, gap):
@@ -104,7 +104,7 @@ def hair(m):
         for i in range(at0, len(m.points)):
             m.skins[i] = horse_body.skin(np.array(m.points[i]))
         tail = [vec(0, -0.80, 1.25), vec(0, -0.93, 1.02), vec(0, -0.93, 0.42)]
-        m.loft([(p, X * w, Y * w, k / 2, tail_skin(p)) for k, (p, w) in enumerate(zip(tail, (0.03, 0.085, 0.045)))][::-1], "mane", m.pick(0, 0, 4, 3), caps=(True, True))
+        m.loft([(p, X * w, Y * w, k / 2, tail_skin(p)) for k, (p, w) in enumerate(zip(tail, (0.03, 0.066, 0.030)))][::-1], "mane", m.pick(0, 0, 4, 3), caps=(True, True))
         return
     # What lies next to the neck, so that no skin shows between the locks.
     for s, long in ((1, 0.150), (-1, 0.050)):
@@ -173,6 +173,16 @@ def strap(m, line, wide, thick, region, skin, gap=0.004, snug=True):
     return pts
 
 
+def ribbon(m, rows, region, skin):
+    """Pairs of points joined to a strip that is seen from outside only."""
+    last = len(rows) - 1
+    a = [[m.vertex(p, m.uv(region, k / last, q), skin) for q, p in enumerate(row)] for k, row in enumerate(rows)]
+    for (p, q), (r, s), points, after in zip(a, a[1:], rows, rows[1:]):
+        middle = (points[0] + after[1]) / 2 - vec(0, (points[0] + after[1])[1] / 2 * 0.8, 1.05)
+        out = np.dot(np.cross(points[1] - points[0], after[0] - points[0]), middle) > 0
+        m.faces.append((p, q, s, r) if out else (r, s, q, p))
+
+
 def dense(points, n):
     """n points along a smooth curve through the given ones."""
     p = np.array(points, float)
@@ -233,6 +243,12 @@ def tack(m, rank=False, held=True):
         grid.append(line)
     m.sheet(grid, "saddle", body, thickness=0.012)
     if m.detail >= 2:
+        # Of the rest one sees the dark flaps, and two lines of the clan's colour.
+        for s in (1, -1):
+            ribbon(m, [[outside(vec(s * math.sin(a) * 0.30, -0.02 + q * 0.17, 1.05 + math.cos(a) * 0.33), 0.060) for q in (-1, 1)] for a in m.pick(0, 0, (0.45, 1.05, 1.60), (0.45, 1.60))], "leather", body)
+        if m.detail == 2:
+            for line in (BREAST, RUMP):
+                ribbon(m, [[outside(p, 0.036) + Z * h for h in (0.022, -0.022)] for p in dense(line, 5)], "cord", body)
         return
     # Leather flaps under the rider's legs.
     for s in (1, -1):

@@ -495,7 +495,7 @@ fn spawn_scene(
     scene.arrow_mat = mats.add(traces::relic_material());
     scene.trail_mat = mats.add(trail_material(b.setup.time_of_day));
     scene.bullet_mat = mats.add(bullet_material());
-    let smoke = land.smokes.add(look.smoke(noise));
+    let smoke = land.smokes.add(look.smoke(noise, b.setup.map.season == Season::Winter));
     land.effects.begin(smoke, &mut meshes);
     effects::spawn_lamps(&mut commands, b.setup.time_of_day);
     let (season, weather) = (b.setup.map.season, b.setup.weather);

@@ -8,7 +8,7 @@ import numpy as np
 from mathutils import Vector
 
 import atlas
-from preview import CLANS, dressed, image, material, posed, scene_setup, shot
+from preview import CLANS, COATS, HORSES, dressed, image, material, posed, scene_setup, shot
 from soldiers import ANTLERS, BEARD, CAP, COAT, COWL, CRESCENT, DISC, HAT, HEADBAND, HORNS, MODELS, TALL
 
 SIZE = 800
@@ -63,9 +63,10 @@ def render(out, build, only=None):
     (out / "units").mkdir(parents=True, exist_ok=True)
     color, surface = atlas.paint()
     web_textures(out, color, surface)
-    who = {unit: {"model": model, "wears": parts} for unit, (model, parts) in UNITS.items()}
+    who = {unit: {"model": model, "wears": parts} | ({"coat": dict(zip(("body", "points", "mane", "white"), COATS[HORSES[model]]))} if model in HORSES else {}) for unit, (model, parts) in UNITS.items()}
     (out / "units.json").write_text(json.dumps(who, indent=2) + "\n")
-    mat = material(CLANS[1], image("color", color, True), image("surface", surface, False))
+    images = image("color", color, True), image("surface", surface, False)
+    mats = {coat: material(CLANS[1], *images, coat) for coat in COATS}
     scene_setup()
     scene = bpy.context.scene
     scene.render.film_transparent = True
@@ -81,7 +82,7 @@ def render(out, build, only=None):
             continue
         base = build(model)
         base.hide_render = True
-        o = posed(base, model, "guard", 0.1, Vector((0, 0, 0)), mat)
+        o = posed(base, model, "guard", 0.1, Vector((0, 0, 0)), mats[HORSES.get(model, "bay")])
         dressed(o, parts)
         # The same for all on foot and for all riders, to compare them by eye.
         # Those on foot are seen more from the front, or the longest spear would not fit.

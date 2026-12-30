@@ -15,7 +15,7 @@ import bevy_pbr::render::{mesh_view_bindings::fog, pbr_functions::apply_fog};
 struct Smoke {
     lit: vec4<f32>,
     shade: vec4<f32>,
-    /// Towards the sun.
+    /// Towards the sun; w is 1 where snow lies.
     sun: vec4<f32>,
 }
 
@@ -180,7 +180,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         lump *= smoothstep(1.0, 0.85, age) * saturate((-depth_ndc_to_view_z(in.position.z) - 1.0) / 2.0);
         // Earth, some of it with the grass still on.
         let sod = mix(vec3(0.088, 0.055, 0.028), vec3(0.085, 0.105, 0.030), step(0.6, fract(seed * 13.0)) * top);
-        var earth = mix(smoke.shade.rgb, smoke.lit.rgb, saturate(0.15 + 0.75 * top)) * sod;
+        // Or snow, but for where it has thawed.
+        let stuff = mix(sod, vec3(0.86, 0.90, 0.96), smoke.sun.w * step(0.2, fract(seed * 29.0)));
+        var earth = mix(smoke.shade.rgb, smoke.lit.rgb, saturate(0.15 + 0.75 * top)) * stuff;
 @if(DISTANCE_FOG)
         earth = apply_fog(fog, vec4(earth, 1.0), in.world_position.xyz, view.world_position, in.position.xy).rgb;
         return vec4(earth * lump, lump);

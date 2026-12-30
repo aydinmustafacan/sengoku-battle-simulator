@@ -9,9 +9,17 @@ import atlas
 import motion
 from soldiers import MODELS
 
-# What the paint of coat and mane is multiplied by: a bay of `coat_of` in
-# soldier_model.wesl.
-BAY, POINTS, MANE = (0.40, 0.155, 0.060, 1), (0.035, 0.030, 0.030, 1), (0.038, 0.034, 0.034, 1)
+# What the paint of coat, dark points and mane is multiplied by, and how much
+# white there is on face and legs: some of `coat_of` in soldier_model.wesl.
+COATS = {
+    "bay": ((0.40, 0.155, 0.060), (0.035, 0.030, 0.030), (0.038, 0.034, 0.034), 0.0),
+    "buckskin": ((0.70, 0.420, 0.170), (0.040, 0.034, 0.032), (0.038, 0.034, 0.034), 0.0),
+    "chestnut": ((0.42, 0.135, 0.046), (0.330, 0.105, 0.036), (0.900, 0.620, 0.330), 0.46),
+    "white": ((1.30, 1.250, 1.160), (0.660, 0.620, 0.590), (1.250, 1.200, 1.100), 0.0),
+}
+# The horse that stands for all of a kind, on the unit cards and in the wiki.
+HORSES = {"yari_cavalry": "bay", "bow_cavalry": "buckskin", "katana_cavalry": "chestnut", "general": "white"}
+WHITE = (1.35, 1.28, 1.17, 1)
 CLANS = [(0.62, 0.035, 0.025), (0.03, 0.07, 0.42)]
 
 
@@ -24,7 +32,9 @@ def image(name, pixels, srgb):
     return img
 
 
-def material(clan, color, surface):
+def material(clan, color, surface, coat="bay"):
+    body_color, points_color, mane_color, marked = COATS[coat]
+    body_color, points_color, mane_color = ((*c, 1) for c in (body_color, points_color, mane_color))
     mat = bpy.data.materials.new("clan")
     mat.use_nodes = True
     n, l = mat.node_tree.nodes, mat.node_tree.links
@@ -41,7 +51,7 @@ def material(clan, color, surface):
     parts = n.new("ShaderNodeSeparateColor")
     l.new(shade.outputs["Color"], parts.inputs["Color"])
     l.new(parts.outputs["Red"], dark.inputs["B"])
-    # A bay horse, without white. Green is 1 on its coat and a half on its mane;
+    # The horse. Green is 1 on its coat and a half on its mane;
     # the textures' alpha channels mean something else there, see horse_body.py.
     def math_node(kind, a, b, clamp=True):
         m = n.new("ShaderNodeMath")
@@ -68,8 +78,11 @@ def material(clan, color, surface):
     man = math_node("SUBTRACT", 1.0, hair)
     l.new(math_node("MULTIPLY", c.outputs["Alpha"], man), tint.inputs["Factor"])
     points = math_node("MULTIPLY", s.outputs["Alpha"], 1.4)
-    fur = mixed("MIX", points, BAY, POINTS)
-    fur = mixed("MIX", body, MANE, fur)
+    fur = mixed("MIX", points, body_color, points_color)
+    if marked:
+        # The clan's share says how soon a place turns white.
+        fur = mixed("MIX", math_node("MULTIPLY", math_node("SUBTRACT", c.outputs["Alpha"], 0.975 - marked), 20.0), fur, WHITE)
+    fur = mixed("MIX", body, mane_color, fur)
     # Hooves and eyes have their own colour.
     fur = mixed("MIX", math_node("MULTIPLY", body, math_node("GREATER_THAN", s.outputs["Alpha"], 0.9)), fur, (1, 1, 1, 1))
     l.new(mixed("MULTIPLY", hair, tint.outputs["Result"], fur), dark.inputs["A"])

@@ -666,7 +666,7 @@ def kabuto(m, horns, masked=True):
 
             plate(m, guard, 2, m.pick(25, 9), "odoshi", on("head", "chest", 0.12 * r / rows), 0.0035)
     else:
-        m.loft([ring(c + vec(0, -0.03, -0.13), 0.185, 0.19, 0.0, skin), ring(c + vec(0, -0.01, 0.04), 0.105, 0.122, 1.0, skin)], "odoshi", n)
+        m.loft([ring(c + vec(0, -0.03, -0.12), 0.165, 0.175, 0.0, skin), ring(c + vec(0, -0.01, 0.04), 0.105, 0.122, 1.0, skin)], "odoshi", n)
     if m.detail < 2:
         # Peak over the eyes.
         def peak(q, t):
@@ -1077,6 +1077,9 @@ def build(name, level):
     m = Shape(level)
     if rank == "monk":
         m.instead = {"sleeve": "robe", "hemp": "cowl", "splints": "cowl"}
+    elif rank != "ashigaru" and m.detail >= 2:
+        # Without the aprons of `haidate`, but as dark as with them.
+        m.instead = {"hemp": "splints"}
     legs(m)
     if rank == "monk":
         torso(m)
@@ -1096,6 +1099,7 @@ def build(name, level):
         flag(m)
         weapon(m, kind)
     else:
+        m.instead = {}
         haidate(m)
         skirt(m, "odoshi", 0.04)
         torso(m, "laced", "odoshi")

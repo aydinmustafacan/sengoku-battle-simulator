@@ -158,7 +158,7 @@ fn spawn_scene(
     let wetness = if b.setup.weather == Weather::Rain && !season.snows(b.setup.weather) { 1.0 } else { 0.0 };
     let horizon = sky.reflected()[0];
     coast::spawn_coast(&mut commands, b, &relief, horizon, wetness, &ground, &noise, &mut meshes, &mut materials.coasts);
-    let smoke = materials.smokes.add(look.smoke(noise));
+    let smoke = materials.smokes.add(look.smoke(noise, false));
     effects.begin(smoke, &mut meshes);
     effects.set_wind(world(b.sea.wind, 0.0));
     spawn_lamps(&mut commands, conditions.0);

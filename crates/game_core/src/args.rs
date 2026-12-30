@@ -19,6 +19,7 @@ const FLAGS: &[(&str, bool)] = &[
     ("--general", true),
     ("--graphics", true),
     ("--input-script", true),
+    ("--lod", true),
     ("--map", true),
     ("--melee", false),
     ("--intro", false),
