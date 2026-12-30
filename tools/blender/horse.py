@@ -6,17 +6,21 @@ import math
 import numpy as np
 
 import horse_body
+from atlas import REGIONS, W
 from horse_body import BROW, NOSE, TOP, at, smooth
 from sculpt import Sculpt
 from shapes import Shape, unit, vec
 from skeleton import REST, on
 
 X, Y, Z = vec(1, 0, 0), vec(0, 1, 0), vec(0, 0, 1)
+# Where the straps round breast and rump run, before they are laid on the skin.
+BREAST = [(0.27, 0.16, 1.18), (0.235, 0.40, 1.12), (0.150, 0.63, 1.075), (0.0, 0.69, 1.060), (-0.150, 0.63, 1.075), (-0.235, 0.40, 1.12), (-0.27, 0.16, 1.18)]
+RUMP = [(0.25, -0.26, 1.20), (0.235, -0.52, 1.15), (0.150, -0.76, 1.125), (0.0, -0.84, 1.15), (-0.150, -0.76, 1.125), (-0.235, -0.52, 1.15), (-0.25, -0.26, 1.20)]
 
 
 @functools.cache
 def animal():
-    return Sculpt(horse_body.whole(), (0, -1.0, -0.01), (0.34, 1.36, 2.0), 0.006, (13000, 3600, 1300, 330, 110), keep=horse_body.face)
+    return Sculpt(horse_body.whole(), (0, -1.0, -0.01), (0.34, 1.36, 2.0), 0.006, (13000, 3600, 1260, 330, 110), keep=horse_body.face)
 
 
 def outside(p, gap):
@@ -64,19 +68,21 @@ def tail_skin(p):
 
 
 def tuck(level):
-    """Where a point of the skin goes at a level: inwards under the mane and
-    the saddle cloth, or the big triangles of a horse far off would cut through
+    """Where a point of the skin goes at a level: inwards under the mane,
+    the saddle cloth and the straps, or the big triangles of a horse far off would cut through
     them."""
     deep = (0, 0.026, 0.028, 0.035, 0.035)[level]
     if not deep:
         return lambda p: p
     line = np.array([crest(t) for t in np.linspace(0, 0.97, 24)])
     clay = animal().clay
+    straps = np.array([outside(q, 0) for way in (BREAST, RUMP) for q in dense(way, 40)])
 
     def place(p):
         mane = smooth(0.20, 0.15, np.linalg.norm((line - p) * (0.8, 1, 1), axis=1).min()) * smooth(0.89, 0.84, p[1])
         cloth = smooth(-0.36, -0.30, p[1]) * smooth(0.30, 0.24, p[1]) * smooth(0.92, 0.98, p[2])
-        much = max(mane, cloth) * deep
+        strap = 0.8 * smooth(0.10, 0.05, np.linalg.norm(straps - p, axis=1).min())
+        much = max(mane, cloth, strap) * deep
         return p - clay.slope(p[None] * (np.sign(p[0]) or 1, 1, 1), 0.004)[0] * (np.sign(p[0]) or 1, 1, 1) * much if much > 0 else p
 
     return place
@@ -110,7 +116,7 @@ def hair(m):
                 # Shorter at both ends, and ragged.
                 deep = long * (0.45 + 0.55 * math.sin(math.pi * min(t * 1.1 + 0.05, 1))) * (1 + 0.22 * math.sin(t * 61) * q)
                 p = crest(t) + vec(s * (0.004 + 0.075 * q), -0.05 * q, 0.004 - deep * q)
-                row.append(outside(p, 0.004 + 0.003 * math.sin(q * math.pi)) if r else p)
+                row.append(outside(p, m.pick(0.004, 0.014) + 0.003 * math.sin(q * math.pi)) if r else p)
             grid.append(row)
         start = len(m.points)
         m.sheet(grid if s > 0 else [row[::-1] for row in grid], "mane", on("h_neck"), thickness=0.003)
@@ -118,8 +124,8 @@ def hair(m):
             m.skins[i] = horse_body.skin(np.array(m.points[i]))
             m.normals[i] = unit(vec(s, 0, 0.45))
     # The mane falls to the right in overlapping locks, some to the other side.
-    count = m.pick(198, 24)
-    bold = m.pick(1.0, 2.0)
+    count = m.pick(150, 24)
+    bold = m.pick(1.18, 2.0)
     for k in range(count):
         t = (k + rng.uniform(-0.4, 0.4)) / count
         root = crest(np.clip(t, 0, 0.93))
@@ -139,7 +145,7 @@ def hair(m):
         lock(m, line, 0.0095 * bold, 0.003, BROW, on("h_head"), rng.uniform(0, 0.75), "mane")
     # The tail: from the dock down to the hocks.
     dock = vec(0, -0.800, 1.235)
-    for k in range(m.pick(120, 18)):
+    for k in range(m.pick(90, 18)):
         a, r = rng.uniform(0, math.tau), math.sqrt(rng.random())
         o = vec(math.cos(a), math.sin(a), 0) * r
         end = rng.uniform(0.34, 0.66) if r < 0.7 else rng.uniform(0.42, 0.86)
@@ -153,6 +159,8 @@ def hair(m):
 def strap(m, line, wide, thick, region, skin, gap=0.004, snug=True):
     """A flat band that lies on the skin along a row of points."""
     clay = animal().clay
+    # With few points it would cut through what is round.
+    gap += 0 if m.detail == 0 else 0.010 if skin == on("h_head") else 0.016
     pts = [outside(p, gap) if snug else np.array(p, float) for p in line]
     rings = []
     for k, p in enumerate(pts):
@@ -179,12 +187,38 @@ def dense(points, n):
 
 
 def tassel(m, p, long, skin):
-    """A tuft of dyed cord."""
+    """A tuft of dyed cord, that swings."""
+    m.hang = lambda q: 0.55 * (p[2] - q[2] - 0.02) / long
     m.tube(p, p - Z * 0.022, 0.0085, 0.0100, "cord", 5, skin)
     m.loft([(p - Z * z, X * r, Y * r, 1 - k / 3, skin) for k, (z, r) in enumerate(((0.018, 0.008), (0.040, 0.0165), (long * 0.75, 0.0190), (long, 0.0150)))][::-1], "cord", m.pick(7, 4), caps=(True, False))
+    m.hang = None
 
 
-def tack(m):
+def fringe(m, line, long, skin):
+    """Atsubusa: cords hanging side by side from a strap, on the horses of men
+    of rank."""
+    n = m.pick(46, 16)
+    top = dense(line, n + 1)
+    for k, (p, q) in enumerate(zip(top, top[1:])):
+        out = unit(vec(p[0] + q[0], (p[1] + q[1]) * 0.6, 0))
+        end = long * (0.84 + 0.16 * math.sin(k * 2.4)) * (0.55 + 0.45 * math.sin(math.pi * (k + 0.5) / n))
+        m.hang = lambda x, z=max(p[2], q[2]): 0.5 * (z - x[2] - 0.03) / long
+        # Wider than its share, so that neighbours overlap.
+        wide = (q - p) * 0.12
+        rows = [[c + out * (0.004 + 0.020 * f + 0.006 * (k % 2)) - Z * end * f for c in (p - wide, q + wide)] for f in m.pick((0, 0.5, 1), (0, 1))]
+        start = len(m.points)
+        m.sheet(rows, "cord", skin, thickness=0.004)
+        # A few cords each, not the whole width of the paint.
+        for i in range(start, len(m.points)):
+            u, v = m.uvs[i]
+            x, _, w, _ = REGIONS["cord"]
+            m.uvs[i] = ((x + 6 + ((u * W - x) - 6) * 0.14 + (k * 7 % 10) * 0.08 * w) / W, v)
+    m.hang = None
+
+
+def tack(m, rank=False, held=True):
+    """`rank`: a horse of the general or his guard. `held`: the rider has a hand
+    free for the reins, else they lie on the pommel."""
     body = on("h_body")
     # Saddle cloth, hugging the barrel, with a rolled hem.
     cols, rows = m.pick(23, 11, 5, 4), m.pick(9, 4, 2, 2)
@@ -197,7 +231,7 @@ def tack(m):
             drop = max(0.0, abs(a) - 1.35)
             line.append(outside(p, 0.012 + 0.020 * drop + (0.006 * math.sin(y * 34 + a * 3) * drop if m.detail == 0 else 0)) if m.detail < 3 else p)
         grid.append(line)
-    m.sheet(grid, "coat", body, thickness=0.012)
+    m.sheet(grid, "saddle", body, thickness=0.012)
     if m.detail >= 2:
         return
     # Leather flaps under the rider's legs.
@@ -212,6 +246,10 @@ def tack(m):
                 row.append(outside(vec(s * math.sin(a) * 0.30, -0.02 + s * q * half * (1 - 0.35 * max(0, f - 0.7) / 0.3), 1.05 + math.cos(a) * 0.33), 0.030))
             flap.append(row)
         m.sheet(flap, "leather", body, thickness=0.010)
+        if m.detail == 0:
+            # Bound with cord, or gilded.
+            around = [row[0] for row in flap] + flap[-1][1:-1] + [row[-1] for row in flap[::-1]]
+            m.loft([(p, unit(vec(p[0], 0, p[2] - 1.05)) * 0.0075, unit(np.cross(unit(around[min(k + 1, len(around) - 1)] - around[max(k - 1, 0)]), unit(vec(p[0], 0, p[2] - 1.05)))) * 0.0050, k / 15, body) for k, p in enumerate(around)], "gold" if rank else "cord", 4, caps=(True, True))
     # The saddle: a dished seat between two arches of lacquered wood.
     seat = []
     for y in np.linspace(-0.235, 0.185, m.pick(9, 4)):
@@ -241,18 +279,27 @@ def tack(m):
     strap(m, around, 0.026, 0.005, "cord", body, 0.006)
     # Breast strap and crupper with tufts, in the clan's colour.
     n = m.pick(19, 9)
-    breast = dense([(0.27, 0.16, 1.18), (0.235, 0.40, 1.12), (0.150, 0.63, 1.075), (0.0, 0.69, 1.060), (-0.150, 0.63, 1.075), (-0.235, 0.40, 1.12), (-0.27, 0.16, 1.18)], n)
-    rump = dense([(0.25, -0.26, 1.20), (0.235, -0.52, 1.15), (0.150, -0.76, 1.125), (0.0, -0.84, 1.15), (-0.150, -0.76, 1.125), (-0.235, -0.52, 1.15), (-0.25, -0.26, 1.20)], n)
+    breast = dense(BREAST, n)
+    rump = dense(RUMP, n)
     for line, big in ((breast, 1.0), (rump, 0.9)):
-        pts = strap(m, line, 0.0125, 0.006, "cord", body, 0.007)
-        for k in range(1, len(pts) - 1, m.pick(2, 2)):
-            tassel(m, pts[k] + vec(0, 0, -0.006) + unit(vec(pts[k][0], pts[k][1] * 0.5, 0)) * 0.012, 0.115 * big, body)
-    bridle(m)
+        pts = strap(m, line, 0.0150, 0.007, "cord", body, 0.007)
+        if rank:
+            fringe(m, pts, 0.165 * big, body)
+        for k in range(1, len(pts) - 1, 2):
+            tassel(m, pts[k] + vec(0, 0, -0.006) + unit(vec(pts[k][0], pts[k][1] * 0.5, 0)) * (0.026 if rank else 0.012), 0.120 * big, body)
+    if m.detail == 0:
+        # The crupper is tied to the saddle over the croup, and across it.
+        for s in (1, -1):
+            strap(m, dense([(s * 0.110, -0.27, 1.34), (s * 0.095, -0.50, 1.34), (s * 0.020, -0.79, 1.28)], 9), 0.0105, 0.006, "cord", body, 0.006)
+        strap(m, dense([(0.235, -0.52, 1.15), (0.150, -0.54, 1.30), (0, -0.55, 1.33), (-0.150, -0.54, 1.30), (-0.235, -0.52, 1.15)], 11), 0.0105, 0.006, "cord", body, 0.007)
+        for s in (1, -1):
+            tassel(m, outside(vec(s * 0.090, -0.54, 1.32), 0.020), 0.085, body)
+    bridle(m, held)
     for s, side in ((1, "r"), (-1, "l")):
-        stirrup(m, s, on("foot_" + side))
+        stirrup(m, s, on("foot_" + side), rank)
 
 
-def bridle(m):
+def bridle(m, held):
     head = on("h_head")
     n = m.pick(17, 7)
     if m.detail < 2:
@@ -271,47 +318,81 @@ def bridle(m):
                 ring = [c + (NOSE * math.cos(a) + BROW * math.sin(a)) * 0.021 for a in np.linspace(0, math.tau, 11)]
                 m.loft([(p, X * 0.0030, unit(p - c) * 0.0030, k / 10, head) for k, p in enumerate(ring)], "iron", 5)
                 tassel(m, outside(at(0.150, -0.075, s * 0.078), 0.012), 0.10, head)
-    # Reins, from the bit to the rider's left hand.
+    # Reins, from the bit along the neck to the rider's left hand, or knotted on
+    # the pommel.
+    end = vec(-0.03, 0.335, 1.555) if held else vec(0, 0.215, 1.475)
     for s in (1, -1):
-        bit, hand = at(0.440, -0.050, s * 0.056), vec(-0.03 + s * 0.02, 0.34, 1.56)
-        line = dense([bit, (bit * 0.62 + hand * 0.38) + vec(s * 0.055, 0, -0.085), hand], m.pick(8, 4, 3, 3))
+        bit, hand = at(0.440, -0.050, s * 0.056), end + X * s * 0.014
+        line = dense([bit, (bit + vec(s * 0.12, 0.66, 1.47)) / 2 + vec(s * 0.030, 0, -0.045), vec(s * 0.120, 0.66, 1.47), vec(s * 0.085, 0.46, 1.525), hand], 17 if m.detail == 0 else 7 if m.level == 1 else 5 if m.level == 2 else 3)
+        if m.detail < 2:
+            line = [outside(p, 0.022) if animal().clay(p[None] * (s, 1, 1))[0] < 0.022 and p[1] > 0.40 and k else p for k, p in enumerate(line)]
         rings = []
         for k, p in enumerate(line):
             f = k / (len(line) - 1)
             d = unit(line[min(k + 1, len(line) - 1)] - line[max(k - 1, 0)])
             side = unit(np.cross(d, X))
-            rings.append((p, side * 0.0095, np.cross(d, side) * 0.0025, f, head if f < 0.05 else body_hand(f)))
+            rings.append((p, side * 0.0095, np.cross(d, side) * 0.0030, f, head if f < 0.05 else on("h_body") if f == 1 else rein_skin(p, f)))
         m.loft(rings, "cord", 4)
+    if m.detail == 0:
+        # What is left over hangs down from there.
+        loop = dense([end, end + vec(-0.045, -0.005, -0.050), end + vec(-0.060, 0.0, -0.120), end + vec(-0.050, 0.012, -0.050), end], 9)
+        m.loft([(p, X * 0.0030, unit(np.cross(X, unit(loop[min(k + 1, 8)] - loop[max(k - 1, 0)])) + Y * 0.01) * 0.0080, k / 8, body_hand(1)) for k, p in enumerate(loop)], "cord", 4)
+
+
+def rein_skin(p, f):
+    """Before the neck reins swing between it and the bit; then they lie on it."""
+    if p[1] < 0.80:
+        return on("h_body", "h_neck", float(smooth(0.34, 0.78, p[1])))
+    return on("h_head", "h_neck", float(np.clip((f - 0.05) / 0.30, 0, 1)))
 
 
 def body_hand(f):
     return on("h_neck", "h_body", float(np.clip((f - 0.2) / 0.8, 0, 1)))
 
 
-def stirrup(m, s, skin):
-    """Abumi: an open slipper of lacquered iron that holds the whole foot."""
+def seated(p, side):
+    """Where a place on a saddled horse is for the foot in the stirrup, at rest."""
+    import motion
+
+    pose = motion.solve("cav_yari", motion.mount(motion.base()))
+    turn, foot = pose["foot_" + side]
+    return turn.T @ (p - foot) + REST["foot_" + side]
+
+
+def stirrup(m, s, skin, rank):
+    """Abumi: a long open slipper of lacquered iron that holds the whole foot,
+    its toe curled up and back over the instep."""
     f = REST["foot_r"] * vec(s, 1, 0)
-    n = m.pick(11, 5)
-    sole = [(-0.105, 0.030), (-0.05, 0.046), (0.05, 0.054), (0.13, 0.055), (0.185, 0.046), (0.205, 0.030)]
+    sole = [(-0.115, 0.034), (-0.05, 0.048), (0.05, 0.056), (0.13, 0.057), (0.185, 0.050), (0.215, 0.036)]
     keep = m.pick(range(6), (0, 2, 4, 5))
-    m.loft([(f + vec(0, y, -0.012 + 0.05 * max(0, (y - 0.13) / 0.08) ** 2), -X * w, Z * 0.009, k / 5, skin) for k, (y, w) in enumerate(sole) if k in keep], "scabbard", m.pick(8, 5), caps=(True, True))
-    # The toe curls up and back over the instep.
-    curl = [(0.190, 0.000, 0.046), (0.225, 0.040, 0.046), (0.222, 0.090, 0.044), (0.180, 0.125, 0.038), (0.140, 0.132, 0.026)]
-    m.sheet([[f + vec(x * w * 1.05, y - 0.030 * x * x, z) for x in np.linspace(-1, 1, m.pick(7, 3))] for y, z, w in (curl if m.detail == 0 else curl[::2])], "scabbard", skin, thickness=0.010)
+    m.loft([(f + vec(0, y, -0.012 + 0.05 * max(0, (y - 0.13) / 0.08) ** 2 + 0.010 * max(0, (-0.03 - y) / 0.08) ** 2), -X * w, Z * 0.010, k / 5, skin) for k, (y, w) in enumerate(sole) if k in keep], "scabbard", m.pick(8, 5), caps=(True, True))
+    # Height above the sole, along the foot, half as wide.
+    curl = [(0.196, -0.002, 0.048), (0.226, 0.018, 0.053), (0.243, 0.052, 0.056), (0.240, 0.090, 0.055), (0.218, 0.122, 0.050), (0.184, 0.142, 0.041), (0.150, 0.150, 0.028)]
+    curl = curl if m.detail == 0 else curl[::2] if m.level == 1 else curl[::3]
+    toe = [[f + vec(x * w, y - 0.034 * x * x, z - 0.012 * x * x * (z > 0.1)) for x in np.linspace(-1, 1, m.pick(7, 3))] for y, z, w in curl]
+    m.sheet(toe, "scabbard", skin, thickness=0.010)
     if m.detail == 0:
-        m.box(f + vec(0, 0.150, 0.150), X * 0.014, Y * 0.004, Z * 0.026, "gold", skin)
-        m.tube(f + vec(0, 0.150, 0.170), f + vec(0, 0.075, 0.42), 0.0075, 0.0075, "leather", 5, skin, caps=(False, False))
+        for e in (0, -1):
+            rim = [row[e] for row in toe]
+            m.loft([(p, X * 0.0048, unit(np.cross(X, unit(rim[min(k + 1, 6)] - rim[max(k - 1, 0)]))) * 0.0072, k / 6, skin) for k, p in enumerate(rim)], "gold" if rank else "iron", 4, caps=(True, True))
+        # The buckle, and the strap that goes up under the flap of the saddle.
+        ring = f + vec(0, 0.150, 0.178)
+        m.box(ring - Z * 0.012, X * 0.015, Y * 0.004, Z * 0.024, "gold", skin)
+        side = "r" if s > 0 else "l"
+        end = seated(outside(vec(s * 0.27, 0.045, 1.165), 0.046), side)
+        line = dense([ring, (ring + end) / 2 - X * s * 0.012, end], 5)
+        m.loft([(p, Y * 0.0140, X * 0.0035, k / 4, skin) for k, p in enumerate(line)], "leather", 4, caps=(True, True))
 
 
 @functools.cache
-def _dressed(level):
+def _dressed(level, rank=False, held=True):
     m = Shape(level)
     animal().into(m, level, "horse", horse_body.skin, tuck(level))
     hair(m)
-    tack(m)
+    tack(m, rank, held)
     return m
 
 
-def horse(m):
-    """All riders' horses are the same; only the game colours them."""
-    m.join(_dressed(m.level))
+def horse(m, rank=False, held=True):
+    """Horses differ in their tack; the game gives them their colours."""
+    m.join(_dressed(m.level, rank, held))

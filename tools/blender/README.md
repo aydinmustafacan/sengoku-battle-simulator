@@ -24,7 +24,7 @@ blender -b --factory-startup -P tools/blender/build.py -- --motion          # on
 | `soldiers.py` | who there is and what he wears, for every level of detail |
 | `sculpt.py` | shapes blended from distance fields, meshed at any number of triangles, more of them where `keep` says so (a horse's head) |
 | `man_body.py`, `horse_body.py` | heads, hands, feet and the horse, sculpted, and how their skin and coat are painted |
-| `horse.py` | the horse's hair and its tack; at the coarser levels `tuck` draws the skin in under both, so that it doesn't cut through |
+| `horse.py` | the horse's hair and its tack, richer for the general and his guard (`rank`); at the coarser levels `tuck` draws the skin in under them, so that it doesn't cut through |
 | `atlas.py` | paints their textures; the clan's colour is a mask, so both armies share them |
 | `motion.py` | the clips, as functions of time; `mount` seats a standing pose on the horse |
 | `shapes.py` | tubes, lofts, boxes and sheets that know their bones and texture |
@@ -45,7 +45,7 @@ What the game expects of the files is described in
 they are packed in the second UV channel as `first + 64 * second`, and the
 second one's share. The vertex colour's red is baked occlusion; green is 1 on
 a horse's coat and a half on its mane and tail, which the game colours; alpha is how far wind and
-stride move that hair, or a man's skirts and other cloth that hangs (`Shape.hang`), 0 where it is tied; blue is a sixteenth of the number of a part
+stride move that hair, a man's skirts and other cloth that hangs, or the tassels of a horse's tack (`Shape.hang`), 0 where it is tied; blue is a sixteenth of the number of a part
 that only some men wear (another helmet or crest, a cowl, a beard, a cape, a surcoat). `motion.py` holds 40 clips; their order is that of `Clip` in
 `soldier_model.rs`. A horse's trot and canter take the places of two that riders
 never need, `climb` and `haul`, and riders share rows for what only men on foot do in

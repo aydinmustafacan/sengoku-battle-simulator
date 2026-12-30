@@ -1113,5 +1113,5 @@ def build(name, level):
             m.part = 0
     gear(m, kind)
     if moves != kind:
-        horse(m)
+        horse(m, rank != "samurai", kind != "yumi")
     return m

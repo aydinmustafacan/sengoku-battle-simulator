@@ -265,15 +265,16 @@ fn sway(loose: f32, rest: vec3<f32>, stance: u32, man: u32, back: vec3<f32>) -> 
 }
 
 /// How far wind and stride move cloth and lames that hang: skirts, neck cloths,
-/// capes, sleeves. `loose` is 0 where they are tied and 1 at the hem.
-fn drape(loose: f32, rest: vec3<f32>, stance: u32, man: u32, back: vec3<f32>) -> vec3<f32> {
+/// capes, sleeves, and the tassels of a horse's `tack`. `loose` is 0 where they
+/// are tied and 1 at the hem.
+fn drape(loose: f32, rest: vec3<f32>, stance: u32, man: u32, back: vec3<f32>, tack: bool) -> vec3<f32> {
     let own = f32(man % 1024u) * 1.3;
     let around = atan2(rest.x, rest.z);
     let gust = 0.55 + 0.45 * sin(globals.time * 0.7 + own);
     let wave = sin(globals.time * 3.1 + own + around * 2.0 - loose * 1.5);
     var by = vec3(0.91, 0.0, 0.42) * (0.010 + 0.016 * wave) * gust;
-    let now = bounce(clip_now(stance), time_now(stance), false);
-    let before = bounce(clip_before(stance), time_before(stance), false);
+    let now = bounce(clip_now(stance), time_now(stance), tack);
+    let before = bounce(clip_before(stance), time_before(stance), tack);
     let s = mix(now.x, before.x, fade_of(stance));
     // Each foot shakes it once, and it swings after the legs.
     let beat = select(now.y, before.y, now.x == 0.0) * 2.0 - loose * 1.4;
@@ -385,7 +386,7 @@ fn vertex(packed: Vertex) -> VertexOutput {
         if v.color.g > 0.25 && v.color.g < 0.75 {
             out.world_position = vec4(out.world_position.xyz + sway(v.color.a, rest, man.stance, man.seed, back), 1.0);
         } else if man.close && v.color.g < 0.25 {
-            out.world_position = vec4(out.world_position.xyz + drape(v.color.a, rest, man.stance, man.seed, back), 1.0);
+            out.world_position = vec4(out.world_position.xyz + drape(v.color.a, rest, man.stance, man.seed, back, bone >= 21u), 1.0);
         }
     }
 }
