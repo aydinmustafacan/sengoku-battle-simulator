@@ -546,7 +546,7 @@ fn sync_soldiers(
     cams: Query<&GlobalTransform, With<MainCam>>,
     tuning: Res<RenderTuning>,
     models: Res<SoldierModels>,
-    (mut counts, mut roster, mut images): (ResMut<LodCounts>, ResMut<Roster>, ResMut<Assets<Image>>),
+    (mut counts, mut roster, mut images, mut fx): (ResMut<LodCounts>, ResMut<Roster>, ResMut<Assets<Image>>, ResMut<Effects>),
     mut odd: Local<bool>,
     mut last_dt: Local<f32>,
     mut q: Query<(&mut Soldier3d, &mut Transform, &mut Visibility, &mut Mesh3d, &mut MeshTag)>,
@@ -717,6 +717,9 @@ fn sync_soldiers(
         tf.set_if_neq(Transform { translation: pos, rotation: rot, scale });
         // LOD swap with hysteresis.
         let d = cam.distance(pos);
+        if let Some(tread) = s3.motion.tread().filter(|_| s3.modelled && d < effects::TREADS && !clock.paused) {
+            fx.treads.push((tread, pos, rot));
+        }
         s3.lod = tuning.lods.level(d, s3.lod);
         let want = mesh_for(s3.modelled.then_some(s3.figure), s3.lod);
         if want != s3.mesh {

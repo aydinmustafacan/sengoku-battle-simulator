@@ -73,6 +73,8 @@ pub enum PuffKind {
     Spray,
     /// What a cannon coughs out: thick, fast at first, then it rolls and hangs.
     Gust,
+    /// Lumps of earth that a hoof throws up behind it.
+    Clods,
 }
 
 /// Bits: 0-11 age (0..1), 12-19 seed, 20-23 kind. Must match `smoke.wesl`.
@@ -89,6 +91,6 @@ mod tests {
         assert_eq!(puff_tag(2.0, 0, PuffKind::Smoke).value, 0xfff);
         assert_eq!(puff_tag(0.0, 255, PuffKind::Smoke).value, 0xff000);
         assert_eq!(puff_tag(0.0, 0, PuffKind::Flame).value, 0x400000);
-        assert!(PuffKind::Gust as u32 <= 15, "four bits");
+        assert!(PuffKind::Clods as u32 <= 15, "four bits");
     }
 }

@@ -884,6 +884,7 @@ def hoof(phase, a, duty, lift, center, fold):
 
 
 def gait(p, t, clip):
+    # `PUSHES` in soldier_model.rs knows when and where each hoof leaves the ground.
     if clip == "run":
         # Gallop: hind pair, fore pair, then all four in the air.
         start, duty, lift, fold = {"bl": 0.0, "br": 0.12, "fl": 0.36, "fr": 0.50}, 0.19, (0.36, 0.24), 1.5
@@ -1079,7 +1080,7 @@ def riding(kind, clip, t):
 
 
 def lying(p, h_at, h_rot, limbs):
-    """The horse on its side; `limbs` are its legs' shifts, seen from its body."""
+    """The horse off its feet; `limbs` are its legs' shifts, seen from its body."""
     r, c = euler(h_rot), REST["h_body"]
     q = pose(p, h_at=h_at, h_rot=h_rot)
     for leg, shift in limbs.items():
@@ -1087,34 +1088,89 @@ def lying(p, h_at, h_rot, limbs):
     return q
 
 
+def other_side(legs):
+    """The same legs on a horse that fell the other way."""
+    return {k[0] + "lr"[k[1] == "l"]: (-x, y, z) for k, (x, y, z) in legs.items()}
+
+
+# How a horse falls: to which side (1 is its right), how far it has turned by
+# then, and where the rider comes to rest beside or before it.
+FALLS = {
+    "death_back": (-1, 0.0, (-1.55, 0.30)),
+    "death_front": (-1, 0.25, (-0.85, 2.05)),
+    "death_side": (1, 0.0, (2.00, -0.35)),
+    "death_knees": (-1, -0.15, (-1.30, 1.45)),
+    "death_flung": (-1, 0.20, (-1.80, 0.60)),
+    "death_spin": (1, -0.75, (2.15, 0.10)),
+    "death_slump": (-1, 0.10, (-1.60, -0.30)),
+}
+
+
 def falling_off(kind, clip, t, s):
-    """The horse goes down on its left side and the man beside it."""
+    """Horse and man go down, seldom in the same way, and he lands clear of it."""
     foot = "cav_" + kind
     solved = solve(foot, s)
     s = pose(s, free_r=solved["hand_r"][1], free_l=solved["hand_l"][1], grip_r=0, grip_l=0, prop=0, string=0, blade=0)
-    ahead = clip in ("death_front", "death_knees")
+    side, turn, off = FALLS[clip]
+    off = vec(*off, 0)
     # Where he comes to rest is the end of a foot soldier's death.
     man = dying("yari" if kind == "yari" else "katana", clip, 1.0, base())
-    off = vec({"death_side": -2.05, "death_knees": -1.35}.get(clip, -1.55), {"death_front": 0.75, "death_knees": 1.45, "death_side": -0.15, "death_flung": 0.60, "death_slump": -0.30}.get(clip, 0.30), 0)
     down = {k: man[k] for k in ("hip_rot", "spine_rot", "chest_rot", "head_rot", "foot_r_rot", "foot_l_rot", "elbow_r", "elbow_l", "knee_r", "knee_l", "dir", "top", "flag_rot")}
     down |= {k: man[k] + off for k in ("hip", "foot_r", "foot_l", "free_r", "free_l", "at")}
-    buckle = lying(s, vec(0, 0.05, -0.20), vec(0.16 if ahead else -0.14, -0.25, 0), {"fl": (0, 0.05, 0.25), "fr": (0, -0.10, 0.30), "bl": (0, 0.05, 0.12), "br": (0, 0.10, 0.10)})
-    buckle = add(buckle, h_neck=(-0.35, 0, 0.1), h_head=(0.3, 0, 0), chest_rot=(-0.25, -0.1, 0), hip_rot=(0, -0.15, 0), free_r=(0.12, 0.1, 0.25), free_l=(-0.15, 0.1, 0.25))
+    legs = {"fl": (0.02, 0.20, 0.18), "fr": (-0.02, 0.05, 0.10), "bl": (0.02, 0.18, 0.12), "br": (-0.02, 0.02, 0.05)}
+    kick = {"fl": (0.02, 0.05, 0.30), "fr": (-0.02, 0.28, 0.16), "bl": (0.02, 0.02, 0.04), "br": (-0.02, 0.22, 0.22)}
+    throw_up = dict(free_r=(0.12, 0.1, 0.25), free_l=(-0.15, 0.1, 0.25))
+    neck, head = (0.30, 0, 0), (0.10, 0, 0)
     if clip == "death_side":
         # It rears before it falls.
-        buckle = add(paw(pose(s, h_rot=(-0.55, -0.12, 0), h_at=(0, -0.18, 0.12)), {"fl": (0.62, -0.10), "fr": (0.50, -0.20)}), h_neck=(-0.25, 0, 0.1), h_head=(0.45, 0, 0), hip_rot=(0.30, 0, 0), chest_rot=(-0.2, 0, 0), free_r=(0.12, 0.1, 0.25), free_l=(-0.10, 0.1, 0.15))
-    elif clip == "death_knees":
+        buckle = add(paw(pose(s, h_rot=(-0.62, 0.14, 0), h_at=(0, -0.20, 0.14)), {"fl": (0.62, -0.10), "fr": (0.50, -0.20)}), h_neck=(-0.25, 0, -0.1), h_head=(0.45, 0, 0), hip_rot=(0.30, 0, 0), chest_rot=(-0.2, 0, 0), **throw_up)
+        neck, head = (-0.05, 0, 0), (0.35, 0, 0)
+        legs = {**legs, "fl": (0.02, 0.10, 0.34), "bl": (0.02, -0.10, 0.06)}
+    elif clip in ("death_front", "death_knees"):
         # The forelegs give way at once.
         buckle = lying(s, vec(0, 0.22, -0.34), vec(0.42, -0.08, 0), {"fl": (0, -0.30, 0.42), "fr": (0, -0.22, 0.46), "bl": (0, 0.0, -0.10), "br": (0, 0.05, -0.12)})
         buckle = add(buckle, h_neck=(0.25, 0, 0), h_head=(-0.2, 0, 0), hip_rot=(0.30, 0, 0), chest_rot=(0.10, 0, 0), free_r=(0.05, 0.30, 0.20), free_l=(-0.05, 0.30, 0.20))
-    legs = {"fl": (0.02, 0.20, 0.18), "fr": (-0.02, 0.05, 0.10), "bl": (0.02, 0.18, 0.12), "br": (-0.02, 0.02, 0.05)}
-    rolling = add(lying(buckle, vec(-0.15, 0.10, -0.62), vec(0.0, -1.05, 0), legs), h_neck=(0.3, 0, 0), h_tail=(0.3, 0, 0))
+        if clip == "death_front":
+            legs = {**legs, "fl": (0.02, -0.25, 0.30), "fr": (-0.02, -0.15, 0.34), "br": (-0.02, -0.12, 0.0)}
+            neck, head = (0.55, 0, 0), (-0.10, 0, 0)
+    elif clip == "death_slump":
+        # Hit in the haunches, it sits down like a dog before it rolls over.
+        buckle = lying(s, vec(0, -0.16, -0.30), vec(-0.44, -0.08, 0), {"fl": (0, 0.16, -0.12), "fr": (0, 0.10, -0.10), "bl": (0.02, 0.32, 0.34), "br": (0.02, 0.26, 0.38)})
+        buckle = add(buckle, h_neck=(-0.20, 0, 0.15), h_head=(0.30, 0, 0), hip_rot=(0.20, 0, 0), chest_rot=(-0.15, -0.1, 0), **throw_up)
+        legs = {**legs, "bl": (0.02, 0.36, 0.26), "br": (-0.02, 0.30, 0.30), "fl": (0.02, 0.05, 0.06)}
+        neck = (0.15, 0, 0)
+    elif clip == "death_spin":
+        # It shies from the shot, all the way round, and its legs cross.
+        buckle = lying(s, vec(0.06, -0.05, -0.16), vec(-0.16, 0.24, turn * 0.7), {"fl": (0.25, 0.10, 0.30), "fr": (0.05, -0.05, 0.16), "bl": (0.22, 0.05, 0.10), "br": (0.0, 0.10, 0.06)})
+        buckle = add(buckle, h_neck=(-0.30, 0, -0.35), h_head=(0.35, 0, -0.2), h_tail=(0.4, -0.3, 0), chest_rot=(-0.15, 0.2, 0.2), hip_rot=(0, 0.12, 0), **throw_up)
+        legs = {**legs, "fr": (-0.02, 0.24, 0.28), "bl": (0.02, -0.06, 0.02)}
+    else:
+        buckle = lying(s, vec(0, 0.05, -0.20), vec(-0.14, -0.25, 0), {"fl": (0, 0.05, 0.25), "fr": (0, -0.10, 0.30), "bl": (0, 0.05, 0.12), "br": (0, 0.10, 0.10)})
+        buckle = add(buckle, h_neck=(-0.35, 0, 0.1), h_head=(0.3, 0, 0), chest_rot=(-0.25, -0.1, 0), hip_rot=(0, -0.15, 0), **throw_up)
+    if side > 0:
+        legs, kick = other_side(legs), other_side(kick)
+    rolling = add(lying(buckle, vec(0.15 * side, 0.10, -0.62), vec(0.0, 1.05 * side, turn * 0.8), legs), h_neck=(0.3, 0, 0), h_tail=(0.3, 0, 0))
     thrown = pose(rolling, **down)
-    thrown = pose(thrown, seat=0.0, hip=vec(-1.10, 0.40, 0.75), foot_r=vec(-0.55, 0.45, 0.55), foot_l=vec(-0.75, 0.55, 0.30), free_r=vec(-1.35, 0.85, 1.0), free_l=vec(-1.55, 0.35, 0.8), hip_rot=man["hip_rot"] * 0.6 + vec(0, -0.4, 0))
-    flat = lying(pose(thrown, **down), vec(-0.25, 0.10, -0.80), vec(0.0, -1.50, 0), legs)
-    flat = pose(flat, h_neck=(0.30, 0, 0), h_head=(0.10, 0, 0), h_tail=(0.35, 0, 0))
-    lift = add(flat, h_neck=(-0.10, -0.22, 0), h_at=(0, 0, 0.02))
-    return keys(t, (0, s), (0.24, buckle), (0.52, thrown), (0.74, flat), (0.84, lift), (0.96, flat), (1, flat))
+    # He flies past the point he will lie at, or nearly so.
+    fly = vec(off[0] * 0.71, 0.10 + off[1] * 0.75, 0)
+    near, far = (vec(0.55, 0.05, 0.55), vec(0.35, 0.15, 0.30)) if side < 0 else (vec(-0.35, 0.15, 0.30), vec(-0.55, 0.05, 0.55))
+    thrown = pose(thrown, seat=0.0, hip=fly + vec(0, 0, 0.75), foot_r=fly + near, foot_l=fly + far, free_r=fly + vec(0.25, 0.45, 1.0), free_l=fly + vec(-0.45, 0.0, 0.8), hip_rot=man["hip_rot"] * 0.6 + vec(0, 0.4 * side, 0))
+    if clip == "death_knees":
+        # It stays up on its breast, legs folded under it, and only the neck sinks.
+        folded = {"fl": (-0.03, -0.10, 0.62), "fr": (0.03, -0.16, 0.62), "bl": (-0.10, 0.36, 0.63), "br": (0.10, 0.30, 0.63)}
+        thrown = pose(lying(thrown, vec(0, 0.24, -0.62), vec(0.10, -0.06, turn), folded), h_neck=(0.55, 0, 0.1), h_head=(-0.1, 0, 0))
+        flat = pose(lying(pose(thrown, **down), vec(0, 0.20, -0.72), vec(0.02, -0.16, turn), folded), h_neck=(0.95, 0, 0.10), h_head=(-0.35, 0, 0), h_tail=(0.10, 0, 0))
+        last = add(flat, h_neck=(-0.45, 0, 0.15), h_head=(0.15, 0, 0))
+        return keys(t, (0, s), (0.22, buckle), (0.48, thrown), (0.64, flat), (0.78, last), (0.96, flat), (1, flat))
+    flat = lying(pose(thrown, **down), vec(0.25 * side, 0.10, -0.80), vec(0.0, 1.50 * side, turn), legs)
+    flat = pose(flat, h_neck=neck, h_head=head, h_tail=(0.35, 0, 0))
+    # It tries to get up once more.
+    lift = add(lying(flat, vec(0.25 * side, 0.10, -0.78), vec(0.0, 1.42 * side, turn), kick), h_neck=(-0.10, 0.22 * side, 0))
+    if clip == "death_flung":
+        # So hard that it rolls onto its back and down again.
+        lift = lying(flat, vec(-0.55, 0.10, -0.66), vec(0.0, -2.30, turn), kick)
+        flat = pose(flat, h_at=(-0.40, 0.10, -0.80))
+    return keys(t, (0, s), (0.24, buckle), (0.52, thrown), (0.70, flat), (0.82, lift), (0.96, flat), (1, flat))
 
 
 # --- Solving ---------------------------------------------------------------
