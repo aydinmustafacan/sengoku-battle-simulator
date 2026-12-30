@@ -60,7 +60,7 @@ pub struct ModelExt {
 #[derive(ShaderType, Clone, Debug)]
 struct ModelParams {
     clans: [Vec4; 2],
-    /// x: how wet everybody is.
+    /// x: how wet everybody is. y: 1 if they ride.
     weather: Vec4,
     clips: [Vec4; Clip::COUNT],
 }
@@ -458,7 +458,11 @@ impl SoldierModels {
         Some(ModelMaterial {
             base: StandardMaterial::default(),
             extension: ModelExt {
-                params: ModelParams { clans: clans.map(|c| c.to_vec4()), weather: Vec4::X * wetness, clips: Clip::ALL.map(row) },
+                params: ModelParams {
+                    clans: clans.map(|c| c.to_vec4()),
+                    weather: Vec4::new(wetness, figure.mounted() as u32 as f32, 0.0, 0.0),
+                    clips: Clip::ALL.map(row),
+                },
                 animation: self.animation.clone(),
                 color: self.color.clone(),
                 surface: self.surface.clone(),
@@ -520,6 +524,31 @@ const FLOORED: f32 = 0.75;
 /// Seconds a horse keeps to a gait before it changes to another. It gathers
 /// speed so fast that the gaits between would only flash by.
 const GAIT_HOLD: f32 = 0.45;
+
+/// When each hoof of a horse pushes off in a turn of the trot, the canter and
+/// the gallop, and where: metres to the right and ahead. As in `gait` in
+/// tools/blender/motion.py.
+const PUSHES: [(Clip, [(f32, Vec2); 4]); 3] = {
+    const fn at(x: f32, y: f32) -> Vec2 {
+        Vec2::new(x, y)
+    }
+    [
+        (Clip::TROT, [(0.30, at(-0.13, -0.96)), (0.31, at(0.13, 0.11)), (0.80, at(0.13, -0.96)), (0.81, at(-0.13, 0.11))]),
+        (Clip::CANTER, [(0.24, at(-0.12, -1.00)), (0.49, at(0.12, -1.00)), (0.51, at(-0.12, 0.06)), (0.74, at(0.12, 0.06))]),
+        (Clip::Run, [(0.19, at(-0.10, -1.01)), (0.31, at(0.10, -1.01)), (0.55, at(-0.10, 0.05)), (0.69, at(0.10, 0.05))]),
+    ]
+};
+/// How far through any of its deaths a horse hits the ground.
+const CRASH: f32 = 0.56;
+
+/// What a horse did to the ground since the last frame.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Tread {
+    /// A hoof pushed off here, to the right and ahead of the horse's middle.
+    Hoof(Vec2),
+    /// The whole horse came down.
+    Crash,
+}
 
 /// How a model gets about.
 #[derive(Clone, Copy, Debug)]
@@ -713,6 +742,19 @@ impl Blows {
     }
 }
 
+/// What a horse does to the ground between two moments of a clip.
+fn trodden(clip: Clip, from: f32, to: f32) -> Option<Tread> {
+    if clip as u32 >= Clip::DeathBack as u32 {
+        return (from < CRASH && to >= CRASH).then_some(Tread::Crash);
+    }
+    // The flight has the hooves of the gallop.
+    let clip = if clip == Clip::Rout { Clip::Run } else { clip };
+    let (_, pushes) = PUSHES.iter().find(|p| p.0 == clip)?;
+    // The stride starts over in between, or he stood still.
+    let passed = |at: f32| if to >= from { from < at && at <= to } else { from < at || at <= to };
+    pushes.iter().find(|p| passed(p.0)).map(|p| Tread::Hoof(p.1))
+}
+
 /// Whether a man sees what another does.
 fn faces(s: &Soldier, foe: &Soldier) -> bool {
     s.facing.dot((foe.pos - s.pos).normalize_or_zero()) > 0.3
@@ -791,6 +833,7 @@ pub struct Motion {
     mounted: bool,
     /// Seconds in the clip so far.
     held: f32,
+    tread: Option<Tread>,
 }
 
 impl Motion {
@@ -896,6 +939,11 @@ impl Motion {
         self.stance()
     }
 
+    /// What his horse did to the ground in this frame.
+    pub fn tread(&self) -> Option<Tread> {
+        self.tread
+    }
+
     /// A rower at his oar, 0..1 through the stroke.
     pub fn row(&mut self, stroke: f32, dt: f32) -> Stance {
         self.enter(Clip::Row, stroke, dt);
@@ -955,7 +1003,14 @@ impl Motion {
             let struck = struck.filter(|_| cause != Cause::Thrown);
             (way, struck.map_or(0.0, |b| (age + b.left - (ATTACK_TIME - LANDS)).max(0.0)))
         });
-        let pace = if clip == Clip::DeathFlung { 1.0 } else { 1.1 + 0.4 * hash01(self.idx, 9) };
+        let pace = if self.mounted {
+            // A horse takes longer to come to rest.
+            1.5 + 0.5 * hash01(self.idx, 9)
+        } else if clip == Clip::DeathFlung {
+            1.0
+        } else {
+            1.1 + 0.4 * hash01(self.idx, 9)
+        };
         self.enter(clip, ((age - wait) / pace).clamp(0.0, 1.0), dt);
         self.stance()
     }
@@ -971,6 +1026,7 @@ impl Motion {
 
     fn enter(&mut self, clip: Clip, time: f32, dt: f32) {
         self.held += dt;
+        self.tread = if self.mounted && clip == self.clip { trodden(clip, self.time, time) } else { None };
         if clip != self.clip {
             // Changing again before the last change has shown must not make him
             // jump: he still stands as he did before it.
@@ -1119,6 +1175,36 @@ mod tests {
         for (name, value) in known {
             assert!(shader.contains(&format!("const {name} = {value}u;")), "{name} in soldier_model.wesl should be {value}");
         }
+    }
+
+    #[test]
+    fn every_hoof_beats_once_in_a_stride() {
+        for (clip, pushes) in PUSHES {
+            let mut felt = vec![];
+            for k in 0..60 {
+                let (from, to) = (k as f32 / 60.0, (k + 1) as f32 / 60.0 % 1.0);
+                felt.extend(trodden(clip, from, to));
+            }
+            // The two hooves of a trot's pair may share a frame.
+            let least = if clip == Clip::TROT { 2 } else { 4 };
+            assert!((least..=4).contains(&felt.len()), "{clip:?}: {felt:?}");
+            assert!(felt.iter().all(|t| pushes.iter().any(|p| *t == Tread::Hoof(p.1))));
+            assert_eq!(trodden(clip, 0.3, 0.3), None, "standing still");
+        }
+        assert_eq!(trodden(Clip::Walk, 0.0, 0.9), None);
+    }
+
+    #[test]
+    fn a_horse_crashes_once() {
+        let mut m = Motion::new(5);
+        m.advance(Doing { hp: 100.0, ..default() }, Pace { mounted: true, ..ON_FOOT }, DT);
+        let crashes = (0..300)
+            .filter(|k| {
+                m.die(Cause::Blow, None, *k as f32 * DT, DT);
+                m.tread() == Some(Tread::Crash)
+            })
+            .count();
+        assert_eq!(crashes, 1);
     }
 
     #[test]

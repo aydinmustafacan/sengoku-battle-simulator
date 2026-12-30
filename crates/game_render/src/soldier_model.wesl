@@ -42,7 +42,7 @@ const CANTER = 19u;
 struct Params {
     /// Linear colours of both sides.
     clans: array<vec4<f32>, 2>,
-    /// x: how wet everybody is.
+    /// x: how wet everybody is. y: 1 if they ride.
     weather: vec4<f32>,
     /// Per clip: first row in the animation, frames, whether it repeats, and
     /// for clips that run on their own their length in seconds, else 0.
@@ -95,6 +95,8 @@ struct Man {
     /// Radians he turns his head to the left, and leans forward.
     look: f32,
     lean: f32,
+    /// How hot his horse has run, 0 to 1.
+    lather: f32,
     /// Blood, that of others, dust and dents, each 0 to 1.
     wear: vec4<f32>,
 }
@@ -115,7 +117,8 @@ fn man_of(instance: u32) -> Man {
         f32(t.y >> 24u) / 255.0,
         bearing.xy * 0.7,
         bearing.z * 1.2,
-        bearing.w * 0.5,
+        select(bearing.w * 0.5, 0.0, params.weather.y > 0.5),
+        select(0.0, max(bearing.w, 0.0), params.weather.y > 0.5),
         vec4<f32>(vec4(t.w, t.w >> 6u, t.w >> 12u, t.w >> 18u) & vec4(63u)) / 63.0,
     );
 }
@@ -413,6 +416,8 @@ fn vertex(packed: Vertex) -> VertexOutput {
         // tail to the nose, both in half metres. See `markings`.
         out.color.b = rest.x * 2.0;
         out.color.a = -rest.z * 2.0;
+        // And how high. Nothing needs its bones any more.
+        out.uv_b = vec2(rest.y, 0.0);
     } else {
         // Where on the man this is, at rest, and whether it is something he
         // holds. See `stained`.
@@ -685,10 +690,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var bend = vec3(0.0);
     var blood = 0.0;
     var gloss = 0.0;
-    // All this is too small to see on men far away.
+    // All this is too small to see on men far away. One noise serves both the
+    // man and the splashes on his horse: another would cost every pixel.
+    let own = f32(man % 97u);
+    var noise = vec4(0.0, 0.0, 0.0, 0.5);
+    if who.close && !flag {
+        noise = cloud(select(rest * 21.0, vec3(in.color.b * 0.5, in.uv_b.x, in.color.a * 0.5) * 42.0, hair) + own);
+    }
     if who.close && !hair && !flag {
-        let own = f32(man % 97u);
-        let noise = cloud(rest * 21.0 + own);
         if armour > 0.5 && who.wear.w > 0.02 && far < 0.02 {
             // Scratches down to the iron, and the dents they are in.
             let scratch = cloud(rest * vec3(150.0, 26.0, 150.0) + own).w * 0.6 + noise.w * 0.4;
@@ -728,10 +737,43 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     dirt *= select(1.0, 0.55, hair);
     // Whoever lies on the ground is all at its height, but not all muddy.
     dirt *= select(1.0, 0.45, clip >= FIRST_DEATH);
+    var sweat = 0.0;
+    // Too small to see from afar, where most of them are.
+    let seen = 1.0 - smoothstep(0.25, 0.55, far);
+    if params.weather.y > 0.5 && seen > 0.0 {
+        // What hooves throw up lands in splashes on legs and belly, and on the
+        // rider's boots and the hems of his saddle cloth.
+        let up = select(height, in.uv_b.x, hair);
+        let place = select(in.world_position.xz - world_from_local[3].xz, in.color.ba * 0.5, hair);
+        // The weave of the grime breaks up their edges.
+        let spots = noise.w + 0.5 * splash;
+        let blot = 0.5 + 0.5 * sin(place.y * 13.0 + own) * sin(up * 11.0 + own * 1.7 + place.x * 5.0 + 1.3 * sin(place.y * 5.0));
+        let alive = select(1.0, 0.4, clip >= FIRST_DEATH && !hair);
+        let reach = who.wear.z * smoothstep(1.45, 0.45, up) * alive * seen;
+        dirt = max(dirt, 0.70 * smoothstep(0.88 - 0.62 * reach, 1.24 - 0.62 * reach, blot * 0.45 + spots * 0.55 + 0.18) * step(0.02, reach));
+        if hair && in.color.g > 0.75 && who.lather > 0.01 {
+            // Sweat darkens neck, chest and flanks first, then all of it but the legs.
+            let ahead = in.color.a * 0.5;
+            let aside = abs(in.color.b) * 0.5;
+            let neck = smoothstep(0.22, 0.46, ahead) * smoothstep(1.15, 0.92, ahead) * smoothstep(0.80, 1.00, up);
+            let flank = smoothstep(-0.62, -0.40, ahead) * smoothstep(0.35, 0.10, ahead) * smoothstep(1.34, 1.08, up) * smoothstep(0.62, 0.80, up);
+            let groin = smoothstep(0.16, 0.07, aside) * smoothstep(-0.38, -0.52, ahead) * smoothstep(0.50, 0.66, up) * smoothstep(1.05, 0.90, up);
+            let spot = max(max(neck, 0.85 * flank), max(groin, 0.35 * smoothstep(0.70, 0.95, up)));
+            sweat = smoothstep(0.70, 1.40, spot * (0.45 + 0.95 * who.lather) + 0.55 * blot * spot + 0.1) * seen;
+            // It froths where straps and reins rub, and between the legs.
+            let chest = smoothstep(0.055, 0.015, abs(up - 1.075 - 0.10 * smoothstep(0.65, 0.15, ahead))) * smoothstep(0.12, 0.25, ahead) * smoothstep(0.85, 0.72, ahead);
+            let rein = smoothstep(0.07, 0.02, abs(up - 1.47)) * smoothstep(0.42, 0.55, ahead) * smoothstep(0.95, 0.80, ahead);
+            let girth = smoothstep(0.06, 0.02, abs(ahead - 0.31)) * smoothstep(1.20, 1.10, up) * smoothstep(0.70, 0.80, up);
+            let rub = max(max(chest, 0.8 * rein), max(0.8 * girth, 0.8 * groin));
+            let foam = 0.75 * smoothstep(0.80, 1.12, rub * (0.15 + 0.75 * who.lather) + 0.45 * spots) * smoothstep(0.35, 0.60, who.lather) * select(0.3, 1.0, who.close) * seen;
+            color = mix(color * (1.0 - 0.42 * sweat), vec3(0.52, 0.50, 0.45), foam);
+            sweat *= 1.0 - foam;
+        }
+    }
     color = mix(color, vec3(0.135, 0.098, 0.060) * (0.8 + 0.5 * open), dirt);
     pbr.material.base_color = vec4(color, 1.0);
     // Soaked cloth is dark, and wet armour shines.
-    let wet = max(params.weather.x, who.soaked * (1.0 - smoothstep(0.75, 1.05, height)));
+    let wet = max(max(params.weather.x, 0.75 * sweat), who.soaked * (1.0 - smoothstep(0.75, 1.05, height)));
     pbr.material.base_color = vec4(color * (1.0 - 0.28 * wet), 1.0);
     pbr.material.perceptual_roughness = mix(mix(clamp(surface.b, 0.089, 1.0), 0.95, dirt), 0.38, gloss * 0.8) * (1.0 - 0.38 * wet);
     pbr.material.metallic = metal * (1.0 - dirt);

@@ -41,6 +41,7 @@ const IS_BLAZE = 11u;
 const IS_PLUME = 12u;
 const IS_SPRAY = 13u;
 const IS_GUST = 14u;
+const IS_CLODS = 15u;
 
 /// White water, as opaque as `alpha`, lit more on the side of the sun.
 /// `deep` is where it is thick and shades itself, 0 to 1.
@@ -159,6 +160,30 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             heat += smoothstep(0.042, 0.0, distance(p, spark)) * (0.6 + 0.4 * sin(globals.time * 19.0 + way));
         }
         return fire(heat * (1.0 - age), in);
+    }
+    if kind == IS_CLODS {
+        // Lumps that part from each other as they fly; the square falls with them.
+        var lump = 0.0;
+        var top = 0.0;
+        for (var k = 0u; k < 7u; k++) {
+            let own = fract(seed * 9.7 + f32(k) * 0.618);
+            let way = seed * 40.0 + f32(k) * 2.4;
+            let size = 0.045 + 0.085 * own * own;
+            let off = p - vec2(cos(way), sin(way * 1.7)) * (0.10 + 0.72 * sqrt(age)) * (0.35 + 0.65 * fract(own * 7.3));
+            // None of them is round, and they tumble.
+            let turn = atan2(off.y, off.x) + age * 9.0 * (own - 0.5);
+            let edge = size * (0.82 + 0.13 * sin(turn * 2.0 + way) + 0.07 * sin(turn * 5.0 - way));
+            let here = smoothstep(edge, edge * 0.72, length(off));
+            top = mix(top, 0.5 - 0.5 * off.y / size, here);
+            lump = max(lump, here);
+        }
+        lump *= smoothstep(1.0, 0.85, age) * saturate((-depth_ndc_to_view_z(in.position.z) - 1.0) / 2.0);
+        // Earth, some of it with the grass still on.
+        let sod = mix(vec3(0.088, 0.055, 0.028), vec3(0.085, 0.105, 0.030), step(0.6, fract(seed * 13.0)) * top);
+        var earth = mix(smoke.shade.rgb, smoke.lit.rgb, saturate(0.15 + 0.75 * top)) * sod;
+@if(DISTANCE_FOG)
+        earth = apply_fog(fog, vec4(earth, 1.0), in.world_position.xyz, view.world_position, in.position.xy).rgb;
+        return vec4(earth * lump, lump);
     }
     if kind == IS_FLASH {
         let rays = 0.55 + 0.45 * sin(atan2(p.y, p.x) * 5.0 + seed * 40.0);

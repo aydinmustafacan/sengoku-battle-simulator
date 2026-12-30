@@ -4,18 +4,22 @@ use crate::banner::{Banner3d, LANTERN};
 use crate::burning::{Blazes, House};
 use crate::render3d::w3;
 use crate::smoke::{puff_tag, PuffKind, SmokeMaterial};
+use crate::soldier_model::Tread;
 use crate::stage::{hash01, View3d};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use game_core::camera::MainCam;
 use game_core::session::{BattleSession, SimClock};
-use sim_core::{BattleEvent, MissileKind, TerrainKind, TimeOfDay, Weather};
+use sim_core::{Battle, BattleEvent, MissileKind, Terrain, TerrainKind, TimeOfDay, Weather};
 
 /// Most puffs in the air at once.
 const MANY: usize = 900;
 /// Most banks of old smoke, which are large and cover much of the picture.
 const BANKS: usize = 170;
+
+/// Metres from the camera within which each hoof throws up earth of its own.
+pub const TREADS: f32 = 48.0;
 
 /// Where smoke drifts on land.
 const USUAL_WIND: Vec3 = Vec3::new(1.0, 0.0, -0.4);
@@ -71,6 +75,9 @@ pub struct Effects {
     shots: Vec<f32>,
     /// Muzzle flashes that still throw light, with their age.
     flashes: Vec<(Vec3, f32)>,
+    /// What horses near the camera did to the ground in this frame, where they
+    /// are, and which way they look.
+    pub treads: Vec<(Tread, Vec3, Quat)>,
     /// How the wind differs from the usual one: its turn, and how hard it blows.
     air: Option<(Quat, f32)>,
 }
@@ -185,6 +192,7 @@ impl Effects {
             PuffKind::Plume => (1.7 * big.sqrt(), (1.0, 0.0)),
             PuffKind::Spray => (0.95, (0.35, 0.95)),
             PuffKind::Gust => (15.0, (0.7, 4.6)),
+            PuffKind::Clods => (0.75, (0.16, 0.42)),
         };
         let size = (size.0 * big, size.1 * big);
         commands.spawn((
@@ -207,6 +215,7 @@ pub fn spawn_puffs(
     clock: Res<SimClock>,
     mut fx: ResMut<Effects>,
     puffs: Query<&Puff>,
+    cam: Single<&GlobalTransform, With<MainCam>>,
 ) {
     let b = &session.battle;
     let t = &session.land.shape;
@@ -282,6 +291,16 @@ pub fn spawn_puffs(
             }
         }
     }
+    let treads = std::mem::take(&mut fx.treads);
+    let eye = cam.translation();
+    for (tread, at, way) in treads {
+        // The further away, the fewer show.
+        let near = 1.0 - at.distance(eye) / TREADS;
+        if count > MANY * 2 / 3 || hash01(fx.next_number(), 90) > 0.25 + 1.5 * near && tread != Tread::Crash {
+            continue;
+        }
+        count += kick_up(&mut commands, &mut fx, b, t, tread, at, way);
+    }
     fx.dust_timer -= time.delta_secs() * clock.speed.min(2.0);
     if fx.dust_timer > 0.0 || clock.paused || count > MANY {
         return;
@@ -314,11 +333,62 @@ pub fn spawn_puffs(
                 // Galloping horses draw a cloud behind them, and throw up turf.
                 if mounted && k < 3 {
                     fx.puff(&mut commands, foot + back * 2.2 + Vec3::Y * 0.9, PuffKind::Cloud, back * 0.6 + Vec3::Y * 0.35);
-                    fx.puff(&mut commands, foot + back * 0.6 + Vec3::Y * 0.2, PuffKind::Kick, back * 1.6 + Vec3::Y * 1.3);
+                    // Near the camera the hooves see to that.
+                    if foot.distance(eye) > TREADS {
+                        fx.puff(&mut commands, foot + back * 0.6 + Vec3::Y * 0.2, PuffKind::Kick, back * 1.6 + Vec3::Y * 1.3);
+                    }
                 }
             }
         }
     }
+}
+
+/// Earth, dust or water where a hoof pushed off or a horse came down. Returns
+/// how many puffs that took.
+fn kick_up(commands: &mut Commands, fx: &mut Effects, b: &Battle, t: &Terrain, tread: Tread, at: Vec3, way: Quat) -> usize {
+    let (off, crash) = match tread {
+        Tread::Hoof(off) => (off, false),
+        Tread::Crash => (Vec2::ZERO, true),
+    };
+    let place = at + way * Vec3::new(off.x, 0.0, -off.y);
+    let p = Vec2::new(place.x, -place.z);
+    if !t.in_bounds(p) {
+        return 0;
+    }
+    let ground = t.kind_at(p);
+    // `spawn_puffs` does the spray of a unit that wades.
+    if matches!(ground, TerrainKind::ShallowWater | TerrainKind::DeepWater) && !crash {
+        return 0;
+    }
+    let foot = w3(t, p, 0.0);
+    let n = fx.next_number();
+    let r = |salt| hash01(n, salt) - 0.5;
+    let back = way * Vec3::Z;
+    let wide = way * Vec3::X;
+    let soft = matches!(ground, TerrainKind::ShallowWater | TerrainKind::DeepWater | TerrainKind::Paddy);
+    let snow = b.setup.map.season.snows(b.setup.weather);
+    let wet = b.setup.weather == Weather::Rain || soft;
+    let lumps = if snow || soft { PuffKind::Splash } else { PuffKind::Clods };
+    if crash {
+        for k in 0..4 {
+            let out = Quat::from_rotation_y((k as f32 + r(91)) * std::f32::consts::FRAC_PI_2) * Vec3::X;
+            fx.puff(commands, foot + out * 0.9 + Vec3::Y * 0.2, lumps, out * 1.8 + Vec3::Y * 2.2);
+            if !wet {
+                fx.puff(commands, foot + out * 1.0 + Vec3::Y * 0.4, PuffKind::Dust, out * 1.6 + Vec3::Y * 0.4);
+            }
+        }
+        return if wet { 4 } else { 8 };
+    }
+    let up = 2.3 + 1.6 * r(92);
+    let drift = back * (1.3 + 1.2 * r(93)) + wide * 0.9 * r(94) + Vec3::Y * up;
+    fx.sized_puff(commands, foot + Vec3::Y * 0.08, lumps, drift, 0.85 + 0.5 * r(95));
+    // Dry roads smoke under every hoof, grass only now and then.
+    let dusty = if ground == TerrainKind::Road { 0.5 } else { -0.18 };
+    if wet || r(96) > dusty {
+        return 1;
+    }
+    fx.sized_puff(commands, foot + back * 0.2 + Vec3::Y * 0.15, PuffKind::Dust, back * 0.7 + Vec3::Y * 0.35, 0.62);
+    2
 }
 
 /// Flames, sparks and black smoke of the houses that burn.
@@ -421,7 +491,7 @@ pub fn move_puffs(
         };
         // The air soon stops smoke, but not water.
         let slowed = match p.kind {
-            PuffKind::Spray => {
+            PuffKind::Spray | PuffKind::Clods => {
                 p.drift.y -= 9.81 * dt;
                 1.0
             }

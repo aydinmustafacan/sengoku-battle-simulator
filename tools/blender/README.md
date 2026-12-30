@@ -26,7 +26,7 @@ blender -b --factory-startup -P tools/blender/build.py -- --motion          # on
 | `man_body.py`, `horse_body.py` | heads, hands, feet and the horse, sculpted, and how their skin and coat are painted |
 | `horse.py` | the horse's hair and its tack, richer for the general and his guard (`rank`); at the coarser levels `tuck` draws the skin in under them, so that it doesn't cut through |
 | `atlas.py` | paints their textures; the clan's colour is a mask, so both armies share them |
-| `motion.py` | the clips, as functions of time; `mount` seats a standing pose on the horse |
+| `motion.py` | the clips, as functions of time; `mount` seats a standing pose on the horse, `FALLS` says how it goes down in each death. The game times dust and turf to the hoofs: after changing `gait` or a fall, check `PUSHES` and `CRASH` in `soldier_model.rs` |
 | `shapes.py` | tubes, lofts, boxes and sheets that know their bones and texture |
 | `nature.py`, `foliage.py` | plants and rocks, and their textures |
 | `buildings.py` | farms, shrine, camps, bridges, palisades, castle and temple; they share the plants' texture |

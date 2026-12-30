@@ -46,6 +46,7 @@ pub struct Person {
     pub side: u8,
     pub variant: u8,
     pub rank: Rank,
+    pub mounted: bool,
     /// See [`Person::kit`]: with everything on his head, and without.
     kits: [u8; 2],
 }
@@ -75,7 +76,7 @@ impl Person {
     /// `capes`: whether straw capes are out.
     pub fn new(idx: u32, side: u8, variant: usize, rank: Rank, figure: Figure, capes: bool) -> Person {
         let kits = [false, true].map(|hatless| Person::kit(idx, rank, figure.wardrobe(), capes, hatless));
-        Person { seed: (hash01(idx, 23) * 65535.0) as u16, side, variant: variant as u8 & 3, rank, kits }
+        Person { seed: (hash01(idx, 23) * 65535.0) as u16, side, variant: variant as u8 & 3, rank, mounted: figure.mounted(), kits }
     }
 
     /// Bits 0-3: the piece on his head, 0 for a bare helmet. 4-7: beard, straw
@@ -115,7 +116,7 @@ pub struct Bearing {
     pub slope: Vec2,
     /// Radians he turns his head to the left.
     pub look: f32,
-    /// Radians he leans forward.
+    /// Radians he leans forward; riders sit as their clips say.
     pub lean: f32,
     /// Near enough to the camera for scratches and swaying cloth to show.
     pub close: bool,
@@ -149,6 +150,8 @@ pub struct Wear {
     pub soaked: f32,
     /// Dents and scratches in his armour.
     pub dents: f32,
+    /// How hot his horse has run: sweat, then foam.
+    pub lather: f32,
     pub hatless: bool,
     /// The pole on his back is broken.
     pub flag_broken: bool,
@@ -160,6 +163,13 @@ pub struct Wear {
 
 /// Metres of marching that cover a man in dust.
 const DUSTY_AFTER: f32 = 900.0;
+/// The same in the rain for a horse, which the mud flies up to.
+const MUDDY_AFTER: f32 = 350.0;
+/// Seconds of galloping that cover a horse in foam, and of rest that dry it.
+const BLOWN_AFTER: f32 = 75.0;
+const COOL_AFTER: f32 = 200.0;
+/// m/s above which a horse sweats.
+const EFFORT: f32 = 5.0;
 /// Seconds that clothes take to dry.
 const DRY_AFTER: f32 = 150.0;
 
@@ -172,6 +182,7 @@ impl Wear {
             spatter: much(34),
             dust: much(35),
             dents: much(36),
+            lather: much(39),
             hatless: hash01(idx, 37) < 0.35 * worn,
             flag_broken: hash01(idx, 38) < 0.30 * worn,
             ..default()
@@ -204,7 +215,12 @@ impl Wear {
             self.flag_broken |= chance(27, 0.45) && !s.cavalry;
         }
         self.down = s.floored;
-        self.dust = (self.dust + s.moved / DUSTY_AFTER).min(1.0);
+        self.dust = (self.dust + s.moved / if s.wet && s.cavalry { MUDDY_AFTER } else { DUSTY_AFTER }).min(1.0);
+        if s.cavalry && s.moved > EFFORT * dt {
+            self.lather = (self.lather + dt / BLOWN_AFTER).min(1.0);
+        } else {
+            self.lather = (self.lather - dt / COOL_AFTER).max(0.0);
+        }
         if s.wading {
             self.soaked = (self.soaked + dt * 0.8).min(1.0);
             // Water takes the dirt off.
@@ -285,7 +301,7 @@ pub const LEAN: f32 = 0.5;
 
 /// x: his stance, see [`Stance`]. y: bits 0-15 seed, 16 side, 17-18 variant,
 /// 19-20 rank, 22 broken flag, 23 close, 24-31 how soaked he is.
-/// z: slope to the right, slope ahead, look, lean. w: six bits each of blood,
+/// z: slope to the right, slope ahead, look, lean or the sweat of his horse. w: six bits each of blood,
 /// spatter, dust and dents, then what he wears, see [`Person::kit`].
 fn pack(stance: Stance, who: Person, b: Bearing, w: Wear) -> [u32; 4] {
     [
@@ -297,7 +313,10 @@ fn pack(stance: Stance, who: Person, b: Bearing, w: Wear) -> [u32; 4] {
             | (w.flag_broken as u32) << 22
             | (b.close as u32) << 23
             | share(w.soaked, 255) << 24,
-        signed(b.slope.x, STEEPEST) | signed(b.slope.y, STEEPEST) << 8 | signed(b.look, LOOK) << 16 | signed(b.lean, LEAN) << 24,
+        signed(b.slope.x, STEEPEST)
+            | signed(b.slope.y, STEEPEST) << 8
+            | signed(b.look, LOOK) << 16
+            | if who.mounted { signed(w.lather, 1.0) } else { signed(b.lean, LEAN) } << 24,
         share(w.blood, 63)
             | share(w.spatter, 63) << 6
             | share(w.dust, 63) << 12
@@ -392,6 +411,30 @@ mod tests {
         assert!(w.soaked == 1.0 && w.dust < 0.05);
         w.fall(3);
         assert!(w.blood >= 0.55);
+    }
+
+    #[test]
+    fn horses_sweat_when_they_run_and_dry_when_they_rest() {
+        let ride = |w: &mut Wear, speed: f32, seconds: u32, wet: bool| {
+            let s = Strain { health: 1.0, moved: speed * DT, cavalry: true, wet, ..default() };
+            (0..seconds * 60).for_each(|_| w.advance(3, s, DT));
+        };
+        let mut w = Wear::default();
+        ride(&mut w, 2.5, 30, false);
+        assert_eq!(w.lather, 0.0, "not at a walk");
+        ride(&mut w, 9.0, 40, false);
+        let (hot, dry) = (w.lather, w.dust);
+        assert!((0.4..0.7).contains(&hot), "{hot}");
+        ride(&mut w, 0.0, 60, false);
+        assert!(w.lather < hot - 0.2);
+        let mut muddy = Wear::default();
+        ride(&mut muddy, 9.0, 40, true);
+        assert!(muddy.dust > dry);
+        // Only riders have a horse; the others lean.
+        let man = |mounted| Person { mounted, ..default() };
+        let bearing = Bearing { lean: LEAN, ..default() };
+        assert_eq!(pack(Stance(0), man(false), bearing, w)[2] >> 24, 127);
+        assert!(pack(Stance(0), man(true), bearing, Wear::default())[2] >> 24 == 0);
     }
 
     #[test]
