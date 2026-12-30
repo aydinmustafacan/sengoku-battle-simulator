@@ -101,7 +101,7 @@ pub struct LodPlan<const N: usize>(pub [f32; N]);
 
 /// The distances for soldiers. The first level has every finger and lace, so
 /// it is only for the few who stand in front of the camera.
-pub const SOLDIER_LODS: LodPlan<{ LEVELS - 1 }> = LodPlan([10.0, 25.0, 57.0, 145.0]);
+pub const SOLDIER_LODS: LodPlan<{ LEVELS - 1 }> = LodPlan([9.0, 20.0, 45.0, 135.0]);
 
 impl<const N: usize> LodPlan<N> {
     /// Everyone at the same level, whatever the distance.

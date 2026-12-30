@@ -108,9 +108,9 @@ def make_object(name, shape):
     color = mesh.color_attributes.new("Shade", "FLOAT_COLOR", "POINT")
     # Red: occlusion. Green: 1 on a horse's coat, a half on its mane and tail.
     # Blue: what only some wear, in sixteenths. Alpha: how loose the mane and
-    # tail are.
-    for d, s, region, part, p in zip(color.data, shade, shape.regions, shape.parts, shape.points):
-        d.color = (s, {"horse": 1.0, "mane": 0.5}.get(region, 0.0), part / 16, horse.loose(np.array(p)) if region == "mane" else 1)
+    # tail are, or a man's skirts and other cloth that hangs.
+    for d, s, region, part, p, loose in zip(color.data, shade, shape.regions, shape.parts, shape.points, shape.loose):
+        d.color = (s, {"horse": 1.0, "mane": 0.5}.get(region, 0.0), part / 16, horse.loose(np.array(p)) if region == "mane" else 0 if region == "horse" else loose)
     mesh.color_attributes.active_color = color
     return obj
 
@@ -153,6 +153,11 @@ def write_animation():
     for kind in dict.fromkeys(moves for moves, _ in MODELS.values()):
         clips = clips_of[kind] = []
         for (name, frames, loops), (_, m) in zip(motion.clips(kind), motion.bake(kind)):
+            if m is None:
+                # The rows of the clip that it repeats.
+                same = next(c for c in clips if f'"{motion.same_as(kind, name)}"' in c)
+                clips.append(same.replace(motion.same_as(kind, name), name, 1))
+                continue
             g = np.concatenate([turn @ m[..., :3] @ turn.T, (turn @ m[..., 3:])], axis=-1)
             clips.append(f"(name: \"{name}\", first: {sum(len(r) for r in rows)}, frames: {frames}, loops: {str(loops).lower()}, stride: {motion.stride(kind, name)})")
             rows.append(g.reshape(frames, -1, 4))

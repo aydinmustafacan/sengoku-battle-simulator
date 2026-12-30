@@ -183,7 +183,7 @@ fn man_ships(
     mut scene: ResMut<Scene>,
     session: Res<NavalSession>,
     assets: Res<AssetServer>,
-    (ships, soldiers, effects): (Res<ShipModels>, Res<SoldierModels>, Res<Effects>),
+    (ships, soldiers, effects, mut roster): (Res<ShipModels>, Res<SoldierModels>, Res<Effects>, ResMut<game_render::roster::Roster>),
     mut decks: ResMut<Decks>,
     mut hulls: ResMut<Assets<ShipMaterial>>,
     mut clothes: ResMut<Assets<ModelMaterial>>,
@@ -196,7 +196,7 @@ fn man_ships(
     scene.manned = true;
     let b = &session.battle;
     ships::spawn_ships(&mut commands, b, &ships, &waves, &mut hulls, &mut decks);
-    crew::spawn_crews(&mut commands, b, &soldiers, &mut clothes, &mut images);
+    crew::spawn_crews(&mut commands, b, &soldiers, &mut clothes, &mut images, &mut roster);
     fx::spawn_fires(&mut commands, b, &effects);
 }
 

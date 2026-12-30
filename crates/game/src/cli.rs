@@ -205,7 +205,8 @@ fn only_these(setup: &mut BattleSetup, content: &Content, ids: &str, budget: u32
 }
 
 /// `--worn 0.6`: a castle that has lost so much of its strength already, for
-/// pictures. Every other piece has burnt as well.
+/// pictures. Every other piece has burnt as well. The men have been through
+/// as much, but only by the look of them.
 fn wear(b: &mut Battle, lost: f32) {
     let left = 1.0 - lost.clamp(0.0, 0.95);
     for (i, p) in b.terrain.castle.iter_mut().flat_map(|c| &mut c.pieces).enumerate() {
@@ -223,6 +224,7 @@ fn screenshot(
     mut land: Option<ResMut<BattleSession>>,
     mut sea: Option<ResMut<NavalSession>>,
     clock: Option<ResMut<SimClock>>,
+    mut roster: ResMut<game_render::roster::Roster>,
     graphics: Res<game_core::graphics::Graphics>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -237,6 +239,7 @@ fn screenshot(
         }
         if let Some((lost, s)) = cli.get("--worn").and_then(|s| s.parse().ok()).zip(land.as_mut()) {
             wear(&mut s.battle, lost);
+            roster.worn = lost.clamp(0.0, 1.0);
         }
         if cli.has("--spectate") {
             if let Some(b) = land.as_mut().map(|s| &mut s.battle).filter(|b| b.phase == Phase::Deployment) {

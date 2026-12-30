@@ -59,7 +59,7 @@ export function movesOf(unit: Unit): Map<string, Step[]> {
     ['Ready', [step('guard', GUARD)]],
     ['Walk', gait('walk', unit.walk_speed)],
     ['Run', gait('run', unit.run_speed)],
-    ['Fight', ['attack', 'attack_b', 'attack_c'].flatMap((a) => [step(a, ATTACK), step('guard', unit.attack_interval - ATTACK, GUARD)])],
+    ['Fight', ['attack', 'attack_b', 'attack_c', 'attack_d'].flatMap((a) => [step(a, ATTACK), step('guard', unit.attack_interval - ATTACK, GUARD)])],
   ]);
   if (unit.missile) moves.set('Shoot', [step('shoot', FIRE), step('reload', unit.missile.reload - FIRE)]);
   return moves;

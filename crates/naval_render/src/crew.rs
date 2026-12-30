@@ -10,8 +10,10 @@ use bevy::prelude::*;
 use game_core::camera::MainCam;
 use game_core::session::SimClock;
 use game_render::effects::Effects;
+use game_render::render3d::CLOSE;
+use game_render::roster::{Bearing, Person, Rank, Roster, Strain, Wear};
 use game_render::smoke::PuffKind;
-use game_render::soldier_model::{size_of, Cause, Doing, Figure, ModelMaterial, Motion, Pace, SoldierModels, LEVELS};
+use game_render::soldier_model::{build_of, Cause, Doing, Figure, ModelMaterial, Motion, Pace, SoldierModels, Stance, LEVELS};
 use game_render::stage::{dyed, hash01, View3d};
 use game_render::tuning::{RenderTuning, Soldiers};
 use naval_core::math::right_of;
@@ -26,6 +28,9 @@ pub struct Sailor {
     figure: Figure,
     lod: usize,
     motion: Motion,
+    stance: Stance,
+    who: Person,
+    wear: Wear,
     /// How he lies on his deck, once he is dead.
     laid: Option<Quat>,
     /// Seconds since he went overboard, and from how high.
@@ -40,7 +45,13 @@ pub struct Rower {
     bench: (u32, u32),
     lod: usize,
     motion: Motion,
+    who: Person,
+    /// His texel in the table; the men on deck come first.
+    texel: usize,
 }
+
+/// Health of a man who is not hurt.
+const FULL_HEALTH: f32 = 100.0;
 
 /// Crews with something to cheer about, and until which tick.
 #[derive(Resource, Default)]
@@ -67,6 +78,7 @@ pub fn spawn_crews(
     models: &SoldierModels,
     materials: &mut Assets<ModelMaterial>,
     images: &mut Assets<Image>,
+    roster: &mut Roster,
 ) {
     let clans = [0, 1].map(|side: usize| {
         let [r, g, b] = dyed(b.setup.fleets[side].color);
@@ -80,42 +92,52 @@ pub fn spawn_crews(
         data.fill(0);
     }
     let none = images.add(none);
+    // Only open boats show their rowers.
+    let open = |s: &&naval_core::Ship| b.deck_of(s.id).deck <= 1.0;
+    let rowers: u32 = b.ships.iter().filter(open).map(|s| b.deck_of(s.id).oars).sum();
+    let table = roster.begin(b.men.len() + rowers as usize, images);
     let foot = Figure::ALL.into_iter().filter(|f| !f.mounted());
-    let dress: HashMap<Figure, Handle<ModelMaterial>> = foot
-        .filter_map(|f| {
-            Some((f, materials.add(models.material(f, clans, wet as u32 as f32, rain || b.map().season == Season::Winter, &none)?)))
-        })
-        .collect();
-    let man = |i: u32, side: u8, figure: Figure| {
-        let size = size_of(i);
-        let tall = 1.0 + (hash01(i, 21) - 0.5) * 0.09;
-        let motion = Motion::new(i, side, (hash01(i, 1) * 4.0) as usize);
+    let dress: HashMap<Figure, Handle<ModelMaterial>> =
+        foot.filter_map(|f| Some((f, materials.add(models.material(f, clans, wet as u32 as f32, &none, &table)?)))).collect();
+    let capes = rain || b.map().season == Season::Winter;
+    let man = |i: u32, texel: usize, side: u8, figure: Figure| {
+        let rank = if hash01(i, 22) < 0.20 { Rank::Veteran } else { Rank::Ordinary };
+        let who = Person::new(i, side, (hash01(i, 1) * 4.0) as usize, rank, figure, capes);
         let look = (
             Mesh3d(models.mesh(figure, LEVELS - 1).clone()),
             MeshMaterial3d(dress[&figure].clone()),
-            MeshTag::default(),
-            Transform::from_scale(Vec3::new(size, size * tall, size)),
+            MeshTag::new(texel as u32),
+            Transform::from_scale(build_of(i, false)),
             (NoAutoAabb, figure.bounds()),
             Visibility::Hidden,
             View3d,
         );
-        (look, motion)
+        (look, Motion::new(i), who)
     };
     for (i, m) in b.men.iter().enumerate() {
         let figure = figure_of(b, m, i as u32);
-        let (look, motion) = man(i as u32, m.side, figure);
-        commands.spawn((look, Sailor { man: i, figure, lod: LEVELS - 1, motion, laid: None, fall: None }));
+        let (look, motion, who) = man(i as u32, i, m.side, figure);
+        let sailor = Sailor {
+            man: i,
+            figure,
+            lod: LEVELS - 1,
+            motion,
+            stance: Stance::default(),
+            who,
+            wear: Wear::default(),
+            laid: None,
+            fall: None,
+        };
+        commands.spawn((look, sailor));
     }
-    for s in &b.ships {
+    let mut texel = b.men.len();
+    for s in b.ships.iter().filter(open) {
         let deck = b.deck_of(s.id);
-        // Only open boats show their rowers.
-        if deck.deck > 1.0 {
-            continue;
-        }
         for k in 0..deck.oars {
             let id = 0x4000_0000 + s.id * 64 + k;
-            let (look, motion) = man(id, s.side, Figure::YumiAshigaru);
-            commands.spawn((look, Rower { ship: s.id, bench: (k, deck.oars), lod: LEVELS - 1, motion }));
+            let (look, motion, who) = man(id, texel, s.side, Figure::YumiAshigaru);
+            commands.spawn((look, Rower { ship: s.id, bench: (k, deck.oars), lod: LEVELS - 1, motion, who, texel }));
+            texel += 1;
         }
     }
 }
@@ -155,9 +177,9 @@ pub fn sync_crews(
     clock: Res<SimClock>,
     time: Res<Time>,
     (decks, cheers, models, tuning): (Res<Decks>, Res<Cheers>, Res<SoldierModels>, Res<RenderTuning>),
-    (mut fx, mut foam): (ResMut<Effects>, ResMut<Foam>),
+    (mut fx, mut foam, mut roster, mut images): (ResMut<Effects>, ResMut<Foam>, ResMut<Roster>, ResMut<Assets<Image>>),
     cam: Single<&GlobalTransform, With<MainCam>>,
-    mut q: Query<(&mut Sailor, &mut Transform, &mut Visibility, &mut Mesh3d, &mut MeshTag)>,
+    mut q: Query<(&mut Sailor, &mut Transform, &mut Visibility, &mut Mesh3d)>,
 ) {
     if tuning.soldiers == Soldiers::Frozen {
         return;
@@ -165,9 +187,10 @@ pub fn sync_crews(
     let b = &session.battle;
     let eye = cam.translation();
     let since_tick = clock.alpha * DT;
+    let wet = b.setup.weather == Weather::Rain;
     let dt = if clock.paused { 0.0 } else { time.delta_secs() * clock.speed };
     let paces = Figure::ALL.map(|f| models.pace(f));
-    for (mut s, mut tf, mut vis, mut mesh, mut tag) in &mut q {
+    for (mut s, mut tf, mut vis, mut mesh) in &mut q {
         let s = &mut *s;
         let m = &b.men[s.man];
         let on = &b.ships[m.on as usize];
@@ -199,7 +222,9 @@ pub fn sync_crews(
                     let from = world(m.from.truncate(), m.from.z);
                     place = from.lerp(place, t) + Vec3::Y * 1.4 * (std::f32::consts::PI * t).sin();
                 }
+                let health = m.hp / FULL_HEALTH;
                 let doing = Doing {
+                    health,
                     moved: m.speed * dt,
                     speed: m.speed,
                     // Blows take a little longer here than on land.
@@ -213,7 +238,9 @@ pub fn sync_crews(
                     now: b.time_s(),
                     ..default()
                 };
-                tag.set_if_neq(s.motion.advance(doing, paces[s.figure as usize], dt));
+                s.stance = s.motion.advance(doing, paces[s.figure as usize], dt);
+                let strain = Strain { health, moved: m.speed * dt, wet, ..default() };
+                s.wear.advance(s.man as u32, strain, dt);
                 at = place;
             }
             ManState::Dead => {
@@ -221,8 +248,9 @@ pub fn sync_crews(
                 let laid = *s.laid.get_or_insert_with(|| tilt.inverse() * decks.tilt(m.on, on.facing) * turn);
                 let age = b.tick.saturating_sub(m.died_at) as f32 * DT + since_tick;
                 let cause = if on.boarded() { Cause::Blow } else { Cause::Shot };
-                if !Motion::is_settled(&tag) {
-                    tag.set_if_neq(s.motion.die(cause, None, age, dt));
+                if !s.stance.is_settled() {
+                    s.stance = s.motion.die(cause, None, age, dt);
+                    s.wear.fall(s.man as u32);
                 }
                 turn = tilt * laid;
                 at = decks.place(m.on, p, b.deck_of(m.on).deck);
@@ -242,10 +270,12 @@ pub fn sync_crews(
                 let sunk = if m.state == ManState::Drowned { b.tick.saturating_sub(m.died_at) as f32 * DT * 0.7 } else { 0.0 };
                 let bob = 0.06 * (time.elapsed_secs() * 1.9 + s.man as f32).sin();
                 let y = if falling { *from - 4.905 * *age * *age } else { bob - sunk };
-                tag.set_if_neq(s.motion.overboard(falling, dt));
+                s.stance = s.motion.overboard(falling, dt);
+                s.wear.soaked = if falling { s.wear.soaked } else { 1.0 };
                 at = world(p, y);
             }
         }
+        roster.set(s.man, s.stance, s.who, Bearing { close: s.lod < CLOSE, ..default() }, s.wear);
         let scale = tf.scale;
         tf.set_if_neq(Transform { translation: at, rotation: turn, scale });
         let lod = tuning.lods.level(eye.distance(at), s.lod);
@@ -255,6 +285,7 @@ pub fn sync_crews(
             mesh.0 = want.clone();
         }
     }
+    roster.upload(&mut images);
 }
 
 pub fn sync_rowers(
@@ -262,8 +293,9 @@ pub fn sync_rowers(
     clock: Res<SimClock>,
     time: Res<Time>,
     (decks, models, tuning): (Res<Decks>, Res<SoldierModels>, Res<RenderTuning>),
+    mut roster: ResMut<Roster>,
     cam: Single<&GlobalTransform, With<MainCam>>,
-    mut q: Query<(&mut Rower, &mut Transform, &mut Visibility, &mut Mesh3d, &mut MeshTag), Without<Sailor>>,
+    mut q: Query<(&mut Rower, &mut Transform, &mut Visibility, &mut Mesh3d), Without<Sailor>>,
 ) {
     if tuning.soldiers == Soldiers::Frozen {
         return;
@@ -271,7 +303,7 @@ pub fn sync_rowers(
     let b = &session.battle;
     let eye = cam.translation();
     let dt = if clock.paused { 0.0 } else { time.delta_secs() * clock.speed };
-    for (mut r, mut tf, mut vis, mut mesh, mut tag) in &mut q {
+    for (mut r, mut tf, mut vis, mut mesh) in &mut q {
         let r = &mut *r;
         let s = &b.ships[r.ship as usize];
         let (k, n) = r.bench;
@@ -291,11 +323,13 @@ pub fn sync_rowers(
         // The same angle as the oar's in ship_model.wesl, for him who stands
         // at its handle.
         let pull = decks.phase[r.ship as usize] - along * 0.05 / std::f32::consts::TAU + if side > 0.0 { 0.5 } else { 0.0 };
-        tag.set_if_neq(if s.stroke > 0.06 {
+        let stance = if s.stroke > 0.06 {
             r.motion.row(pull.rem_euclid(1.0), dt)
         } else {
             r.motion.advance(Doing { hp: 1.0, now: b.time_s(), ..default() }, Pace::new([1.0; 4], false), dt)
-        });
+        };
+        // Goes to the graphics card with the men on deck.
+        roster.set(r.texel, stance, r.who, Bearing { close: r.lod < CLOSE, ..default() }, Wear::default());
         let scale = tf.scale;
         tf.set_if_neq(Transform { translation: at, rotation: turn, scale });
         let lod = tuning.lods.level(eye.distance(at), r.lod);

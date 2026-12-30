@@ -17,6 +17,7 @@ pub mod rain;
 pub mod render2d;
 pub mod render3d;
 mod resolution;
+pub mod roster;
 mod scenery;
 pub mod shafts;
 pub mod sky;

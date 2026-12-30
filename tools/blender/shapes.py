@@ -32,6 +32,9 @@ class Shape:
         self.normals = {}
         # Headgear that only some men wear: 0 for what everyone has. See PARTS in soldiers.py.
         self.part, self.parts = 0, []
+        # How freely wind and stride move a place, 0 to 1: a function while
+        # something that hangs is being made.
+        self.hang, self.loose = None, []
 
     def pick(self, *choices):
         """One value per level of detail."""
@@ -63,6 +66,7 @@ class Shape:
         self.skins.append(skin)
         self.regions.append(self.region)
         self.parts.append(self.part)
+        self.loose.append(float(min(max(self.hang(p), 0.0), 1.0)) if self.hang else 0.0)
         return len(self.points) - 1
 
     def join(self, other):
@@ -73,6 +77,7 @@ class Shape:
         self.skins += other.skins
         self.regions += other.regions
         self.parts += other.parts
+        self.loose += other.loose
         self.faces += [tuple(i + n for i in f) for f in other.faces]
         self.normals.update({i + n: v for i, v in other.normals.items()})
 

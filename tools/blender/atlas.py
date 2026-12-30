@@ -177,10 +177,10 @@ def lames(w, h):
     scale = np.abs((p.u * 14) % 1 - 0.5)
     p.height += 1.5 * smooth(0.5, 0.38, scale)
     p.shade(0.8 + 0.2 * smooth(0.5, 0.42, scale))
-    cords = smooth(0.34, 0.28, np.abs((p.u * 7) % 1 - 0.5)) * smooth(0.24, 0.32, p.v)
+    cords = smooth(0.40, 0.35, np.abs((p.u * 7) % 1 - 0.5)) * smooth(0.18, 0.26, p.v)
     p.height += 3 * cords
     weave = 0.72 + 0.28 * ((p.v * 11 + np.abs((p.u * 14) % 1 - 0.5)) % 1)
-    p.lay(cords, (0.80,) * 3, 0.85, 0.0, 0.95)
+    p.lay(cords, (0.88,) * 3, 0.85, 0.0, 1.0)
     p.color *= (1 - cords + cords * weave)[..., None]
     # Faded and frayed cords, no two alike.
     p.shade(1 - cords * (0.34 * p.noise(2, 14, 17) + 0.16 * p.noise(30, 60, 18)))
@@ -191,7 +191,7 @@ def lames(w, h):
     return p
 
 
-def cloth(w, h, color, clan, threads=64, seed=0, fold=1.0):
+def cloth(w, h, color, clan, threads=64, seed=0, fold=1.0, relief=1.0):
     p = Patch(w, h, color, 0.92)
     p.clan += clan
     # Threads over and under one another, uneven as hand-spun ones are.
@@ -211,7 +211,7 @@ def cloth(w, h, color, clan, threads=64, seed=0, fold=1.0):
         folds = folds + share * np.abs(np.sin(np.pi * (across * p.u + down * p.v + wander))) ** 0.8
     # They die out here and there.
     folds = 0.62 + (folds - 0.62) * fold * smooth(0.10, 0.60, p.noise(4, 5, seed + 60))
-    p.height += (18 * folds + 2.0 * p.noise(12, 16, seed + 7)) * h / 512
+    p.height += relief * (18 * folds + 2.0 * p.noise(12, 16, seed + 7)) * h / 512
     p.shade((0.70 + 0.44 * folds) * (0.95 + 0.06 * weave))
     # Worn pale on the folds' backs, grubby here and there.
     pale = smooth(0.70, 0.95, folds) * smooth(0.35, 0.75, p.noise(20, 24, seed + 6))
@@ -223,14 +223,14 @@ def cloth(w, h, color, clan, threads=64, seed=0, fold=1.0):
 
 
 def hemp(w, h):
-    p = cloth(w, h, (0.36, 0.33, 0.28), 0.0)
+    p = cloth(w, h, (0.40, 0.37, 0.31), 0.0, fold=0.75, relief=0.55)
     # Dust and mud from below.
     p.lay(0.55 * smooth(0.5, 0.0, p.v + 0.3 * p.noise(8, 20, 21)), (0.30, 0.235, 0.16))
     return p
 
 
 def sleeve(w, h):
-    return cloth(w, h, (0.62,) * 3, 1.0, seed=40)
+    return cloth(w, h, (0.70,) * 3, 1.0, seed=40, fold=0.85, relief=0.7)
 
 
 def splints(w, h):
@@ -379,7 +379,7 @@ def lacing(p, rows, cols, share):
     cord = np.abs((p.u * cols) % 1 - 0.5)
     on = smooth(0.46, 0.38, cord) * smooth(1 - share - 0.06, 1 - share, f)
     p.height += 4 * on * (1 - (cord * 2) ** 2) + 5 * f
-    p.lay(on, (0.62,) * 3, 0.88, 0.0, 1.0)
+    p.lay(on, (0.76,) * 3, 0.88, 0.0, 1.0)
     p.shade((0.62 + 0.38 * smooth(0, 0.25, f)) * (0.86 + 0.14 * np.cos(cord * 2 * np.pi) * on))
     # Sun, sweat and use: some cords pale, some dark, dust between the rows.
     p.shade(1 - on * (0.30 * p.noise(rows * 2, cols // 2, 84) + 0.18 * p.noise(rows * 9, cols, 85)))
@@ -397,7 +397,7 @@ def odoshi(w, h):
 
 def laced(w, h):
     """A samurai's cuirass: laced rows under a chest of black leather."""
-    p = lacing(Patch(w, h, LACQUER, 0.36, 0.1), 7, 60, 0.62)
+    p = lacing(Patch(w, h, LACQUER, 0.36, 0.1), 7, 60, 0.70)
     chest = smooth(0.70, 0.71, p.v)
     p.lay(chest, LACQUER, 0.34, 0.05, 0.0)
     p.height = p.height * (1 - chest) + 6 * chest

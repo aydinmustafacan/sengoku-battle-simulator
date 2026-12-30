@@ -13,11 +13,14 @@ use crate::mist::{self, MistMaterial, MistPlugin};
 use crate::nature::{self, NaturePlugin};
 use crate::palette::Palette;
 use crate::rain::{spawn_falling, RainMaterial};
+use crate::roster::{Bearing, Person, Rank, Roster, Strain, Wear};
 use crate::shafts::{spawn_shafts, ShaftMaterial, ShaftPlugin};
 use crate::sky::{Sky, SkyMaterial};
 use crate::smoke::SmokeMaterial;
 use crate::soldier_anim::{Fall, Gait, SoldierAnimPlugin, SoldierExt, SoldierMaterial};
-use crate::soldier_model::{size_of, Blows, Cause, Doing, Figure, ModelMaterial, Motion, SoldierModelPlugin, SoldierModels, LEVELS};
+use crate::soldier_model::{
+    build_of, Blows, Cause, Doing, Figure, ModelMaterial, Motion, SoldierModelPlugin, SoldierModels, Stance, LEVELS,
+};
 use crate::stage::{
     apply_quality, apply_tuning, bullet_material, bullet_mesh, dyed, hash01, trail_material, trail_mesh, Lighting, Picking, Shadows,
     Steering, View3d,
@@ -58,6 +61,10 @@ struct Soldier3d {
     modelled: bool,
     gait: Gait,
     motion: Motion,
+    stance: Stance,
+    who: Person,
+    wear: Wear,
+    bearing: Bearing,
 }
 
 /// Which soldier mesh an entity uses: side, kind and variant.
@@ -195,14 +202,6 @@ fn forget_scene(mut scene: ResMut<Scene3d>, mut traces: ResMut<Traces>) {
     scene.cheers.clear();
     scene.blows = default();
     traces.leave_view();
-}
-
-/// How large a man is. The shader reads his number from the width, so only his
-/// height can vary on its own.
-fn build_of(idx: u32, mounted: bool) -> Vec3 {
-    let size = size_of(idx);
-    let tall = 1.0 + (hash01(idx, 21) - 0.5) * if mounted { 0.03 } else { 0.09 };
-    Vec3::new(size, size * tall, size)
 }
 
 /// `t` is the land with its folds, `bare` the same without them. The vertex colour is the grass tint, with the river distance in its alpha;
@@ -442,9 +441,12 @@ fn spawn_scene(
             }
         }
     }
+    let mut counted = vec![0; b.units.len()];
     for (i, s) in b.soldiers.iter().enumerate() {
         let u = &b.units[s.unit as usize];
         let def = &b.defs.defs[u.def];
+        let nth = counted[s.unit as usize];
+        counted[s.unit as usize] += 1;
         let kind = Kind::of(def);
         let kind = if s.is_general {
             Kind::General
@@ -455,7 +457,9 @@ fn spawn_scene(
         };
         // The box soldiers know no bodyguards.
         let guard = !s.is_general && Kind::of(def) == Kind::General;
+        let rank = if kind.mounted() || guard { Rank::Ordinary } else { Rank::of(i as u32, nth, u.soldiers.len()) };
         let figure = if guard { Figure::Hatamoto } else { Figure::of(&def.id, kind) };
+        let figure = if rank == Rank::Officer { figure.officer() } else { figure };
         let look = (s.side, kind, (hash01(i as u32, 1) * VARIANTS as f32) as usize);
         let (mesh, triangles) = scene.soldiers[&(SoldierMesh::Far, look)].clone();
         commands.spawn((
@@ -473,7 +477,11 @@ fn spawn_scene(
                 figure,
                 modelled: false,
                 gait: Gait::new(hash01(i as u32, 4)),
-                motion: Motion::new(i as u32, s.side, look.2),
+                motion: Motion::new(i as u32),
+                stance: Stance::default(),
+                who: Person::new(i as u32, s.side, look.2, rank, figure, b.setup.weather == Weather::Rain),
+                wear: Wear::default(),
+                bearing: Bearing::default(),
             },
             View3d,
             ss.clone(),
@@ -538,7 +546,7 @@ fn sync_soldiers(
     cams: Query<&GlobalTransform, With<MainCam>>,
     tuning: Res<RenderTuning>,
     models: Res<SoldierModels>,
-    mut counts: ResMut<LodCounts>,
+    (mut counts, mut roster, mut images): (ResMut<LodCounts>, ResMut<Roster>, ResMut<Assets<Image>>),
     mut odd: Local<bool>,
     mut last_dt: Local<f32>,
     mut q: Query<(&mut Soldier3d, &mut Transform, &mut Visibility, &mut Mesh3d, &mut MeshTag)>,
@@ -555,6 +563,7 @@ fn sync_soldiers(
     // What has passed since those with every other frame off last moved.
     let both_dt = (dt + *last_dt, battle_dt + if clock.paused { 0.0 } else { *last_dt * clock.speed });
     *last_dt = dt;
+    let rains = wetness(b) > 0.0;
     let paces = Figure::ALL.map(|f| models.pace(f));
     scene.blows.follow(b);
     *odd = !*odd;
@@ -607,9 +616,12 @@ fn sync_soldiers(
             let moved = Vec2::new(tf.translation.x, tf.translation.z).distance(Vec2::new(pos.x, pos.z));
             let (moved, speed) = (if moved < 3.0 { moved } else { 0.0 }, s.vel.length());
             let (attack, fire) = (s.attack_anim - since_tick, s.fire_anim - since_tick);
-            tag.set_if_neq(if s3.modelled {
+            if s3.modelled {
                 let u = &b.units[s.unit as usize];
+                let def = b.def_of(u.id);
                 let fighting = s.target.is_some() || u.in_melee;
+                let health = s.hp / def.hp.max(1.0);
+                let foe = s.target.map(|t| b.soldiers[t as usize].pos);
                 let doing = Doing {
                     moved,
                     speed,
@@ -620,6 +632,10 @@ fn sync_soldiers(
                     fighting,
                     swing: scene.blows.swing(s3.idx),
                     struck: scene.blows.at(b, s3.idx, since_tick),
+                    parried: scene.blows.parried(s3.idx),
+                    health,
+                    fatigue: u.fatigue,
+                    charging: charging(b, u),
                     stun: s.stun - since_tick,
                     routing: u.is_routing(),
                     cheering: scene.cheers.get(&s.unit).is_some_and(|&until| b.tick < until),
@@ -629,12 +645,34 @@ fn sync_soldiers(
                     hauling: hauling(b, u),
                 };
                 let pace = paces[s3.figure as usize];
-                s3.motion.advance(doing, pace, battle_dt)
+                let s3 = &mut *s3;
+                s3.stance = s3.motion.advance(doing, pace, battle_dt);
+                let strain = Strain {
+                    health,
+                    wounds_dealt: scene.blows.wounds(s3.idx),
+                    moved: if clock.paused { 0.0 } else { moved },
+                    floored: s.stun > 0.75,
+                    // Only near the camera can one tell.
+                    wading: s3.lod < CLOSE && b.terrain.kind_at(p) == TerrainKind::ShallowWater,
+                    wet: rains,
+                    cavalry: mounted,
+                };
+                s3.wear.advance(s3.idx as u32, strain, battle_dt);
+                let on_the_ground = face.is_none() && falling.is_none();
+                s3.bearing = if s3.lod < CLOSE && on_the_ground {
+                    // Riders look about too, but sit as their clips say.
+                    let slope = if mounted { Vec2::ZERO } else { slope_under(t, p, rot) };
+                    let b = bearing(s3.bearing, s3.idx as u32, slope, foe.map(|f| f - p), rot, u.fatigue, b.time_s(), dt);
+                    Bearing { lean: if mounted { 0.0 } else { b.lean }, ..b }
+                } else {
+                    Bearing { close: s3.lod < CLOSE, ..default() }
+                };
+                roster.set(s3.idx, s3.stance, s3.who, s3.bearing, s3.wear);
             } else {
                 s3.gait.advance(moved, speed, mounted, dt);
-                s3.gait.tag(attack, fire, mounted)
-            });
-        } else if if s3.modelled { Motion::is_settled(&tag) } else { Fall::is_settled(&tag) } {
+                tag.set_if_neq(s3.gait.tag(attack, fire, mounted));
+            }
+        } else if if s3.modelled { s3.stance.is_settled() } else { Fall::is_settled(&tag) } {
             pos = tf.translation;
             rot = tf.rotation;
         } else {
@@ -661,7 +699,11 @@ fn sync_soldiers(
                     _ if struck.is_some() || b.units[s.unit as usize].in_melee => Cause::Blow,
                     _ => Cause::Shot,
                 };
-                tag.set_if_neq(s3.motion.die(cause, struck, age, battle_dt));
+                let s3 = &mut *s3;
+                s3.stance = s3.motion.die(cause, struck, age, battle_dt);
+                s3.wear.fall(s3.idx as u32);
+                // The whole body lies along the slope.
+                roster.set(s3.idx, s3.stance, s3.who, Bearing { close: s3.lod < CLOSE, ..default() }, s3.wear);
                 pos = w3(t, p, height);
                 rot = Quat::IDENTITY.slerp(slope, fall.tilt()) * rot * fall.turn();
             } else {
@@ -686,6 +728,62 @@ fn sync_soldiers(
         counts.soldiers[s3.lod] += 1;
         counts.triangles += s3.triangles as u64;
     }
+    roster.upload(&mut images);
+}
+
+/// Levels of detail at which scratches, swaying cloth and the like show.
+pub const CLOSE: usize = 2;
+
+/// Metres from an enemy at which men who run at him start to shout.
+const CHARGE_FROM: f32 = 45.0;
+
+fn charging(b: &Battle, u: &Unit) -> bool {
+    let Order::Attack { target, run: true } = u.order else { return false };
+    b.def_of(u.id).missile.is_none() && u.centroid.distance(b.units[target as usize].centroid) < CHARGE_FROM + u.radius
+}
+
+/// How the ground rises to a man's right and ahead of him. Where it is steeper
+/// than anybody could stand, there is a wall or a cliff, not a slope.
+fn slope_under(t: &Terrain, p: Vec2, rot: Quat) -> Vec2 {
+    let g = t.gradient_at(p);
+    if g.length() > 1.2 {
+        return Vec2::ZERO;
+    }
+    let up = Vec2::new(g.x, -g.y);
+    let along = |v: Vec3| up.dot(Vec2::new(v.x, v.z));
+    Vec2::new(along(rot * Vec3::X), along(rot * Vec3::NEG_Z))
+}
+
+/// Where a man looks and how he leans: at his enemy, or now and then along the
+/// line; into the hill he climbs, and the more so the wearier he is.
+#[allow(clippy::too_many_arguments)]
+fn bearing(before: Bearing, idx: u32, slope: Vec2, foe: Option<Vec2>, rot: Quat, fatigue: f32, now: f32, dt: f32) -> Bearing {
+    let look = match foe.and_then(|to| to.try_normalize()) {
+        Some(to) => {
+            let to = rot.inverse() * Vec3::new(to.x, 0.0, -to.y);
+            // Not at someone behind him.
+            if to.z < 0.3 {
+                (-to.x).atan2(-to.z).clamp(-1.0, 1.0)
+            } else {
+                0.0
+            }
+        }
+        None => {
+            let turn = (now / 5.0 + hash01(idx, 58) * 7.0) as u32;
+            let roll = hash01(idx.wrapping_add(turn.wrapping_mul(7919)), 59);
+            if roll < 0.35 {
+                (roll / 0.35 - 0.5) * 1.3
+            } else {
+                0.0
+            }
+        }
+    };
+    let own = (hash01(idx, 60) - 0.5) * 0.11;
+    let lean = own + slope.y.clamp(-0.4, 0.5) * 0.30 + 0.09 * fatigue;
+    let ease = 1.0 - (-5.0 * dt).exp();
+    // In steps too small to see, so that men who stand still come to rest.
+    let go = |from: f32, to: f32| if (to - from).abs() < 0.004 { to } else { from + (to - from) * ease };
+    Bearing { close: true, slope: before.slope + (slope - before.slope) * ease, look: go(before.look, look), lean: go(before.lean, lean) }
 }
 
 /// Whether a unit is busy with a ram or with the ropes of its mangonels.
@@ -732,7 +830,7 @@ fn adopt_models(
     mut scene: ResMut<Scene3d>,
     meshes: Res<Assets<Mesh>>,
     mut materials: ResMut<Assets<ModelMaterial>>,
-    contact: Res<ContactMap>,
+    (contact, mut roster, mut images): (Res<ContactMap>, ResMut<Roster>, ResMut<Assets<Image>>),
     mut commands: Commands,
     mut q: Query<(Entity, &mut Soldier3d)>,
 ) {
@@ -745,7 +843,7 @@ fn adopt_models(
         Color::srgb(r, g, b).to_linear()
     });
     let wetness = wetness(&session.battle);
-    let capes = session.battle.setup.weather == Weather::Rain;
+    let table = roster.begin(session.battle.soldiers.len(), &mut images);
     let mut dress = HashMap::new();
     for figure in Figure::ALL {
         for level in 0..LEVELS {
@@ -753,15 +851,18 @@ fn adopt_models(
             let triangles = meshes.get(&handle).map_or(0, triangles);
             scene.soldiers.insert((SoldierMesh::Model(figure, level), ANY_LOOK), (handle, triangles));
         }
-        dress.extend(models.material(figure, clans, wetness, capes, &contact.0).map(|m| (figure, materials.add(m))));
+        dress.extend(models.material(figure, clans, wetness, &contact.0, &table).map(|m| (figure, materials.add(m))));
     }
     for (e, mut s) in &mut q {
         let Some(material) = dress.get(&s.figure) else { continue };
         s.modelled = true;
+        s.wear = Wear::begin(s.idx as u32, roster.worn);
         commands.entity(e).remove::<MeshMaterial3d<SoldierMaterial>>().insert((
             MeshMaterial3d(material.clone()),
             NoAutoAabb,
             s.figure.bounds(),
+            // From now on it only says who he is.
+            MeshTag::new(s.idx as u32),
         ));
     }
 }
@@ -942,5 +1043,32 @@ fn gizmos_3d(mut g: Gizmos, session: Res<BattleSession>, selection: Res<Selectio
             Color::WHITE,
         );
         terrain_line(&mut g, t, p.dest, p.dest + p.facing * 6.0, Color::WHITE);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the vertex shader does with the slope must put feet on the ground,
+    /// whichever way he faces.
+    #[test]
+    fn feet_find_the_ground_on_a_slope() {
+        let mut t = sim_core::MapDef::test_field().build();
+        for y in 0..=t.rows {
+            for x in 0..=t.cols {
+                t.heights[y * (t.cols + 1) + x] = (x as f32 * 0.2 - y as f32 * 0.1) * t.cell;
+            }
+        }
+        let p = Vec2::new(200.0, 200.0);
+        for facing in [Vec2::X, Vec2::Y, Vec2::new(-0.6, 0.8), Vec2::new(0.3, -0.95)] {
+            let rot = Transform::default().looking_to(Vec3::new(facing.x, 0.0, -facing.y).normalize(), Vec3::Y).rotation;
+            let slope = slope_under(&t, p, rot);
+            for foot in [Vec3::new(0.1, 0.0, -0.4), Vec3::new(-0.1, 0.0, 0.3)] {
+                let on = rot * foot;
+                let ground = t.height_at(p + Vec2::new(on.x, -on.z)) - t.height_at(p);
+                assert!((slope.dot(Vec2::new(foot.x, -foot.z)) - ground).abs() < 0.01, "facing {facing}");
+            }
+        }
     }
 }
