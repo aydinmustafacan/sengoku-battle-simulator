@@ -11,7 +11,7 @@ from mathutils import Vector
 
 import atlas
 from export import linear, srgb
-from preview import image, material, posed, scene_setup, shot
+from preview import HORSES, image, material, posed, scene_setup, shot
 from soldiers import MODELS
 
 # Bodyguards ride in the general's unit and have no card of their own.
@@ -30,7 +30,7 @@ def pixels(path):
 def render(path, objects):
     color, surface = atlas.paint()
     images = image("color", color, True), image("surface", surface, False)
-    black, white = (material((v, v, v), *images) for v in (0.0, 1.0))
+    pairs = {coat: [material((v, v, v), *images, coat) for v in (0.0, 1.0)] for coat in {"bay", *HORSES.values()}}
     for o in objects.values():
         o.hide_render = True
     scene_setup()
@@ -50,9 +50,9 @@ def render(path, objects):
         for k, (model, (moves, _)) in enumerate(MODELS.items()):
             mounted = moves.startswith("cav_")
             shots = []
-            for mat in (black, white):
+            for mat in pairs[HORSES.get(model, "bay")]:
                 o = posed(objects[model, 0], model, "stand", 0.2, Vector((0, 0, 0)), mat)
-                target, far = ((0, 0.30, 2.12), 5.6) if mounted else ((0.02, 0, 1.55), 2.25)
+                target, far = ((0, 0.40, 1.93), 4.7) if mounted else ((0.02, 0, 1.55), 2.25)
                 shot(Path(tmp) / "p.png", target, far, 0.06, 0.62, (W, H), 100)
                 shots.append(pixels(Path(tmp) / "p.png"))
                 bpy.data.objects.remove(o)

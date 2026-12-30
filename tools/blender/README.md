@@ -60,8 +60,9 @@ coats from bay to palomino. Two of its channels mean something of their own. The
 clan's share is how soon a place turns white, so one texture gives a star, a
 blaze, a coronet or a stocking, by how much white `markings` lets a horse have.
 Metal is where a bay is black: legs, muzzle, ears; at 1 it is hoof or eye, which
-keep their colour. The previews, the unit cards and the wiki show a bay
-(`preview.py`, `wiki/src/three/soldier.ts`).
+keep their colour. The previews show a bay; the unit cards and the wiki have
+a horse of its own for each kind of cavalry (`HORSES` in `preview.py`; the wiki's 3D view reads its
+colours from `assets/wiki/units.json`).
 
 The parts of castles have metres in their first UV channel wherever
 `castle_paint.py` has a texture for them, and that texture's layer in the second

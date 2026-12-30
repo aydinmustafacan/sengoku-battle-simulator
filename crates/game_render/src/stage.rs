@@ -191,12 +191,13 @@ impl Lighting {
         }
     }
 
-    /// What gun smoke is made of in this light.
-    pub fn smoke(&self, noise: Handle<Image>) -> SmokeMaterial {
+    /// What gun smoke is made of in this light, and what hooves throw up where
+    /// snow lies.
+    pub fn smoke(&self, noise: Handle<Image>, snowy: bool) -> SmokeMaterial {
         SmokeMaterial {
             lit: self.smoke_colors.0.into(),
             shade: self.smoke_colors.1.into(),
-            sun: (-self.sun_dir.normalize()).extend(0.0),
+            sun: (-self.sun_dir.normalize()).extend(f32::from(snowy)),
             noise,
         }
     }

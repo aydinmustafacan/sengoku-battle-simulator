@@ -13,10 +13,22 @@ export interface Clip {
   stride: number;
 }
 
+type Rgb = [number, number, number];
+
+/** Linear colours that the horse's paint is multiplied by, and how much white it has on face and legs, 0 to 1. */
+export interface Coat {
+  body: Rgb;
+  points: Rgb;
+  mane: Rgb;
+  white: number;
+}
+
 export interface UnitModel {
   url: string;
   /** Numbers of the parts he wears, of those that only some men do; see `soldiers.py`. */
   wears: number[];
+  /** His horse's, if he has one. */
+  coat?: Coat;
   clips: ReadonlyMap<string, Clip>;
 }
 
@@ -24,12 +36,12 @@ export interface UnitModel {
 const files = import.meta.glob<string>('@repo/assets/models/{*_ashigaru,*_samurai,*_cavalry,*_monk,general}_0.glb', { eager: true, query: '?url', import: 'default' });
 const { clips } = parseRon(table) as unknown as { clips: Record<string, Clip[]> };
 
-/** Each unit's model, by the unit's id. `tools/blender/wiki.py` says who wears what, as in the pictures. */
+/** Each unit's model, by the unit's id. `tools/blender/wiki.py` says who wears what and rides which horse, as in the pictures. */
 export const UNIT_MODELS: ReadonlyMap<string, UnitModel> = new Map(
-  Object.entries(JSON.parse(who) as Record<string, { model: string; wears: number[] }>).map(([id, { model, wears }]) => {
+  Object.entries(JSON.parse(who) as Record<string, { model: string; wears: number[]; coat?: Coat }>).map(([id, { model, wears, coat }]) => {
     const url = Object.entries(files).find(([path]) => path.endsWith(`/${model}_0.glb`))?.[1];
     if (!url || !clips[model]) throw new Error(`No model '${model}' for '${id}'`);
-    return [id, { url, wears, clips: new Map(clips[model].map((c) => [c.name, c])) }];
+    return [id, { url, wears, coat, clips: new Map(clips[model].map((c) => [c.name, c])) }];
   }),
 );
 

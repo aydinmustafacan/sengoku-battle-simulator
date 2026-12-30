@@ -8,13 +8,12 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
-import type { Moment, UnitModel } from '../game/models';
+import type { Coat, Moment, UnitModel } from '../game/models';
 
-/** Linear, as in `preview.py`: the blue side, on bay horses. */
+/** Linear, as in `preview.py`: the blue side. */
 const CLAN = new Color(0.03, 0.07, 0.42);
-const BAY = new Color(0.4, 0.155, 0.06);
-const POINTS = new Color(0.035, 0.03, 0.03);
-const MANE = new Color(0.038, 0.034, 0.034);
+/** For men on foot, whose models have no horse. */
+const NO_HORSE: Coat = { body: [1, 1, 1], points: [1, 1, 1], mane: [1, 1, 1], white: 0 };
 
 /** The same skinning as in `soldier_model.wesl`: two bones a vertex, their matrices in the animation's rows. */
 const POSE = /* glsl */ `
@@ -47,7 +46,12 @@ bool hair = vColor.g > 0.25;
 if (!hair) diffuseColor.rgb *= mix(vec3(1.0), clan, masks.r);
 else if (vColor.g < 0.75) diffuseColor.rgb *= mane;
 // Hooves and eyes have their own colour.
-else diffuseColor.rgb *= mix(mix(bay, points, min(masks.b * 1.4, 1.0)), vec3(1.0), smoothstep(0.92, 1.0, masks.b));
+else {
+  vec3 fur = mix(body, points, min(masks.b * 1.4, 1.0));
+  // The clan's share says how soon a place turns white.
+  if (white > 0.0) fur = mix(fur, vec3(1.35, 1.28, 1.17), clamp((masks.r - 0.975 + white) * 20.0, 0.0, 1.0));
+  diffuseColor.rgb *= mix(fur, vec3(1.0), smoothstep(0.92, 1.0, masks.b));
+}
 diffuseColor.rgb *= vColor.r;
 `;
 
@@ -100,7 +104,8 @@ export async function loadSoldier(model: UnitModel, renderer: WebGLRenderer): Pr
     map.flipY = false;
     map.anisotropy = 8;
   }
-  const uniforms = { animation: { value: animation }, now: { value: new Vector3() }, before: { value: new Vector3() }, fade: { value: 0 }, clan: { value: CLAN }, bay: { value: BAY }, points: { value: POINTS }, mane: { value: MANE } };
+  const coat = model.coat ?? NO_HORSE;
+  const uniforms = { animation: { value: animation }, now: { value: new Vector3() }, before: { value: new Vector3() }, fade: { value: 0 }, clan: { value: CLAN }, body: { value: new Color(...coat.body) }, points: { value: new Color(...coat.points) }, mane: { value: new Color(...coat.mane) }, white: { value: coat.white } };
   const posed = <M extends Material>(material: M): M => {
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms);
@@ -110,7 +115,7 @@ export async function loadSoldier(model: UnitModel, renderer: WebGLRenderer): Pr
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec4(normal, 0.0) * skin;')
         .replace('#include <begin_vertex>', 'vec3 transformed = vec4(position, 1.0) * skin;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec3 clan;\nuniform vec3 bay;\nuniform vec3 points;\nuniform vec3 mane;')
+        .replace('#include <common>', '#include <common>\nuniform vec3 clan;\nuniform vec3 body;\nuniform vec3 points;\nuniform vec3 mane;\nuniform float white;')
         .replace('#include <color_fragment>', PAINT)
         .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${METAL}`);
     };

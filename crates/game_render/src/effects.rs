@@ -11,7 +11,7 @@ use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use game_core::camera::MainCam;
 use game_core::session::{BattleSession, SimClock};
-use sim_core::{Battle, BattleEvent, MissileKind, Terrain, TerrainKind, TimeOfDay, Weather};
+use sim_core::{Battle, BattleEvent, MissileKind, Season, Terrain, TerrainKind, TimeOfDay, Weather};
 
 /// Most puffs in the air at once.
 const MANY: usize = 900;
@@ -356,8 +356,9 @@ fn kick_up(commands: &mut Commands, fx: &mut Effects, b: &Battle, t: &Terrain, t
         return 0;
     }
     let ground = t.kind_at(p);
+    let water = matches!(ground, TerrainKind::ShallowWater | TerrainKind::DeepWater);
     // `spawn_puffs` does the spray of a unit that wades.
-    if matches!(ground, TerrainKind::ShallowWater | TerrainKind::DeepWater) && !crash {
+    if water && !crash {
         return 0;
     }
     let foot = w3(t, p, 0.0);
@@ -365,10 +366,9 @@ fn kick_up(commands: &mut Commands, fx: &mut Effects, b: &Battle, t: &Terrain, t
     let r = |salt| hash01(n, salt) - 0.5;
     let back = way * Vec3::Z;
     let wide = way * Vec3::X;
-    let soft = matches!(ground, TerrainKind::ShallowWater | TerrainKind::DeepWater | TerrainKind::Paddy);
-    let snow = b.setup.map.season.snows(b.setup.weather);
-    let wet = b.setup.weather == Weather::Rain || soft;
-    let lumps = if snow || soft { PuffKind::Splash } else { PuffKind::Clods };
+    // In winter these are of snow, see `IS_CLODS` in smoke.wesl.
+    let wet = water || ground == TerrainKind::Paddy || b.setup.weather == Weather::Rain || b.setup.map.season == Season::Winter;
+    let lumps = if water { PuffKind::Spray } else { PuffKind::Clods };
     if crash {
         for k in 0..4 {
             let out = Quat::from_rotation_y((k as f32 + r(91)) * std::f32::consts::FRAC_PI_2) * Vec3::X;

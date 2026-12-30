@@ -24,7 +24,7 @@ pub struct SmokeMaterial {
     /// Colour of the shaded side.
     #[uniform(0)]
     pub shade: LinearRgba,
-    /// Direction towards the sun.
+    /// Direction towards the sun; w is 1 where snow lies.
     #[uniform(0)]
     pub sun: Vec4,
     /// Tiling noise; only the alpha channel is used.

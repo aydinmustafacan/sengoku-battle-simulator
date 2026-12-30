@@ -13,6 +13,7 @@
 //!              [--walk]    with --melee: they walk into the fight instead of running
 //!              [--army ID,...]   with --quick: both armies have only these units, as in units.ron,
 //!                                as many as --budget buys
+//!              [--lod N]   every soldier at this level of detail, 0 the finest, to compare them
 //!              [--render-bench profile|effects|presets|lods|gate]   see render_bench.rs
 //!              [--mute]   no sound at all
 //!              [--audio-capture out.wav]   write the sound to a file instead of playing it
@@ -30,6 +31,7 @@ use game_core::args::CliArgs;
 use game_core::camera::{Cam2d, CamRig};
 use game_core::session::*;
 use game_core::state::*;
+use game_render::tuning::{LodPlan, RenderTuning};
 use game_session::{quick_setup, scenario_generals, start_battle, StartArgs};
 use naval_session::NavalSession;
 use sim_core::Command;
@@ -59,10 +61,21 @@ impl Plugin for CliPlugin {
             (
                 quick_start.run_if(in_state(AppState::Menu)),
                 screenshot,
+                one_level.run_if(resource_changed::<RenderTuning>),
                 follow.after(game_core::session::SimSet).run_if(in_state(AppState::Battle)),
                 follow_ships.after(game_core::session::SimSet).run_if(in_state(AppState::NavalBattle)),
             ),
         );
+    }
+}
+
+/// `--lod N`: all soldiers at one level of detail.
+fn one_level(cli: Res<CliArgs>, mut tuning: ResMut<RenderTuning>) {
+    if let Some(n) = cli.get("--lod").and_then(|s| s.parse().ok()) {
+        let lods = LodPlan::only(n);
+        if tuning.lods != lods {
+            tuning.lods = lods;
+        }
     }
 }
 

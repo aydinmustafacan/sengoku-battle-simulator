@@ -54,6 +54,8 @@ horseside   --map open_plains --melee --army yari_cavalry --unit cavalry --dist 
 horsecharge --map open_plains --melee --army yari_cavalry,katana_cavalry --focus 440,500 --dist 20 --pitch 0.12 --yaw 0.6 --after 4
 horsefallen --map open_plains --melee --army yari_cavalry,katana_cavalry --focus 430,496 --dist 20 --pitch 0.6 --after 30
 horsecoats  --map open_plains --melee --walk --army yari_cavalry --unit cavalry --dist 13 --pitch 0.35 --yaw 1.2 --after 2
+horsemid    --map open_plains --melee --army yari_cavalry,katana_cavalry --focus 500,500 --dist 70 --pitch 0.3 --after 4
+horsefar    --map open_plains --melee --army yari_cavalry,katana_cavalry --focus 500,500 --dist 150 --pitch 0.4 --after 4
 samurai     --map open_plains --melee --unit katana --dist 5 --pitch 0.1 --yaw 2.6 --after 4
 footmarch   --map open_plains --melee --walk --army katana_samurai --focus 530,509 --dist 2.5 --pitch 0.05 --yaw 5.6 --after 3
 footline    --map open_plains --melee --walk --unit katana --dist 22 --pitch 0.2 --yaw 2.6 --after 3
