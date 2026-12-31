@@ -34,21 +34,25 @@ use game_core::state::AppState;
 use sim_core::mapgen::{Facing, ValueNoise};
 use sim_core::{MapDef, Season, Terrain, TerrainKind, TimeOfDay, Work};
 
-pub type NatureMaterial = ExtendedMaterial<StandardMaterial, NatureExt>;
+pub type NatureMaterial = ExtendedMaterial<StandardMaterial, NatureExt<false>>;
+/// The same for plants near the camera, which first find out which of their
+/// leaves is in front, and light only that one.
+pub type NearMaterial = ExtendedMaterial<StandardMaterial, NatureExt<true>>;
 
 pub struct NaturePlugin;
 
 impl Plugin for NaturePlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "nature.wesl");
-        app.add_plugins((MaterialPlugin::<NatureMaterial>::default(), CastleMaterialPlugin)).init_resource::<NatureModels>();
+        app.add_plugins((MaterialPlugin::<NatureMaterial>::default(), MaterialPlugin::<NearMaterial>::default(), CastleMaterialPlugin))
+            .init_resource::<NatureModels>();
     }
 }
 
 const SHADER: &str = "embedded://game_render/nature.wesl";
 
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
-pub struct NatureExt {
+pub struct NatureExt<const NEAR: bool> {
     #[texture(100)]
     #[sampler(101)]
     atlas: Handle<Image>,
@@ -59,7 +63,7 @@ pub struct NatureExt {
     valley: Valley,
 }
 
-impl MaterialExtension for NatureExt {
+impl<const NEAR: bool> MaterialExtension for NatureExt<NEAR> {
     fn vertex_shader() -> ShaderRef {
         SHADER.into()
     }
@@ -69,10 +73,14 @@ impl MaterialExtension for NatureExt {
     fn prepass_vertex_shader() -> ShaderRef {
         SHADER.into()
     }
-    /// The shapes that cast shadows are not the ones that are seen, so depth
-    /// from them would be wrong.
+    /// The pass for depth and normals before the one that lights, which there is
+    /// with ambient occlusion. In a wood it saves a millisecond, but further off
+    /// few leaves lie behind each other, and drawing plants twice costs more.
     fn enable_prepass() -> bool {
-        false
+        NEAR
+    }
+    fn prepass_fragment_shader() -> ShaderRef {
+        SHADER.into()
     }
     fn specialize(
         _: &MaterialExtensionPipeline,
@@ -339,6 +347,13 @@ impl Plant {
         matches!(self, Plant::Cedar | Plant::Pine | Plant::Broadleaf)
     }
 
+    /// Whether it blends from one model to the next. Only for what has no last
+    /// byte in its tag, see `tint`.
+    fn blends(self) -> bool {
+        use Plant::*;
+        matches!(self, Cedar | Pine | Broadleaf | Cherry | Maple | Bare | Bamboo | Bush | Sapling)
+    }
+
     fn box_tree(self) -> Option<Tree> {
         match self {
             Plant::Cedar => Some(Tree::Cedar),
@@ -355,6 +370,8 @@ pub const LEVELS: usize = 4;
 /// Distances at which trees get simpler. Low plants use a share of them.
 const TREE_LODS: LodPlan<{ LEVELS - 1 }> = LodPlan([22.0, 60.0, 150.0]);
 const LOW_LODS: LodPlan<{ LEVELS - 1 }> = LodPlan([12.0, 32.0, 80.0]);
+/// Metres up to which plants are drawn with `NearMaterial`.
+const NEAR_PLANTS: LodPlan<1> = LodPlan([60.0]);
 /// Of a castle's great buildings: few, large and looked at from afar.
 const BUILDING_LODS: LodPlan<{ LEVELS - 1 }> = LodPlan([45.0, 130.0, 320.0]);
 
@@ -364,6 +381,7 @@ pub struct NatureModels {
     atlas: Handle<Image>,
     /// Of this battle, once anything stands.
     pub(crate) material: Option<Handle<NatureMaterial>>,
+    near: Option<Handle<NearMaterial>>,
     castle_textures: CastleTextures,
     /// Of the castle in this battle and what besieges it.
     pub(crate) castle: Option<Handle<CastleMaterial>>,
@@ -381,6 +399,7 @@ impl FromWorld for NatureModels {
             meshes: meshes.into(),
             atlas: assets.load("textures/foliage.ktx2"),
             material: None,
+            near: None,
             castle_textures: CastleTextures::load(assets),
             castle: None,
         }
@@ -401,7 +420,11 @@ impl NatureModels {
 
     /// What everything that grows is made of. `snow`: how much of it lies on top.
     pub fn material(&self, snow: f32, valley: Valley) -> NatureMaterial {
-        NatureMaterial {
+        self.any_material(snow, valley)
+    }
+
+    fn any_material<const NEAR: bool>(&self, snow: f32, valley: Valley) -> ExtendedMaterial<StandardMaterial, NatureExt<NEAR>> {
+        ExtendedMaterial {
             base: StandardMaterial { perceptual_roughness: 0.92, reflectance: 0.18, cull_mode: None, ..default() },
             extension: NatureExt { atlas: self.atlas.clone(), season: Vec4::X * snow, valley },
         }
@@ -782,7 +805,8 @@ pub(crate) fn plant_models(
     mut models: ResMut<NatureModels>,
     assets: Res<AssetServer>,
     session: Res<BattleSession>,
-    (mut materials, mut castles): (ResMut<Assets<NatureMaterial>>, ResMut<Assets<CastleMaterial>>),
+    (mut materials, mut nears): (ResMut<Assets<NatureMaterial>>, ResMut<Assets<NearMaterial>>),
+    mut castles: ResMut<Assets<CastleMaterial>>,
     mut meshes: ResMut<Assets<Mesh>>,
     effects: Res<Effects>,
     mut commands: Commands,
@@ -804,6 +828,7 @@ pub(crate) fn plant_models(
     let snow = Palette::of(&setup.map).snow;
     let material = materials.add(models.material(snow, valley.clone()));
     models.material = Some(material.clone());
+    models.near = Some(nears.add(models.any_material(snow, valley.clone())));
     let lit = match setup.time_of_day {
         TimeOfDay::Day => 0.0,
         TimeOfDay::Dusk => 0.55,
@@ -969,7 +994,7 @@ pub(crate) fn burnt_tint(how: f32) -> MeshTag {
 fn clan_tint(c: [f32; 4]) -> u32 {
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u32;
     // The cloth itself is not quite white.
-    byte(c[0] * 0.8) | byte(c[1] * 0.8) << 8 | byte(c[2] * 0.8) << 16
+    (byte(c[0] * 0.8) | byte(c[1] * 0.8) << 8 | byte(c[2] * 0.8) << 16) & !BLENDING
 }
 
 /// Tint of the leaves, halved so that it can brighten; then moss on rocks, or
@@ -1013,7 +1038,35 @@ fn tint(g: &Growth, season: Season) -> u32 {
         _ => c,
     };
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u32;
-    byte(c.x / 2.0) | byte(c.y / 2.0) << 8 | byte(c.z / 2.0) << 16 | byte(last) << 24
+    (byte(c.x / 2.0) | byte(c.y / 2.0) << 8 | byte(c.z / 2.0) << 16 | byte(last) << 24) & !BLENDING
+}
+
+/// The lowest bit of blue, which nobody misses, says that a plant is changing to
+/// another model; the last byte is then how far it has got, and the next bit is
+/// set on the old model.
+const BLENDING: u32 = 1 << 16;
+const LEAVING: u32 = 1 << 17;
+
+/// The tags of the new and the old model once the new one has a share of the
+/// pixels.
+fn blend_tags(tag: u32, share: f32) -> [u32; 2] {
+    let new = tag & 0xffff & !LEAVING | tag & 0xfc_0000 | BLENDING | ((share.clamp(0.0, 1.0) * 255.0) as u32) << 24;
+    [new, new | LEAVING]
+}
+
+/// A plant that is changing to another model. Its old one is a child of it.
+pub struct Blend {
+    plant: Entity,
+    old: Entity,
+    tag: u32,
+    age: f32,
+}
+
+impl Blend {
+    /// Seconds that it takes.
+    const TIME: f32 = 0.35;
+    /// So many at once at most; the others change in one step.
+    const MOST: usize = 400;
 }
 
 /// The shape of a fence when it is broken, and how trodden the ground has to be
@@ -1052,27 +1105,57 @@ pub(crate) fn break_fences(
     }
 }
 
-/// Gives every plant the level of detail for its distance.
+/// The material of a plant far off, or near.
+type PlantMaterial = (Option<&'static MeshMaterial3d<NatureMaterial>>, Option<&'static MeshMaterial3d<NearMaterial>>);
+
+/// Gives every plant the level of detail for its distance, and blends from one
+/// to the next.
 pub fn plant_levels(
     models: Res<NatureModels>,
     tuning: Res<RenderTuning>,
     mut counts: ResMut<LodCounts>,
     cam: Single<&GlobalTransform, With<MainCam>>,
-    mut last: Local<(Vec3, usize)>,
-    mut q: Query<(&mut Planted, &Transform, &mut Mesh3d, &mut Visibility)>,
+    time: Res<Time<Real>>,
+    mut commands: Commands,
+    (mut last, mut blends): (Local<(Vec3, usize)>, Local<Vec<Blend>>),
+    mut tags: Query<&mut MeshTag>,
+    mut q: Query<(Entity, &mut Planted, &Transform, &mut Mesh3d, PlantMaterial, &mut Visibility)>,
 ) {
+    blends.retain_mut(|b| {
+        b.age += time.delta_secs();
+        let Ok([mut new, mut old]) = tags.get_many_mut([b.plant, b.old]) else { return false };
+        if b.age >= Blend::TIME {
+            new.value = b.tag;
+            commands.entity(b.old).despawn();
+            return false;
+        }
+        [new.value, old.value] = blend_tags(b.tag, b.age / Blend::TIME);
+        true
+    });
     let (eye, count) = (cam.translation(), q.iter().len());
+    // When the camera jumps, or the plants are new, there is nothing to blend from.
+    let steady = eye.distance(last.0) < 12.0 && count == last.1;
     if eye.distance(last.0) < 1.0 && count == last.1 && !tuning.is_changed() {
         return;
     }
     *last = (eye, count);
     counts.plants = [0; LEVELS];
-    for (mut p, tf, mut mesh, mut vis) in &mut q {
+    for (e, mut p, tf, mut mesh, (far, near), mut vis) in &mut q {
         let d = tf.translation.distance(eye);
         // Backing out of the map, the camera would end up inside a tree or house.
         let clear = !p.outside || d > 17.0;
         let seen = tuning.plants && clear && d < p.plant.reach() * tf.scale.x.max(0.5);
         vis.set_if_neq(if seen { Visibility::Inherited } else { Visibility::Hidden });
+        // At sea plants have another material, and all are far off.
+        let ours = near.is_some() || far.is_some_and(|m| Some(&m.0) == models.material.as_ref());
+        if let (Some(far_one), Some(near_one), true) = (&models.material, &models.near, ours) {
+            let close = NEAR_PLANTS.level(d, near.is_none() as usize) == 0;
+            if close && near.is_none() {
+                commands.entity(e).remove::<MeshMaterial3d<NatureMaterial>>().insert(MeshMaterial3d(near_one.clone()));
+            } else if !close && far.is_none() {
+                commands.entity(e).remove::<MeshMaterial3d<NearMaterial>>().insert(MeshMaterial3d(far_one.clone()));
+            }
+        }
         let plan = match p.plant {
             p if p.is_castle_building() => BUILDING_LODS,
             p if p.reach().is_infinite() => TREE_LODS,
@@ -1081,6 +1164,21 @@ pub fn plant_levels(
         let level = plan.level(d / (tf.scale.x * tuning.plant_lods), p.level);
         if level != p.level {
             p.level = level;
+            let free = blends.len() < Blend::MOST && blends.iter().all(|b| b.plant != e);
+            let blend = steady && seen && free && p.plant.blends();
+            if let (true, Ok(mut tag)) = (blend, tags.get_mut(e)) {
+                let [new, old] = blend_tags(tag.value, 0.0);
+                let model = (mesh.clone(), MeshTag::new(old), NotShadowCaster, Transform::default());
+                let mut old = commands.spawn((model, ChildOf(e)));
+                match (far, near) {
+                    (Some(m), _) => old.insert(m.clone()),
+                    (_, Some(m)) => old.insert(m.clone()),
+                    _ => &mut old,
+                };
+                let old = old.id();
+                blends.push(Blend { plant: e, old, tag: tag.value, age: 0.0 });
+                tag.value = new;
+            }
             mesh.0 = models.meshes[p.plant as usize][p.shape][level].clone();
         }
         counts.plants[level] += seen as u32;
@@ -1104,6 +1202,21 @@ mod tests {
         assert!(all(Season::Winter, Plant::Broadleaf).iter().all(|p| *p == Plant::Bare));
         assert!(all(Season::Winter, Plant::Flowers).is_empty());
         assert!(Season::ALL.into_iter().all(|s| all(s, Plant::Cedar) == [Plant::Cedar; 200]), "evergreen");
+    }
+
+    #[test]
+    fn plants_blend_without_losing_their_colour() {
+        for (plant, id) in Plant::ALL.into_iter().flat_map(|p| (0..50).map(move |k| (p, k))) {
+            for season in Season::ALL {
+                let tag = tint(&Growth::new(plant, Vec2::new(id as f32 * 9.0, 3.0), id, 1.0), season);
+                assert_eq!(tag & BLENDING, 0, "{plant:?} would have holes");
+                assert!(!plant.blends() || tag >> 24 == 0, "{plant:?} needs its last byte");
+            }
+        }
+        let [new, old] = blend_tags(0x00ff_80c0, 0.5);
+        assert_eq!((new & 0xfc_ffff, new >> 24), (0xfc_80c0, 127));
+        assert_eq!((new & BLENDING, new & LEAVING), (BLENDING, 0));
+        assert_eq!(old, new | LEAVING, "what one leaves out the other draws");
     }
 
     #[test]

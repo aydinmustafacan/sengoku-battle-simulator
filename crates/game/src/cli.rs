@@ -14,7 +14,7 @@
 //!              [--army ID,...]   with --quick: both armies have only these units, as in units.ron,
 //!                                as many as --budget buys
 //!              [--lod N]   every soldier at this level of detail, 0 the finest, to compare them
-//!              [--render-bench profile|effects|presets|lods|gate]   see render_bench.rs
+//!              [--render-bench profile|effects|presets|lods|plants|sea|gate]   see render_bench.rs
 //!              [--mute]   no sound at all
 //!              [--audio-capture out.wav]   write the sound to a file instead of playing it
 //!              [--fps]   vsync off; print the mean frame time before the screenshot, and the graphics
