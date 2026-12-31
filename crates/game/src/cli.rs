@@ -79,13 +79,14 @@ fn one_level(cli: Res<CliArgs>, mut tuning: ResMut<RenderTuning>) {
     }
 }
 
-/// `--offscreen WxH`: point every camera at one image instead of the window.
+/// `--offscreen WxH`: point every camera at one image instead of the window,
+/// but for those that draw to a picture of their own.
 fn retarget_cameras(
     cli: Res<CliArgs>,
     mut run: ResMut<CliRun>,
     mut images: ResMut<Assets<Image>>,
     mut commands: Commands,
-    mut cameras: Query<(Entity, &mut Projection), Added<Camera>>,
+    mut cameras: Query<(Entity, &RenderTarget, &mut Projection), Added<Camera>>,
 ) {
     let Some((w, h)) = cli.get("--offscreen").and_then(|s| {
         let (w, h) = s.split_once('x')?;
@@ -93,7 +94,10 @@ fn retarget_cameras(
     }) else {
         return;
     };
-    for (e, mut projection) in &mut cameras {
+    for (e, target, mut projection) in &mut cameras {
+        if !matches!(target, RenderTarget::Window(_)) {
+            continue;
+        }
         let image =
             run.offscreen.get_or_insert_with(|| images.add(Image::new_target_texture(w, h, TextureFormat::Rgba8UnormSrgb, None))).clone();
         commands.entity(e).insert(RenderTarget::Image(image.into()));

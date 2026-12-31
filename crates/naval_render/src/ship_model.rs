@@ -44,7 +44,7 @@ pub struct ShipExt {
 struct ShipParams {
     clans: [Vec4; 2],
     /// x: how wet everything is, y: how hard it blows, z: height of her deck,
-    /// w: 1 to draw only her mast.
+    /// w: 1 to draw only her mast, 2 as the water mirrors her.
     weather: Vec4,
     /// rgb: the tone of her wood, w: the pattern of her sail, as in
     /// ship_model.wesl.
@@ -53,6 +53,9 @@ struct ShipParams {
     lanterns: [Vec4; LANTERNS],
     /// The swell that washes her sides.
     waves: [Vec4; COUNT],
+    /// For her mirror image, which is lit without lamps or shadows: the light
+    /// in the sun, in the shade, and where it comes from.
+    light: [Vec4; 3],
 }
 
 /// Most lanterns on a ship. As in ship_model.wesl.
@@ -121,6 +124,13 @@ pub fn mast_only(of: &ShipMaterial) -> ShipMaterial {
     m
 }
 
+/// The same, as the water mirrors it.
+pub fn in_the_water(of: &ShipMaterial) -> ShipMaterial {
+    let mut m = of.clone();
+    m.extension.params.weather.w = 2.0;
+    m
+}
+
 /// Wood of ships fresh from the yard, as most are, long at sea, and tarred.
 const WOODS: [Vec3; 4] = [Vec3::new(1.18, 1.08, 0.94), Vec3::ONE, Vec3::new(0.86, 0.91, 0.96), Vec3::new(0.66, 0.60, 0.55)];
 /// Patterns of sails, and the one that only flagships have.
@@ -160,6 +170,7 @@ impl ShipModels {
         waves: &Waves,
         deck: &DeckPlan,
         lit: f32,
+        light: [Vec4; 3],
     ) -> ShipMaterial {
         let mut lanterns = [Vec4::ZERO; LANTERNS];
         for (slot, at) in lanterns.iter_mut().zip(lantern_seats(deck)) {
@@ -174,6 +185,7 @@ impl ShipModels {
                     paint,
                     lanterns,
                     waves: waves.0,
+                    light,
                 },
                 color: self.color.clone(),
                 surface: self.surface.clone(),

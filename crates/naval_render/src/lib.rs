@@ -9,6 +9,7 @@ mod foam;
 mod gear;
 mod lanterns;
 mod marks;
+mod mirror;
 mod scene;
 mod sea;
 mod ship_model;

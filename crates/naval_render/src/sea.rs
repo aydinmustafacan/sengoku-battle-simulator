@@ -46,12 +46,24 @@ pub struct SeaExt {
     /// Where ships have churned the water, see foam.rs.
     #[texture(105)]
     foam: Handle<Image>,
+    /// Ships and fires as the water mirrors them, see mirror.rs.
+    #[texture(106)]
+    mirror: Option<Handle<Image>>,
+}
+
+impl SeaExt {
+    /// Mirrors what is in this picture, or only the sky.
+    pub fn reflect(&mut self, picture: Option<Handle<Image>>) {
+        self.params.skies[0].w = f32::from(picture.is_some());
+        self.mirror = picture;
+    }
 }
 
 #[derive(ShaderType, Clone, Debug)]
 struct SeaParams {
     waves: [Vec4; COUNT],
-    /// The sky at the horizon and overhead.
+    /// The sky at the horizon and overhead; the first w is 1 if ships are
+    /// mirrored, too.
     skies: [Vec4; 2],
     /// Which way the wind blows in x and z, how hard, and how hard it rains.
     weather: Vec4,
@@ -177,7 +189,7 @@ pub fn spawn_sea(
         extension: SeaExt {
             params: SeaParams {
                 waves: waves.0,
-                skies: sky.reflected(),
+                skies: sky.reflected().map(|s| s.truncate().extend(0.0)),
                 weather: wind.normalize_or(Vec2::X).extend(wind.length().max(map.swell)).extend(rain),
                 chart,
                 tide: Vec4::new(1.0, if b.setup.weather == Weather::Clear { 0.0 } else { 1.0 }, 0.0, waves.most()),
@@ -186,6 +198,7 @@ pub fn spawn_sea(
             noise: noise.clone(),
             chart: images.add(relief.chart(b)),
             foam: foam.0.clone(),
+            mirror: None,
         },
     };
     commands.spawn((

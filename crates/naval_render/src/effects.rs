@@ -63,13 +63,14 @@ pub fn spawn_fires(commands: &mut Commands, b: &NavalBattle, fx: &Effects) {
             let size = Vec2::new(1.0 + 0.7 * r(243), (1.5 + 1.5 * r(244)) * (1.35 - 0.7 * rank)) * big;
             let fire = ShipFire { ship: s.id, seat: Vec3::new(x, seat.y + off.y, seat.z), size, late: late + 0.10 * rank };
             let flame = fx.flame((r(245) * 255.0) as u8, PuffKind::Blaze);
-            commands.spawn((flame, Transform::from_scale(Vec3::ZERO), Flame, fire));
+            commands.spawn((flame, Transform::from_scale(Vec3::ZERO), Flame, fire, crate::mirror::mirrored_too()));
         }
     }
 }
 
 /// A flame, or with the last two the light of them all.
-type FirePart = (&'static ShipFire, &'static mut Transform, Option<(&'static mut Fire, &'static mut Glow)>);
+type FirePart =
+    (&'static ShipFire, &'static mut Transform, Option<&'static mut Visibility>, Option<(&'static mut Fire, &'static mut Glow)>);
 
 /// Flames, sparks and black smoke of ships that burn.
 pub fn burn(
@@ -84,7 +85,7 @@ pub fn burn(
     mut parts: Query<FirePart>,
 ) {
     let ships = &session.battle.ships;
-    for (part, mut tf, light) in &mut parts {
+    for (part, mut tf, vis, light) in &mut parts {
         let s = &ships[part.ship as usize];
         let lit = decks.shown[part.ship as usize] && !matches!(s.fate, Fate::Sunk);
         let fire = if lit { s.fire } else { 0.0 };
@@ -97,6 +98,9 @@ pub fn burn(
         }
         // Water puts out what is under it.
         let size = ((fire - part.late) / 0.22).clamp(0.0, 1.0) * if at.y < 0.2 { 0.0 } else { 1.0 };
+        if let Some(mut vis) = vis {
+            vis.set_if_neq(if size > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
+        }
         tf.scale = Vec3::new(part.size.x, part.size.y, 1.0) * size;
         tf.translation = at + Vec3::Y * part.size.y * size * 0.75;
     }

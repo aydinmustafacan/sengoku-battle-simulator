@@ -15,6 +15,7 @@
 # GAME: the binary (default: builds the dev one). BATTLE_ASSETS: other assets,
 # such as those of a worktree at the base commit. VIEWS_JOBS: how many at once.
 # VIEWS_GRAPHICS: a preset (default medium, not what this player chose).
+# Only high and ultra mirror ships in the water.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:?usage: tools/naval_views.sh OUT [VIEW...]}
@@ -42,6 +43,7 @@ splash      $second 3220 --unit 23 --dist 22 --pitch 0.2 --yaw 0.5 --after 6
 damage      $second 4440 --unit 11 --dist 45 --pitch 0.35 --yaw 3.6 --after 12
 melee       $first  6400 --unit 18 --dist 190 --pitch 0.35 --yaw 0.6 --after 14
 dusk        $second 900  --unit tekkosen --dist 60 --pitch 0.14 --yaw 2.2 --dusk --after 6
+mirror      $first  900  --unit sekibune --dist 55 --pitch 0.12 --yaw 1.9 --after 6
 night       $first  900  --unit sekibune --dist 85 --pitch 0.22 --yaw 0.7 --night --after 6
 nighthull   $second 1300 --unit tekkosen --dist 42 --pitch 0.18 --yaw 0.8 --night --after 6
 nightfire   $first  6400 --unit 18 --dist 75 --pitch 0.25 --yaw 0.6 --night --after 14
