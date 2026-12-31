@@ -31,6 +31,8 @@ import package::matte_light::{matte_light_under, through_clouds};
 /// of the blades that the player's settings leave.
 @group(constants::MATERIAL_BIND_GROUP) @binding(110) var<uniform> season: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(111) var contact_map: texture_2d<f32>;
+/// Share of the tufts that the player's settings leave, and where the last ends.
+@group(constants::MATERIAL_BIND_GROUP) @binding(112) var<uniform> tufts: vec4<f32>;
 
 // As in ground.wesl: the distance between rows of rice, and a plot's size.
 const ROW = 0.8975979;
@@ -63,7 +65,7 @@ fn standing(d: f32) -> f32 {
 
 /// The same for tufts.
 fn tufts_standing(d: f32) -> f32 {
-    return 1.0 - smoothstep(70.0, 150.0, d);
+    return 1.0 - smoothstep(tufts.y * 0.467, tufts.y, d);
 }
 
 @vertex
@@ -81,7 +83,8 @@ fn vertex(packed: Vertex) -> VertexOutput {
     // in space. They end here, before any texture is read. The metre is for
     // rice, which moves.
     let on_map = max(distance(view.world_position.xz, root) - 1.0, 0.0);
-    if select(standing(on_map), tufts_standing(on_map), middle) * season.w <= roll * 0.95 {
+    let share = select(season.w, tufts.x, middle);
+    if select(standing(on_map), tufts_standing(on_map), middle) * share <= roll * 0.95 {
         return none;
     }
     // In paddies the blades are rice, planted in the rows that ground.wesl paints.
@@ -101,7 +104,7 @@ fn vertex(packed: Vertex) -> VertexOutput {
         // None among the blades.
         thinned = smoothstep(22.0, 42.0, d) * tufts_standing(d);
     }
-    let far = thinned * season.w;
+    let far = thinned * share;
     let edge = min(min(p.x, p.y), min(params.x - p.x, params.y - p.y));
     if far * ground.y <= roll * 0.95 || edge < 0.0 {
         return none;
@@ -164,7 +167,7 @@ fn vertex(packed: Vertex) -> VertexOutput {
     var broader = 1.0 + 1.6 * (1.0 - thinned) + 1.7 * smoothstep(22.0, 40.0, d);
     var taller = 1.0 + 0.30 * smoothstep(22.0, 40.0, d);
     if middle {
-        broader = 1.0 + 0.8 * smoothstep(60.0, 150.0, d);
+        broader = 1.0 + 0.8 * smoothstep(60.0, 150.0, d) + 0.7 * smoothstep(150.0, 260.0, d);
         taller = 1.0;
     }
     offset *= vec3(broader, taller, broader);

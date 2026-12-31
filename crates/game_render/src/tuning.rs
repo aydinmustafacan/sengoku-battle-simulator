@@ -18,6 +18,12 @@ pub struct RenderTuning {
     pub grass: bool,
     /// Share of the blades there could be.
     pub grass_density: f32,
+    /// Share of the tufts there could be beyond the blades, and the metres at
+    /// which the last one ends.
+    pub tufts: f32,
+    pub tuft_reach: f32,
+    /// Twice the trees on the hills and mountains around.
+    pub dense_woods: bool,
     /// Trees, bushes, reeds and rocks.
     pub plants: bool,
     pub anti_alias: AntiAlias,
@@ -40,16 +46,18 @@ impl Default for RenderTuning {
 
 impl RenderTuning {
     pub fn of(chosen: Graphics) -> Self {
-        let (detail, shadow_distance, cascades, grass_density) = match chosen.detail {
-            Detail::Low => (0.6, 220.0, 2, 0.3),
-            Detail::Medium => (1.0, 450.0, 3, 0.45),
-            Detail::High => (1.8, 700.0, 4, 1.0),
-        };
         // With more pixels the simpler models give themselves away further off,
         // and more blades can be told apart.
-        let (sharper, denser) = if chosen.resolution == Resolution::Full { (1.35, 1.45) } else { (1.0, 1.0) };
+        let full = chosen.resolution == Resolution::Full;
+        let sharper = if full { 1.35 } else { 1.0 };
+        let (detail, shadow_distance, cascades, grass_density) = match chosen.detail {
+            Detail::Low => (0.6, 220.0, 2, if full { 0.45 } else { 0.3 }),
+            Detail::Medium => (1.0, 450.0, 3, if full { 0.8 } else { 0.45 }),
+            Detail::High => (1.8, 700.0, 4, 1.0),
+        };
+        let finest = chosen.detail == Detail::High;
         // Beyond this a man's shadow is hardly a texel of the shadow map wide.
-        let soldier_shadows = if chosen.detail == Detail::High { f32::INFINITY } else { 145.0 };
+        let soldier_shadows = if finest { f32::INFINITY } else { 145.0 };
         RenderTuning {
             lods: LodPlan(SOLDIER_LODS.0.map(|d| d * detail * sharper)),
             plant_lods: detail,
@@ -57,7 +65,10 @@ impl RenderTuning {
             shadow_distance,
             soldier_shadows,
             grass: true,
-            grass_density: f32::min(grass_density * denser, 1.0),
+            grass_density,
+            tufts: if finest { 1.0 } else { 0.5 * grass_density },
+            tuft_reach: if finest { 260.0 } else { 150.0 },
+            dense_woods: finest,
             plants: true,
             anti_alias: AntiAlias::Smaa,
             cascades,
@@ -133,6 +144,15 @@ pub struct LodCounts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_higher_preset_never_shows_less() {
+        for pair in Graphics::PRESETS.map(|(_, g)| RenderTuning::of(g)).windows(2) {
+            let (a, b) = (&pair[0], &pair[1]);
+            assert!(a.grass_density <= b.grass_density && a.tufts <= b.tufts && a.tuft_reach <= b.tuft_reach);
+            assert!(a.shadow_distance <= b.shadow_distance && a.plant_lods <= b.plant_lods && a.dense_woods <= b.dense_woods);
+        }
+    }
 
     #[test]
     fn levels_follow_distance_and_do_not_flicker() {
