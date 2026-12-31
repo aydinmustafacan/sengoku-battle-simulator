@@ -40,6 +40,9 @@ struct Land {
 /// the grass is.
 @group(constants::MATERIAL_BIND_GROUP) @binding(109) var lie_map: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(110) var contact_map: texture_2d<f32>;
+/// RG: slope of the humps, B: their height, A: blotches. See `relief_image`.
+@group(constants::MATERIAL_BIND_GROUP) @binding(111) var relief_map: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(112) var relief_sampler: sampler;
 
 // Layers of the scanned materials, in the order of tools/textures/build_ground.py.
 const GRASS = 0;
@@ -57,6 +60,9 @@ const SNOW = vec3(0.60, 0.64, 0.71);
 const PADDY_WATER = vec3(0.045, 0.060, 0.050);
 // What `grass_color` in terrain_tex.rs gives for level ground.
 const PLAIN_GRASS = vec3(0.147, 0.264, 0.064);
+
+/// The steepest slope that the relief can hold. As in ground.rs.
+const HUMP_SLOPE = 0.6;
 
 // Size of one paddy plot in metres.
 const PLOT = vec2(24.0, 15.0);
@@ -88,11 +94,11 @@ fn layer_color(at: Place, layer: i32, size: f32) -> vec4<f32> {
 
 /// Slope (east, north) of a layer; none once it is too fine to see.
 fn layer_slope(at: Place, layer: i32, size: f32) -> vec2<f32> {
-    if at.texel > 0.12 {
+    if at.texel > 0.07 {
         return vec2(0.0);
     }
     let n = textureSampleGrad(layer_normals, layer_sampler, at.p / size, layer, at.dx / size, at.dy / size).rg * 2.0 - 1.0;
-    return n * (1.0 - smoothstep(0.04, 0.12, at.texel));
+    return n * (1.0 - smoothstep(0.03, 0.07, at.texel));
 }
 
 /// Lays a material over the ground. It shows first where it stands highest,
@@ -162,7 +168,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let river_in = (in.color.a - 0.5) * 32.0;
     let lie = textureSample(lie_map, masks_sampler, clamp(p, vec2(0.0), land.size.xy) / land.size.xy);
     // Dry slopes against moist hollows, over a hundred metres and more.
-    let sun = lie.a - 0.5 + land.grass.w * 0.25;
+    let hump = mix(vec4(0.5), textureSample(relief_map, relief_sampler, p / land.size.xy), inside);
+    let sun = lie.a - 0.5 + land.grass.w * 0.25 + 0.30 * (hump.b - 0.5);
     let blotch = (mid.a - 0.5) * 0.45 + (fine.r - 0.5) * 0.15;
 
     let at = Place(p, dpdx(p), dpdy(p), texel);
@@ -179,7 +186,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let hidden = max(forest, bed) > 0.999 || (woods > 0.999 && texel > 0.12);
 
     let turned = Place(vec2(0.86 * p.x - 0.51 * p.y, 0.51 * p.x + 0.86 * p.y), vec2(0.86 * at.dx.x - 0.51 * at.dx.y, 0.51 * at.dx.x + 0.86 * at.dx.y), vec2(0.86 * at.dy.x - 0.51 * at.dy.y, 0.51 * at.dy.x + 0.86 * at.dy.y), texel);
-    let clumps = (textureSample(noise, noise_sampler, turned.p / 11.0).a - 0.5) * 0.30 + (fine.r - 0.5) * 0.16;
+    let clumps = (hump.a - 0.5) * 0.30 + (fine.r - 0.5) * 0.16;
     let gust = textureSample(noise, noise_sampler, (p - globals.time * vec2(5.0, 3.1)) / vec2(150.0, 95.0)).a;
     let gully = lie.g * inside;
     let bare = lie.b * inside;
@@ -193,27 +200,23 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // Grass: the vertex colour carries the large-scale tint. A second, larger
         // copy takes over in the distance, where the first one's repeats would show.
         let tint = in.color.rgb / PLAIN_GRASS * land.grass.rgb;
-        let near = layer_color(at, GRASS, 2.6);
-        stalks = near.a;
-        let far = layer_color(turned, GRASS, 13.0);
-        var blade = mix(near.rgb, far.rgb, 0.12 + 0.58 * smoothstep(0.02, 0.15, texel));
-        // What lies deep between the stalks is dark.
-        blade *= mix(1.0, 0.55 + 0.90 * near.a, 1.0 - smoothstep(0.02, 0.10, texel));
+        var blade = layer_color(turned, GRASS, 13.0).rgb;
+        if texel < 0.12 {
+            let near = layer_color(at, GRASS, 2.6);
+            stalks = near.a;
+            blade = mix(near.rgb, blade, 0.12 + 0.88 * smoothstep(0.02, 0.12, texel));
+            // What lies deep between the stalks is dark.
+            blade *= mix(1.0, 0.55 + 0.90 * near.a, 1.0 - smoothstep(0.02, 0.10, texel));
+        }
         g = Ground(blade * tint * (0.72 + 0.56 * mid.r), layer_slope(at, GRASS, 2.6) * 0.9);
         let dry = 0.88 * smoothstep(0.46, 0.74, broad * 0.35 + mid.a * 0.40 + 0.125 + sun * 0.75);
         g = cover(g, at, DRY_GRASS, 3.1, 0.92 * land.straw.rgb, dry);
         let lush = smoothstep(0.55, 0.20, broad * 0.3 + mid.a * 0.5 + 0.10 + sun * 0.6);
         g.color = mix(g.color, g.color * vec3(0.62, 0.78, 0.66), 0.7 * lush);
-        // Tufts, which stay in sight long after single blades are too small. Two
-        // samples a hand's breadth apart along the view give them height: a tuft
-        // hides what lies behind it.
+        // Tufts, which stay in sight long after single blades are too small. Tops
+        // are pale and dry, and hollows are dark.
         let tufts = 1.0 - smoothstep(0.25, 1.1, texel);
-        if tufts > 0.0 {
-            let flat_eye = pbr.V.xz * vec2(1.0, -1.0) / max(pbr.V.y, 0.12);
-            let tall = textureSampleGrad(noise, noise_sampler, turned.p / 5.3, turned.dx / 5.3, turned.dy / 5.3).r;
-            let behind = textureSampleGrad(noise, noise_sampler, (turned.p - vec2(0.86 * flat_eye.x - 0.51 * flat_eye.y, 0.51 * flat_eye.x + 0.86 * flat_eye.y) * 0.16) / 5.3, turned.dx / 5.3, turned.dy / 5.3).r;
-            g.color *= 1.0 + tufts * (0.45 + 0.75 * mid.r) * (0.38 * (tall - 0.5) + clamp(1.15 * (tall - behind), -0.22, 0.22));
-        }
+        g.color *= 1.0 + tufts * 0.60 * (fine.r - 0.5) + 0.90 * (hump.b - 0.5);
         // Gusts run over the grass and show its paler underside, most when looking along it.
         let along = 1.0 - pbr.V.y;
         g.color *= 1.0 + smoothstep(0.52, 0.74, gust) * along * along * vec3(0.30, 0.27, 0.24);
@@ -433,7 +436,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr.diffuse_occlusion *= 1.0 + 0.45 * forest;
     pbr.material.perceptual_roughness = roughness;
     // Slopes are in map space; north is -Z in the world.
-    let swell = (mid.gb - 0.5) * 0.9 * (1.0 - paddy);
+    // Inside the map it has its own; roads and fields are made level.
+    // Like the folds of the land they are lit as if they were steeper.
+    let humps = (hump.rg * 2.0 - 1.0) * HUMP_SLOPE * 2.2 * (1.0 - 0.85 * road) * (1.0 - bed) * (1.0 - 0.7 * land.straw.w);
+    let swell = (humps + (mid.gb - 0.5) * 0.9 * (1.0 - inside)) * (1.0 - paddy);
     pbr.N = normalize(pbr.N + vec3(slope.x - swell.x, 0.0, swell.y - slope.y));
     if puddle > 0.0 && texel < 0.2 {
         // Rings where drops fall.

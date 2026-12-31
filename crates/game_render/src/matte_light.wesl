@@ -66,7 +66,10 @@ fn lattice(p: vec2<f32>) -> f32 {
     let i = floor(p);
     let f = p - i;
     let s = f * f * (3.0 - 2.0 * f);
-    let h = fract(sin(vec4(0.0, 1.0, 57.0, 58.0) + dot(i, vec2(1.0, 57.0))) * 43758.547);
+    // Without a sine, of which there would be dozens for every pixel.
+    let q = fract(vec4(i, i + 1.0) * vec4(0.1031, 0.1030, 0.1031, 0.1030));
+    let k = fract((q.xzxz + 19.19) * (q.yyww + 33.33) * 1.37);
+    let h = fract((k + q.xzxz * 7.13) * (k + q.yyww * 5.91 + 0.71) * 31.7);
     return mix(mix(h.x, h.y, s.x), mix(h.z, h.w, s.x), s.y);
 }
 
@@ -75,7 +78,11 @@ fn lattice(p: vec2<f32>) -> f32 {
 fn through_clouds(at: vec3<f32>) -> f32 {
 @if(ATMOSPHERE) {
     let p = (at.xz + view_bindings::globals.time * vec2(6.5, 3.0)) / 190.0;
-    let n = lattice(p) * 0.60 + lattice(p * 2.1 + 17.0) * 0.28 + lattice(p * 4.7 - 9.0) * 0.12;
+    var n = lattice(p) * 0.60 + lattice(p * 2.1 + 17.0) * 0.28;
+    // The finest part only matters at the edges of clouds.
+    if n > 0.40 && n < 0.66 {
+        n += lattice(p * 4.7 - 9.0) * 0.12;
+    }
     return mix(1.0, 0.40, smoothstep(0.52, 0.66, n));
 }
 @else {
@@ -84,8 +91,9 @@ fn through_clouds(at: vec3<f32>) -> f32 {
 }
 
 /// The light that Bevy's `apply_pbr_lighting` gives a rough surface from all
-/// around and from the sun, the only directional light there is.
-fn rough_light(pbr: PbrInput, view_z: f32) -> vec3<f32> {
+/// around and from the sun, the only directional light there is. `clouds`: what
+/// `through_clouds` gives here, or less than 0 to have it worked out.
+fn rough_light(pbr: PbrInput, view_z: f32, clouds: f32) -> vec3<f32> {
     let color = pbr.material.base_color.rgb;
     let roughness = pbr.material.perceptual_roughness * pbr.material.perceptual_roughness;
     let n_dot_v = max(dot(pbr.N, pbr.V), 0.0001);
@@ -97,12 +105,23 @@ fn rough_light(pbr: PbrInput, view_z: f32) -> vec3<f32> {
         let l_dot_h = saturate(dot(to_sun, normalize(to_sun + pbr.V)));
         let f90 = 0.5 + 2.0 * roughness * l_dot_h * l_dot_h;
         let shadow = fetch_directional_shadow(0u, pbr.world_position, pbr.world_normal, view_z, pbr.frag_coord.xy);
-        light += color * (*sun).color.rgb * through_air(to_sun) * (schlick(f90, n_dot_l) * schlick(f90, n_dot_v) * n_dot_l * shadow * through_clouds(pbr.world_position.xyz) / 3.14159265);
+        if shadow > 0.0 {
+            var open = clouds;
+            if open < 0.0 {
+                open = through_clouds(pbr.world_position.xyz);
+            }
+            light += color * (*sun).color.rgb * through_air(to_sun) * (schlick(f90, n_dot_l) * schlick(f90, n_dot_v) * n_dot_l * shadow * open / 3.14159265);
+        }
     }
     return light * view_bindings::view.exposure;
 }
 
 fn matte_light(surface: PbrInput) -> vec4<f32> {
+    return matte_light_under(surface, -1.0);
+}
+
+/// The same where it is known how much sun the clouds let through.
+fn matte_light_under(surface: PbrInput, clouds: f32) -> vec4<f32> {
     var pbr = surface;
     pbr.diffuse_occlusion *= shade_from(pbr.N);
     let view = &view_bindings::view;
@@ -113,7 +132,7 @@ fn matte_light(surface: PbrInput) -> vec4<f32> {
         out = apply_pbr_lighting(pbr);
         out = vec4(out.rgb * (0.25 + 0.75 * through_clouds(pbr.world_position.xyz)), out.a);
     } else {
-        out = vec4(rough_light(pbr, view_z), pbr.material.base_color.a);
+        out = vec4(rough_light(pbr, view_z, clouds), pbr.material.base_color.a);
     }
     out = vec4(out.rgb + pbr.material.base_color.rgb * sky_light(pbr.N) * pbr.diffuse_occlusion, out.a);
     return main_pass_post_lighting_processing(pbr, out);

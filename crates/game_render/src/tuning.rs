@@ -42,7 +42,7 @@ impl RenderTuning {
     pub fn of(chosen: Graphics) -> Self {
         let (detail, shadow_distance, cascades, grass_density) = match chosen.detail {
             Detail::Low => (0.6, 220.0, 2, 0.3),
-            Detail::Medium => (1.0, 450.0, 3, 0.55),
+            Detail::Medium => (1.0, 450.0, 3, 0.45),
             Detail::High => (1.8, 700.0, 4, 1.0),
         };
         // With more pixels the simpler models give themselves away further off,
