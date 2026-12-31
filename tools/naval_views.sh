@@ -39,6 +39,7 @@ wakes       $first  900  --unit sekibune --dist 130 --pitch 0.75 --yaw 0.7 --aft
 wake        $first  900  --unit kobaya --dist 42 --pitch 0.4 --yaw 2.4 --after 6
 fire        $first  6400 --unit 18 --dist 60 --pitch 0.22 --yaw 0.6 --after 14
 shallows    $second 900  --focus 1080,1050 --dist 260 --pitch 0.5 --yaw 0.3 --after 6
+beach       $second 900  --focus 1080,1335 --dist 28 --pitch 0.4 --yaw 1.2 --after 11
 splash      $second 3220 --unit 23 --dist 22 --pitch 0.2 --yaw 0.5 --after 6
 damage      $second 4440 --unit 11 --dist 45 --pitch 0.35 --yaw 3.6 --after 12
 melee       $first  6400 --unit 18 --dist 190 --pitch 0.35 --yaw 0.6 --after 14
