@@ -38,6 +38,8 @@ pub struct RenderTuning {
     pub resolution: Resolution,
     pub bloom: bool,
     pub occlusion: bool,
+    /// The sea mirrors ships, not only the sky.
+    pub reflections: bool,
 }
 
 impl Default for RenderTuning {
@@ -80,6 +82,8 @@ impl RenderTuning {
             resolution: chosen.resolution,
             bloom: chosen.bloom,
             occlusion: chosen.occlusion,
+            // Up to 2 ms a frame, which the default preset can't spare in rain.
+            reflections: full && chosen.detail != Detail::Low,
         }
     }
 }
@@ -154,6 +158,7 @@ mod tests {
             let (a, b) = (&pair[0], &pair[1]);
             assert!(a.grass_density <= b.grass_density && a.tufts <= b.tufts && a.tuft_reach <= b.tuft_reach);
             assert!(a.shadow_distance <= b.shadow_distance && a.plant_lods <= b.plant_lods && a.dense_woods <= b.dense_woods);
+            assert!(a.reflections <= b.reflections);
         }
     }
 

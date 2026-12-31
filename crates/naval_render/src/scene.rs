@@ -4,6 +4,7 @@ use crate::coast::{self, CoastMaterial, CoastPlugin};
 use crate::crew::{self, Cheers};
 use crate::foam::{self, Foam, FoamMap};
 use crate::gear::{self, Gear};
+use crate::mirror;
 use crate::sea::{self, Relief, SeaMaterial, SeaPlugin};
 use crate::ship_model::{ShipMaterial, ShipModelPlugin, ShipModels};
 use crate::ships::{self, Decks};
@@ -11,8 +12,9 @@ use crate::waves::Waves;
 use crate::wreckage::{self, Wreckage};
 use crate::{chart, effects as fx, lanterns, marks, world};
 use bevy::asset::RenderAssetUsages;
+use bevy::camera::CameraUpdateSystems;
 use bevy::ecs::system::SystemParam;
-use bevy::light::atmosphere::ScatteringMedium;
+use bevy::light::{atmosphere::ScatteringMedium, SimulationLightSystems};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use game_core::camera::{commanding, CamRig};
@@ -45,12 +47,15 @@ pub struct Scene {
     pub waves: Option<Waves>,
     /// How far fire has blackened each ship, 0 to 1.
     pub burnt: Vec<f32>,
+    /// See `ShipParams::light`.
+    light: [Vec4; 3],
 }
 
 impl Plugin for NavalRenderPlugin {
     fn build(&self, app: &mut App) {
         let at_sea = in_state(AppState::NavalBattle);
         let in_3d = at_sea.clone().and_then(in_state(ViewMode::ThreeD));
+        let at_sea_3d = in_3d.clone();
         let in_2d = at_sea.clone().and_then(in_state(ViewMode::TwoD));
         app.add_plugins((SeaPlugin, CoastPlugin, ShipModelPlugin))
             .init_resource::<Scene>()
@@ -74,10 +79,11 @@ impl Plugin for NavalRenderPlugin {
                     (apply_tuning, fit_shadows.after(CursorSet), apply_quality).chain(),
                     sea::follow_camera.after(CursorSet),
                     sea::turn_tide,
+                    mirror::set_up,
                     plant_levels.after(CursorSet),
                     (
                         lanterns::hang,
-                        (ships::sync_ships, ships::sync_standards).chain(),
+                        (ships::sync_ships, ships::sync_aboard).chain(),
                         lanterns::sync,
                         (wreckage::cut, wreckage::lose, wreckage::topple, wreckage::fly).chain().after(wreckage::note),
                         crew::note_cheers,
@@ -96,6 +102,16 @@ impl Plugin for NavalRenderPlugin {
                     .after(CursorSet)
                     .after(SimSet)
                     .run_if(in_3d),
+            )
+            .add_systems(
+                PostUpdate,
+                (
+                    mirror::follow.before(TransformSystems::Propagate).before(CameraUpdateSystems),
+                    mirror::without_shadows
+                        .after(SimulationLightSystems::UpdateDirectionalLightCascades)
+                        .before(SimulationLightSystems::UpdateLightFrusta),
+                )
+                    .run_if(at_sea_3d),
             )
             .add_systems(Update, (chart::steer, cursor_2d).chain().in_set(CursorSet).run_if(in_2d.clone()))
             .add_systems(Update, (chart::spawn_chart, chart::sync, chart::draw).chain().after(SimSet).run_if(in_2d));
@@ -158,7 +174,9 @@ fn spawn_scene(
     let wetness = if b.setup.weather == Weather::Rain && !season.snows(b.setup.weather) { 1.0 } else { 0.0 };
     let horizon = sky.reflected()[0];
     coast::spawn_coast(&mut commands, b, &relief, horizon, wetness, &ground, &noise, &mut meshes, &mut materials.coasts);
-    let smoke = materials.smokes.add(look.smoke(noise, false));
+    let smoke = look.smoke(noise, false);
+    scene.light = [smoke.lit.to_vec4(), smoke.shade.to_vec4(), smoke.sun];
+    let smoke = materials.smokes.add(smoke);
     effects.begin(smoke, &mut meshes);
     effects.set_wind(world(b.sea.wind, 0.0));
     spawn_lamps(&mut commands, conditions.0);
@@ -198,7 +216,7 @@ fn man_ships(
     let Some(waves) = scene.waves else { return };
     scene.manned = true;
     let b = &session.battle;
-    ships::spawn_ships(&mut commands, b, &ships, &waves, &mut hulls, &mut decks);
+    ships::spawn_ships(&mut commands, b, &ships, &waves, scene.light, &mut hulls, &mut decks);
     crew::spawn_crews(&mut commands, b, &soldiers, &mut clothes, &mut images, &mut roster);
     fx::spawn_fires(&mut commands, b, &effects);
 }

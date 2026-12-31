@@ -20,7 +20,8 @@ import package::waves::{Waves, swell};
 
 struct Sea {
     waves: Waves,
-    /// The sky at the horizon and overhead.
+    /// The sky at the horizon and overhead; the first w is 1 if ships are
+    /// mirrored, too.
     skies: array<vec4<f32>, 2>,
     /// Where the wind blows, how hard, and how hard it rains.
     weather: vec4<f32>,
@@ -43,6 +44,9 @@ struct Sea {
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var chart_sampler: sampler;
 @if(!PREPASS_PIPELINE)
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var foam_map: texture_2d<f32>;
+/// Ships and fires, seen from below the water; see mirror.rs.
+@if(!PREPASS_PIPELINE)
+@group(constants::MATERIAL_BIND_GROUP) @binding(106) var mirror: texture_2d<f32>;
 
 // As in foam.rs.
 const FOAM_SPAN = 819.2;
@@ -162,6 +166,27 @@ fn mirrored(dir: vec3<f32>) -> vec3<f32> {
     let sky = mix(sea.skies[0].rgb, sea.skies[1].rgb, sqrt(up));
     let clouds = textureSampleLevel(noise, noise_sampler, dir.xz / (up + 0.15) * 0.10 + globals.time * 0.0006, 1.0).a;
     return sky * (0.86 + 0.32 * clouds);
+}
+
+/// Metres from the water to what it usually mirrors: so far waves throw the
+/// picture off.
+const MIRRORED_AT = 6.0;
+/// Looking down as steeply as this, no ships are mirrored. As in mirror.rs.
+const STEEP = 0.8;
+
+/// Ships in the mirror, premultiplied. `back`: where the sight goes from `p`.
+@if(!PREPASS_PIPELINE)
+fn mirrored_ships(p: vec3<f32>, back: vec3<f32>, to_eye: vec3<f32>) -> vec4<f32> {
+    // A wave that tilts away far enough to mirror what is below the horizon
+    // mirrors another wave, and that one the ship.
+    let there = p + vec3(back.x, max(back.y, 0.5 * to_eye.y), back.z) * MIRRORED_AT;
+    // The mirror's camera sees a place where the view would see its mirror
+    // image, but upside down.
+    let at = position_world_to_clip(there * vec3(1.0, -1.0, 1.0));
+    let uv = at.xy / at.w * 0.5 + 0.5;
+    let inside = smoothstep(vec2(0.0), vec2(0.02), uv) * smoothstep(vec2(1.0), vec2(0.98), uv);
+    let edge = 0.5 / vec2<f32>(textureDimensions(mirror));
+    return textureSampleLevel(mirror, noise_sampler, clamp(uv, edge, 1.0 - edge), 0.0) * (inside.x * inside.y * smoothstep(STEEP, STEEP - 0.2, to_eye.y));
 }
 
 @if(!PREPASS_PIPELINE)
@@ -303,7 +328,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let mirror = 0.02 + 0.98 * pow(1.0 - max(dot(pbr.N, to_eye), tilt), 5.0);
     let back = reflect(-to_eye, normalize(mix(vec3(0.0, 1.0, 0.0), pbr.N, 0.6)));
     let shine = clamp(mirror * 1.1, 0.0, 0.85) * (1.0 - foam);
-    var seen = mix(lit.rgb, mirrored(back) * (1.0 - 0.75 * shaded), shine);
+    var above = mirrored(back) * (1.0 - 0.75 * shaded);
+    if sea.skies[0].w > 0.0 {
+        let ships = mirrored_ships(in.world_position.xyz, back, to_eye);
+        above = above * (1.0 - ships.a) + ships.rgb;
+    }
+    var seen = mix(lit.rgb, above, shine);
     // White foam shows the colour of the light: it must be that of the sky which
     // the water around it mirrors. At dusk the atmosphere's own is far bluer.
     seen += FOAM_WHITE * foam * FOAM_SKYLIGHT * mix(sea.skies[0].rgb, sea.skies[1].rgb, 0.6);

@@ -308,7 +308,8 @@ windows are always drawn in full. `--graphics` takes a preset or words such as
 kept in `saves/graphics.txt`. `tools/perf.sh presets` and `tools/perf.sh
 effects` measure them.
 
-At sea, 40 ships with 1,760 fighting men take about 13 ms a frame at the same size on Medium.
+At sea, High and Ultra also mirror the ships and their fires in the water: that takes
+every pixel and at least medium detail. 40 ships with 1,760 fighting men take about 13 ms a frame at the same size on Medium.
 
 Every map has a **season**; a quick battle can choose another one in the menu, or
 with `--season spring|summer|autumn|winter`. It changes trees, ground, fields and

@@ -24,13 +24,17 @@ struct Params {
     /// Linear colours of both sides.
     clans: array<vec4<f32>, 2>,
     /// x: how wet everything is, y: how hard it blows, z: height of her deck,
-    /// w: 1 for a mast that has come down, and nothing else of her.
+    /// w: 1 for a mast that has come down, and nothing else of her, 2 for her
+    /// image in the water.
     weather: vec4<f32>,
     /// rgb: the tone of her wood, w: the pattern of her sail.
     paint: vec4<f32>,
     /// Lanterns in the model's axes, and how bright they are.
     lanterns: array<vec4<f32>, 4>,
     waves: Waves,
+    /// For her image in the water: the light in the sun, in the shade, and where
+    /// it comes from.
+    light: array<vec4<f32>, 3>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> params: Params;
@@ -93,7 +97,7 @@ fn vertex(packed: Vertex) -> VertexOutput {
     let made_of = i32(v.uv_b.x + 0.5) % 32;
     let mast = abs(v.color.g - MAST_GOES) < 0.002 && made_of != SHIELD && made_of != ROPE;
     let gone = v.color.g > 0.0 && s.damage >= v.color.g;
-    if select(gone, !mast, params.weather.w > 0.5) {
+    if select(gone, !mast, params.weather.w == 1.0) {
         out.position = vec4(0.0, 0.0, -1.0, 1.0);
         return out;
     }
@@ -236,6 +240,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     color = mix(color, vec3(0.012, 0.011, 0.010), burn * 0.94);
     metal *= 1.0 - 0.7 * burn;
     let edge = burn * (1.0 - burn) * 4.0;
+    if params.weather.w == 2.0 {
+        var n = normalize(in.world_normal);
+        if !wood && dot(n, view.world_position - at) < 0.0 {
+            n = -n;
+        }
+        let sunlit = clamp(dot(n, params.light[2].xyz) * 1.3, 0.0, 1.0);
+        var light = mix(params.light[1].rgb * shade_from(n), params.light[0].rgb, sunlit) * (0.58 + 0.42 * open);
+        light += vec3(1.9, 0.62, 0.13) * s.fire * smoothstep(params.weather.z - 2.2, params.weather.z + 0.8, height);
+        return FragmentOutput(vec4(color * light, 1.0));
+    }
     // The sea wets her sides as it rises and falls along them.
     var washed = 0.0;
     if (layer == HULL || layer == IRON) && at.y < 3.5 {

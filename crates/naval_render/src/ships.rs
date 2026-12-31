@@ -1,11 +1,12 @@
 //! Ships in the scene: how they ride the swell, heel, burn and go down.
 use crate::lanterns;
 use crate::scene::Scene;
-use crate::ship_model::{bounds, mast_only, paint_of, Look, ShipMaterial, ShipModels, LEVELS, STANDARD, WRECK};
+use crate::ship_model::{bounds, in_the_water, mast_only, paint_of, Look, ShipMaterial, ShipModels, LEVELS, STANDARD, WRECK};
 use crate::waves::Waves;
-use crate::{heading, world};
+use crate::{heading, mirror, world};
 use bevy::camera::primitives::Aabb;
 use bevy::camera::visibility::NoAutoAabb;
+use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use game_core::camera::MainCam;
@@ -59,6 +60,7 @@ pub fn spawn_ships(
     b: &NavalBattle,
     models: &ShipModels,
     waves: &Waves,
+    light: [Vec4; 3],
     materials: &mut Assets<ShipMaterial>,
     decks: &mut Decks,
 ) {
@@ -72,8 +74,9 @@ pub fn spawn_ships(
     for s in &b.ships {
         let model = ShipModels::model(&b.def_of(s.id).id);
         let deck = b.deck_of(s.id);
-        let whole = models.material(paint_of(s.id, s.flagship), clans, wet, wind, waves, deck, lit);
+        let whole = models.material(paint_of(s.id, s.flagship), clans, wet, wind, waves, deck, lit, light);
         let mast = materials.add(mast_only(&whole));
+        let image = materials.add(in_the_water(&whole));
         let material = materials.add(whole);
         let (middle, half) = bounds(deck);
         let at = Transform::from_translation(world(s.pos, 0.0)).with_rotation(heading(s.facing));
@@ -90,14 +93,17 @@ pub fn spawn_ships(
             Afloat { ship: s.id, phase, model, level: LEVELS - 1, mast, under: 0.0, lie: Vec3::ZERO },
             View3d,
         ));
+        let box_ = (NoAutoAabb, Aabb { center: middle.into(), half_extents: half.into() });
+        let part = |standard: bool, mirrored: bool, material: &Handle<ShipMaterial>| {
+            let mesh = Mesh3d(models.mesh(if standard { STANDARD } else { model }, LEVELS - 1).clone());
+            (Aboard { standard, mirrored }, mesh, MeshMaterial3d(material.clone()), MeshTag::default())
+        };
+        let in_water = (mirror::only_mirrored(), NotShadowCaster);
+        ship.with_child((part(false, true, &image), box_, in_water.clone()));
         if s.flagship {
-            ship.with_child((
-                Standard,
-                Mesh3d(models.mesh(STANDARD, LEVELS - 1).clone()),
-                MeshMaterial3d(material),
-                MeshTag::default(),
-                Transform::from_xyz(0.0, deck.deck, -deck.stern - 0.4).with_scale(Vec3::splat(standard_size(deck))),
-            ));
+            let foot = Transform::from_xyz(0.0, deck.deck, -deck.stern - 0.4).with_scale(Vec3::splat(standard_size(deck)));
+            ship.with_child((part(true, false, &material), foot));
+            ship.with_child((part(true, true, &image), foot, in_water));
         }
     }
 }
@@ -110,23 +116,34 @@ pub fn standard_size(deck: &DeckPlan) -> f32 {
     (deck.length / 34.0).clamp(0.6, 1.0)
 }
 
-/// The standard of a flagship, on board of her.
+/// What goes with a ship: the standard of a flagship, and how the water
+/// mirrors both, always as the simplest model.
 #[derive(Component)]
-pub struct Standard;
+pub struct Aboard {
+    standard: bool,
+    mirrored: bool,
+}
 
-/// It burns and falls with the flags around it, and is struck when she is taken.
-pub fn sync_standards(
+/// A standard burns and falls with the flags around it, and is struck when the
+/// ship is taken.
+pub fn sync_aboard(
     session: Res<NavalSession>,
     models: Res<ShipModels>,
-    ships: Query<(&Afloat, &MeshTag), Without<Standard>>,
-    mut q: Query<(&ChildOf, &mut Mesh3d, &mut MeshTag, &mut Visibility), With<Standard>>,
+    ships: Query<(&Afloat, &MeshTag), Without<Aboard>>,
+    mut q: Query<(&Aboard, &ChildOf, &mut Mesh3d, &mut MeshTag, &mut Visibility)>,
 ) {
-    for (on, mut mesh, mut tag, mut vis) in &mut q {
+    for (what, on, mut mesh, mut tag, mut vis) in &mut q {
         let Ok((a, look)) = ships.get(on.parent()) else { continue };
-        let struck = matches!(session.battle.ships[a.ship as usize].fate, Fate::Taken(_) | Fate::Sunk);
+        let fate = session.battle.ships[a.ship as usize].fate;
+        let struck = what.standard && matches!(fate, Fate::Taken(_) | Fate::Sunk);
         vis.set_if_neq(if struck { Visibility::Hidden } else { Visibility::Inherited });
         tag.set_if_neq(look.clone());
-        let want = models.mesh(STANDARD, a.level);
+        let model = match fate {
+            _ if what.standard => STANDARD,
+            Fate::Sunk => WRECK,
+            _ => a.model,
+        };
+        let want = models.mesh(model, if what.mirrored { LEVELS - 1 } else { a.level });
         if mesh.0 != *want {
             mesh.0 = want.clone();
         }

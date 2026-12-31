@@ -150,6 +150,7 @@ fn cases(which: &str) -> Vec<Case> {
         ],
         "sea" => vec![
             ("as shipped", base()),
+            ("with reflections", RenderTuning { reflections: true, ..base() }),
             ("crews not updated", RenderTuning { soldiers: Soldiers::Frozen, ..base() }),
             ("crews hidden", RenderTuning { soldiers: Soldiers::Hidden, ..base() }),
             ("no shadows", RenderTuning { shadow_distance: 0.0, ..base() }),
