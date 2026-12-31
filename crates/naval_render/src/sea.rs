@@ -1,6 +1,7 @@
 //! The surface of the sea: one sheet that follows the camera, bent by its
 //! shader. It is opaque; how the bottom shows through shallows is painted.
 use crate::foam::FoamMap;
+use crate::surf::{self, Swell};
 use crate::waves::{Waves, COUNT};
 use bevy::asset::{embedded_asset, RenderAssetUsages};
 use bevy::camera::visibility::NoFrustumCulling;
@@ -23,6 +24,7 @@ pub struct SeaPlugin;
 impl Plugin for SeaPlugin {
     fn build(&self, app: &mut App) {
         load_shader_library!(app, "waves.wesl");
+        load_shader_library!(app, "surf.wesl");
         embedded_asset!(app, "sea.wesl");
         app.add_plugins(MaterialPlugin::<SeaMaterial>::default());
     }
@@ -49,6 +51,9 @@ pub struct SeaExt {
     /// Ships and fires as the water mirrors them, see mirror.rs.
     #[texture(106)]
     mirror: Option<Handle<Image>>,
+    /// When waves get to a place near land, see surf.rs.
+    #[texture(107)]
+    surf: Handle<Image>,
 }
 
 impl SeaExt {
@@ -72,6 +77,9 @@ struct SeaParams {
     /// x: how the tide runs, -1 to 1, y: 1 under clouds, which leave no glitter,
     /// z: how many of the lights there are, w: height of the waves.
     tide: Vec4,
+    /// Waves that reach land: seconds a metre in x and z over deep water, seconds
+    /// from one to the next, and their height.
+    surf: Vec4,
     /// Fires and lanterns that the water mirrors: where, and how bright.
     lights: [Vec4; LIGHTS],
 }
@@ -146,6 +154,18 @@ impl Relief {
                 }
             }
         }
+        self.image(data)
+    }
+
+    /// The arrival of waves, for the shader, laid out like the chart.
+    fn surf(&self, swell: &Swell) -> Image {
+        let chart = surf::chart(self, swell);
+        let rows = chart.chunks(self.cols + 1).rev().flatten();
+        self.image(rows.flat_map(|&[late, left, x, y]| [late, left, x, -y]).flat_map(|v| half(v).to_le_bytes()).collect())
+    }
+
+    /// Four numbers at half precision for each corner.
+    fn image(&self, data: Vec<u8>) -> Image {
         let size = Extent3d { width: self.cols as u32 + 1, height: self.rows as u32 + 1, depth_or_array_layers: 1 };
         let mut image = Image::new(size, TextureDimension::D2, data, TextureFormat::Rgba16Float, RenderAssetUsages::RENDER_WORLD);
         image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor::linear());
@@ -184,6 +204,7 @@ pub fn spawn_sea(
     // Texels lie at the corners of the cells.
     let half = relief.cell * 0.5;
     let chart = Vec4::new(relief.corner.x - half, -(relief.corner.y + size.y) - half, size.x + 2.0 * half, size.y + 2.0 * half);
+    let swell = Swell::new(b.sea.wind, waves.most());
     let material = SeaMaterial {
         base: StandardMaterial { reflectance: 0.5, perceptual_roughness: 0.2, ..default() },
         extension: SeaExt {
@@ -193,12 +214,14 @@ pub fn spawn_sea(
                 weather: wind.normalize_or(Vec2::X).extend(wind.length().max(map.swell)).extend(rain),
                 chart,
                 tide: Vec4::new(1.0, if b.setup.weather == Weather::Clear { 0.0 } else { 1.0 }, 0.0, waves.most()),
+                surf: Vec4::new(swell.undisturbed(Vec2::X), swell.undisturbed(Vec2::NEG_Y), swell.period, swell.height),
                 lights: [Vec4::ZERO; LIGHTS],
             },
             noise: noise.clone(),
             chart: images.add(relief.chart(b)),
             foam: foam.0.clone(),
             mirror: None,
+            surf: images.add(relief.surf(&swell)),
         },
     };
     commands.spawn((

@@ -13,6 +13,7 @@ import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
 };
+import package::surf::surf;
 import package::waves::{Waves, swell};
 
 @if(PREPASS_PIPELINE)
@@ -30,6 +31,9 @@ struct Sea {
     /// x: how the tide runs, y: whether clouds hide the sun, z: number of lights,
     /// w: height of the waves.
     tide: vec4<f32>,
+    /// Waves that reach land: seconds a metre in x and z over deep water, seconds
+    /// from one to the next, and their height.
+    surf: vec4<f32>,
     /// Fires and lanterns: where, and how bright.
     lights: array<vec4<f32>, 16>,
 }
@@ -48,6 +52,10 @@ struct Sea {
 @if(!PREPASS_PIPELINE)
 @group(constants::MATERIAL_BIND_GROUP) @binding(106) var mirror: texture_2d<f32>;
 
+/// How much later than over deep water waves get to a place, how much of them is left,
+/// and the gradient of their arrival.
+@group(constants::MATERIAL_BIND_GROUP) @binding(107) var surf_map: texture_2d<f32>;
+
 // As in foam.rs.
 const FOAM_SPAN = 819.2;
 const FOAM_LEVEL = 128.0 / 255.0;
@@ -59,6 +67,16 @@ const FOAM_SKYLIGHT = 0.7;
 
 fn chart_at(p: vec2<f32>) -> vec4<f32> {
     return textureSampleLevel(chart, chart_sampler, (p - sea.chart.xy) / sea.chart.zw, 0.0);
+}
+
+/// Waves beyond this many metres of water are the open sea's alone.
+const SURF_DEPTH = 9.0;
+
+/// The surf at a place: height, slope in x and z, and its foam.
+fn surf_at(p: vec2<f32>, depth: f32) -> vec4<f32> {
+    let there = textureSampleLevel(surf_map, chart_sampler, (p - sea.chart.xy) / sea.chart.zw, 0.0);
+    let since = globals.time - dot(p, sea.surf.xy) - there.x;
+    return surf(p, depth, since, sea.surf.z, sea.surf.w * there.y, there.zw);
 }
 
 /// 1 where the water may mirror a fire or lantern, 0 where it can't: asked at
@@ -90,10 +108,20 @@ fn vertex(packed: Vertex) -> VertexOutput {
     var p = mesh_functions::mesh_position_local_to_world(mesh_functions::get_world_from_local(i), vec4(v.position, 1.0));
     // Where the vertices lie too far apart for waves, only the light shows them.
     let near = 1.0 - smoothstep(300.0, 900.0, length(v.position.xz));
-    p.y = swell(sea.waves, p.xz, chart_at(p.xz).x, globals.time).x * near;
+    let depth = chart_at(p.xz).x;
+    var height = swell(sea.waves, p.xz, depth, globals.time).x;
+    if depth < SURF_DEPTH {
+        height += surf_at(p.xz, depth).x;
+    }
+    p.y = height * near;
     var out: VertexOutput;
     out.world_position = p;
     out.position = position_world_to_clip(p.xyz);
+@if(PREPASS_PIPELINE) {
+    // The two passes round differently. If this one came out nearer to the eye,
+    // it would leave holes in the other.
+    out.position.z *= 0.99995;
+}
 @if(PREPASS_PIPELINE && UNCLIPPED_DEPTH_ORTHO_EMULATION) {
     out.unclipped_depth = out.position.z;
     out.position.z = min(out.position.z, 1.0);
@@ -133,6 +161,12 @@ fn field(p: vec2<f32>, turn: vec2<f32>, size: f32, speed: f32) -> f32 {
     return textureSample(noise, noise_sampler, vec2(at.x * turn.x - at.y * turn.y, at.x * turn.y + at.y * turn.x) / size).a;
 }
 
+/// Smooth noise that stays where it is.
+@if(!PREPASS_PIPELINE)
+fn field_still(p: vec2<f32>, size: f32) -> f32 {
+    return textureSample(noise, noise_sampler, p / size).a;
+}
+
 /// Metres of water that hide the bottom.
 const SEEN_DEPTH = 12.0;
 
@@ -148,7 +182,7 @@ fn through_water(depth: f32) -> vec3<f32> {
 fn bottom(p: vec2<f32>, depth: f32, wide: vec2<f32>, high: vec2<f32>, near: f32) -> vec3<f32> {
     let bed = textureSampleGrad(noise, noise_sampler, p / 23.0, wide / 23.0, high / 23.0).a;
     let growth = textureSampleGrad(noise, noise_sampler, p / 71.0 + 0.4, wide / 71.0, high / 71.0).a;
-    let weed = smoothstep(0.50, 0.66, growth * 0.7 + bed * 0.3) * smoothstep(0.7, 2.2, depth);
+    let weed = smoothstep(0.46, 0.62, growth * 0.7 + bed * 0.3) * smoothstep(0.5, 1.5, depth);
     let ground = mix(vec3(0.33, 0.28, 0.19) * (0.70 + 0.6 * bed), vec3(0.045, 0.060, 0.030), weed * 0.85);
     // Sunlight that the waves gather into a net.
     let t = globals.time;
@@ -201,8 +235,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let current = here.yz * sea.tide.x;
     let running = length(current);
 
-    let wave = swell(sea.waves, p, here.x, globals.time);
-    let depth = here.x + wave.x * 0.6;
+    var wave = swell(sea.waves, p, here.x, globals.time);
+    var surge = vec4(0.0);
+    if here.x < SURF_DEPTH {
+        surge = surf_at(p, here.x);
+        wave += surge.xyz;
+    }
+    let depth = here.x + wave.x;
 
     // ---- Gusts, dark where they ruffle the water, and slicks between them.
     let gusts = field(p, vec2(0.92, 0.39), 330.0, 5.0) * 0.6 + field(p, vec2(0.45, -0.89), 143.0, 6.5) * 0.4;
@@ -255,10 +294,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let threads = textureSample(noise, noise_sampler, vec2(along / 210.0 - globals.time * 0.004, bent / 31.0)).a
         * textureSample(noise, noise_sampler, vec2(along / 97.0 + 0.3, bent / 13.3 + 0.7)).r;
     let streaks = smoothstep(0.34, 0.52, threads) * smoothstep(0.45, 0.80, patches) * smoothstep(0.35, 0.6, lace) * (0.02 + 0.14 * hard + 0.36 * race) * middle;
-    // Breakers run up the beach, one after the other.
-    let run = fract(globals.time * 0.11 + depth * 0.42 + patches * 0.8);
-    let shore = smoothstep(1.7, 0.2, depth);
-    let breaker = shore * (smoothstep(0.50, 0.95, run) * smoothstep(0.42, 0.64, lace) + smoothstep(0.50, 0.05, depth) * smoothstep(0.30, 0.52, lace));
+    // Breakers: white and whole where they fall over, then ever more torn. Where
+    // the water ends on the sand, its edge.
+    let edge = smoothstep(0.16, 0.02, depth) * smoothstep(-0.6, 0.2, here.x + 0.5);
+    let breaker = clamp(smoothstep(0.42, 0.86, surge.w + (lace - 0.5) * 1.5 + (small.z - 0.5) * 0.4 * near) + edge * smoothstep(0.32, 0.56, lace) * 0.8, 0.0, 1.0);
     let near_ships = textureSampleLevel(foam_map, noise_sampler, p / FOAM_SPAN, 0.0);
     let churned = near_ships.r;
     // Only the stretch around the camera is up to date; as in foam.rs.
@@ -287,16 +326,21 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let sun_side = 0.5 + 0.5 * dot(normalize(vec3(slope.x, 1.0, slope.y)).xz, blow);
     let lifted = clamp(0.30 + height * 0.9 + sun_side * 0.2, 0.0, 1.0);
     let open = mix(vec3(0.0060, 0.027, 0.040), vec3(0.011, 0.056, 0.064), lifted) * mix(1.25, 0.72, gust);
-    // Greener where it gets shallow, before the bottom shows.
-    let deep = mix(open, vec3(0.012, 0.074, 0.080), 0.75 * smoothstep(12.5, 3.0, depth));
-    var color = deep;
     // Most of the sea is too deep to see the bottom, and looking is slow.
     let wide = dpdx(p);
     let high = dpdy(p);
-    if depth < SEEN_DEPTH {
+    // Bars and gullies that the relief is too coarse for. Where ships could run
+    // aground they are slight: what looks shallow is, and what looks deep too.
+    let bars = field_still(p, 37.0) * 0.6 + field_still(p.yx + 50.0, 83.0) * 0.4 - 0.5;
+    let uneven = depth + bars * mix(2.4 * min(depth, 1.3), 12.0, smoothstep(2.4, 6.0, depth)) * smoothstep(14.0, 8.0, depth);
+    let bed = max(uneven, min(depth, 2.8) * mix(0.45, 1.0, smoothstep(1.6, 2.8, depth)));
+    // Greener where it gets shallow, before the bottom shows.
+    let deep = mix(open, vec3(0.012, 0.074, 0.080), 0.75 * smoothstep(12.5, 3.0, bed));
+    var color = deep;
+    if bed < SEEN_DEPTH {
         // The waves above it shift what is seen.
         let below = p - slope * clamp(depth, 0.0, 6.0) * 0.8;
-        color = mix(deep, bottom(below, depth, wide, high, near), through_water(depth));
+        color = mix(deep, bottom(below, bed, wide, high, near), through_water(bed));
     }
     color += vec3(0.02, 0.07, 0.06) * froth;
     // Her side keeps the sky from the water next to it.
