@@ -81,6 +81,7 @@ UP = np.pi / 2
 FIR = ("fir_tree_01", "twig", [(98, 22, 222, 160, 157, 159, UP), (333, 18, 484, 190, 415, 188, UP), (155, 205, 330, 398, 247, 396, UP), (325, 230, 494, 426, 404, 424, UP), (253, 132, 324, 206, 277, 204, UP), (274, 50, 303, 118, 287, 117, UP)])
 PINE = ("pine_tree_01", "twig", [(14, 20, 114, 212, 70, 210, UP), (336, 172, 482, 264, 344, 238, 0.32)])
 LEAF = ("island_tree_01", "leaves", [(6, 8, 78, 206, 46, 204, UP), (83, 8, 176, 202, 139, 200, UP), (184, 14, 250, 188, 211, 186, UP), (262, 22, 335, 188, 305, 186, UP), (353, 8, 422, 212, 387, 210, UP), (108, 294, 186, 500, 161, 498, UP), (216, 306, 292, 500, 252, 498, UP)])
+FROND = ("fern_02", None, [(277, 10, 338, 239, 310, 236, UP), (262, 260, 323, 488, 294, 484, UP)])
 
 
 def attached(mask, x, y):
@@ -125,7 +126,8 @@ class Cutout:
 
 @cache
 def cutouts(name, part, boxes):
-    color, alpha, normal = scan(name, [f"{part}_diff", f"{part}_alpha", f"{part}_nor_gl"], "2k")
+    maps = [f"{part}_diff", f"{part}_alpha", f"{part}_nor_gl"] if part else ["Diffuse", "Alpha", "nor_gl"]
+    color, alpha, normal = scan(name, maps, "2k")
     return [Cutout(color, alpha, normal, b) for b in boxes]
 
 
@@ -321,18 +323,17 @@ def twigs():
 
 
 def fern():
-    """One frond, broad at its foot."""
+    """One frond, broad at its foot. It is made of whole fronds of a simpler
+    fern, since those of the woods are divided twice."""
     s = Sheet(seed=17)
-    for k in range(25):
-        t = k / 24
+    s.leaf(0.5, 0.0, np.pi / 2, 0.95, 0.012, (0.20, 0.17, 0.08))
+    for k in range(17):
+        t = k / 16
         for side in (1, -1):
-            a, length = np.pi / 2 - side * (1.25 - 0.45 * t), 0.43 * (1 - t) ** 0.8 * min(1, 0.45 + 4 * t) + 0.02
-            for i in range(max(int(length * 52), 2)):
-                f = i / max(int(length * 52), 2)
-                px, py = 0.5 + np.cos(a) * length * f, 0.06 + 0.88 * t + np.sin(a) * length * f
-                for turn in (1, -1):
-                    s.leaf(px, py, a + turn * 0.95, 0.044 * (1 - 0.5 * f) * (1 - 0.4 * t), 0.023, shaded(s.rng, np.array((0.215, 0.285, 0.095)) * (0.75 + 0.35 * f), 0.3))
-    s.leaf(0.5, 0.0, np.pi / 2, 0.95, 0.010, (0.26, 0.27, 0.11))
+            a = UP - side * (1.25 - 0.55 * t) * s.rng.uniform(0.94, 1.06)
+            long = 0.46 * (1 - t) ** 0.75 * min(1, 0.55 + 3 * t) + 0.03
+            color = shaded(s.rng, np.array((0.150, 0.205, 0.078)) * (0.80 + 0.35 * t), 0.18)
+            s.stamp(pieces(FROND)[k % 2], 0.5, 0.05 + 0.87 * t, a, long, color, wide=1.15, flip=side < 0)
     return s
 
 
@@ -678,7 +679,7 @@ def paint_all():
     cut = {"cedar": cedar(), "pine": pine(), "leaves": leaves(), "maple": maple(), "twigs": twigs(), "fern": fern(), "grass": grass(), "flowers": flowers(), "reeds": reeds(), "blossom": blossom(), "bamboo": bamboo(), "stars": mark("stars"), "coins": mark("coins"), "greens": greens()}
     cut |= {"far_cedar": far_cedar(), "far_pine": far_pine(), "far_leaves": far_leaves()}
     barks = {
-        "bark": scanned_bark("japanese_cedar_bark", 256, 512, (0.315, 0.245, 0.190), 1.7, 0.25, 21),
+        "bark": scanned_bark("japanese_cedar_bark", 256, 512, (0.275, 0.228, 0.185), 1.7, 0.25, 21),
         "pine_bark": scanned_bark("pine_bark", 256, 512, (0.350, 0.272, 0.215), 1.1),
         "grey_bark": scanned_bark("jolcham_oak_bark_01", 256, 256, (0.325, 0.300, 0.260), 1.15),
     }

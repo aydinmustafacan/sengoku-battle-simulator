@@ -193,6 +193,7 @@ impl Plugin for Render3dPlugin {
                     nature::plant_models,
                     (castle::build, castle::ladders, castle::engines, castle::shots, castle::blasts, castle::fires).chain(),
                     nature::plant_levels.after(CursorSet),
+                    crate::see_through::thin_crowns,
                     nature::break_fences,
                     burning::show,
                 )
