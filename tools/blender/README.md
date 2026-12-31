@@ -28,7 +28,7 @@ blender -b --factory-startup -P tools/blender/build.py -- --motion          # on
 | `atlas.py` | paints their textures; the clan's colour is a mask, so both armies share them |
 | `motion.py` | the clips, as functions of time; `mount` seats a standing pose on the horse, `FALLS` says how it goes down in each death. The game times dust and turf to the hoofs: after changing `gait` or a fall, check `PUSHES` and `CRASH` in `soldier_model.rs` |
 | `shapes.py` | tubes, lofts, boxes and sheets that know their bones and texture |
-| `nature.py`, `foliage.py` | plants and rocks, and their textures |
+| `nature.py`, `foliage.py` | plants and rocks, and their textures. The trees' bark, twigs and leaves are CC0 scans, which `tools/textures/scans.py` downloads into `target/polyhaven` the first time |
 | `buildings.py` | farms, shrine, camps, bridges, palisades, castle and temple; they share the plants' texture |
 | `castle.py`, `build_castle.py` | walls, gates, towers, keeps, ladders and siege engines on the game's grid; their measures go to `assets/siege/pieces.ron`, which the simulation reads |
 | `castle_yard.py` | what stands in the baileys: hall, barracks, storehouse, stable, braziers and stores; `bailey.rs` in game_render places them |

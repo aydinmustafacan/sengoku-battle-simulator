@@ -61,6 +61,9 @@ pub struct NatureExt<const NEAR: bool> {
     season: Vec4,
     #[uniform(103)]
     valley: Valley,
+    /// Only near plants show it.
+    #[texture(104)]
+    slopes: Handle<Image>,
 }
 
 impl<const NEAR: bool> MaterialExtension for NatureExt<NEAR> {
@@ -89,6 +92,9 @@ impl<const NEAR: bool> MaterialExtension for NatureExt<NEAR> {
         _: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         matte_light(descriptor);
+        if let (true, Some(fragment)) = (NEAR, &mut descriptor.fragment) {
+            fragment.shader_defs.push("NEAR_PLANTS".into());
+        }
         Ok(())
     }
 }
@@ -379,6 +385,7 @@ const BUILDING_LODS: LodPlan<{ LEVELS - 1 }> = LodPlan([45.0, 130.0, 320.0]);
 pub struct NatureModels {
     meshes: Vec<Vec<[Handle<Mesh>; LEVELS]>>,
     atlas: Handle<Image>,
+    slopes: Handle<Image>,
     /// Of this battle, once anything stands.
     pub(crate) material: Option<Handle<NatureMaterial>>,
     near: Option<Handle<NearMaterial>>,
@@ -398,6 +405,7 @@ impl FromWorld for NatureModels {
         NatureModels {
             meshes: meshes.into(),
             atlas: assets.load("textures/foliage.ktx2"),
+            slopes: assets.load("textures/foliage_normal.ktx2"),
             material: None,
             near: None,
             castle_textures: CastleTextures::load(assets),
@@ -426,7 +434,7 @@ impl NatureModels {
     fn any_material<const NEAR: bool>(&self, snow: f32, valley: Valley) -> ExtendedMaterial<StandardMaterial, NatureExt<NEAR>> {
         ExtendedMaterial {
             base: StandardMaterial { perceptual_roughness: 0.92, reflectance: 0.18, cull_mode: None, ..default() },
-            extension: NatureExt { atlas: self.atlas.clone(), season: Vec4::X * snow, valley },
+            extension: NatureExt { atlas: self.atlas.clone(), season: Vec4::X * snow, valley, slopes: self.slopes.clone() },
         }
     }
 
