@@ -68,7 +68,7 @@ impl Material for ShaftMaterial {
 }
 
 /// Metres above the ground where the light comes through the crowns.
-const CROWNS: f32 = 8.5;
+const CROWNS: f32 = 12.0;
 
 pub fn spawn_shafts(
     commands: &mut Commands,
@@ -114,7 +114,7 @@ fn gaps(t: &Terrain) -> Vec<(usize, usize)> {
 fn shaft_mesh(t: &Terrain, to_sun: Vec3) -> Option<Mesh> {
     let (mut pos, mut uv, mut size, mut col, mut idx) = (vec![], vec![], vec![], vec![], vec![]);
     // With a low sun they would reach far out of the woods.
-    let length = (CROWNS / to_sun.y).min(24.0);
+    let length = (CROWNS / to_sun.y).min(32.0);
     for (cx, cy) in gaps(t) {
         let id = (cy * t.cols + cx) as u32;
         let r = |salt| hash01(id, salt);

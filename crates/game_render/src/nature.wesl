@@ -45,6 +45,7 @@ const CARD = 3;
 // Bits of the tag, as in nature.rs.
 const BLENDING = 0x10000u;
 const LEAVING = 0x20000u;
+const THINNED = 0x40000u;
 
 @vertex
 fn vertex(packed: Vertex) -> VertexOutput {
@@ -98,10 +99,12 @@ fn hole(alpha: f32, at: vec3<f32>, to_eye: vec3<f32>, passes: f32) -> bool {
 }
 
 /// While a plant changes to another model, each of the two has some of the
-/// pixels and leaves the rest to the other. See `Blend` in nature.rs.
+/// pixels and leaves the rest to the other. See `Blend` in nature.rs. Trees in
+/// front of selected units lose leaves and branches, but not their trunk, which
+/// is all that both passes draw; see see_through.rs.
 @if(!PREPASS_PIPELINE || NORMAL_PREPASS)
-fn left_out(tag: u32, pixel: vec2<f32>) -> bool {
-    if (tag & BLENDING) == 0u {
+fn left_out(tag: u32, pixel: vec2<f32>, passes: f32) -> bool {
+    if (tag & BLENDING) == 0u || ((tag & THINNED) != 0u && passes < 0.5) {
         return false;
     }
     let turn = fract(52.9829189 * fract(dot(floor(pixel), vec2(0.06711056, 0.00583715))));
@@ -116,7 +119,7 @@ fn left_out(tag: u32, pixel: vec2<f32>) -> bool {
 fn fragment(in: VertexOutput) -> FragmentOutput {
     let to_eye = normalize(view.world_position.xyz - in.world_position.xyz);
     let tag = mesh_functions::get_tag(in.instance_index);
-    if hole(textureSample(atlas, atlas_sampler, in.uv).a, in.world_position.xyz, to_eye, in.uv_b.x) || left_out(tag, in.position.xy) {
+    if hole(textureSample(atlas, atlas_sampler, in.uv).a, in.world_position.xyz, to_eye, in.uv_b.x) || left_out(tag, in.position.xy, in.uv_b.x) {
         discard;
     }
     var out: FragmentOutput;
@@ -148,7 +151,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let bump = relief(in.uv, in.world_position.xyz, normalize(in.world_normal), distance(view.world_position.xyz, in.world_position.xyz));
     let to_eye = normalize(view.world_position.xyz - in.world_position.xyz);
     let tag = mesh_functions::get_tag(in.instance_index);
-    if hole(paint.a, in.world_position.xyz, to_eye, in.uv_b.x) || left_out(tag, in.position.xy) {
+    if hole(paint.a, in.world_position.xyz, to_eye, in.uv_b.x) || left_out(tag, in.position.xy, in.uv_b.x) {
         discard;
     }
     let leaf = in.color.g;

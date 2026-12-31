@@ -538,7 +538,7 @@ pub(crate) fn growths(t: &Terrain) -> Vec<Growth> {
                     // is brush and young trees, the middle tall timber.
                     let clump = noise.noise(at / 15.0) * 0.65 + noise.noise(at / 6.5 + 31.0) * 0.35;
                     let inner = ((wooded[cy * t.cols + cx] - 0.45) / 0.5).clamp(0.0, 1.0);
-                    let trees = (0.40 + 0.62 * clump + 0.05 * inner).clamp(0.08, 0.80);
+                    let trees = (0.36 + 0.58 * clump + 0.04 * inner).clamp(0.07, 0.70);
                     // What isn't a tree is spread over the same numbers as before.
                     let roll = if roll < trees { roll / trees * 0.42 } else { 0.42 + (roll - trees) / (1.0 - trees) * 0.58 };
                     let plant = match () {
@@ -546,8 +546,9 @@ pub(crate) fn growths(t: &Terrain) -> Vec<Growth> {
                         _ if roll > 0.874 => Plant::Log,
                         _ if roll > 0.866 => Plant::Stump,
                         _ if roll > 0.82 => Plant::Sapling,
-                        _ if roll > 0.64 => Plant::Fern,
-                        _ if roll > 0.62 => Plant::Rock,
+                        // Under tall timber ferns do better than bushes.
+                        _ if roll > 0.66 - 0.16 * inner => Plant::Fern,
+                        _ if roll > 0.64 - 0.16 * inner => Plant::Rock,
                         _ if roll > 0.42 => Plant::Bush,
                         // Broad-leaved trees reach for the light at the edge.
                         _ if hash01(id, 25) > inner * 1.3 => Plant::Broadleaf,
@@ -555,15 +556,22 @@ pub(crate) fn growths(t: &Terrain) -> Vec<Growth> {
                         _ if hash01(id, 16) < 0.4 => Plant::Pine,
                         _ => Plant::Broadleaf,
                     };
-                    grow(
-                        plant,
-                        match plant {
-                            Plant::Rock => 0.3 + 0.5 * size,
-                            Plant::Fern => 1.0 + 0.7 * size,
-                            Plant::Cedar | Plant::Pine | Plant::Broadleaf => (0.62 + 0.55 * size) * (0.88 + 0.30 * inner),
-                            _ => 0.75 + 0.5 * size,
-                        },
-                    );
+                    let scale = match plant {
+                        Plant::Rock => 0.3 + 0.5 * size,
+                        Plant::Fern => 1.0 + 0.7 * size,
+                        Plant::Cedar | Plant::Pine | Plant::Broadleaf => (0.70 + 0.44 * size) * (0.88 + 0.24 * inner),
+                        _ => 0.75 + 0.5 * size,
+                    };
+                    // Among others a tree grows up to the light and loses its
+                    // lower boughs; at the edge it keeps them.
+                    let shape = match plant {
+                        Plant::Cedar if inner < 0.35 => Some(0),
+                        Plant::Cedar => Some(1 + (hash01(id, 17) < 0.6) as usize),
+                        Plant::Broadleaf if inner < 0.35 => Some(2 * (hash01(id, 17) < 0.4) as usize),
+                        Plant::Broadleaf => Some(1),
+                        _ => None,
+                    };
+                    out.push(Growth { shape, ..Growth::new(plant, at, id, scale) });
                 }
                 TerrainKind::Rough if roll < 0.20 => grow(Plant::Rock, 0.25 + 0.75 * size * size),
                 TerrainKind::Rough if roll < 0.30 => grow(Plant::Bush, 0.5 + size * 0.4),
@@ -660,7 +668,9 @@ fn copses(t: &Terrain) -> Vec<Growth> {
                 _ if k < trees + 4 => (Plant::Bush, 2.0 + 4.5 * r(k, 177), 0.55 + 0.5 * r(k, 176)),
                 _ => (Plant::Grass, 2.0 + 5.5 * r(k, 177), 0.7 + 0.5 * r(k, 176)),
             };
-            out.push(Growth::new(plant, mid + turn * off, seed + k, scale));
+            // In the open they keep their lower boughs.
+            let shape = (plant == Plant::Cedar || plant == Plant::Broadleaf).then_some(0);
+            out.push(Growth { shape, ..Growth::new(plant, mid + turn * off, seed + k, scale) });
         }
     }
     out
@@ -798,7 +808,7 @@ pub fn spawn_box_trees(
     for g in growths(t).into_iter().chain(works(map, t)).chain(scenery(map, t)) {
         if let Some(kind) = g.plant.box_tree() {
             let m = chunks.entry(((g.at.x / CHUNK) as i32, (g.at.y / CHUNK) as i32)).or_default();
-            tree(m, kind, stand(t, level, g.at, -0.2), g.scale, g.hue);
+            tree(m, kind, stand(t, level, g.at, -0.2), g.scale * if kind == Tree::Bush { 1.0 } else { 1.5 }, g.hue);
         }
     }
     let material = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.95, reflectance: 0.15, ..default() });
@@ -900,9 +910,9 @@ pub(crate) fn plant_models(
 /// Where the far trees are painted in the atlas, as left, top, width and height
 /// in texels, and how high and wide they are in metres. See foliage.py.
 const FAR_TREES: [(Plant, [f32; 4], Vec2); 3] = [
-    (Plant::Cedar, [768.0, 2816.0, 128.0, 256.0], Vec2::new(5.2, 10.4)),
-    (Plant::Pine, [896.0, 2816.0, 128.0, 128.0], Vec2::new(6.2, 6.4)),
-    (Plant::Broadleaf, [896.0, 2944.0, 128.0, 128.0], Vec2::new(6.6, 6.2)),
+    (Plant::Cedar, [768.0, 2816.0, 128.0, 256.0], Vec2::new(7.2, 15.2)),
+    (Plant::Pine, [896.0, 2816.0, 128.0, 128.0], Vec2::new(8.4, 9.6)),
+    (Plant::Broadleaf, [896.0, 2944.0, 128.0, 128.0], Vec2::new(8.6, 9.2)),
 ];
 
 /// Woods on the hills around, too far off for single trees to matter: pictures
@@ -987,10 +997,11 @@ fn in_season(season: Season, g: Growth) -> Option<Growth> {
         (Season::Autumn, Plant::Flowers) if roll < 0.75 => return None,
         (Season::Winter, Plant::Flowers | Plant::Fern) => return None,
         (Season::Winter, Plant::Broadleaf | Plant::Cherry | Plant::Maple) => (Plant::Bare, 1.0),
-        (Season::Winter, Plant::Bush | Plant::Sapling) if roll < 0.7 => (Plant::Bare, 0.30),
+        (Season::Winter, Plant::Bush | Plant::Sapling) if roll < 0.7 => (Plant::Bare, 0.20),
         (_, plant) => (plant, 1.0),
     };
-    Some(Growth { plant, scale: g.scale * scale, ..g })
+    // One that grew up in a dense wood stays the taller one.
+    Some(Growth { plant, scale: g.scale * scale, shape: g.shape.map(|s| s % plant.shapes()), ..g })
 }
 
 /// Cloth in a clan's colour, in the same format as `tint`.
@@ -1054,11 +1065,24 @@ fn tint(g: &Growth, season: Season) -> u32 {
 /// set on the old model.
 const BLENDING: u32 = 1 << 16;
 const LEAVING: u32 = 1 << 17;
+/// Together with the first: leaves and branches are left out, and the last byte
+/// says how many of them stay. See `see_through.rs`.
+const THINNED: u32 = 1 << 18;
+
+/// Whether a plant changes to another model or has lost leaves.
+pub(crate) fn is_blending(tag: u32) -> bool {
+    tag & BLENDING != 0
+}
+
+/// The tag of a tree of whose leaves a share is left.
+pub(crate) fn thinned_tag(tag: u32, left: f32) -> u32 {
+    blend_tags(tag, left)[0] | THINNED
+}
 
 /// The tags of the new and the old model once the new one has a share of the
 /// pixels.
 fn blend_tags(tag: u32, share: f32) -> [u32; 2] {
-    let new = tag & 0xffff & !LEAVING | tag & 0xfc_0000 | BLENDING | ((share.clamp(0.0, 1.0) * 255.0) as u32) << 24;
+    let new = tag & 0xffff & !LEAVING | tag & 0xf8_0000 | BLENDING | ((share.clamp(0.0, 1.0) * 255.0) as u32) << 24;
     [new, new | LEAVING]
 }
 
@@ -1172,7 +1196,7 @@ pub fn plant_levels(
         let level = plan.level(d / (tf.scale.x * tuning.plant_lods), p.level);
         if level != p.level {
             p.level = level;
-            let free = blends.len() < Blend::MOST && blends.iter().all(|b| b.plant != e);
+            let free = blends.len() < Blend::MOST && tags.get(e).is_ok_and(|t| !is_blending(t.value));
             let blend = steady && seen && free && p.plant.blends();
             if let (true, Ok(mut tag)) = (blend, tags.get_mut(e)) {
                 let [new, old] = blend_tags(tag.value, 0.0);
@@ -1222,9 +1246,11 @@ mod tests {
             }
         }
         let [new, old] = blend_tags(0x00ff_80c0, 0.5);
-        assert_eq!((new & 0xfc_ffff, new >> 24), (0xfc_80c0, 127));
+        assert_eq!((new & 0xf8_ffff, new >> 24), (0xf8_80c0, 127));
         assert_eq!((new & BLENDING, new & LEAVING), (BLENDING, 0));
         assert_eq!(old, new | LEAVING, "what one leaves out the other draws");
+        assert_eq!(new & THINNED, 0, "wood blends too");
+        assert_eq!(thinned_tag(0x00ff_80c0, 0.5), new | THINNED);
     }
 
     #[test]

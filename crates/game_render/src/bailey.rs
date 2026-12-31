@@ -252,7 +252,7 @@ impl Yard<'_> {
             };
             if self.free(tier, at, Vec2::Y, half, RANKS + 1.0, 5.0) {
                 self.taken.push((at, Vec2::Y, half));
-                self.put(plant, None, at, Vec2::Y, if plant == Plant::Pine { 0.6 + 0.3 * q[4] } else { 0.8 + 0.25 * q[4] });
+                self.put(plant, None, at, Vec2::Y, if plant == Plant::Pine { 0.45 + 0.2 * q[4] } else { 0.65 + 0.2 * q[4] });
             }
         }
     }

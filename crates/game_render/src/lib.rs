@@ -19,6 +19,7 @@ pub mod render3d;
 mod resolution;
 pub mod roster;
 mod scenery;
+mod see_through;
 pub mod shafts;
 pub mod sky;
 pub mod sky_light;

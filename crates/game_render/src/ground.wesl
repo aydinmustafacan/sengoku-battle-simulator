@@ -167,80 +167,97 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     let at = Place(p, dpdx(p), dpdy(p), texel);
 
-    // Grass: the vertex colour carries the large-scale tint. A second, larger
-    // copy takes over in the distance, where the first one's repeats would show.
-    let tint = in.color.rgb / PLAIN_GRASS * land.grass.rgb;
-    let near = layer_color(at, GRASS, 2.6);
+    // What lies over the meadow. Where that hides all of it, the meadow isn't
+    // painted: it takes half of the time that the ground does.
+    let forest = smoothstep(0.30, 0.62, m.g + blotch) * inside;
+    let bank_at = river_in + ragged * 1.6 + (mid.a - 0.5) * 5.0;
+    let bed = smoothstep(-7.5, -2.0, bank_at) * inside;
+    // Beyond the map the hills are wooded, more so the higher they rise. How
+    // much so is in the mesh, since the trees themselves stand there too; see
+    // `Outland`.
+    let woods = step(60.0, outside) * smoothstep(0.30, 0.80, in.color.a / 0.3 + (mid.r - 0.5) * 0.35 + (broad - 0.5) * 0.2);
+    let hidden = max(forest, bed) > 0.999 || (woods > 0.999 && texel > 0.12);
+
     let turned = Place(vec2(0.86 * p.x - 0.51 * p.y, 0.51 * p.x + 0.86 * p.y), vec2(0.86 * at.dx.x - 0.51 * at.dx.y, 0.51 * at.dx.x + 0.86 * at.dx.y), vec2(0.86 * at.dy.x - 0.51 * at.dy.y, 0.51 * at.dy.x + 0.86 * at.dy.y), texel);
-    let far = layer_color(turned, GRASS, 13.0);
-    var blade = mix(near.rgb, far.rgb, 0.12 + 0.58 * smoothstep(0.02, 0.15, texel));
-    // What lies deep between the stalks is dark.
-    blade *= mix(1.0, 0.55 + 0.90 * near.a, 1.0 - smoothstep(0.02, 0.10, texel));
-    var g = Ground(blade * tint * (0.72 + 0.56 * mid.r), layer_slope(at, GRASS, 2.6) * 0.9);
-    let dry = 0.88 * smoothstep(0.46, 0.74, broad * 0.35 + mid.a * 0.40 + 0.125 + sun * 0.75);
-    g = cover(g, at, DRY_GRASS, 3.1, 0.92 * land.straw.rgb, dry);
-    let lush = smoothstep(0.55, 0.20, broad * 0.3 + mid.a * 0.5 + 0.10 + sun * 0.6);
-    g.color = mix(g.color, g.color * vec3(0.62, 0.78, 0.66), 0.7 * lush);
-    // Tufts, which stay in sight long after single blades are too small. Two
-    // samples a hand's breadth apart along the view give them height: a tuft
-    // hides what lies behind it.
-    let tufts = 1.0 - smoothstep(0.25, 1.1, texel);
-    if tufts > 0.0 {
-        let flat_eye = pbr.V.xz * vec2(1.0, -1.0) / max(pbr.V.y, 0.12);
-        let tall = textureSampleGrad(noise, noise_sampler, turned.p / 5.3, turned.dx / 5.3, turned.dy / 5.3).r;
-        let behind = textureSampleGrad(noise, noise_sampler, (turned.p - vec2(0.86 * flat_eye.x - 0.51 * flat_eye.y, 0.51 * flat_eye.x + 0.86 * flat_eye.y) * 0.16) / 5.3, turned.dx / 5.3, turned.dy / 5.3).r;
-        g.color *= 1.0 + tufts * (0.45 + 0.75 * mid.r) * (0.38 * (tall - 0.5) + clamp(1.15 * (tall - behind), -0.22, 0.22));
-    }
-    // Gusts run over the grass and show its paler underside, most when looking along it.
-    let gust = textureSample(noise, noise_sampler, (p - globals.time * vec2(5.0, 3.1)) / vec2(150.0, 95.0)).a;
-    let along = 1.0 - pbr.V.y;
-    g.color *= 1.0 + smoothstep(0.52, 0.74, gust) * along * along * vec3(0.30, 0.27, 0.24);
-    var roughness = 0.95;
-    let grass = g.color;
-    // The blades in grass.wesl shade the soil they stand on.
-    g.color *= 1.0 - 0.25 * inside * (1.0 - smoothstep(8.0, 34.0, distance(view.world_position.xyz, in.world_position.xyz)));
-
-    // Bare earth: worn spots, more of it where the slope is steep.
-    let up = normalize(in.world_normal).y;
-    let steep = smoothstep(0.965, 0.90, up) * inside;
-    // Grass gets short and yellow before it gives way, and some of it holds out
-    // in clumps.
-    let wear_out = mid.r * 0.35 + mid.a * 0.25 + broad * 0.4 + steep * 0.22;
     let clumps = (textureSample(noise, noise_sampler, turned.p / 11.0).a - 0.5) * 0.30 + (fine.r - 0.5) * 0.16;
-    let thin = smoothstep(0.50, 0.72, wear_out + 0.5 * clumps);
-    g.color = mix(g.color, mix(g.color, land.straw.rgb * vec3(0.235, 0.200, 0.092), 0.62) * vec3(1.02, 0.98, 0.94), 0.75 * thin);
-    let worn = smoothstep(0.58, 0.88, wear_out + clumps);
-    g = cover(g, at, EARTH, 2.8, 0.88 * land.earth.rgb, 0.80 * worn);
-
-    // Watercourses: rank grass on their banks, washed earth and stones in them.
+    let gust = textureSample(noise, noise_sampler, (p - globals.time * vec2(5.0, 3.1)) / vec2(150.0, 95.0)).a;
     let gully = lie.g * inside;
-    if gully > 0.02 {
-        g.color *= 1.0 - 0.30 * smoothstep(0.05, 0.5, gully);
-        g = cover(g, at, EARTH, 2.8, 0.72 * land.earth.rgb, 0.9 * smoothstep(0.42, 0.85, gully + (mid.r - 0.5) * 0.5));
-        g = cover(g, at, STONES, 2.6, 0.80 * land.rock.rgb, 0.8 * smoothstep(0.62, 1.0, gully + (mid.a - 0.5) * 0.6));
-    }
-
-    // Steep slopes shed their soil: scree, and ledges of rock in it. The same
-    // stones at two sizes don't look like a pattern.
     let bare = lie.b * inside;
     let rocky = smoothstep(0.30, 0.74, bare * 0.85 + (mid.a - 0.5) * 0.85 + (mid.r - 0.5) * 0.45 + (fine.r - 0.5) * 0.15) * smoothstep(0.02, 0.2, bare);
-    if rocky > 0.0 {
-        g = cover(g, at, EARTH, 3.3, 0.88 * land.earth.rgb, 0.9 * rocky);
-        g = cover(g, turned, STONES, 9.0, land.rock.rgb * vec3(0.98, 0.90, 0.78) * (0.62 + 0.5 * mid.r), rocky * smoothstep(0.55, 0.85, mid.a + 0.45 * bare));
-        g = cover(g, at, STONES, 3.1, land.rock.rgb * 0.95, 0.55 * rocky * smoothstep(0.62, 0.42, mid.r));
-        // Ledges run across the slope, one above the other.
-        let ledge = fract(in.world_position.y * 0.55 + (mid.r - 0.5) * 1.6);
-        g.color *= 1.0 - 0.42 * smoothstep(0.55, 0.95, bare) * smoothstep(0.30, 0.0, ledge) * (1.0 - smoothstep(0.3, 1.2, texel));
+    var g = Ground(vec3(0.0), vec2(0.0));
+    var grass = vec3(0.0);
+    // How high the stalks stand here.
+    var stalks = 0.5;
+    var roughness = 0.95;
+    if !hidden {
+        // Grass: the vertex colour carries the large-scale tint. A second, larger
+        // copy takes over in the distance, where the first one's repeats would show.
+        let tint = in.color.rgb / PLAIN_GRASS * land.grass.rgb;
+        let near = layer_color(at, GRASS, 2.6);
+        stalks = near.a;
+        let far = layer_color(turned, GRASS, 13.0);
+        var blade = mix(near.rgb, far.rgb, 0.12 + 0.58 * smoothstep(0.02, 0.15, texel));
+        // What lies deep between the stalks is dark.
+        blade *= mix(1.0, 0.55 + 0.90 * near.a, 1.0 - smoothstep(0.02, 0.10, texel));
+        g = Ground(blade * tint * (0.72 + 0.56 * mid.r), layer_slope(at, GRASS, 2.6) * 0.9);
+        let dry = 0.88 * smoothstep(0.46, 0.74, broad * 0.35 + mid.a * 0.40 + 0.125 + sun * 0.75);
+        g = cover(g, at, DRY_GRASS, 3.1, 0.92 * land.straw.rgb, dry);
+        let lush = smoothstep(0.55, 0.20, broad * 0.3 + mid.a * 0.5 + 0.10 + sun * 0.6);
+        g.color = mix(g.color, g.color * vec3(0.62, 0.78, 0.66), 0.7 * lush);
+        // Tufts, which stay in sight long after single blades are too small. Two
+        // samples a hand's breadth apart along the view give them height: a tuft
+        // hides what lies behind it.
+        let tufts = 1.0 - smoothstep(0.25, 1.1, texel);
+        if tufts > 0.0 {
+            let flat_eye = pbr.V.xz * vec2(1.0, -1.0) / max(pbr.V.y, 0.12);
+            let tall = textureSampleGrad(noise, noise_sampler, turned.p / 5.3, turned.dx / 5.3, turned.dy / 5.3).r;
+            let behind = textureSampleGrad(noise, noise_sampler, (turned.p - vec2(0.86 * flat_eye.x - 0.51 * flat_eye.y, 0.51 * flat_eye.x + 0.86 * flat_eye.y) * 0.16) / 5.3, turned.dx / 5.3, turned.dy / 5.3).r;
+            g.color *= 1.0 + tufts * (0.45 + 0.75 * mid.r) * (0.38 * (tall - 0.5) + clamp(1.15 * (tall - behind), -0.22, 0.22));
+        }
+        // Gusts run over the grass and show its paler underside, most when looking along it.
+        let along = 1.0 - pbr.V.y;
+        g.color *= 1.0 + smoothstep(0.52, 0.74, gust) * along * along * vec3(0.30, 0.27, 0.24);
+        grass = g.color;
+        // The blades in grass.wesl shade the soil they stand on.
+        g.color *= 1.0 - 0.25 * inside * (1.0 - smoothstep(8.0, 34.0, distance(view.world_position.xyz, in.world_position.xyz)));
+
+        // Bare earth: worn spots, more of it where the slope is steep.
+        let up = normalize(in.world_normal).y;
+        let steep = smoothstep(0.965, 0.90, up) * inside;
+        // Grass gets short and yellow before it gives way, and some of it holds out
+        // in clumps.
+        let wear_out = mid.r * 0.35 + mid.a * 0.25 + broad * 0.4 + steep * 0.22;
+        let thin = smoothstep(0.50, 0.72, wear_out + 0.5 * clumps);
+        g.color = mix(g.color, mix(g.color, land.straw.rgb * vec3(0.235, 0.200, 0.092), 0.62) * vec3(1.02, 0.98, 0.94), 0.75 * thin);
+        let worn = smoothstep(0.58, 0.88, wear_out + clumps);
+        g = cover(g, at, EARTH, 2.8, 0.88 * land.earth.rgb, 0.80 * worn);
+
+        // Watercourses: rank grass on their banks, washed earth and stones in them.
+        if gully > 0.02 {
+            g.color *= 1.0 - 0.30 * smoothstep(0.05, 0.5, gully);
+            g = cover(g, at, EARTH, 2.8, 0.72 * land.earth.rgb, 0.9 * smoothstep(0.42, 0.85, gully + (mid.r - 0.5) * 0.5));
+            g = cover(g, at, STONES, 2.6, 0.80 * land.rock.rgb, 0.8 * smoothstep(0.62, 1.0, gully + (mid.a - 0.5) * 0.6));
+        }
+
+        // Steep slopes shed their soil: scree, and ledges of rock in it. The same
+        // stones at two sizes don't look like a pattern.
+        if rocky > 0.0 {
+            g = cover(g, at, EARTH, 3.3, 0.88 * land.earth.rgb, 0.9 * rocky);
+            g = cover(g, turned, STONES, 9.0, land.rock.rgb * vec3(0.98, 0.90, 0.78) * (0.62 + 0.5 * mid.r), rocky * smoothstep(0.55, 0.85, mid.a + 0.45 * bare));
+            g = cover(g, at, STONES, 3.1, land.rock.rgb * 0.95, 0.55 * rocky * smoothstep(0.62, 0.42, mid.r));
+            // Ledges run across the slope, one above the other.
+            let ledge = fract(in.world_position.y * 0.55 + (mid.r - 0.5) * 1.6);
+            g.color *= 1.0 - 0.42 * smoothstep(0.55, 0.95, bare) * smoothstep(0.30, 0.0, ledge) * (1.0 - smoothstep(0.3, 1.2, texel));
+        }
+
+        // Rough ground: earth and scrub full of stones.
+        let rough = smoothstep(0.42, 0.58, m.b + blotch) * inside;
+        let scrub = smoothstep(0.42, 0.62, mid.a + (fine.a - 0.5) * 0.5);
+        g = cover(g, at, STONES, 4.0, land.rock.rgb * (0.75 + 0.5 * mid.r), rough * (1.0 - 0.55 * scrub));
     }
 
-    // Rough ground: earth and scrub full of stones.
-    let rough = smoothstep(0.42, 0.58, m.b + blotch) * inside;
-    let scrub = smoothstep(0.42, 0.62, mid.a + (fine.a - 0.5) * 0.5);
-    g = cover(g, at, STONES, 4.0, land.rock.rgb * (0.75 + 0.5 * mid.r), rough * (1.0 - 0.55 * scrub));
-
     // Forest floor: leaf litter and moss.
-    let forest = smoothstep(0.30, 0.62, m.g + blotch) * inside;
-    g = cover(g, at, LITTER, 3.4, mix(vec3(0.75), vec3(1.25, 1.05, 0.9), smoothstep(0.4, 0.7, mid.r)), forest);
+    g = cover(g, at, LITTER, 3.4, mix(vec3(0.50, 0.56, 0.52), vec3(0.80, 0.76, 0.70), smoothstep(0.4, 0.7, mid.r)), forest);
 
     // Leaves of the woods' own trees, and what the wind took further.
     if land.earth.w > 0.0 {
@@ -283,12 +300,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // Snow doesn't lie as deep under trees.
     var sheltered = 0.45 * forest;
-    // Beyond the map the hills are wooded, more so the higher they rise.
-    if outside > 60.0 {
-        // How much so is in the mesh, since the trees themselves stand there
-        // too; see `Outland`.
-        let woods = smoothstep(0.30, 0.80, in.color.a / 0.3 + (mid.r - 0.5) * 0.35 + (broad - 0.5) * 0.2);
+    if woods > 0.0 {
         g.color = mix(g.color, land.canopy.rgb * (0.50 + 0.7 * mid.r), woods);
+    }
+    if outside > 60.0 {
         sheltered = 0.50 * woods;
     }
     var color = g.color;
@@ -360,7 +375,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // Beside it the grass is trodden short and yellow, with earth showing through.
         color = mix(color, mix(color * vec3(1.02, 0.90, 0.68), earth.rgb * land.earth.rgb, 0.15 + 0.45 * verge), 0.75 * verge * verge);
         // Tufts hold out along the edge.
-        let held = 1.0 - 0.7 * smoothstep(0.52, 0.66, near.a) * smoothstep(1.4, 0.2, frayed) * (1.0 - smoothstep(0.03, 0.15, texel));
+        let held = 1.0 - 0.7 * smoothstep(0.52, 0.66, stalks) * smoothstep(1.4, 0.2, frayed) * (1.0 - smoothstep(0.03, 0.15, texel));
         color = mix(color, track.color, road * held);
         slope = mix(slope, track.slope, road);
     }
@@ -369,8 +384,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // River bed and the damp bank beside it.
     // From the meadow down: worn grass, a strip of sand and shingle, wet mud.
-    let bank_at = river_in + ragged * 1.6 + (mid.a - 0.5) * 5.0;
-    let bed = smoothstep(-7.5, -2.0, bank_at) * inside;
     if bed > 0.0 || bank_at > -13.0 {
         color = mix(color, color * vec3(0.86, 0.80, 0.66), 0.8 * smoothstep(-13.0, -6.0, bank_at) * inside);
         let sand = cover(Ground(color, slope), at, EARTH, 2.2, vec3(1.45, 1.42, 1.30), bed);
@@ -415,8 +428,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Little light gets between the feet of a crowd.
     let crowd = crowded(contact_map, noise_sampler, in.world_position.xyz);
     pbr.material.base_color = vec4(color * (1.0 - 0.78 * crowd), 1.0);
-    // Trees keep the sky's light from the forest floor.
-    pbr.diffuse_occlusion *= 1.0 - 0.25 * forest;
+    // In a wood light goes from leaf to leaf until it reaches the floor, or it
+    // would be black under closed crowns.
+    pbr.diffuse_occlusion *= 1.0 + 0.45 * forest;
     pbr.material.perceptual_roughness = roughness;
     // Slopes are in map space; north is -Z in the world.
     let swell = (mid.gb - 0.5) * 0.9 * (1.0 - paddy);
