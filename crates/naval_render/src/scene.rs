@@ -9,6 +9,7 @@ use crate::sea::{self, Relief, SeaMaterial, SeaPlugin};
 use crate::ship_model::{ShipMaterial, ShipModelPlugin, ShipModels};
 use crate::ships::{self, Decks};
 use crate::waves::Waves;
+use crate::whitecaps::{self, Whitecaps};
 use crate::wreckage::{self, Wreckage};
 use crate::{chart, effects as fx, lanterns, marks, world};
 use bevy::asset::RenderAssetUsages;
@@ -63,6 +64,7 @@ impl Plugin for NavalRenderPlugin {
             .init_resource::<Cheers>()
             .init_resource::<Foam>()
             .init_resource::<FoamMap>()
+            .init_resource::<Whitecaps>()
             .init_resource::<Gear>()
             .init_resource::<Wreckage>()
             .add_systems(OnEnter(AppState::NavalBattle), (begin, chart::make_chart))
@@ -93,7 +95,7 @@ impl Plugin for NavalRenderPlugin {
                         gear::sync_shots,
                         gear::sync_ropes,
                         (fx::show_events, fx::burn, fx::boil, fx::spray, move_puffs, move_lamps, sea::mirror_lights).chain(),
-                        (foam::stir, foam::draw).chain(),
+                        (foam::stir, whitecaps::roll, foam::draw).chain(),
                         marks::draw.run_if(commanding),
                     )
                         .chain()
@@ -119,10 +121,17 @@ impl Plugin for NavalRenderPlugin {
 }
 
 /// A new battle: nothing of the last one stays.
-fn begin(mut scene: ResMut<Scene>, mut foam: ResMut<Foam>, mut cheers: ResMut<Cheers>, mut wreck: ResMut<Wreckage>) {
+fn begin(
+    mut scene: ResMut<Scene>,
+    mut foam: ResMut<Foam>,
+    mut caps: ResMut<Whitecaps>,
+    mut cheers: ResMut<Cheers>,
+    mut wreck: ResMut<Wreckage>,
+) {
     wreck.begin();
     *scene = Scene::default();
     *foam = Foam::default();
+    *caps = Whitecaps::default();
     *cheers = Cheers::default();
 }
 

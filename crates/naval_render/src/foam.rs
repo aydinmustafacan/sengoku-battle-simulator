@@ -4,6 +4,7 @@
 //! map also holds how the waves of a wake tilt the water, and says where the water must not show, inside open boats.
 use crate::scene::Scene;
 use crate::ships::{Afloat, Decks};
+use crate::whitecaps::Whitecaps;
 use crate::world;
 use crate::wreckage::level;
 use bevy::asset::RenderAssetUsages;
@@ -18,14 +19,14 @@ use naval_session::NavalSession;
 
 /// Texels along a side, and metres they span. The map repeats over the sea, so
 /// a place always has the same texel. As in sea.wesl.
-const SIZE: usize = 1024;
-const TEXEL: f32 = 0.8;
+pub const SIZE: usize = 1024;
+pub const TEXEL: f32 = 0.8;
 const SPAN: f32 = SIZE as f32 * TEXEL;
 /// Metres from the camera to the middle of the map.
 const AHEAD: f32 = 200.0;
 /// Bytes in a texel: foam, how near a hull is or whether it is dry in there,
 /// and the slope of wakes in x and z.
-const BYTES: usize = 4;
+pub const BYTES: usize = 4;
 /// Still water without any foam.
 const CALM: [u8; BYTES] = [0, 0, LEVEL as u8, LEVEL as u8];
 /// The byte for level water, and the steepest slope that fits. As in sea.wesl.
@@ -165,7 +166,7 @@ pub fn stir(clock: Res<SimClock>, session: Res<NavalSession>, mut foam: ResMut<F
 /// Draws all of it onto the map.
 pub fn draw(
     map: Res<FoamMap>,
-    foam: Res<Foam>,
+    (foam, caps): (Res<Foam>, Res<Whitecaps>),
     session: Res<NavalSession>,
     clock: Res<SimClock>,
     (decks, scene, time): (Res<Decks>, Res<Scene>, Res<Time>),
@@ -183,6 +184,7 @@ pub fn draw(
             whiten(texels, Vec2::new(p.x, -p.y), radius, strength);
         }
     };
+    caps.draw(texels, &cam);
     for s in &foam.stirs {
         let left = 1.0 - s.age / s.life;
         dab(texels, s.at, s.radius * (0.6 + 0.8 * (1.0 - left)), s.strength * left * left);

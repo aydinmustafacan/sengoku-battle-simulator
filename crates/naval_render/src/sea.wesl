@@ -61,6 +61,10 @@ const FOAM_SPAN = 819.2;
 const FOAM_LEVEL = 128.0 / 255.0;
 const FOAM_STEEPEST = 0.8 * 255.0 / 127.0;
 
+// As in whitecaps.rs.
+const CAPS_SEEN = 350.0;
+const CAPS_CLEAR = 230.0;
+
 const FOAM_WHITE = vec3(0.70, 0.74, 0.74);
 /// How bright foam is in the shade, against the sky.
 const FOAM_SKYLIGHT = 0.7;
@@ -281,7 +285,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Short lines along the crests, a few metres long, gathered in flocks.
     let born = textureSample(noise, noise_sampler, vec2(ahead / 27.0, beside / 118.0)).r;
     let dies = field(p, vec2(0.62, -0.78), 53.0, 1.0);
-    let breaks = height * 0.22 + (born - 0.5) * 0.95 + (dies - 0.5) * 0.55 + (gust - 0.5) * 0.30 + hard * 0.42;
+    let breaks = height * 0.22 + (born - 0.5) * 0.95 + (dies - 0.5) * 0.55 + (gust - 0.5) * 0.30 + hard * 0.42 + (sea.tide.w - 1.1) * 0.22;
     // Sharp in front, and torn threads left behind.
     let back_side = smoothstep(-0.03, 0.05, dot(wave.yz, runs));
     let torn = (small.z - 0.5) * near + (large.z - 0.5) * 0.4;
@@ -298,6 +302,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // the water ends on the sand, its edge.
     let edge = smoothstep(0.16, 0.02, depth) * smoothstep(-0.6, 0.2, here.x + 0.5);
     let breaker = clamp(smoothstep(0.42, 0.86, surge.w + (lace - 0.5) * 1.5 + (small.z - 0.5) * 0.4 * near) + edge * smoothstep(0.32, 0.56, lace) * 0.8, 0.0, 1.0);
+    // Near the camera real crests break, see whitecaps.rs.
     let near_ships = textureSampleLevel(foam_map, noise_sampler, p / FOAM_SPAN, 0.0);
     let churned = near_ships.r;
     // Only the stretch around the camera is up to date; as in foam.rs.
@@ -316,7 +321,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Torn all over, and into holes where it is old.
     let wake = known * smoothstep(0.62, 1.05, churned * 1.05 + (lace * 0.7 + (small.z - 0.5) * 0.35 * near) - 0.05) * smoothstep(0.02, 0.2, churned);
     let froth = known * churned * (0.10 + 0.22 * smoothstep(0.35, 0.7, lace));
-    let foam = clamp(horses * 0.7 + streaks + breaker * 0.85 + wake * 0.9 + froth + lap * 0.62, 0.0, 1.0);
+    let foam = clamp(horses * 0.7 * (1.0 - 0.75 * known * smoothstep(CAPS_SEEN, CAPS_CLEAR, distance(eye, in.world_position.xyz))) + streaks + breaker * 0.85 + wake * 0.9 + froth + lap * 0.62, 0.0, 1.0);
     // Under foam the ripples are gone, and a wake smooths them out for long.
     slope *= 1.0 - 0.55 * clamp(wake + breaker + known * churned * 1.2, 0.0, 1.0);
     // The waves that ships send out. From far off they are too fine to draw.
@@ -343,6 +348,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         color = mix(deep, bottom(below, bed, wide, high, near), through_water(bed));
     }
     color += vec3(0.02, 0.07, 0.06) * froth;
+    let away = eye - in.world_position.xyz;
+    let far = length(away);
+    let to_eye = away / far;
+    // Light that falls through a crest from behind, towards the eye.
+    let sun = sky_lights.directional_lights[0].direction_to_light;
+    let against = clamp(-dot(normalize(to_eye.xz), normalize(sun.xz + 1e-4)), 0.0, 1.0);
+    let thin = smoothstep(0.10, 0.75, height) * smoothstep(0.0, 0.30, dot(slope, -to_eye.xz) + 0.10);
+    color += vec3(0.010, 0.115, 0.085) * thin * (0.20 + 0.65 * (1.0 - sea.tide.y) * against * against);
     // Her side keeps the sky from the water next to it.
     let shaded = hug * hug;
 
@@ -363,9 +376,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr.specular_occlusion = 0.0;
     var out: FragmentOutput;
     let lit = apply_pbr_lighting(pbr);
-    let away = eye - in.world_position.xyz;
-    let far = length(away);
-    let to_eye = away / far;
     // Waves too far to see turn their near sides to the eye: the mirror never
     // gets as full as that of a flat sea.
     let tilt = 0.04 + 0.10 * hard + 0.09 * gust * (0.5 + hard) + 0.06 * smoothstep(200.0, 2000.0, far);

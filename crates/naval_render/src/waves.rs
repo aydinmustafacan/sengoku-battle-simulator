@@ -51,6 +51,12 @@ impl Waves {
         calm * self.0.iter().map(part).sum::<f32>()
     }
 
+    /// Which way they run, in the rules' axes: with the wind.
+    pub fn way(&self) -> Vec2 {
+        let sum: Vec2 = self.0.iter().map(|w| w.truncate().truncate().normalize_or_zero() * w.z).sum();
+        Vec2::new(sum.x, -sum.y).normalize_or(Vec2::X)
+    }
+
     /// How high the waves are, in metres: sharp crests get a quarter above it at
     /// the very most.
     pub fn most(&self) -> f32 {
