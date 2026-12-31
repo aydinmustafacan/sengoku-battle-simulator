@@ -12,6 +12,10 @@ import bevy_pbr::render::{
     mesh_view_bindings::{globals, lights, view},
     pbr_fragment::pbr_input_from_standard_material,
 };
+@if(PREPASS_PIPELINE && NORMAL_PREPASS)
+import bevy_pbr::prepass::io::FragmentOutput;
+@if(PREPASS_PIPELINE && NORMAL_PREPASS)
+import bevy_pbr::render::mesh_view_bindings::view;
 @if(!PREPASS_PIPELINE)
 import package::matte_light::matte_light;
 @if(!PREPASS_PIPELINE)
@@ -20,9 +24,10 @@ import package::valley::{Valley, in_valley};
 @if(PREPASS_PIPELINE)
 @group(0) @binding(1) var<uniform> globals: Globals;
 
-@if(!PREPASS_PIPELINE)
+// Shadow maps draw without a fragment shader, and so without textures.
+@if(!PREPASS_PIPELINE || NORMAL_PREPASS)
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var atlas: texture_2d<f32>;
-@if(!PREPASS_PIPELINE)
+@if(!PREPASS_PIPELINE || NORMAL_PREPASS)
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var atlas_sampler: sampler;
 /// x: how much snow lies on what looks up.
 @if(!PREPASS_PIPELINE)
@@ -35,6 +40,9 @@ const SEEN = 1;
 const SHADOW = 2;
 /// Seen, and a card of leaves.
 const CARD = 3;
+// Bits of the tag, as in nature.rs.
+const BLENDING = 0x10000u;
+const LEAVING = 0x20000u;
 
 @vertex
 fn vertex(packed: Vertex) -> VertexOutput {
@@ -42,7 +50,7 @@ fn vertex(packed: Vertex) -> VertexOutput {
     let v = decompress_vertex(packed, i);
     var out: VertexOutput;
     let passes = i32(v.uv_b.x + 0.5);
-@if(PREPASS_PIPELINE)
+@if(PREPASS_PIPELINE && !NORMAL_PREPASS)
     let hidden = passes == SEEN || passes == CARD;
 @else
     let hidden = passes == SHADOW;
@@ -65,8 +73,9 @@ fn vertex(packed: Vertex) -> VertexOutput {
     out.unclipped_depth = out.position.z;
     out.position.z = min(out.position.z, 1.0);
 }
-@if(!PREPASS_PIPELINE)
+@if(!PREPASS_PIPELINE || NORMAL_PREPASS)
     out.world_normal = mesh_functions::mesh_normal_local_to_world(v.normal, i);
+@if(!PREPASS_PIPELINE || NORMAL_PREPASS)
     out.uv = v.uv;
     out.uv_b = v.uv_b;
 @if(VERTEX_COLORS)
@@ -76,21 +85,57 @@ fn vertex(packed: Vertex) -> VertexOutput {
     return out;
 }
 
+/// Whether the picture has a hole here.
+@if(!PREPASS_PIPELINE || NORMAL_PREPASS)
+fn hole(alpha: f32, at: vec3<f32>, to_eye: vec3<f32>, passes: f32) -> bool {
+    // A card seen from its edge gives itself away; let it fade out.
+    let face = normalize(cross(dpdx(at), dpdy(at)));
+    let card = f32(passes > 2.5);
+    let edge_on = card * (1.0 - smoothstep(0.08, 0.30, abs(dot(face, to_eye))));
+    return alpha < 0.5 + 0.5 * edge_on;
+}
+
+/// While a plant changes to another model, each of the two has some of the
+/// pixels and leaves the rest to the other. See `Blend` in nature.rs.
+@if(!PREPASS_PIPELINE || NORMAL_PREPASS)
+fn left_out(tag: u32, pixel: vec2<f32>) -> bool {
+    if (tag & BLENDING) == 0u {
+        return false;
+    }
+    let turn = fract(52.9829189 * fract(dot(floor(pixel), vec2(0.06711056, 0.00583715))));
+    let new_has_it = turn < f32(tag >> 24u) / 255.0;
+    return new_has_it == ((tag & LEAVING) != 0u);
+}
+
+/// Finds out which leaf is in front, so that only that one gets lit: dozens of
+/// cards lie behind each other in a crown. Only for plants near the camera.
+@if(PREPASS_PIPELINE && NORMAL_PREPASS)
+@fragment
+fn fragment(in: VertexOutput) -> FragmentOutput {
+    let to_eye = normalize(view.world_position.xyz - in.world_position.xyz);
+    let tag = mesh_functions::get_tag(in.instance_index);
+    if hole(textureSample(atlas, atlas_sampler, in.uv).a, in.world_position.xyz, to_eye, in.uv_b.x) || left_out(tag, in.position.xy) {
+        discard;
+    }
+    var out: FragmentOutput;
+    out.normal = vec4(normalize(in.world_normal) * 0.5 + 0.5, 1.0);
+    return out;
+}
+
 @if(!PREPASS_PIPELINE)
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     let paint = textureSample(atlas, atlas_sampler, in.uv);
     let to_eye = normalize(view.world_position.xyz - in.world_position.xyz);
-    // A card seen from its edge gives itself away; let it fade out.
-    let face = normalize(cross(dpdx(in.world_position.xyz), dpdy(in.world_position.xyz)));
-    let leaf = in.color.g;
-    let card = f32(in.uv_b.x > 2.5);
-    let edge_on = card * (1.0 - smoothstep(0.08, 0.30, abs(dot(face, to_eye))));
-    if paint.a < 0.5 + 0.5 * edge_on {
+    let tag = mesh_functions::get_tag(in.instance_index);
+    if hole(paint.a, in.world_position.xyz, to_eye, in.uv_b.x) || left_out(tag, in.position.xy) {
         discard;
     }
-    let tag = mesh_functions::get_tag(in.instance_index);
-    let tint = unpack4x8unorm(tag);
+    let leaf = in.color.g;
+    var tint = unpack4x8unorm(tag);
+    if (tag & BLENDING) != 0u {
+        tint.a = 0.0;
+    }
     var pbr = pbr_input_from_standard_material(in, true);
     var color = paint.rgb * mix(vec3(1.0), tint.rgb * 2.0, leaf);
     // Fire blackens a house from the eaves up, in patches.

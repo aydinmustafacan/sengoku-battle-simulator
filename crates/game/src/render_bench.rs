@@ -1,4 +1,4 @@
-//! `--render-bench profile|effects|presets|lods|sea|gate`: what each part of the 3D view costs.
+//! `--render-bench profile|effects|presets|lods|plants|sea|gate`: what each part of the 3D view costs.
 //! `gate` only measures the game as it is, and fails if that is over [`BUDGET`];
 //! `tools/perf.sh` runs it from several viewpoints.
 //!
@@ -141,6 +141,13 @@ fn cases(which: &str) -> Vec<Case> {
             ("ultra", RenderTuning::of(Graphics::ULTRA)),
         ],
         "gate" => vec![("as shipped", base())],
+        "plants" => vec![
+            ("as shipped", base()),
+            ("no plants", RenderTuning { plants: false, ..base() }),
+            ("simpler at half as far", RenderTuning { plant_lods: 0.5, ..base() }),
+            ("simpler at twice as far", RenderTuning { plant_lods: 2.0, ..base() }),
+            ("no occlusion", RenderTuning { occlusion: false, ..base() }),
+        ],
         "sea" => vec![
             ("as shipped", base()),
             ("crews not updated", RenderTuning { soldiers: Soldiers::Frozen, ..base() }),
@@ -162,7 +169,7 @@ fn cases(which: &str) -> Vec<Case> {
             ("twice the distances", lods(LodPlan(SOLDIER_LODS.0.map(|d| d * 2.0)))),
         ],
         other => {
-            eprintln!("--render-bench takes 'profile', 'effects', 'presets', 'lods', 'sea' or 'gate', not '{other}'");
+            eprintln!("--render-bench takes 'profile', 'effects', 'presets', 'lods', 'plants', 'sea' or 'gate', not '{other}'");
             std::process::exit(2);
         }
     };
