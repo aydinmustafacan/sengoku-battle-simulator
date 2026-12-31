@@ -46,6 +46,8 @@ struct Sea {
 
 // As in foam.rs.
 const FOAM_SPAN = 819.2;
+const FOAM_LEVEL = 128.0 / 255.0;
+const FOAM_STEEPEST = 0.8 * 255.0 / 127.0;
 
 const FOAM_WHITE = vec3(0.70, 0.74, 0.74);
 /// How bright foam is in the shade, against the sky.
@@ -232,7 +234,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let run = fract(globals.time * 0.11 + depth * 0.42 + patches * 0.8);
     let shore = smoothstep(1.7, 0.2, depth);
     let breaker = shore * (smoothstep(0.50, 0.95, run) * smoothstep(0.42, 0.64, lace) + smoothstep(0.50, 0.05, depth) * smoothstep(0.30, 0.52, lace));
-    let near_ships = textureSampleLevel(foam_map, noise_sampler, p / FOAM_SPAN, 0.0).rg;
+    let near_ships = textureSampleLevel(foam_map, noise_sampler, p / FOAM_SPAN, 0.0);
     let churned = near_ships.r;
     // Only the stretch around the camera is up to date; as in foam.rs.
     let middle_of_map = eye.xz - view.world_from_view[2].xz * 200.0;
@@ -247,11 +249,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let hug = known * clamp(near_ships.g * 4.0, 0.0, 1.0);
     let swash = 0.10 * sin(globals.time * 1.5 + dot(p, vec2(0.33, 0.27)));
     let lap = smoothstep(0.74, 1.04, hug + (lace - 0.5) * 1.2 + swash) * smoothstep(0.35, 0.7, hug);
-    let wake = known * smoothstep(0.62, 0.98, churned * 1.15 + lace * 0.62 - 0.05);
+    // Torn all over, and into holes where it is old.
+    let wake = known * smoothstep(0.62, 1.05, churned * 1.05 + (lace * 0.7 + (small.z - 0.5) * 0.35 * near) - 0.05) * smoothstep(0.02, 0.2, churned);
     let froth = known * churned * (0.10 + 0.22 * smoothstep(0.35, 0.7, lace));
     let foam = clamp(horses * 0.7 + streaks + breaker * 0.85 + wake * 0.9 + froth + lap * 0.62, 0.0, 1.0);
-    // Under foam the ripples are gone.
-    slope *= 1.0 - 0.55 * clamp(wake + breaker, 0.0, 1.0);
+    // Under foam the ripples are gone, and a wake smooths them out for long.
+    slope *= 1.0 - 0.55 * clamp(wake + breaker + known * churned * 1.2, 0.0, 1.0);
+    // The waves that ships send out. From far off they are too fine to draw.
+    slope += (near_ships.ba - FOAM_LEVEL) * FOAM_STEEPEST * known * (1.0 - smoothstep(0.8, 5.0, texel));
 
     // ---- Its colour: deep blue green, and over shallows the bottom.
     let sun_side = 0.5 + 0.5 * dot(normalize(vec3(slope.x, 1.0, slope.y)).xz, blow);
