@@ -34,6 +34,8 @@ views() { # name, scenario, tick, flags
 fleet       $first  900  --unit sekibune --dist 85 --pitch 0.22 --yaw 0.7 --after 6
 boat        $first  1300 --unit kobaya --dist 15 --pitch 0.3 --yaw 0.7 --after 6
 hull        $second 1300 --unit tekkosen --dist 42 --pitch 0.18 --yaw 0.8 --after 6
+wakes       $first  900  --unit sekibune --dist 130 --pitch 0.75 --yaw 0.7 --after 6
+wake        $first  900  --unit kobaya --dist 42 --pitch 0.4 --yaw 2.4 --after 6
 fire        $first  6400 --unit 18 --dist 60 --pitch 0.22 --yaw 0.6 --after 14
 shallows    $second 900  --focus 1080,1050 --dist 260 --pitch 0.5 --yaw 0.3 --after 6
 splash      $second 3220 --unit 23 --dist 22 --pitch 0.2 --yaw 0.5 --after 6

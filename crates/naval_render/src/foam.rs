@@ -1,7 +1,7 @@
 //! White water: wakes, the churn of oars and what splashes leave. Everything
 //! near the camera is dabbed onto a small map of the sea every frame, which the
-//! sea's shader breaks up into foam; like the shade under soldiers on land. It
-//! also says where the water must not show, inside open boats.
+//! sea's shader breaks up into foam; like the shade under soldiers on land. The
+//! map also holds how the waves of a wake tilt the water, and says where the water must not show, inside open boats.
 use crate::scene::Scene;
 use crate::ships::{Afloat, Decks};
 use crate::world;
@@ -23,8 +23,24 @@ const TEXEL: f32 = 0.8;
 const SPAN: f32 = SIZE as f32 * TEXEL;
 /// Metres from the camera to the middle of the map.
 const AHEAD: f32 = 200.0;
+/// Bytes in a texel: foam, how near a hull is or whether it is dry in there,
+/// and the slope of wakes in x and z.
+const BYTES: usize = 4;
+/// Still water without any foam.
+const CALM: [u8; BYTES] = [0, 0, LEVEL as u8, LEVEL as u8];
+/// The byte for level water, and the steepest slope that fits. As in sea.wesl.
+const LEVEL: f32 = 128.0;
+const STEEPEST: f32 = 0.8;
+
 /// Seconds a wake lasts.
-const LIFE: f32 = 20.0;
+const LIFE: f32 = 26.0;
+/// Metres a ship goes from one piece of her wake to the next.
+const PIECE: f32 = 2.0;
+/// How far the arms of a wake spread for each metre the ship goes, and which
+/// way their waves run, as the cosine and sine of the angle to her course. The
+/// same for every ship, large or small, as Lord Kelvin found.
+const SPREAD: f32 = 0.354;
+const RUNS: Vec2 = Vec2::new(0.816, 0.578);
 
 #[derive(Resource)]
 pub struct FoamMap(pub Handle<Image>);
@@ -33,7 +49,7 @@ impl FromWorld for FoamMap {
     fn from_world(world: &mut World) -> Self {
         let extent = Extent3d { width: SIZE as u32, height: SIZE as u32, depth_or_array_layers: 1 };
         let mut image =
-            Image::new(extent, TextureDimension::D2, vec![0; 2 * SIZE * SIZE], TextureFormat::Rg8Unorm, RenderAssetUsages::default());
+            Image::new(extent, TextureDimension::D2, CALM.repeat(SIZE * SIZE), TextureFormat::Rgba8Unorm, RenderAssetUsages::default());
         image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
             address_mode_u: ImageAddressMode::Repeat,
             address_mode_v: ImageAddressMode::Repeat,
@@ -46,19 +62,37 @@ impl FromWorld for FoamMap {
 /// Water stirred up somewhere, in the rules' axes.
 struct Stir {
     at: Vec2,
-    /// Which way its two arms spread, and how far they are apart at first.
-    side: Vec2,
-    half: f32,
+    radius: f32,
     strength: f32,
     age: f32,
     life: f32,
 }
 
+/// A piece of a ship's wake: what her bow and stern did to the water when she
+/// was there.
+struct Piece {
+    ship: usize,
+    bow: Vec2,
+    stern: Vec2,
+    facing: Vec2,
+    /// Half her beam.
+    half: f32,
+    /// From one crest of her waves to the next. The same all along the wake, or
+    /// its waves would break up whenever she changes speed.
+    length: f32,
+    speed: f32,
+    strength: f32,
+    /// How far she had gone.
+    gone: f32,
+    age: f32,
+}
+
 #[derive(Resource, Default)]
 pub struct Foam {
     stirs: Vec<Stir>,
-    /// Where each ship last left some.
-    last: Vec<Vec2>,
+    wakes: Vec<Piece>,
+    /// Where each ship last left a piece of her wake, and how far she has gone.
+    last: Vec<(Vec2, f32)>,
     /// The battle's time when it was last looked at, in seconds.
     time: f32,
 }
@@ -71,7 +105,7 @@ impl Foam {
 
     /// Water stirred less than by a splash, or more. Where many overlap they add up.
     pub fn churn(&mut self, at: Vec2, radius: f32, strength: f32) {
-        self.stirs.push(Stir { at, side: Vec2::ZERO, half: radius, strength, age: 0.0, life: 3.0 + radius * 1.5 });
+        self.stirs.push(Stir { at, radius, strength, age: 0.0, life: 3.0 + radius * 1.5 });
     }
 }
 
@@ -85,19 +119,45 @@ pub fn stir(clock: Res<SimClock>, session: Res<NavalSession>, mut foam: ResMut<F
         s.age += dt;
         s.age < s.life
     });
+    foam.wakes.retain_mut(|w| {
+        w.age += dt;
+        w.age < LIFE
+    });
     let ships = &session.battle.ships;
     if foam.last.len() != ships.len() {
-        foam.last = ships.iter().map(|s| s.pos).collect();
+        foam.last = ships.iter().map(|s| (s.pos, 0.0)).collect();
     }
     for (i, s) in ships.iter().enumerate() {
-        let speed = s.velocity().length();
         let at = session.ship_pose(s.id, &clock).0;
-        if s.afloat() && session.ship_visible(s.id) && foam.last[i].distance(at) > 2.0 {
-            foam.last[i] = at;
-            let deck = session.battle.deck_of(s.id);
-            let stern = at - s.facing * deck.length * 0.42;
-            let strength = (speed / 3.6).clamp(0.0, 1.0) * (0.55 + 0.45 * (deck.beam / 10.0).min(1.0));
-            foam.stirs.push(Stir { at: stern, side: right_of(s.facing), half: deck.beam * 0.5, strength, age: 0.0, life: LIFE });
+        let (from, gone) = foam.last[i];
+        let way = at - from;
+        let far = way.length();
+        // One that comes out of the fog must not show where she was in it.
+        if !s.afloat() || !session.ship_visible(s.id) || far > 40.0 {
+            foam.last[i].0 = at;
+            continue;
+        }
+        let deck = session.battle.deck_of(s.id);
+        let speed = s.velocity().dot(s.facing).max(0.0);
+        let strength = (speed / 3.6).min(1.0) * (0.55 + 0.45 * (deck.beam / 10.0).min(1.0));
+        // At high speed she goes further than one piece in a frame.
+        let pieces = (far / PIECE) as usize;
+        for k in 1..=pieces {
+            let along = k as f32 * PIECE / far;
+            let mid = from + way * along;
+            foam.wakes.push(Piece {
+                ship: i,
+                bow: mid + s.facing * deck.length * 0.47,
+                stern: mid - s.facing * deck.length * 0.44,
+                facing: s.facing,
+                half: deck.beam * 0.5,
+                length: (deck.length * 0.2).clamp(4.2, 6.5),
+                speed,
+                strength,
+                gone: gone + k as f32 * PIECE,
+                age: dt * (1.0 - along),
+            });
+            foam.last[i] = (mid, gone + k as f32 * PIECE);
         }
     }
 }
@@ -115,7 +175,7 @@ pub fn draw(
 ) {
     let Some(mut image) = images.get_mut(&map.0) else { return };
     let Some(texels) = image.data.as_mut() else { return };
-    texels.fill(0);
+    texels.as_chunks_mut::<BYTES>().0.fill(CALM);
     let middle = (cam.translation() + cam.back() * -AHEAD).xz();
     let near = |p: Vec2| (Vec2::new(p.x, -p.y) - middle).abs().max_element() < SPAN * 0.5 - 16.0;
     let dab = |texels: &mut [u8], p: Vec2, radius: f32, strength: f32| {
@@ -125,19 +185,43 @@ pub fn draw(
     };
     for s in &foam.stirs {
         let left = 1.0 - s.age / s.life;
-        let strength = s.strength * left * left;
-        if strength < 0.02 {
+        dab(texels, s.at, s.radius * (0.6 + 0.8 * (1.0 - left)), s.strength * left * left);
+    }
+    for w in &foam.wakes {
+        let left = 1.0 - w.age / LIFE;
+        if w.strength < 0.05 || !near(w.stern) {
             continue;
         }
-        if s.side == Vec2::ZERO {
-            dab(texels, s.at, s.half * (0.6 + 0.8 * (1.0 - left)), strength);
+        // Old pieces are so wide that every other one will do.
+        let old = w.age > 11.0;
+        if old && (w.gone / PIECE).round() as u32 % 2 == 1 {
             continue;
         }
-        // Churned water in the middle, and two arms that run outwards.
-        dab(texels, s.at, s.half * 0.8 + 1.6 + s.age * 0.10, strength * 0.42 * left);
-        let out = s.half + 0.8 + s.age * 0.62;
+        let apart = if old { 2.0 * PIECE } else { PIECE };
+        // Her stern leaves churned water: white at first, then only pale.
+        let wide = w.half * 0.75 + 1.4 + w.age * 0.09;
+        let churned = 0.55 * (-w.age / 5.0).exp() + 0.24 * left;
+        // Pieces overlap, the more the wider they are.
+        dab(texels, w.stern, wide, w.strength * churned * 1.5 * apart / (wide + 0.5));
+        // Her bow sends out waves to both sides. They lie in step behind each
+        // other and follow her: the pattern stays with the ship.
+        let since = foam.last[w.ship].1 - w.gone;
+        let out = w.half * 0.45 + w.speed * w.age * SPREAD;
+        let wide = 2.9 + w.age * 0.10;
+        let share = 1.9 * apart / wide * w.strength;
         for side in [-1.0, 1.0] {
-            dab(texels, s.at + s.side * side * out, 2.4 + s.age * 0.06, strength * 0.26);
+            let right = right_of(w.facing) * side;
+            let run = w.facing * RUNS.x + right * RUNS.y;
+            let turn = std::f32::consts::TAU / w.length;
+            let ripple = Ripple {
+                at: world_xz(w.bow + right * out),
+                radius: wide,
+                way: world_xz(run) * turn,
+                phase: turn * (out * RUNS.y + since * RUNS.x),
+                slope: 0.58 * share * left,
+                foam: 1.0 * share * (-w.age / 5.0).exp(),
+            };
+            ripple.draw(texels);
         }
     }
     for a in &ships {
@@ -195,6 +279,58 @@ pub fn draw(
     }
 }
 
+/// The rules' axes on the map: its rows run south.
+fn world_xz(p: Vec2) -> Vec2 {
+    Vec2::new(p.x, -p.y)
+}
+
+/// A round patch of waves, highest in its middle. Many together make a train.
+struct Ripple {
+    at: Vec2,
+    radius: f32,
+    /// Which way they run, as long as the phase turns in a metre.
+    way: Vec2,
+    /// In its middle; 0 is a crest.
+    phase: f32,
+    slope: f32,
+    /// How white the crests are.
+    foam: f32,
+}
+
+impl Ripple {
+    fn draw(&self, map: &mut [u8]) {
+        let (c, r) = (self.at / TEXEL, self.radius / TEXEL);
+        let (low, high) = ((c.y - r).floor() as i32, (c.y + r).ceil() as i32);
+        // From one texel to the next the phase turns by the same angle: that
+        // needs no sine for each.
+        let step = Vec2::from_angle(self.way.x * TEXEL);
+        let tilt = self.way.normalize_or_zero() * self.slope * 127.0 / STEEPEST;
+        for y in low..high {
+            // Only as far to both sides as the patch is wide here.
+            let up = (y as f32 + 0.5 - c.y) / r;
+            let reach = r * (1.0 - up * up).max(0.0).sqrt();
+            let (left, right) = ((c.x - reach - 0.5).ceil() as i32, (c.x + reach - 0.5).floor() as i32);
+            let first = (Vec2::new(left as f32, y as f32) + 0.5 - c) * TEXEL;
+            let mut wave = Vec2::from_angle(self.phase + first.dot(self.way));
+            let row = y.rem_euclid(SIZE as i32) as usize * SIZE;
+            for x in left..=right {
+                let off = (x as f32 + 0.5 - c.x) / r;
+                let near = (1.0 - up * up - off * off).max(0.0);
+                let near = near * near;
+                let at = BYTES * (row + x.rem_euclid(SIZE as i32) as usize);
+                let t = &mut map[at..at + BYTES];
+                let white = self.foam * near * (0.25 + 0.75 * wave.x.max(0.0));
+                t[0] = t[0].saturating_add((white * 255.0) as u8);
+                // Downhill in front of a crest.
+                let down = -wave.y * near * tilt;
+                t[2] = (t[2] as f32 + down.x + 0.5) as u8;
+                t[3] = (t[3] as f32 + down.y + 0.5) as u8;
+                wave = wave.rotate(step);
+            }
+        }
+    }
+}
+
 /// Whitens a round spot, most in its middle. Spots add up.
 fn whiten(map: &mut [u8], at: Vec2, radius: f32, strength: f32) {
     let (c, r) = (at / TEXEL, (radius / TEXEL).max(1.0));
@@ -205,7 +341,7 @@ fn whiten(map: &mut [u8], at: Vec2, radius: f32, strength: f32) {
             let near = 1.0 - off.length_squared();
             if near > 0.0 {
                 let wrap = |v: i32| v.rem_euclid(SIZE as i32) as usize;
-                let v = &mut map[2 * (wrap(y) * SIZE + wrap(x))];
+                let v = &mut map[BYTES * (wrap(y) * SIZE + wrap(x))];
                 *v = v.saturating_add((strength * near * 255.0) as u8);
             }
         }
@@ -234,7 +370,7 @@ fn hug(map: &mut [u8], at: Vec2, facing: Vec2, half: Vec2, strength: f32) {
             let near = (1.0 - away / HUG) * strength;
             if near > 0.0 {
                 let wrap = |v: i32| v.rem_euclid(SIZE as i32) as usize;
-                let v = &mut map[2 * (wrap(y) * SIZE + wrap(x)) + 1];
+                let v = &mut map[BYTES * (wrap(y) * SIZE + wrap(x)) + 1];
                 *v = (*v).max((near * 63.0) as u8);
             }
         }
@@ -259,7 +395,7 @@ fn keep_dry(map: &mut [u8], at: Vec2, facing: Vec2, half: Vec2, floods: impl Fn(
             let dry = 0.5 + 0.5 * inside / TEXEL;
             if dry > 0.0 && floods(off) {
                 let wrap = |v: i32| v.rem_euclid(SIZE as i32) as usize;
-                let v = &mut map[2 * (wrap(y) * SIZE + wrap(x)) + 1];
+                let v = &mut map[BYTES * (wrap(y) * SIZE + wrap(x)) + 1];
                 *v = (*v).max((dry.min(1.0) * 255.0) as u8);
             }
         }
@@ -272,10 +408,10 @@ mod tests {
 
     #[test]
     fn boats_stay_dry_inside_and_foam_adds_up() {
-        let mut map = vec![0; 2 * SIZE * SIZE];
+        let mut map = CALM.repeat(SIZE * SIZE);
         let texel = |p: Vec2| {
             let at = (Vec2::new(p.x, -p.y) / TEXEL).floor().as_ivec2();
-            2 * (at.y.rem_euclid(SIZE as i32) as usize * SIZE + at.x.rem_euclid(SIZE as i32) as usize)
+            BYTES * (at.y.rem_euclid(SIZE as i32) as usize * SIZE + at.x.rem_euclid(SIZE as i32) as usize)
         };
         let at = Vec2::new(100.0, 60.0);
         keep_dry(&mut map, at, Vec2::X, Vec2::new(1.2, 6.0), |_| true);
@@ -290,5 +426,23 @@ mod tests {
         let once = map[texel(at)];
         whiten(&mut map, Vec2::new(at.x, -at.y), 3.0, 0.4);
         assert!(once > 60 && map[texel(at)] > once);
+    }
+
+    #[test]
+    fn waves_of_a_wake_slope_both_ways_and_foam_on_their_crests() {
+        let mut map = CALM.repeat(SIZE * SIZE);
+        let texel = |p: Vec2| {
+            let at = (p / TEXEL).floor().as_ivec2();
+            BYTES * (at.y as usize * SIZE + at.x as usize)
+        };
+        let at = Vec2::splat(100.4);
+        // Waves of 8 m that run along x, with a crest in the middle.
+        let ripple = Ripple { at, radius: 9.0, way: Vec2::X * std::f32::consts::TAU / 8.0, phase: 0.0, slope: 0.3, foam: 0.5 };
+        ripple.draw(&mut map);
+        let (front, back) = (map[texel(at + Vec2::X * 1.6) + 2], map[texel(at - Vec2::X * 1.6) + 2]);
+        assert!(front < 118 && back > 138, "falls in front and rises behind: {front} {back}");
+        assert!(map[texel(at)].saturating_sub(40) > map[texel(at + Vec2::X * 4.0)], "white on the crest");
+        assert_eq!(map[texel(at) + 3], LEVEL as u8, "level along the crest");
+        assert_eq!(map[texel(at + Vec2::Y * 12.0)..][..BYTES], CALM);
     }
 }
