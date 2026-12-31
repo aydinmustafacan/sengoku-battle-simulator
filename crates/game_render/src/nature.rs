@@ -977,8 +977,10 @@ fn clan_tint(c: [f32; 4]) -> u32 {
 fn tint(g: &Growth, season: Season) -> u32 {
     // From bluish to yellowish green, and from dark to light.
     let warm = if g.plant == Plant::Cherry { 0.0 } else { g.hue - 0.5 };
-    let (warm, light) = (warm, 1.35 + 0.45 * hash01(g.seed, 19));
-    let c = Vec3::new(1.0 + 0.5 * warm, 1.0 + 0.10 * warm, 1.0 - 0.5 * warm) * light;
+    let light = 1.35 + 0.45 * hash01(g.seed, 19);
+    // Neighbours grew on the same soil: whole stands are fresher or duller.
+    let stand = ValueNoise::new(77).noise(g.at / 38.0);
+    let c = Vec3::new(1.0 + 0.5 * warm + 0.14 * stand, 1.0 + 0.10 * warm + 0.05 * stand, 1.0 - 0.5 * warm - 0.10 * stand) * light;
     let last = match g.plant {
         Plant::Rock | Plant::Crag => hash01(g.seed, 20),
         Plant::Bridge => 0.85,
@@ -989,7 +991,7 @@ fn tint(g: &Growth, season: Season) -> u32 {
     let pick = hash01(g.seed, 23);
     let own = |colors: [Vec3; 3]| colors[(pick * 2.999) as usize].lerp(colors[1], 0.35 * g.hue) * (0.8 + 0.4 * hash01(g.seed, 24));
     let c = match (season, g.plant) {
-        (Season::Autumn, Plant::Maple) => own([Vec3::new(1.55, 0.20, 0.08), Vec3::new(1.65, 0.46, 0.09), Vec3::new(1.55, 0.92, 0.14)]),
+        (Season::Autumn, Plant::Maple) => own([Vec3::new(1.25, 0.24, 0.13), Vec3::new(1.38, 0.50, 0.16), Vec3::new(1.38, 0.88, 0.24)]),
         (Season::Spring, Plant::Maple) => own([Vec3::new(0.55, 0.85, 0.22), Vec3::new(0.62, 0.90, 0.25), Vec3::new(0.95, 0.50, 0.25)]),
         (_, Plant::Maple) => own([Vec3::new(0.32, 0.55, 0.16), Vec3::new(0.38, 0.60, 0.18), Vec3::new(0.45, 0.62, 0.18)]),
         (_, Plant::Bare) => Vec3::ONE,
@@ -1000,7 +1002,14 @@ fn tint(g: &Growth, season: Season) -> u32 {
         (Season::Winter, Plant::Grass | Plant::Reeds | Plant::Bush | Plant::Sapling) => Vec3::new(1.9, 1.40, 1.0) * (0.75 + 0.3 * pick),
         // Under a blue sky needles look bluer than they are.
         (_, Plant::Cedar | Plant::Pine) => c * Vec3::new(1.14, 1.02, 0.66),
-        (Season::Spring, Plant::Broadleaf | Plant::Bush | Plant::Grass | Plant::Sapling) => c * Vec3::new(1.10, 1.14, 0.85),
+        // Pink turns lilac in the blue light of the shade.
+        (_, Plant::Cherry) => light * Vec3::new(1.08, 1.0, 0.80),
+        // Oak, chestnut, camphor and others, which only their greens tell apart.
+        (Season::Spring | Season::Summer, Plant::Broadleaf) => {
+            let kind = [Vec3::new(1.12, 1.08, 0.70), Vec3::new(0.84, 0.92, 0.80), Vec3::new(1.02, 0.98, 0.94)][(pick * 2.999) as usize];
+            c * kind * if season == Season::Spring { Vec3::new(1.10, 1.14, 0.85) } else { Vec3::ONE }
+        }
+        (Season::Spring, Plant::Bush | Plant::Grass | Plant::Sapling) => c * Vec3::new(1.10, 1.14, 0.85),
         _ => c,
     };
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u32;

@@ -121,13 +121,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // than the light a leaf reflects, and most when looking into it.
             facing -= 2.0 * lit * sun;
             through = 0.45 + 0.55 * pow(max(dot(-to_eye, sun), 0.0), 2.0);
-            color *= mix(vec3(1.0), vec3(1.25, 1.15, 0.55), min(1.0, -4.0 * lit)) * through;
+            color *= mix(vec3(1.0), vec3(1.18, 1.10, 0.70), min(1.0, -4.0 * lit)) * through;
         }
     }
     let shade = in.color.r;
     pbr.material.base_color = vec4(color * mix(0.70, 1.0, shade), 1.0);
-    // Light from the sky also comes through the leaves.
-    pbr.diffuse_occlusion *= mix(0.5, 1.0, shade) * (1.0 + 0.5 * leaf) / through;
+    // A crown shades itself from the sun, so what lights its dark side is the sky:
+    // that comes through the leaves, and from one leaf to the next, which reaches
+    // the inside too.
+    pbr.diffuse_occlusion *= mix(mix(0.5, 1.0, shade), 2.0 + 0.5 * shade, leaf) / through;
     pbr.N = facing;
     pbr.world_normal = mix(n, facing, leaf);
     var out: FragmentOutput;

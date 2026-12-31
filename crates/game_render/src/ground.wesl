@@ -50,7 +50,7 @@ const LITTER = 4;
 const STONES = 5;
 
 // Linear colours.
-const ROAD = vec3(1.40, 1.42, 1.42); // relative to EARTH
+const ROAD = vec3(1.24, 1.33, 1.42); // relative to EARTH
 const RICE = vec3(0.115, 0.185, 0.042);
 const RIPE_RICE = vec3(0.330, 0.225, 0.055);
 const SNOW = vec3(0.60, 0.64, 0.71);
@@ -130,7 +130,7 @@ fn leaves(p: vec2<f32>, cell: f32, share: f32, texel: f32) -> vec4<f32> {
     let blur = max(texel / cell, 0.03);
     let lies = smoothstep(rim + blur, rim - blur, r);
     // Rust, ochre and brown, a dark rib, one half in the light.
-    var color = mix(vec3(0.200, 0.058, 0.020), vec3(0.290, 0.165, 0.040), own.w);
+    var color = mix(vec3(0.180, 0.064, 0.028), vec3(0.245, 0.150, 0.052), own.w);
     color = mix(color, vec3(0.105, 0.062, 0.034), smoothstep(0.55, 0.75, own.y));
     color *= (0.75 + 0.5 * own.z) * select(0.82, 1.12, at.y > 0.0) * (1.0 - 0.30 * smoothstep(0.03, 0.0, abs(at.y)));
     return vec4(color, lies);
@@ -248,7 +248,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let fallen = land.earth.w * smoothstep(0.30, 0.95, drift + 0.55 * smoothstep(0.05, 0.6, m.g + blotch) * inside + 0.14);
         // Single leaves up close; from afar what they add up to.
         let single = 1.0 - smoothstep(0.015, 0.060, texel);
-        let dead = mix(vec3(0.165, 0.070, 0.026), vec3(0.215, 0.125, 0.036), smoothstep(0.35, 0.65, fine.a));
+        let dead = mix(vec3(0.128, 0.074, 0.038), vec3(0.160, 0.110, 0.052), smoothstep(0.35, 0.65, fine.a));
         g.color = mix(g.color, dead * (0.55 + 0.9 * fine.r), 0.50 * fallen * (1.0 - 0.75 * single));
         if single > 0.0 && fallen > 0.01 {
             for (var k = 0; k < 3; k++) {
@@ -386,6 +386,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let bare_spots = 0.42 * road + 0.30 * rut * road + 0.9 * trodden + 1.2 * bed + 0.35 * path + 0.45 * rocky + 0.25 * gully + sheltered + open_water;
         let deep = 0.98 + (mid.a - 0.5) * 0.9 + (broad - 0.5) * 0.4 + (mid.r - 0.5) * 0.35 + (fine.r - 0.5) * 0.35 - bare_spots;
         let snow = land.straw.w * smoothstep(0.34, 0.66, deep);
+        // What thaws and is trodden is wet, dark and grey.
+        let slush = land.straw.w * clamp(verge + trodden + path, 0.0, 1.0);
+        color = mix(color, mix(vec3(dot(color, vec3(0.30, 0.55, 0.15))), color, 0.50) * 0.74, slush);
         // Wind packs it into low waves; thin snow is grey with what it covers.
         color = mix(color, SNOW * (0.90 + 0.20 * mid.r) * mix(0.82, 1.0, snow), 0.96 * snow);
         slope *= 1.0 - 0.65 * snow;
@@ -413,7 +416,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let crowd = crowded(contact_map, noise_sampler, in.world_position.xyz);
     pbr.material.base_color = vec4(color * (1.0 - 0.78 * crowd), 1.0);
     // Trees keep the sky's light from the forest floor.
-    pbr.diffuse_occlusion *= 1.0 - 0.15 * forest;
+    pbr.diffuse_occlusion *= 1.0 - 0.25 * forest;
     pbr.material.perceptual_roughness = roughness;
     // Slopes are in map space; north is -Z in the world.
     let swell = (mid.gb - 0.5) * 0.9 * (1.0 - paddy);

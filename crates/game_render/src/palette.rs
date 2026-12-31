@@ -30,7 +30,7 @@ impl Palette {
     pub fn new(seed: u64, season: Season) -> Palette {
         let r = |salt| hash01(seed as u32, salt);
         // From red clay over brown loam to dark volcanic soil.
-        let soils = [Vec3::new(1.22, 0.94, 0.74), Vec3::new(1.0, 1.0, 1.0), Vec3::new(1.12, 1.04, 0.86), Vec3::new(0.72, 0.70, 0.72)];
+        let soils = [Vec3::new(1.14, 0.95, 0.80), Vec3::new(1.0, 1.0, 1.0), Vec3::new(1.12, 1.04, 0.86), Vec3::new(0.72, 0.70, 0.72)];
         let warm = r(201) - 0.5;
         let (tint, dryness, canopy, snow, leaves, rice) = match season {
             Season::Spring => (Vec3::new(0.98, 1.08, 0.94), -0.30, Vec3::new(0.040, 0.066, 0.024), 0.0, 0.0, 0.0),
