@@ -9,7 +9,7 @@ import bevy_render::globals::Globals;
 @else
 import bevy_pbr::render::{
     forward_io::{FragmentOutput, Vertex, VertexOutput, decompress_vertex},
-    mesh_view_bindings::{globals, view},
+    mesh_view_bindings::{globals, lights as sky_lights, view},
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
 };
@@ -45,6 +45,10 @@ struct Sea {
 
 // As in foam.rs.
 const FOAM_SPAN = 819.2;
+
+const FOAM_WHITE = vec3(0.70, 0.74, 0.74);
+/// How bright foam is in the shade, against the sky.
+const FOAM_SKYLIGHT = 0.7;
 
 fn chart_at(p: vec2<f32>) -> vec4<f32> {
     return textureSampleLevel(chart, chart_sampler, (p - sea.chart.xy) / sea.chart.zw, 0.0);
@@ -269,11 +273,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     var pbr = pbr_input_from_standard_material(in, is_front);
     pbr.N = normalize(vec3(-slope.x, 1.0, -slope.y));
-    pbr.material.base_color = vec4(mix(color * (1.0 - 0.6 * shaded), vec3(0.70, 0.74, 0.74), foam), 1.0);
+    pbr.material.base_color = vec4(mix(color * (1.0 - 0.6 * shaded), FOAM_WHITE, foam), 1.0);
     // What is too small to see still scatters the light.
     let blur = mix(0.36, 0.13, near) + 0.10 * hard + 0.07 * (gust - 0.5) + 0.42 * sea.tide.y;
     pbr.material.perceptual_roughness = mix(blur, 0.85, foam);
-    pbr.diffuse_occlusion *= mix(0.65, 1.0, foam);
+    // Foam gets its skylight below.
+    pbr.diffuse_occlusion *= 0.65 * (1.0 - foam);
+    // Ripples lift and lower the water into the shadows of ships, which frays
+    // their edges, the more the lower the sun. Not at the hull that casts them.
+    let low = clamp(0.2 / max(sky_lights.directional_lights[0].direction_to_light.y, 0.05), 0.0, 1.0);
+    let fray = (small.xy * near + large.yx * 4.0 * middle) * low * (1.0 - shaded);
+    pbr.world_position += vec4(fray.x, 0.0, fray.y, 0.0);
     // Its reflections come from `mirrored`.
     pbr.specular_occlusion = 0.0;
     var out: FragmentOutput;
@@ -288,6 +298,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let back = reflect(-to_eye, normalize(mix(vec3(0.0, 1.0, 0.0), pbr.N, 0.6)));
     let shine = clamp(mirror * 1.1, 0.0, 0.85) * (1.0 - foam);
     var seen = mix(lit.rgb, mirrored(back) * (1.0 - 0.75 * shaded), shine);
+    // White foam shows the colour of the light: it must be that of the sky which
+    // the water around it mirrors. At dusk the atmosphere's own is far bluer.
+    seen += FOAM_WHITE * foam * FOAM_SKYLIGHT * mix(sea.skies[0].rgb, sea.skies[1].rgb, 0.6);
     // Fires and lanterns draw streaks on the waves.
     let lights = select(0, i32(sea.tide.z), in.uv.x > 0.0);
     for (var i = 0; i < lights; i++) {
