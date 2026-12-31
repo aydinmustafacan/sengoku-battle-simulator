@@ -2,7 +2,7 @@
 
     blender -b --factory-startup -P tools/blender/build_nature.py [-- --preview DIR] [--only crag,rock]
 
-Writes assets/models/<plant>_<which>_<level>.glb and assets/textures/foliage.ktx2.
+Writes assets/models/<plant>_<which>_<level>.glb and assets/textures/foliage*.ktx2.
 """
 import math
 import sys
@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "textures")]
 
 import foliage  # noqa: E402
-from bcn import BC3_SRGB, bc3, ktx2  # noqa: E402
+from bcn import BC3_SRGB, BC5_UNORM, bc3, bc5, ktx2  # noqa: E402
 from export import ASSETS, export, linear, srgb, triangles  # noqa: E402
 from buildings import BUILDINGS  # noqa: E402
 from nature import LEVELS, PLANTS, SHADOW  # noqa: E402
@@ -45,10 +45,18 @@ def make_object(name, plant):
     return obj
 
 
-def write_texture(color):
+def write_textures(color, slopes):
     img = np.dstack([linear(color[..., :3]), color[..., 3]])
     levels = [bc3(np.dstack([srgb(m[..., :3]), m[..., 3]]) * 255) for m in foliage.mips(img, 6)]
     ktx2(ASSETS / "textures/foliage.ktx2", BC3_SRGB, (foliage.W, foliage.H), levels, 1)
+    # Weighted by where there is leaf, or the gaps would flatten it.
+    a, slopes = color[..., 3:] + 0.02, slopes.copy()
+    levels = []
+    for _ in range(6):
+        levels.append(bc5((np.clip(slopes, -1, 1) * 0.5 + 0.5) * 255))
+        quad = lambda v: (v[::2, ::2] + v[1::2, ::2] + v[::2, 1::2] + v[1::2, 1::2]) / 4
+        slopes, a = quad(slopes * a) / quad(a), quad(a)
+    ktx2(ASSETS / "textures/foliage_normal.ktx2", BC5_UNORM, (foliage.W, foliage.H), levels, 1)
 
 
 def plant_material(color):
@@ -123,8 +131,8 @@ def main():
                 export(obj, ASSETS / f"models/{obj.name}.glb")
                 objects[name, which, level] = obj
             print(f"{name}_{which}: triangles", [triangles(objects[name, which, k]) for k in range(LEVELS)])
-    color = foliage.paint()
-    write_texture(color)
+    color, slopes = foliage.paint_all()
+    write_textures(color, slopes)
     if "--preview" in args:
         preview(Path(args[args.index("--preview") + 1]), objects, color)
 

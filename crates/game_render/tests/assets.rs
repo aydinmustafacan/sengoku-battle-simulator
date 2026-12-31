@@ -52,6 +52,8 @@ fn soldier_textures_load() {
 fn foliage_texture_loads() {
     let d = texture("foliage.ktx2", true).texture_descriptor;
     assert_eq!((d.format, d.size.width, d.size.height, d.mip_level_count), (TextureFormat::Bc3RgbaUnormSrgb, 1024, 3072, 6));
+    let n = texture("foliage_normal.ktx2", false).texture_descriptor;
+    assert_eq!((n.format, n.size, n.mip_level_count), (TextureFormat::Bc5RgUnorm, d.size, d.mip_level_count), "covers the same atlas");
 }
 
 #[test]

@@ -34,6 +34,8 @@ import package::valley::{Valley, in_valley};
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var<uniform> season: vec4<f32>;
 @if(!PREPASS_PIPELINE)
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var<uniform> valley: Valley;
+@if(!PREPASS_PIPELINE && NEAR_PLANTS)
+@group(constants::MATERIAL_BIND_GROUP) @binding(104) var slopes: texture_2d<f32>;
 
 // Which passes draw a vertex, in the second UV.
 const SEEN = 1;
@@ -122,10 +124,28 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     return out;
 }
 
+/// How far the relief of bark and leaves turns the light, in the world. It is
+/// gone where the plants begin that don't have it.
+@if(!PREPASS_PIPELINE && NEAR_PLANTS)
+fn relief(uv: vec2<f32>, at: vec3<f32>, n: vec3<f32>, distance: f32) -> vec3<f32> {
+    let slope = textureSample(slopes, atlas_sampler, uv).rg * 2.0 - 1.0;
+    // Which way the picture's sides run, from how it lies on the screen.
+    let x = cross(dpdy(at), n);
+    let y = cross(n, dpdx(at));
+    let du = dpdx(uv);
+    let dv = dpdy(uv);
+    let right = x * du.x + y * dv.x;
+    let down = x * du.y + y * dv.y;
+    let scale = inverseSqrt(max(max(dot(right, right), dot(down, down)), 1e-20));
+    return (right * slope.x - down * slope.y) * scale * (1.0 - smoothstep(30.0, 55.0, distance));
+}
+
 @if(!PREPASS_PIPELINE)
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     let paint = textureSample(atlas, atlas_sampler, in.uv);
+@if(NEAR_PLANTS)
+    let bump = relief(in.uv, in.world_position.xyz, normalize(in.world_normal), distance(view.world_position.xyz, in.world_position.xyz));
     let to_eye = normalize(view.world_position.xyz - in.world_position.xyz);
     let tag = mesh_functions::get_tag(in.instance_index);
     if hole(paint.a, in.world_position.xyz, to_eye, in.uv_b.x) || left_out(tag, in.position.xy) {
@@ -156,7 +176,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         color = mix(color, vec3(0.60, 0.64, 0.71), 0.94 * season.x * lies * (1.0 - tint.a * (1.0 - in.color.b)));
     }
     // Both sides of a leaf are lit alike.
-    var facing = normalize(n + vec3(0.0, 0.35 * leaf, 0.0));
+    var facing = n + vec3(0.0, 0.35 * leaf, 0.0);
+@if(NEAR_PLANTS) {
+    facing += bump * mix(2.0, 1.1, leaf);
+}
+    facing = normalize(facing);
     var through = 1.0;
     if leaf > 0.5 && lights.n_directional_lights > 0u {
         let sun = lights.directional_lights[0].direction_to_light.xyz;
