@@ -498,12 +498,20 @@ pub const HIGH_UP: f32 = 60.0;
 /// Down among the men the nearest shadow map covers only them, and so is
 /// sharp, and what is far away is too low on the horizon for its shadow to
 /// show. From high up everything is far. `height`: of the camera, in metres.
+///
+/// Each map costs most of a millisecond there, where the most is in view, and
+/// the middle one can go if the first reaches further. From above its loss
+/// would show: soldiers a hundred metres off would have blurs for shadows.
 fn shadow_cascades(tuning: &RenderTuning, height: f32) -> CascadeShadowConfig {
+    /// Metres above the ground that still count as among the men.
+    const LOW: f32 = 14.0;
     let high = (height / HIGH_UP).clamp(0.0, 1.0);
+    let maps = if height < LOW { tuning.low_cascades.min(tuning.cascades) } else { tuning.cascades };
+    let first = if maps < tuning.cascades { 36.0 } else { 24.0 };
     CascadeShadowConfigBuilder {
         maximum_distance: tuning.shadow_distance * (0.58 + 0.42 * high),
-        first_cascade_far_bound: 24.0 + 36.0 * high,
-        num_cascades: tuning.cascades,
+        first_cascade_far_bound: first + 36.0 * high,
+        num_cascades: maps,
         ..default()
     }
     .build()
