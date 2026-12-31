@@ -295,10 +295,12 @@ Retina screen. The main menu and the pause menu offer four presets:
 | Low | 1.5 million pixels | near | no | no | 8 ms |
 | **Medium** (default) | 3.25 million pixels | usual | yes | yes | 16 ms |
 | High | every pixel | further | yes | yes | 24 ms |
-| Ultra | every pixel | furthest | yes | yes | 32 ms |
+| Ultra | every pixel | furthest | yes | yes | 36 ms |
 
 Each part can also be set by itself. A 3D view with every pixel also keeps finer
-models further out and has thicker grass, because there it shows. With fewer pixels than the window, the
+models further out and has thicker grass, because there it shows. High detail, as in
+Ultra, also has denser tufts of grass that reach 260 m instead of 150 m, and more
+trees on the hills around. With fewer pixels than the window, the
 picture is enlarged with a sharpening filter; the interface, photos and small
 windows are always drawn in full. `--graphics` takes a preset or words such as
 `fast+high-detail+bloom` (`fast`, `balanced`, `full`; `low-detail`,

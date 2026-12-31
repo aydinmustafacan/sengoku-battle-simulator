@@ -856,15 +856,8 @@ pub(crate) fn plant_models(
     let castle = castles.add(models.castle_textures.material(&models.atlas, snow, lit, valley));
     models.castle = Some(castle.clone());
     let season = session.battle.setup.map.season;
-    for (plant, seed, mesh) in far_woods(t) {
-        commands.spawn((
-            Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(material.clone()),
-            MeshTag::new(tint(&Growth::new(plant, sim_core::Vec2::ZERO, seed, 1.0), season)),
-            NotShadowCaster,
-            View3d,
-            DespawnOnExit(AppState::Battle),
-        ));
+    for (plant, seed, mesh) in far_woods(t, false) {
+        commands.spawn(wood(plant, seed, meshes.add(mesh), &material, season));
     }
     let around = scenery(&session.battle.setup.map, t);
     let inside = growths(t).into_iter().chain(works(&session.battle.setup.map, t));
@@ -908,6 +901,44 @@ pub(crate) fn plant_models(
     }
 }
 
+/// A few hundred far trees in one mesh.
+fn wood(plant: Plant, seed: u32, mesh: Handle<Mesh>, material: &Handle<NatureMaterial>, season: Season) -> impl Bundle {
+    (
+        Mesh3d(mesh),
+        MeshMaterial3d(material.clone()),
+        MeshTag::new(tint(&Growth::new(plant, sim_core::Vec2::ZERO, seed, 1.0), season)),
+        NotShadowCaster,
+        View3d,
+        DespawnOnExit(AppState::Battle),
+    )
+}
+
+/// Far trees that there are only at the finest detail.
+#[derive(Component)]
+pub(crate) struct DenseWoods;
+
+/// Grows them the first time they are wanted, as that takes a moment.
+pub(crate) fn dense_woods(
+    models: Res<NatureModels>,
+    tuning: Res<RenderTuning>,
+    session: Res<BattleSession>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut commands: Commands,
+    planted: Query<(), With<Planted>>,
+    mut grown: Query<&mut Visibility, With<DenseWoods>>,
+) {
+    if tuning.dense_woods && grown.is_empty() && !planted.is_empty() {
+        let Some(material) = &models.material else { return };
+        for (plant, seed, mesh) in far_woods(&session.land.shape, true) {
+            commands.spawn((wood(plant, seed, meshes.add(mesh), material, session.battle.setup.map.season), DenseWoods));
+        }
+    }
+    let want = if tuning.dense_woods { Visibility::Inherited } else { Visibility::Hidden };
+    for mut vis in &mut grown {
+        vis.set_if_neq(want);
+    }
+}
+
 /// Where the far trees are painted in the atlas, as left, top, width and height
 /// in texels, and how high and wide they are in metres. See foliage.py.
 const FAR_TREES: [(Plant, [f32; 4], Vec2); 3] = [
@@ -917,8 +948,9 @@ const FAR_TREES: [(Plant, [f32; 4], Vec2); 3] = [
 ];
 
 /// Woods on the hills around, too far off for single trees to matter: pictures
-/// of trees on crossed cards, merged into a few dozen meshes.
-fn far_woods(t: &Terrain) -> Vec<(Plant, u32, Mesh)> {
+/// of trees on crossed cards, merged into a few dozen meshes. `more`: those that
+/// stand between them at the finest detail, also on the slopes furthest off.
+fn far_woods(t: &Terrain, more: bool) -> Vec<(Plant, u32, Mesh)> {
     const TRIES: u32 = 90_000;
     /// Those that only stand on ridges, where they break up the skyline.
     const ON_RIDGES: u32 = 160_000;
@@ -940,12 +972,13 @@ fn far_woods(t: &Terrain) -> Vec<(Plant, u32, Mesh)> {
     let land = Outland::new(t);
     let stands = ValueNoise::new(4244);
     let mut all: Vec<Cards> = (0..FAR_TREES.len() * SECTORS * HUES).map(|_| Cards::default()).collect();
-    for id in 0..TRIES + ON_RIDGES {
-        let on_ridge = id >= TRIES;
+    let first = if more { TRIES + ON_RIDGES } else { 0 };
+    for id in first..first + TRIES + ON_RIDGES {
+        let on_ridge = id >= first + TRIES;
         let r = |salt| hash01(0x2000_0000 + id, salt);
         let dist = if on_ridge { TO + (LAST_RIDGE - TO) * r(201) } else { FROM + (TO - FROM) * r(201).powf(1.7) };
         let around = r(200);
-        if on_ridge && !land.on_ridge(around, dist) {
+        if on_ridge && !more && !land.on_ridge(around, dist) {
             continue;
         }
         let (at, woods) = land.at(around, dist);

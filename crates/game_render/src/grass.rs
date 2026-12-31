@@ -46,16 +46,19 @@ const BLADES: u32 = 5000;
 const SHARES: [f32; 6] = [1.0, 0.7, 0.45, 0.25, 0.12, 0.05];
 
 /// The same for tufts: they start where the blades thin out.
-const MIDDLE_REACH: f32 = 150.0;
+/// This far at the finest detail, see `RenderTuning::tuft_reach`.
+const MIDDLE_REACH: f32 = 260.0;
 const MIDDLE_PATCH: f32 = 24.0;
-const TUFTS: u32 = 560;
-const TUFT_SHARES: [f32; 4] = [1.0, 0.65, 0.35, 0.12];
+const TUFTS: u32 = 1120;
+const TUFT_SHARES: [f32; 6] = [1.0, 0.65, 0.42, 0.24, 0.12, 0.04];
 /// How far above the ground their patches are, which tells the shader.
 const MIDDLE_MARK: f32 = 1.0;
 
-/// Share of the tufts that stand `d` metres away. As in grass.wesl.
-fn tufts_standing(d: f32) -> f32 {
-    let t = ((d - 70.0) / (MIDDLE_REACH - 70.0)).clamp(0.0, 1.0);
+/// Share of the tufts that stand `d` metres away, if the last ends at `reach`.
+/// As in grass.wesl.
+fn tufts_standing(d: f32, reach: f32) -> f32 {
+    let from = reach * 0.467;
+    let t = ((d - from) / (reach - from)).clamp(0.0, 1.0);
     1.0 - t * t * (3.0 - 2.0 * t)
 }
 
@@ -77,8 +80,8 @@ fn mesh_at(d: f32, density: f32) -> usize {
 }
 
 /// The same for tufts.
-fn tufts_at(d: f32, density: f32) -> usize {
-    let need = tufts_standing(d) * density / 0.95;
+fn tufts_at(d: f32, density: f32, reach: f32) -> usize {
+    let need = tufts_standing(d, reach) * density / 0.95;
     TUFT_SHARES.iter().rposition(|&s| s >= need).unwrap_or(0)
 }
 
@@ -111,6 +114,9 @@ pub struct GrassExt {
     /// Where men stand, see contact.rs.
     #[texture(111)]
     contact: Handle<Image>,
+    /// Share of the tufts drawn, and where the last one ends.
+    #[uniform(112)]
+    tufts: Vec4,
 }
 
 impl MaterialExtension for GrassExt {
@@ -180,6 +186,7 @@ pub fn spawn_grass(
             grass: palette.grass.extend(palette.dryness),
             straw: palette.straw.extend(0.0),
             season: Vec4::new(palette.snow, palette.leaves, palette.rice, 1.0),
+            tufts: Vec4::new(1.0, MIDDLE_REACH, 0.0, 0.0),
         },
     });
     for (middle, mesh, n) in kinds {
@@ -213,9 +220,11 @@ pub(crate) fn follow_camera(
 ) {
     let density = tuning.grass_density;
     if let Some((.., material)) = q.iter().next() {
-        if materials.get(&material.0).is_some_and(|m| m.extension.season.w != density) {
+        let tufts = Vec4::new(tuning.tufts, tuning.tuft_reach, 0.0, 0.0);
+        if materials.get(&material.0).is_some_and(|m| m.extension.season.w != density || m.extension.tufts != tufts) {
             if let Some(mut m) = materials.get_mut(&material.0) {
                 m.extension.season.w = density;
+                m.extension.tufts = tufts;
             }
         }
     }
@@ -225,7 +234,7 @@ pub(crate) fn follow_camera(
     let view = Frustum(ViewFrustum::from_clip_from_world(&(camera.clip_from_view() * tf.to_matrix().inverse())));
     let height = eye.y - t.height_at(t.clamp_inside(sim_core::Vec2::new(eye.x, -eye.z)));
     for (patch, mut tf, mut vis, mut mesh, _) in &mut q {
-        let (size, reach) = if patch.middle { (MIDDLE_PATCH, MIDDLE_REACH) } else { (PATCH, REACH) };
+        let (size, reach) = if patch.middle { (MIDDLE_PATCH, tuning.tuft_reach.min(MIDDLE_REACH)) } else { (PATCH, REACH) };
         let corner = ((eye.xz() / size).floor() + patch.at.as_vec2()) * size;
         let centre = corner + size * 0.5;
         let to = Vec3::new(centre.x - eye.x, -height, centre.y - eye.z);
@@ -237,7 +246,11 @@ pub(crate) fn follow_camera(
         vis.set_if_neq(if seen { Visibility::Inherited } else { Visibility::Hidden });
         // Slack here too, for what slopes do to the distance.
         let near = to.length() - size;
-        let right = if patch.middle { &meshes.tufts[tufts_at(near, density)] } else { &meshes.blades[mesh_at(near, density)] };
+        let right = if patch.middle {
+            &meshes.tufts[tufts_at(near, tuning.tufts, tuning.tuft_reach)]
+        } else {
+            &meshes.blades[mesh_at(near, density)]
+        };
         if mesh.0 != *right {
             mesh.0 = right.clone();
         }
@@ -351,9 +364,9 @@ mod tests {
                 assert!(share >= (standing(d as f32) * density / 0.95).min(1.0), "{d} m at {density}");
             }
             assert!(mesh_at(45.0, density) > mesh_at(5.0, density), "fewer far away");
-            for d in 0..160 {
-                let share = TUFT_SHARES[tufts_at(d as f32, density)];
-                assert!(share >= (tufts_standing(d as f32) * density / 0.95).min(1.0), "tufts, {d} m at {density}");
+            for (d, reach) in (0..270).flat_map(|d| [(d as f32, 150.0), (d as f32, MIDDLE_REACH)]) {
+                let share = TUFT_SHARES[tufts_at(d, density, reach)];
+                assert!(share >= (tufts_standing(d, reach) * density / 0.95).min(1.0), "tufts, {d} m of {reach} at {density}");
             }
         }
     }
