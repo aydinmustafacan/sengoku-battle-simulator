@@ -11,7 +11,7 @@ import bevy_pbr::render::{
     mesh_view_bindings::{globals, view},
 };
 import package::contact::crowded;
-import package::matte_light::matte_light;
+import package::matte_light::{matte_light_under, through_clouds};
 
 /// Map width and depth, terrain cell size, distance at which the grass ends.
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> params: vec4<f32>;
@@ -55,34 +55,54 @@ fn ground_at(p: vec2<f32>) -> vec2<f32> {
     return a + (d - e) * f.x + (e - a) * f.y;
 }
 
+/// Share of the blades that stand `d` metres away. Every tenth carries on
+/// until the tufts have taken over. As in grass.rs.
+fn standing(d: f32) -> f32 {
+    return max(1.0 - smoothstep(7.0, 31.0, d), 0.10 * (1.0 - smoothstep(params.w * 0.62, params.w, d)));
+}
+
+/// The same for tufts.
+fn tufts_standing(d: f32) -> f32 {
+    return 1.0 - smoothstep(70.0, 150.0, d);
+}
+
 @vertex
 fn vertex(packed: Vertex) -> VertexOutput {
     let i = packed.instance_index;
     let v = decompress_vertex(packed, i);
     let patch_at = mesh_functions::get_world_from_local(i)[3].xyz;
     var root = vec2(patch_at.x + v.uv.x, patch_at.z + v.uv.y);
+    // Whole tufts, further off than the blades. See MIDDLE_MARK in grass.rs.
+    let middle = patch_at.y > 0.5;
+    var none: VertexOutput;
+    none.position = vec4(0.0, 0.0, -1.0, 1.0);
+    let roll = v.color.r;
+    // Most are out of reach already on the map, where they are no further than
+    // in space. They end here, before any texture is read. The metre is for
+    // rice, which moves.
+    let on_map = max(distance(view.world_position.xz, root) - 1.0, 0.0);
+    if select(standing(on_map), tufts_standing(on_map), middle) * season.w <= roll * 0.95 {
+        return none;
+    }
     // In paddies the blades are rice, planted in the rows that ground.wesl paints.
-    let rice = textureSampleLevel(masks, masks_sampler, vec2(root.x, -root.y) / params.xy, 0.0).a > 0.55;
+    let rice = !middle && textureSampleLevel(masks, masks_sampler, vec2(root.x, -root.y) / params.xy, 0.0).a > 0.55;
     if rice {
         let row = (floor(root.x / ROW) + 0.25) * ROW;
         root.x = row + (root.x - row - 0.25 * ROW) * 0.28;
     }
     let p = vec2(root.x, -root.y);
     let ground = ground_at(p);
-    let roll = v.color.r;
     let chance = hash(floor(p * 50.0));
 
-    var none: VertexOutput;
-    none.position = vec4(0.0, 0.0, -1.0, 1.0);
     // Thinner with distance; none in water and beyond the map.
     let d = distance(view.world_position.xyz, vec3(root.x, ground.x, root.y));
-    // Every tenth blade carries on into the middle distance, where a few broad
-    // ones are enough to break up the flat ground. As `standing` in grass.rs.
-    let last = 0.10 * (1.0 - smoothstep(params.w * 0.62, params.w, d));
-    let thinned = max(1.0 - smoothstep(7.0, 34.0, d), last);
+    var thinned = standing(d);
+    if middle {
+        // None among the blades.
+        thinned = smoothstep(22.0, 42.0, d) * tufts_standing(d);
+    }
     let far = thinned * season.w;
     let edge = min(min(p.x, p.y), min(params.x - p.x, params.y - p.y));
-    // Most blades end here, before any texture is read.
     if far * ground.y <= roll * 0.95 || edge < 0.0 {
         return none;
     }
@@ -111,6 +131,10 @@ fn vertex(packed: Vertex) -> VertexOutput {
     } else {
         amount *= 1.0 - smoothstep(0.35, 0.45, m.a);
     }
+    if middle {
+        // They stand together, where the ground is not dry.
+        amount *= 0.25 + 0.75 * smoothstep(0.38, 0.62, mid.r + 0.3 * (chance - 0.5));
+    }
     let wear = textureSampleLevel(wear_map, masks_sampler, p / params.xy, 0.0).rg;
     amount *= 1.0 - 0.80 * smoothstep(0.15, 0.85, wear.r);
     // Only the longest stick out of the snow.
@@ -127,9 +151,9 @@ fn vertex(packed: Vertex) -> VertexOutput {
     let kind = fract(v.color.g + hash(patch_at.xz * 0.173));
     // Clumps of long dead grass stand together, weeds with broad leaves in
     // the damp.
-    let clump = select(0.0, 1.0, !rice && kind > 1.0 - (0.05 + 0.30 * smoothstep(0.50, 0.72, mid.r * 0.5 + dry * 0.5)));
+    let clump = select(0.0, 1.0, !rice && kind > 1.0 - select(1.0, 0.5, middle) * (0.05 + 0.30 * smoothstep(0.50, 0.72, mid.r * 0.5 + dry * 0.5)));
     let weed = select(0.0, 1.0, !rice && kind < 0.035 + 0.11 * lush);
-    height *= 1.0 + 1.05 * clump - 0.30 * weed;
+    height *= 1.0 + select(1.05, 0.55, middle) * clump - 0.30 * weed;
     if rice {
         height = (0.8 + 1.1 * hash(floor(p / PLOT)) + 0.3 * chance) * (1.0 - 0.65 * smoothstep(1.0, 2.0, season.z));
     }
@@ -137,12 +161,17 @@ fn vertex(packed: Vertex) -> VertexOutput {
     let flat = smoothstep(0.02, 0.45, wear.r);
     var offset = v.position * vec3(1.0 + 0.9 * flat, height * (1.0 - 0.72 * flat), 1.0 + 0.9 * flat) * grown;
     // The few that are left further off are wider, to cover the same ground.
-    let broader = 1.0 + 1.6 * (1.0 - thinned) + 1.7 * smoothstep(26.0, 50.0, d);
-    offset *= vec3(broader, 1.0 + 0.30 * smoothstep(26.0, 50.0, d), broader);
+    var broader = 1.0 + 1.6 * (1.0 - thinned) + 1.7 * smoothstep(22.0, 40.0, d);
+    var taller = 1.0 + 0.30 * smoothstep(22.0, 40.0, d);
+    if middle {
+        broader = 1.0 + 0.8 * smoothstep(60.0, 150.0, d);
+        taller = 1.0;
+    }
+    offset *= vec3(broader, taller, broader);
     if rice {
         offset *= vec3(2.6, 1.0, 2.6);
     }
-    let wide = 1.0 + 1.7 * weed + 0.25 * clump;
+    let wide = 1.0 + select(1.7, 0.25, middle) * weed + 0.25 * clump;
     offset *= vec3(wide, 1.0, wide);
     let gust = sin(globals.time * 1.7 + p.x * 0.35 + p.y * 0.22) * 0.6 + sin(globals.time * 3.9 + chance * 6.3) * 0.4;
     offset += vec3(0.045, 0.0, 0.03) * (gust + 0.6) * tip * tip * height;
@@ -165,7 +194,7 @@ fn vertex(packed: Vertex) -> VertexOutput {
     // Little light gets down to the roots, less the thicker it grows. Further
     // off the dark would only make the meadow look dirty.
     let deep = mix(0.55, 0.20, clamp(amount * 1.4, 0.0, 1.0) * (1.0 - smoothstep(14.0, 38.0, d)));
-    out.color = vec4(color * mix(deep, 1.38, pow(tip, 0.8)) * (0.72 + 0.56 * hash(floor(p * 31.0))), 1.0);
+    out.color = vec4(color * mix(deep, 1.38, pow(tip, 0.8)) * (0.72 + 0.56 * hash(floor(p * 31.0))), through_clouds(out.world_position.xyz));
 @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = i;
     return out;
@@ -174,6 +203,9 @@ fn vertex(packed: Vertex) -> VertexOutput {
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var out: FragmentOutput;
-    out.color = matte_light(pbr_input_from_standard_material(in, is_front));
+    // Clouds are far larger than a blade, so its corners will do.
+    var pbr = pbr_input_from_standard_material(in, is_front);
+    pbr.material.base_color.a = 1.0;
+    out.color = matte_light_under(pbr, in.color.a);
     return out;
 }

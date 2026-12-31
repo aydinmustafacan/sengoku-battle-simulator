@@ -69,6 +69,10 @@ pub struct GroundExt {
     /// Where men stand, see contact.rs.
     #[texture(110)]
     pub(crate) contact: Handle<Image>,
+    /// Humps too small for the mesh, see `relief_image`.
+    #[texture(111)]
+    #[sampler(112)]
+    relief: Handle<Image>,
 }
 
 #[derive(ShaderType, Clone, Debug)]
@@ -100,7 +104,7 @@ impl FromWorld for GroundTextures {
         let sharp = |s: &mut ImageLoaderSettings| {
             s.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
                 // The ground is mostly seen at a grazing angle.
-                anisotropy_clamp: 8,
+                anisotropy_clamp: 4,
                 ..repeating()
             })
         };
@@ -165,6 +169,7 @@ pub fn ground_material(
                 valley,
             },
             lie: images.add(lie_image(map, land)),
+            relief: images.add(relief_image(map, t)),
             masks: images.add(mask_image(map, t)),
             noise: images.add(noise_image()),
             colors: textures.colors.clone(),
@@ -332,6 +337,80 @@ fn lie_image(map: &MapDef, land: &Land) -> Image {
     image(w, h, data, 1, ImageSamplerDescriptor::linear())
 }
 
+/// Metres per texel of the relief.
+const HUMP_TEXEL: f32 = 1.0;
+/// The steepest slope that it can hold. As in ground.wesl.
+const HUMP_SLOPE: f32 = 0.6;
+
+/// Humps, hollows and tussocks, in metres above the mesh. Nobody walks over
+/// them: they are only for the light.
+fn humps(noise: &ValueNoise, t: &Terrain, p: Vec2) -> f32 {
+    let rough = 0.6 + 0.8 * noise.noise(p / 70.0 + 11.0);
+    // Broad swells, then tussocks, both a little longer than wide.
+    let q = Vec2::new(0.88 * p.x + 0.47 * p.y, 1.3 * (0.88 * p.y - 0.47 * p.x));
+    let swells = noise.noise(q / 11.0) * 0.42 + noise.noise(q / 5.3 + 7.0) * 0.20;
+    // Tussocks have round tops and narrow gaps.
+    let tussock = 0.5 - noise.noise(q / 2.6 + 23.0).abs();
+    // Where a slope creeps it breaks into ledges that follow the contour.
+    let h = t.height_at(t.clamp_inside(p));
+    let steep = t.gradient_at(t.clamp_inside(p)).length();
+    let ledge = (h * 5.2 + 2.4 * noise.noise(p / 9.0 + 50.0)).sin() * ((steep - 0.10) / 0.18).clamp(0.0, 1.0);
+    // The yards of a castle have been levelled.
+    let yard = matches!(t.work_at(t.clamp_inside(p)), Work::Rampart | Work::Bailey | Work::Gate | Work::Ramp | Work::Tower | Work::Keep);
+    ((swells + 0.17 * tussock) * rough.max(0.15) + 0.11 * ledge) * if yard { 0.15 } else { 1.0 }
+}
+
+/// The relief of the whole field, which unlike the noise never repeats. RG: its
+/// slope to the east and north, B: height above what is around it, A: blotches
+/// a few metres wide.
+fn relief_image(map: &MapDef, t: &Terrain) -> Image {
+    let (w, h) = ((t.width() / HUMP_TEXEL) as usize, (t.depth() / HUMP_TEXEL) as usize);
+    let noise = ValueNoise::new(map.seed ^ 0x4855_4D50);
+    let at = |x: i32, y: i32| Vec2::new(x as f32 + 0.5, y as f32 + 0.5) * HUMP_TEXEL;
+    // Every hump is needed five times over, and a row at a time is quick to share out.
+    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
+    let rows = h.div_ceil(workers);
+    let mut level = vec![[0u8; 4]; w * h];
+    std::thread::scope(|s| {
+        for (k, part) in level.chunks_mut(rows * w).enumerate() {
+            let (noise, at) = (&noise, &at);
+            s.spawn(move || {
+                let first = (k * rows) as i32 - 1;
+                let line = |y: i32| -> Vec<f32> { (-1..=w as i32).map(|x| humps(noise, t, at(x, y))).collect() };
+                let mut lines = [line(first), line(first + 1), line(first + 2)];
+                for (j, out) in part.chunks_mut(w).enumerate() {
+                    if j > 0 {
+                        lines.rotate_left(1);
+                        lines[2] = line(first + j as i32 + 2);
+                    }
+                    for (x, texel) in out.iter_mut().enumerate() {
+                        let [below, here, above] = &lines;
+                        let slope = Vec2::new(here[x + 2] - here[x], above[x + 1] - below[x + 1]) / (2.0 * HUMP_TEXEL);
+                        let p = at(x as i32, first + 1 + j as i32);
+                        let blotch = 0.5 + 0.55 * noise.noise(p / 4.6 + 90.0) + 0.35 * noise.noise(p / 2.3 + 120.0);
+                        let [e, n] = [slope.x, slope.y].map(|v| (0.5 + 0.5 * v / HUMP_SLOPE).clamp(0.0, 1.0));
+                        *texel = [e, n, (0.5 + here[x + 1]).clamp(0.0, 1.0), blotch.clamp(0.0, 1.0)].map(byte);
+                    }
+                }
+            });
+        }
+    });
+    let (mut data, mut size, mut mips) = (level.as_flattened().to_vec(), (w, h), 1);
+    while size.0 > 1 && size.1 > 1 {
+        let (pw, next) = (size.0, (size.0 / 2, size.1 / 2));
+        level = (0..next.0 * next.1)
+            .map(|i| {
+                let a = (i / next.0) * 2 * pw + (i % next.0) * 2;
+                std::array::from_fn(|c| ([a, a + 1, a + pw, a + pw + 1].iter().map(|&k| level[k][c] as u32).sum::<u32>() / 4) as u8)
+            })
+            .collect();
+        data.extend_from_slice(level.as_flattened());
+        size = next;
+        mips += 1;
+    }
+    image(w, h, data, mips, ImageSamplerDescriptor { anisotropy_clamp: 4, ..ImageSamplerDescriptor::linear() })
+}
+
 /// Per cell: how much of its neighbourhood is `kind`. Half-way is the edge.
 fn coverage(t: &Terrain, kind: TerrainKind) -> Vec<f32> {
     let (cols, rows) = (t.cols as i32, t.rows as i32);
@@ -463,6 +542,28 @@ fn image(w: usize, h: usize, data: Vec<u8>, mips: u32, sampler: ImageSamplerDesc
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relief_leans_the_way_its_humps_do() {
+        let map = MapDef::test_field();
+        let t = map.build();
+        let img = relief_image(&map, &t);
+        let (w, h) = (img.width() as usize, img.height() as usize);
+        let data = img.data.as_ref().unwrap();
+        let at = |x: usize, y: usize, c: usize| data[(y * w + x) * 4 + c] as f32 / 255.0;
+        // Heights are cut off at half a metre, which hardly any reach.
+        let (mut wrong, mut lowest, mut highest) = (0, 1.0f32, 0.0f32);
+        for (x, y) in (1..h - 1).flat_map(|y| (1..w - 1).map(move |x| (x, y))) {
+            let rise = [at(x + 1, y, 2) - at(x - 1, y, 2), at(x, y + 1, 2) - at(x, y - 1, 2)].map(|d| d / (2.0 * HUMP_TEXEL));
+            let slope = [at(x, y, 0), at(x, y, 1)].map(|v| (v * 2.0 - 1.0) * HUMP_SLOPE);
+            wrong += ((rise[0] - slope[0]).abs() > 0.02 || (rise[1] - slope[1]).abs() > 0.02) as usize;
+            (lowest, highest) = (lowest.min(at(x, y, 2)), highest.max(at(x, y, 2)));
+        }
+        assert!(wrong * 50 < w * h, "{wrong} of {} texels, also where two threads meet", w * h);
+        assert!(lowest < 0.3 && highest > 0.7, "it is flat: {lowest} to {highest}");
+        let texels: usize = (0..img.texture_descriptor.mip_level_count).map(|k| (w >> k).max(1) * (h >> k).max(1)).sum();
+        assert_eq!(data.len(), texels * 4, "every level is there");
+    }
 
     /// Mask value (0..1) of one channel at a point in metres.
     fn mask(img: &Image, p: Vec2, channel: usize) -> f32 {
