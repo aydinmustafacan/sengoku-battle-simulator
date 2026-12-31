@@ -2,7 +2,10 @@
 //! near the camera is dabbed onto a small map of the sea every frame, which the
 //! sea's shader breaks up into foam; like the shade under soldiers on land. It
 //! also says where the water must not show, inside open boats.
-use crate::ships::Afloat;
+use crate::scene::Scene;
+use crate::ships::{Afloat, Decks};
+use crate::world;
+use crate::wreckage::level;
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
@@ -105,6 +108,7 @@ pub fn draw(
     foam: Res<Foam>,
     session: Res<NavalSession>,
     clock: Res<SimClock>,
+    (decks, scene, time): (Res<Decks>, Res<Scene>, Res<Time>),
     ships: Query<&Afloat>,
     cam: Single<&GlobalTransform, With<MainCam>>,
     mut images: ResMut<Assets<Image>>,
@@ -151,7 +155,14 @@ pub fn draw(
         };
         let going_down = under > 0.0;
         if deck.deck < 1.0 && !going_down && (Vec2::new(at.x, -at.y) - middle).length() < SPAN * 0.4 {
-            keep_dry(texels, at, facing, Vec2::new(deck.beam * 0.5 - 0.22, deck.length * 0.5 - 0.7));
+            // Just under her floor, as she lies on the waves.
+            let lies = decks.at[a.ship as usize];
+            let (seat, up) = (lies.transform_point(Vec3::Y * (deck.deck - 0.2)), lies.up());
+            let floods = |off: Vec2| {
+                let floor = seat.y - (up.x * off.x - up.z * off.y) / up.y;
+                level(&scene, world(at + off, 0.0), time.elapsed_secs_wrapped()) > floor
+            };
+            keep_dry(texels, at, facing, Vec2::new(deck.beam * 0.5 - 0.22, deck.length * 0.5 - 0.7), floods);
         }
         // How near the water is to her side.
         if (Vec2::new(at.x, -at.y) - middle).abs().max_element() < SPAN * 0.5 - 40.0 {
@@ -231,7 +242,9 @@ fn hug(map: &mut [u8], at: Vec2, facing: Vec2, half: Vec2, strength: f32) {
 }
 
 /// Marks the inside of a hull, `half` as wide and long: above one half is dry.
-fn keep_dry(map: &mut [u8], at: Vec2, facing: Vec2, half: Vec2) {
+/// Only where water stands above her floor, which `floods` tells: elsewhere she
+/// hides it herself, and in a trough one could look through the hole under her.
+fn keep_dry(map: &mut [u8], at: Vec2, facing: Vec2, half: Vec2, floods: impl Fn(Vec2) -> bool) {
     let (c, reach) = (Vec2::new(at.x, -at.y) / TEXEL, half.y / TEXEL + 2.0);
     let (low, high) = ((c - reach).floor().as_ivec2(), (c + reach).ceil().as_ivec2());
     let right = right_of(facing);
@@ -244,7 +257,7 @@ fn keep_dry(map: &mut [u8], at: Vec2, facing: Vec2, half: Vec2) {
             let wide = half.x * (1.0 - along.abs().min(1.0).powi(4));
             let inside = (wide - off.dot(right).abs()).min((1.0 - along.abs()) * half.y);
             let dry = 0.5 + 0.5 * inside / TEXEL;
-            if dry > 0.0 {
+            if dry > 0.0 && floods(off) {
                 let wrap = |v: i32| v.rem_euclid(SIZE as i32) as usize;
                 let v = &mut map[2 * (wrap(y) * SIZE + wrap(x)) + 1];
                 *v = (*v).max((dry.min(1.0) * 255.0) as u8);
@@ -265,7 +278,7 @@ mod tests {
             2 * (at.y.rem_euclid(SIZE as i32) as usize * SIZE + at.x.rem_euclid(SIZE as i32) as usize)
         };
         let at = Vec2::new(100.0, 60.0);
-        keep_dry(&mut map, at, Vec2::X, Vec2::new(1.2, 6.0));
+        keep_dry(&mut map, at, Vec2::X, Vec2::new(1.2, 6.0), |_| true);
         assert!(map[texel(at) + 1] > 128 && map[texel(at + Vec2::X * 4.0) + 1] > 128);
         assert_eq!(map[texel(at + Vec2::Y * 4.0) + 1], 0);
         hug(&mut map, at, Vec2::X, Vec2::new(1.3, 7.0), 1.0);

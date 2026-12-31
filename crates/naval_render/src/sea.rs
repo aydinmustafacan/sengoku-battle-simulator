@@ -58,7 +58,7 @@ struct SeaParams {
     /// Corner of the chart in x and z, and its size.
     chart: Vec4,
     /// x: how the tide runs, -1 to 1, y: 1 under clouds, which leave no glitter,
-    /// z: how many of the lights there are.
+    /// z: how many of the lights there are, w: height of the waves.
     tide: Vec4,
     /// Fires and lanterns that the water mirrors: where, and how bright.
     lights: [Vec4; LIGHTS],
@@ -180,7 +180,7 @@ pub fn spawn_sea(
                 skies: sky.reflected(),
                 weather: wind.normalize_or(Vec2::X).extend(wind.length().max(map.swell)).extend(rain),
                 chart,
-                tide: Vec4::new(1.0, if b.setup.weather == Weather::Clear { 0.0 } else { 1.0 }, 0.0, 0.0),
+                tide: Vec4::new(1.0, if b.setup.weather == Weather::Clear { 0.0 } else { 1.0 }, 0.0, waves.most()),
                 lights: [Vec4::ZERO; LIGHTS],
             },
             noise: noise.clone(),

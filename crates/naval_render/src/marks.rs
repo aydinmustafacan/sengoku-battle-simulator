@@ -28,7 +28,7 @@ pub fn outline(b: &NavalBattle, ship: ShipId, at: Vec2, facing: Vec2, room: f32)
 
 /// Metres above the still water at which marks are drawn, clear of the swell.
 fn above(scene: &Scene) -> f32 {
-    0.5 + scene.waves.as_ref().map_or(0.0, |w| w.0.iter().map(|p| p.z).sum::<f32>() * 0.6)
+    0.5 + scene.waves.as_ref().map_or(0.0, |w| w.most() * 0.6)
 }
 
 pub fn draw(
