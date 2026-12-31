@@ -7,10 +7,11 @@ use crate::castle;
 use crate::contact::{self, ContactMap};
 use crate::effects::{self, Effects};
 use crate::grass::{self, GrassMaterial, GrassPlugin};
-use crate::ground::{ground_material, river_alpha, GroundMaterial, GroundPlugin, GroundTextures};
+use crate::ground::{ground_material, river_alpha, GroundMaterial, GroundPlugin, GroundTextures, OutlandMaterial};
 use crate::meshes::*;
 use crate::mist::{self, MistMaterial, MistPlugin};
 use crate::nature::{self, NaturePlugin};
+use crate::outland::Outland;
 use crate::palette::Palette;
 use crate::rain::{spawn_falling, RainMaterial};
 use crate::roster::{Bearing, Person, Rank, Roster, Strain, Wear};
@@ -26,7 +27,7 @@ use crate::stage::{
     Steering, View3d,
 };
 use crate::strays::{self, Herd, HERD};
-use crate::terrain_tex::{grass_color, kind_color};
+use crate::terrain_tex::grass_color;
 use crate::traces::{self, RelicAssets, Traces};
 use crate::tuning::{LodCounts, RenderTuning, Soldiers};
 use crate::water::{spawn_water, WaterMaterial, WaterPlugin};
@@ -107,6 +108,7 @@ fn mesh_for(model: Option<Figure>, level: usize) -> SoldierMesh {
 #[derive(SystemParam)]
 struct LandAssets<'w> {
     grounds: ResMut<'w, Assets<GroundMaterial>>,
+    outlands: ResMut<'w, Assets<OutlandMaterial>>,
     ground_textures: Res<'w, GroundTextures>,
     grasses: ResMut<'w, Assets<GrassMaterial>>,
     waters: ResMut<'w, Assets<WaterMaterial>>,
@@ -268,128 +270,6 @@ fn terrain_mesh(map: &MapDef, t: &Terrain, bare: &Terrain) -> Mesh {
         .with_inserted_indices(Indices::U32(idx))
 }
 
-/// Metres the land runs on past the map.
-const SURROUNDINGS: f32 = 5000.0;
-
-/// Height of the hills above the plain, `out` metres from the map's edge. They
-/// start well clear of it, and stay below the lowest path the camera can take.
-fn hill_height(noise: &ValueNoise, p: Vec2, out: f32) -> f32 {
-    let smooth = |a: f32, b: f32| {
-        let t = ((out - a) / (b - a)).clamp(0.0, 1.0);
-        t * t * (3.0 - 2.0 * t)
-    };
-    // Ridges: the creases of the noise, turned upwards and rounded off.
-    let crease = noise.fbm(p / 1500.0, 5) * 1.5;
-    let ridge = 1.0 - (crease * crease + 0.02).sqrt().min(1.0);
-    let bulk = (noise.fbm(p / 2600.0 + 40.0, 3) * 1.4 + 0.6).clamp(0.25, 1.0);
-    let foothills = (noise.fbm(p / 480.0 - 9.0, 4) + 0.22).max(0.0) * 70.0 * smooth(220.0, 900.0);
-    foothills + ridge * bulk * (40.0 * smooth(400.0, 1200.0) + 460.0 * smooth(900.0, 3800.0))
-}
-
-/// Mean height of the map's edge: that of the plain around it.
-pub(crate) fn plain_level(t: &Terrain) -> f32 {
-    let (cols, rows) = (t.cols, t.rows);
-    let sides = (0..rows).map(|y| t.vertex_h(0, y + 1) + t.vertex_h(cols, y));
-    let ends = (0..cols).map(|x| t.vertex_h(x, 0) + t.vertex_h(x + 1, rows));
-    (sides.sum::<f32>() + ends.sum::<f32>()) / (2 * (cols + rows)) as f32
-}
-
-/// Height of the land at a point outside the map, up to where the hills start.
-/// `level` is `plain_level`. As in `Outland`.
-pub(crate) fn height_outside(t: &Terrain, level: f32, p: Vec2) -> f32 {
-    let half = Vec2::new(t.width(), t.depth()) * 0.5;
-    let from_mid = p - half;
-    let edge = half + from_mid / (from_mid.abs() / half).max_element().max(1.0);
-    t.height_at(t.clamp_inside(edge)).lerp(level, (p.distance(edge) / 250.0).min(1.0))
-}
-
-/// Land around the battlefield, so the view ends in hazy hills instead of at
-/// the map edge: rings of vertices around the map, ever further apart.
-pub(crate) struct Outland<'a> {
-    t: &'a Terrain,
-    edge: Vec<(usize, usize)>,
-    level: f32,
-    noise: ValueNoise,
-}
-
-impl<'a> Outland<'a> {
-    const RINGS: usize = 60;
-
-    pub fn new(t: &'a Terrain) -> Self {
-        let (cols, rows) = (t.cols, t.rows);
-        let edge = (0..cols)
-            .map(|x| (x, 0))
-            .chain((0..rows).map(|y| (cols, y)))
-            .chain((1..=cols).rev().map(|x| (x, rows)))
-            .chain((1..=rows).rev().map(|y| (0, y)))
-            .collect();
-        Outland { t, edge, level: plain_level(t), noise: ValueNoise::new(1603) }
-    }
-
-    /// Metres from the map's edge of the ring `k`.
-    fn distance(k: f32) -> f32 {
-        SURROUNDINGS * (k / (Self::RINGS - 1) as f32).powf(2.2)
-    }
-
-    /// A vertex in world space, and how densely wooded it is there, 0 to 1.
-    fn vertex(&self, i: usize, k: usize) -> (Vec3, f32) {
-        let (x, y) = self.edge[i % self.edge.len()];
-        let p = Vec2::new(x as f32 * self.t.cell, y as f32 * self.t.cell);
-        let mid = Vec2::new(self.t.width(), self.t.depth()) * 0.5;
-        let dist = Self::distance(k as f32);
-        let q = p + (p - mid).normalize() * dist;
-        // A gentle slope from the map's edge to the average level.
-        let plain = self.t.vertex_h(x, y).lerp(self.level, (dist / 250.0).min(1.0));
-        let hill = hill_height(&self.noise, q, dist);
-        // Woods cover the hills, and stand here and there in the plain.
-        let wild = self.noise.fbm(q / 420.0 + 70.0, 3) * 0.34 + self.noise.noise(q / 110.0) * 0.10;
-        let woods = ((hill * 0.0021 + wild - 0.055) / 0.13).clamp(0.0, 1.0) * ((dist - 60.0) / 90.0).clamp(0.0, 1.0);
-        (Vec3::new(q.x, plain + hill, -q.y), woods)
-    }
-
-    /// The surface at a share `around` of the way round the map and `dist`
-    /// metres out, as `vertex` gives it.
-    pub fn at(&self, around: f32, dist: f32) -> (Vec3, f32) {
-        let i = around.fract() * self.edge.len() as f32;
-        let ring = (dist / SURROUNDINGS).powf(1.0 / 2.2) * (Self::RINGS - 1) as f32;
-        let k = ring.min((Self::RINGS - 2) as f32).floor();
-        let (u, v) = (i.fract(), ((dist - Self::distance(k)) / (Self::distance(k + 1.0) - Self::distance(k))).clamp(0.0, 1.0));
-        let [a, b, c, d] = [(0, 0), (0, 1), (1, 1), (1, 0)].map(|(di, dk)| self.vertex(i as usize + di, k as usize + dk));
-        // On the same two triangles as the mesh.
-        let [wa, wb, wc, wd] = if v > u { [1.0 - v, v - u, u, 0.0] } else { [1.0 - u, 0.0, v, u - v] };
-        (a.0 * wa + b.0 * wb + c.0 * wc + d.0 * wd, a.1 * wa + b.1 * wb + c.1 * wc + d.1 * wd)
-    }
-
-    /// Slightly darker than the map, to keep its border readable.
-    fn mesh(&self) -> Mesh {
-        let g = kind_color(TerrainKind::Grass);
-        let [r, g, b, _] = lin([g[0] * 0.92, g[1] * 0.92, g[2] * 0.92]);
-        let (mut pos, mut col, mut idx) = (vec![], vec![], vec![]);
-        for i in 0..self.edge.len() {
-            for k in 0..Self::RINGS {
-                let (p, woods) = self.vertex(i, k);
-                pos.push(p.to_array());
-                // On the map alpha is the river distance. Out here there is none, and
-                // low values, which mean "far from it", tell the shader about woods.
-                col.push([r, g, b, woods * 0.3]);
-            }
-        }
-        let (n, rings) = (self.edge.len() as u32, Self::RINGS as u32);
-        for i in 0..n {
-            let j = (i + 1) % n;
-            for k in 0..rings - 1 {
-                let (a, b, c, d) = (i * rings + k, i * rings + k + 1, j * rings + k + 1, j * rings + k);
-                idx.extend_from_slice(&[a, b, c, a, c, d]);
-            }
-        }
-        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
-            .with_inserted_indices(Indices::U32(idx))
-            .with_computed_smooth_normals()
-    }
-}
-
 fn team_rgb(session: &BattleSession, side: u8) -> [f32; 3] {
     dyed(session.battle.setup.armies[side as usize].color)
 }
@@ -436,9 +316,12 @@ fn spawn_scene(
     let corners = images.add(grass::corner_image(t));
     grass::spawn_grass(&mut commands, t, &ground.extension, &palette, &mut meshes, &mut land.grasses, &corners);
     sky.spawn(&mut commands, look.atmosphere, look.sun_dir, &noise, &mut meshes, &mut land.skies);
+    let outland_mat = land.outlands.add(OutlandMaterial { base: ground.base.clone(), extension: ground.extension.clone().around() });
     let ground_mat = land.grounds.add(ground);
-    commands.spawn((Mesh3d(meshes.add(terrain_mesh(&b.setup.map, t, &b.terrain))), MeshMaterial3d(ground_mat.clone()), View3d, ss.clone()));
-    commands.spawn((Mesh3d(meshes.add(Outland::new(t).mesh())), MeshMaterial3d(ground_mat), NotShadowCaster, View3d, ss.clone()));
+    commands.spawn((Mesh3d(meshes.add(terrain_mesh(&b.setup.map, t, &b.terrain))), MeshMaterial3d(ground_mat), View3d, ss.clone()));
+    for mesh in Outland::new(t).meshes() {
+        commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(outland_mat.clone()), NotShadowCaster, View3d, ss.clone()));
+    }
     spawn_water(&mut commands, &b.setup.map, t, &sky, wetness, &noise, &mut meshes, &mut land.waters);
     mist::spawn_mist(&mut commands, &b.setup, t, &sky, &noise, &mut meshes, &mut land.mists);
     spawn_shafts(&mut commands, &b.setup, t, look.sun_dir, &mut meshes, &mut land.shafts);

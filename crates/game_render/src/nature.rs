@@ -11,8 +11,9 @@ use crate::effects::Effects;
 use crate::ground::matte_light;
 use crate::meshes::{lin, tree, MeshB, Tree};
 use crate::mist::{blurred, Valley};
+use crate::outland::{height_outside, plain_level, Outland};
 use crate::palette::Palette;
-use crate::render3d::{height_outside, plain_level, w3, Outland};
+use crate::render3d::w3;
 use crate::scenery::{outside, scenery};
 use crate::sky::Sky;
 use crate::stage::{hash01, View3d};
@@ -919,11 +920,14 @@ const FAR_TREES: [(Plant, [f32; 4], Vec2); 3] = [
 /// of trees on crossed cards, merged into a few dozen meshes.
 fn far_woods(t: &Terrain) -> Vec<(Plant, u32, Mesh)> {
     const TRIES: u32 = 90_000;
+    /// Those that only stand on ridges, where they break up the skyline.
+    const ON_RIDGES: u32 = 160_000;
     const SECTORS: usize = 10;
     const HUES: usize = 3;
     /// Where single plants end, and where trees are smaller than a pixel or two.
     const FROM: f32 = 120.0;
     const TO: f32 = 2600.0;
+    const LAST_RIDGE: f32 = 4700.0;
     #[derive(Default)]
     struct Cards {
         pos: Vec<[f32; 3]>,
@@ -936,9 +940,14 @@ fn far_woods(t: &Terrain) -> Vec<(Plant, u32, Mesh)> {
     let land = Outland::new(t);
     let stands = ValueNoise::new(4244);
     let mut all: Vec<Cards> = (0..FAR_TREES.len() * SECTORS * HUES).map(|_| Cards::default()).collect();
-    for id in 0..TRIES {
+    for id in 0..TRIES + ON_RIDGES {
+        let on_ridge = id >= TRIES;
         let r = |salt| hash01(0x2000_0000 + id, salt);
-        let (around, dist) = (r(200), FROM + (TO - FROM) * r(201).powf(1.7));
+        let dist = if on_ridge { TO + (LAST_RIDGE - TO) * r(201) } else { FROM + (TO - FROM) * r(201).powf(1.7) };
+        let around = r(200);
+        if on_ridge && !land.on_ridge(around, dist) {
+            continue;
+        }
         let (at, woods) = land.at(around, dist);
         // In the open they stand in clumps, and a few alone.
         let clump = stands.noise(Vec2::new(at.x, at.z) / 75.0) * 0.7 + stands.noise(Vec2::new(at.x, at.z) / 31.0) * 0.3;
@@ -954,11 +963,13 @@ fn far_woods(t: &Terrain) -> Vec<(Plant, u32, Mesh)> {
         };
         let (_, [left, top, w, h], size) = FAR_TREES[kind];
         // Fewer stand for more, further out.
-        let size = size * (0.75 + 0.55 * r(204)) * (1.0 + dist / 2200.0);
+        let size = size * (0.75 + 0.55 * r(204)) * if on_ridge { 1.35 } else { 1.0 + dist / 2200.0 };
         let sector = (around * SECTORS as f32) as usize % SECTORS;
         let m = &mut all[(kind * SECTORS + sector) * HUES + (r(205) * HUES as f32) as usize % HUES];
-        for k in 0..3 {
-            let side = Vec2::from_angle(r(206) * 3.0 + k as f32 * std::f32::consts::PI / 3.0) * size.x * 0.5;
+        // Those furthest off are seen from the field, which is one side only.
+        for k in 0..if on_ridge { 1 } else { 3 } {
+            let turn = if on_ridge { at.x.atan2(-at.z) } else { r(206) * 3.0 };
+            let side = Vec2::from_angle(turn + k as f32 * std::f32::consts::PI / 3.0) * size.x * 0.5;
             let base = m.pos.len() as u32;
             for (s, y) in [(-1.0, 0.0), (1.0, 0.0), (1.0, 1.0), (-1.0, 1.0)] {
                 m.pos.push([at.x + side.x * s, at.y - 0.4 + size.y * y, at.z + side.y * s]);

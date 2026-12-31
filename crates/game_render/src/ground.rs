@@ -7,6 +7,7 @@
 //! coverage for the other areas.
 use crate::bailey::{ways, WAY};
 use crate::mist::Valley;
+use crate::outland::Hills;
 use crate::palette::Palette;
 use crate::sky::Sky;
 use crate::stage::hash01;
@@ -25,6 +26,8 @@ use sim_core::math::dist_to_polyline;
 use sim_core::{MapDef, Terrain, TerrainKind, Work};
 
 pub type GroundMaterial = ExtendedMaterial<StandardMaterial, GroundExt>;
+/// The same for the land around the map, where mountains and their woods are.
+pub type OutlandMaterial = ExtendedMaterial<StandardMaterial, GroundExt<true>>;
 
 pub struct GroundPlugin;
 
@@ -34,13 +37,14 @@ impl Plugin for GroundPlugin {
         load_shader_library!(app, "contact.wesl");
         load_shader_library!(app, "valley.wesl");
         embedded_asset!(app, "ground.wesl");
-        app.add_plugins(MaterialPlugin::<GroundMaterial>::default()).init_resource::<GroundTextures>();
+        app.add_plugins((MaterialPlugin::<GroundMaterial>::default(), MaterialPlugin::<OutlandMaterial>::default()))
+            .init_resource::<GroundTextures>();
     }
 }
 
 /// Bindings start at 100, clear of the standard material's.
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
-pub struct GroundExt {
+pub struct GroundExt<const AROUND: bool = false> {
     #[uniform(100)]
     params: GroundParams,
     /// R: distance to the road edge (see [`encode_distance`]), G: forest,
@@ -73,6 +77,12 @@ pub struct GroundExt {
     #[texture(111)]
     #[sampler(112)]
     relief: Handle<Image>,
+    /// The hills around, see `Hills::texels`.
+    #[texture(113)]
+    hills: Handle<Image>,
+    /// Woods from above, see `canopy_image`.
+    #[texture(114)]
+    canopy: Handle<Image>,
 }
 
 #[derive(ShaderType, Clone, Debug)]
@@ -115,7 +125,14 @@ impl FromWorld for GroundTextures {
     }
 }
 
-impl MaterialExtension for GroundExt {
+impl GroundExt {
+    pub fn around(self) -> GroundExt<true> {
+        let GroundExt { params, masks, noise, colors, normals, wear, lie, contact, relief, hills, canopy } = self;
+        GroundExt { params, masks, noise, colors, normals, wear, lie, contact, relief, hills, canopy }
+    }
+}
+
+impl<const AROUND: bool> MaterialExtension for GroundExt<AROUND> {
     fn fragment_shader() -> ShaderRef {
         "embedded://game_render/ground.wesl".into()
     }
@@ -127,6 +144,9 @@ impl MaterialExtension for GroundExt {
         _: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         matte_light(descriptor);
+        if let (true, Some(fragment)) = (AROUND, &mut descriptor.fragment) {
+            fragment.shader_defs.push("AROUND_MAP".into());
+        }
         Ok(())
     }
 }
@@ -170,6 +190,8 @@ pub fn ground_material(
             },
             lie: images.add(lie_image(map, land)),
             relief: images.add(relief_image(map, t)),
+            hills: images.add(hills_image(t)),
+            canopy: images.add(canopy_image()),
             masks: images.add(mask_image(map, t)),
             noise: images.add(noise_image()),
             colors: textures.colors.clone(),
@@ -395,6 +417,56 @@ fn relief_image(map: &MapDef, t: &Terrain) -> Image {
             });
         }
     });
+    let sampler = ImageSamplerDescriptor { anisotropy_clamp: 4, ..ImageSamplerDescriptor::linear() };
+    with_mips(w, h, level, sampler)
+}
+
+/// The mountains around, for the ground shader.
+fn hills_image(t: &Terrain) -> Image {
+    let hills = Hills::around(Vec2::new(t.width(), t.depth()));
+    with_mips(Hills::N, Hills::N, hills.texels(), ImageSamplerDescriptor::linear())
+}
+
+const CANOPY_SIZE: usize = 256;
+
+/// The crowns of a dense wood from above, 0.75 m a texel. It repeats. R: height,
+/// GB: slope east and north, A: a number for each tree.
+fn canopy_image() -> Image {
+    const N: usize = CANOPY_SIZE;
+    /// Trees along each side, on a grid that is hardly recognisable.
+    const TREES: usize = 32;
+    let cell = (N / TREES) as f32;
+    let crowns: Vec<(f32, f32)> = (0..N * N)
+        .map(|i| {
+            let p = Vec2::new((i % N) as f32 + 0.5, (i / N) as f32 + 0.5) / cell;
+            let mut top = (0.0f32, 0.5);
+            for k in 0..25 {
+                let c = p.floor() + Vec2::new((k % 5) as f32 - 2.0, (k / 5) as f32 - 2.0);
+                let (x, y) = (c.x.rem_euclid(TREES as f32) as u32, c.y.rem_euclid(TREES as f32) as u32);
+                let r = |salt| hash01(y * TREES as u32 + x, salt);
+                let middle = c + 0.5 + (Vec2::new(r(301), r(302)) - 0.5) * 0.9;
+                let far = p.distance(middle) / (0.62 + 0.42 * r(303));
+                let high = (0.55 + 0.45 * r(304)) * (1.0 - far * far).max(0.0).sqrt();
+                if high > top.0 {
+                    top = (high, r(305));
+                }
+            }
+            top
+        })
+        .collect();
+    let at = |x: usize, y: usize| crowns[(y % N) * N + x % N].0;
+    let texels = (0..N * N)
+        .map(|i| {
+            let (x, y) = (i % N, i / N);
+            let east = at(x + 1, y) - at(x + N - 1, y);
+            let north = at(x, y + 1) - at(x, y + N - 1);
+            [crowns[i].0, 0.5 + 0.5 * east, 0.5 + 0.5 * north, crowns[i].1].map(|v| byte(v.clamp(0.0, 1.0)))
+        })
+        .collect();
+    with_mips(N, N, texels, repeating())
+}
+
+fn with_mips(w: usize, h: usize, mut level: Vec<[u8; 4]>, sampler: ImageSamplerDescriptor) -> Image {
     let (mut data, mut size, mut mips) = (level.as_flattened().to_vec(), (w, h), 1);
     while size.0 > 1 && size.1 > 1 {
         let (pw, next) = (size.0, (size.0 / 2, size.1 / 2));
@@ -408,7 +480,7 @@ fn relief_image(map: &MapDef, t: &Terrain) -> Image {
         size = next;
         mips += 1;
     }
-    image(w, h, data, mips, ImageSamplerDescriptor { anisotropy_clamp: 4, ..ImageSamplerDescriptor::linear() })
+    image(w, h, data, mips, sampler)
 }
 
 /// Per cell: how much of its neighbourhood is `kind`. Half-way is the edge.

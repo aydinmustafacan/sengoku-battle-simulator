@@ -43,6 +43,10 @@ struct Land {
 /// RG: slope of the humps, B: their height, A: blotches. See `relief_image`.
 @group(constants::MATERIAL_BIND_GROUP) @binding(111) var relief_map: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(112) var relief_sampler: sampler;
+/// The land around. RG: slope, B: how far it stands out. See outland.rs.
+@group(constants::MATERIAL_BIND_GROUP) @binding(113) var hills_map: texture_2d<f32>;
+/// Crowns from above. R: height, GB: slope, A: a number for each tree.
+@group(constants::MATERIAL_BIND_GROUP) @binding(114) var canopy_map: texture_2d<f32>;
 
 // Layers of the scanned materials, in the order of tools/textures/build_ground.py.
 const GRASS = 0;
@@ -63,6 +67,18 @@ const PLAIN_GRASS = vec3(0.147, 0.264, 0.064);
 
 /// The steepest slope that the relief can hold. As in ground.rs.
 const HUMP_SLOPE = 0.6;
+
+/// Whether this is the land around the map, not the map.
+@if(AROUND_MAP)
+const AROUND = true;
+@if(!AROUND_MAP)
+const AROUND = false;
+
+/// Metres of land around the map, and the steepest slope there. As in outland.rs.
+const SURROUNDINGS = 5000.0;
+const STEEPEST = 1.5;
+/// Metres that the picture of the crowns spans.
+const CANOPY = 270.0;
 
 // Size of one paddy plot in metres.
 const PLOT = vec2(24.0, 15.0);
@@ -182,7 +198,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Beyond the map the hills are wooded, more so the higher they rise. How
     // much so is in the mesh, since the trees themselves stand there too; see
     // `Outland`.
-    let woods = step(60.0, outside) * smoothstep(0.30, 0.80, in.color.a / 0.3 + (mid.r - 0.5) * 0.35 + (broad - 0.5) * 0.2);
+    var woods = 0.0;
+    if AROUND {
+        woods = step(60.0, outside) * smoothstep(0.30, 0.80, in.color.a / 0.3 + (mid.r - 0.5) * 0.35 + (broad - 0.5) * 0.2);
+    }
     let hidden = max(forest, bed) > 0.999 || (woods > 0.999 && texel > 0.12);
 
     let turned = Place(vec2(0.86 * p.x - 0.51 * p.y, 0.51 * p.x + 0.86 * p.y), vec2(0.86 * at.dx.x - 0.51 * at.dx.y, 0.51 * at.dx.x + 0.86 * at.dx.y), vec2(0.86 * at.dy.x - 0.51 * at.dy.y, 0.51 * at.dy.x + 0.86 * at.dy.y), texel);
@@ -303,11 +322,30 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // Snow doesn't lie as deep under trees.
     var sheltered = 0.45 * forest;
-    if woods > 0.0 {
-        g.color = mix(g.color, land.canopy.rgb * (0.50 + 0.7 * mid.r), woods);
-    }
-    if outside > 60.0 {
-        sheltered = 0.50 * woods;
+    var crowns = vec2(0.0);
+    if AROUND && outside > 150.0 {
+        let around = textureSampleLevel(hills_map, masks_sampler, (p + SURROUNDINGS) / (land.size.xy + 2.0 * SURROUNDINGS), 0.0);
+        let lean = (around.rg * 2.0 - 1.0) * STEEPEST;
+        pbr.N = normalize(mix(pbr.N, normalize(vec3(-lean.x, 1.0, lean.y)), smoothstep(150.0, 400.0, outside)));
+        // Valleys see less of the sky than ridges.
+        let open = clamp((around.b - 0.5) * 2.0, -1.0, 1.0);
+        pbr.diffuse_occlusion *= 1.0 + 0.65 * open;
+        if woods > 0.0 {
+            // Two pictures of crowns, turned against each other, in patches.
+            let one = textureSampleGrad(canopy_map, noise_sampler, p / CANOPY, 0.5 * at.dx / CANOPY, 0.5 * at.dy / CANOPY);
+            let other = textureSampleGrad(canopy_map, noise_sampler, turned.p / (1.27 * CANOPY), 0.5 * turned.dx / (1.27 * CANOPY), 0.5 * turned.dy / (1.27 * CANOPY));
+            let patchy = smoothstep(0.42, 0.58, broad);
+            let wood = mix(one, other, patchy);
+            let steps = mix(one.gb, vec2(0.86 * other.g + 0.51 * other.b, -0.51 * other.g + 0.86 * other.b) + vec2(-0.185, 0.325), patchy);
+            crowns = (steps - 0.5) * 2.4 * woods;
+            // Cedars in the damp valleys, broad-leaved trees and pines above.
+            let stand = textureSampleLevel(noise, noise_sampler, p / 1100.0, 0.0).a;
+            let leafy = smoothstep(0.38, 0.62, stand + 0.35 * open + 0.25 * (wood.a - 0.5));
+            let kind = mix(vec3(0.72, 0.84, 0.90), vec3(1.40, 1.22, 0.90), leafy);
+            g.color = mix(g.color, land.canopy.rgb * kind * (0.10 + 1.55 * wood.r) * (0.65 + 0.7 * wood.a), woods);
+            // Snow lies on the crowns, and between them it is dark.
+            sheltered = woods * (0.85 - 0.8 * wood.r);
+        }
     }
     var color = g.color;
     var slope = g.slope;
@@ -439,7 +477,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Inside the map it has its own; roads and fields are made level.
     // Like the folds of the land they are lit as if they were steeper.
     let humps = (hump.rg * 2.0 - 1.0) * HUMP_SLOPE * 2.2 * (1.0 - 0.85 * road) * (1.0 - bed) * (1.0 - 0.7 * land.straw.w);
-    let swell = (humps + (mid.gb - 0.5) * 0.9 * (1.0 - inside)) * (1.0 - paddy);
+    let swell = (humps + crowns + (mid.gb - 0.5) * 0.9 * (1.0 - inside) * (1.0 - woods)) * (1.0 - paddy);
     pbr.N = normalize(pbr.N + vec3(slope.x - swell.x, 0.0, swell.y - slope.y));
     if puddle > 0.0 && texel < 0.2 {
         // Rings where drops fall.
