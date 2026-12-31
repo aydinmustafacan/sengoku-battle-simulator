@@ -1,7 +1,9 @@
 //! The men: at the rails, leaping across, at the oars of open boats, and in the
 //! water. They wear the models of the soldiers on land.
 use crate::foam::Foam;
+use crate::scene::Scene;
 use crate::ships::Decks;
+use crate::wreckage::level;
 use crate::{heading, world};
 use bevy::camera::visibility::NoAutoAabb;
 use bevy::light::NotShadowCaster;
@@ -173,7 +175,7 @@ fn drop_time(height: f32) -> f32 {
 
 pub fn sync_crews(
     mut commands: Commands,
-    session: Res<NavalSession>,
+    (session, scene): (Res<NavalSession>, Res<Scene>),
     clock: Res<SimClock>,
     time: Res<Time>,
     (decks, cheers, models, tuning): (Res<Decks>, Res<Cheers>, Res<SoldierModels>, Res<RenderTuning>),
@@ -262,14 +264,15 @@ pub fn sync_crews(
                 *age += dt;
                 let falls = drop_time(*from);
                 let falling = *age < falls;
+                let sea = level(&scene, world(p, 0.0), time.elapsed_secs_wrapped());
                 if before < falls && !falling {
-                    fx.puff(&mut commands, world(p, 0.3), PuffKind::Splash, Vec3::Y * 2.0);
-                    fx.puff(&mut commands, world(p, 0.1), PuffKind::Ring, Vec3::ZERO);
+                    fx.puff(&mut commands, world(p, sea + 0.3), PuffKind::Splash, Vec3::Y * 2.0);
+                    fx.puff(&mut commands, world(p, sea + 0.1), PuffKind::Ring, Vec3::ZERO);
                     foam.splash(p, 1.2);
                 }
                 let sunk = if m.state == ManState::Drowned { b.tick.saturating_sub(m.died_at) as f32 * DT * 0.7 } else { 0.0 };
                 let bob = 0.06 * (time.elapsed_secs() * 1.9 + s.man as f32).sin();
-                let y = if falling { *from - 4.905 * *age * *age } else { bob - sunk };
+                let y = if falling { *from - 4.905 * *age * *age + sea * *age / falls } else { sea + bob - sunk };
                 s.stance = s.motion.overboard(falling, dt);
                 s.wear.soaked = if falling { s.wear.soaked } else { 1.0 };
                 at = world(p, y);

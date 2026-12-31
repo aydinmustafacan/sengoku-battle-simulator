@@ -44,6 +44,7 @@ night       $first  900  --unit sekibune --dist 85 --pitch 0.22 --yaw 0.7 --nigh
 nighthull   $second 1300 --unit tekkosen --dist 42 --pitch 0.18 --yaw 0.8 --night --after 6
 nightfire   $first  6400 --unit 18 --dist 75 --pitch 0.25 --yaw 0.6 --night --after 14
 rain        $first  900  --unit sekibune --dist 60 --pitch 0.2 --yaw 0.7 --weather rain --after 6
+storm       $first  900  --unit sekibune --dist 38 --pitch 0.09 --yaw 1.9 --weather rain --after 6
 nightrain   $first  900  --unit sekibune --dist 60 --pitch 0.2 --yaw 0.7 --weather rain --night --after 6
 fog         $first  900  --unit sekibune --dist 60 --pitch 0.2 --yaw 0.7 --weather fog --after 6
 snow        $first  900  --unit sekibune --dist 60 --pitch 0.2 --yaw 0.7 --weather rain --season winter --after 6

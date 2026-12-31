@@ -248,6 +248,7 @@ pub fn show_events(
                     let off = Vec3::new(any(&fx, 3), any(&fx, 4) + 0.5, any(&fx, 5));
                     sized(&mut fx, world(mid, 0.8) + off * 1.5, PuffKind::Spray, off * 5.0 + Vec3::Y * 2.0, 1.0, true);
                     let foot = world(mid, 0.0) + (off * 3.0).with_y(0.0);
+                    let foot = foot.with_y(level(&scene, foot, now));
                     let big = 1.2 + 0.8 * any(&fx, 6);
                     sized(&mut fx, foot, PuffKind::Plume, Vec3::ZERO, big, true);
                     sized(&mut fx, world(mid, 1.6) + off, PuffKind::Kick, off * 3.0, 1.0, false);
@@ -265,7 +266,7 @@ pub fn boil(
     time: Res<Time>,
     clock: Res<SimClock>,
     session: Res<NavalSession>,
-    decks: Res<Decks>,
+    (decks, scene): (Res<Decks>, Res<Scene>),
     mut fx: ResMut<Effects>,
     mut foam: ResMut<Foam>,
     mut wait: Local<f32>,
@@ -290,7 +291,9 @@ pub fn boil(
         for _ in 0..3 {
             let p = at + facing * (r(&fx, 3) - 0.5) * deck.length * 0.9 + right * (r(&fx, 4) - 0.5) * deck.beam * 1.3;
             let big = 0.35 + 0.6 * t * r(&fx, 6);
-            fx.sized_puff(&mut commands, world(p, 0.0), PuffKind::Plume, Vec3::ZERO, big);
+            let foot = world(p, 0.0);
+            let foot = foot.with_y(level(&scene, foot, time.elapsed_secs_wrapped()));
+            fx.sized_puff(&mut commands, foot, PuffKind::Plume, Vec3::ZERO, big);
         }
         foam.churn(at + facing * (r(&fx, 5) - 0.5) * deck.length, 2.0 + 2.0 * t, 0.13);
     }

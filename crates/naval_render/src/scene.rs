@@ -164,17 +164,20 @@ fn spawn_scene(
     spawn_lamps(&mut commands, conditions.0);
     gear.begin(conditions.0, &mut meshes, &mut materials.standard);
     wreck.load(b, &mut meshes, &mut materials.standard, &mut images);
-    let corners = images.add(level_image(b.sea.size, 40.0));
+    let corners = images.add(sunken_image(b.sea.size, 40.0));
     spawn_falling(&mut commands, b.sea.size, 40.0, season, conditions.1, conditions.0, &corners, &mut meshes, &mut materials.rains);
     scene.relief = Some(relief);
     scene.waves = Some(waves);
 }
 
-/// The height of level water at the corners of the map's cells, for the rain.
-fn level_image(size: Vec2, cell: f32) -> Image {
+/// The height of the ground at the corners of the map's cells, for the splashes of
+/// rain. Deep down: they would hang still above the waves. The sea's shader has
+/// rings of its own.
+fn sunken_image(size: Vec2, cell: f32) -> Image {
     let (w, h) = ((size.x / cell) as u32 + 1, (size.y / cell) as u32 + 1);
     let size = Extent3d { width: w, height: h, depth_or_array_layers: 1 };
-    Image::new_fill(size, TextureDimension::D2, &[0; 8], TextureFormat::Rg32Float, RenderAssetUsages::RENDER_WORLD)
+    let low = [(-50.0f32).to_le_bytes(); 2].concat();
+    Image::new_fill(size, TextureDimension::D2, &low, TextureFormat::Rg32Float, RenderAssetUsages::RENDER_WORLD)
 }
 
 /// Ships and crews appear together, once all their models are there.

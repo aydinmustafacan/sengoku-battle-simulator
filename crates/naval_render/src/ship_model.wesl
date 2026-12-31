@@ -237,8 +237,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     metal *= 1.0 - 0.7 * burn;
     let edge = burn * (1.0 - burn) * 4.0;
     // The sea wets her sides as it rises and falls along them.
-    let above = at.y - swell(params.waves, at.xz, 20.0, globals.time).x;
-    let washed = max(smoothstep(1.0, 0.2, height), smoothstep(0.75, 0.15, above + 0.35 * (blotch - 0.5)));
+    var washed = 0.0;
+    if (layer == HULL || layer == IRON) && at.y < 3.5 {
+        let above = at.y - swell(params.waves, at.xz, 20.0, globals.time).x;
+        washed = max(smoothstep(1.0, 0.2, height), smoothstep(0.75, 0.15, above + 0.35 * (blotch - 0.5)));
+    }
     let wet = max(params.weather.x, washed * 0.9 * f32(layer == HULL || layer == IRON));
 
     var pbr = pbr_input_from_standard_material(in, is_front);

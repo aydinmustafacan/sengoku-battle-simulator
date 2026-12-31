@@ -26,7 +26,8 @@ struct Sea {
     weather: vec4<f32>,
     /// Corner and size of the chart.
     chart: vec4<f32>,
-    /// x: how the tide runs, y: whether clouds hide the sun, z: number of lights.
+    /// x: how the tide runs, y: whether clouds hide the sun, z: number of lights,
+    /// w: height of the waves.
     tide: vec4<f32>,
     /// Fires and lanterns: where, and how bright.
     lights: array<vec4<f32>, 16>,
@@ -193,8 +194,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let broad = ripples(q + 11.0, drift * 1.6, 47.0);
     let ruffled = mix(0.50, 1.40, gust);
     let r = (small.xy * (0.22 + 0.30 * hard) * near + large.yx * (0.26 + 0.34 * hard) * middle) * ruffled + broad.xy * (0.16 + 0.22 * hard);
-    // Waves come in groups.
-    var slope = wave.yz * mix(0.75, 1.45, patches) + blow * r.x + across * r.y;
+    // Waves come in groups. From far above, all their even rows would show.
+    let rows = mix(1.0, 0.55, smoothstep(0.4, 2.5, texel));
+    var slope = wave.yz * mix(0.60, 1.30, patches) * rows + blow * r.x + across * r.y;
     // Races where the tide runs hard, and rings of rain.
     let race = smoothstep(0.5, 1.5, running);
     slope += race * (ripples(p, current * 1.5, 7.0).xy) * 0.55 * middle;
@@ -209,8 +211,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let runs = normalize(first.xy);
     let ahead = dot(p, runs) - first.w / length(first.xy) * globals.time;
     let beside = dot(p, vec2(-runs.y, runs.x));
-    let swells = sea.waves.parts;
-    let height = wave.x / (swells[0].z + swells[1].z + swells[2].z + swells[3].z);
+    let height = wave.x / sea.tide.w;
     // Short lines along the crests, a few metres long, gathered in flocks.
     let born = textureSample(noise, noise_sampler, vec2(ahead / 27.0, beside / 118.0)).r;
     let dies = field(p, vec2(0.62, -0.78), 53.0, 1.0);
@@ -254,7 +255,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // ---- Its colour: deep blue green, and over shallows the bottom.
     let sun_side = 0.5 + 0.5 * dot(normalize(vec3(slope.x, 1.0, slope.y)).xz, blow);
-    let lifted = clamp(0.35 + wave.x * 0.6 + sun_side * 0.2, 0.0, 1.0);
+    let lifted = clamp(0.30 + height * 0.9 + sun_side * 0.2, 0.0, 1.0);
     let open = mix(vec3(0.0060, 0.027, 0.040), vec3(0.011, 0.056, 0.064), lifted) * mix(1.25, 0.72, gust);
     // Greener where it gets shallow, before the bottom shows.
     let deep = mix(open, vec3(0.012, 0.074, 0.080), 0.75 * smoothstep(12.5, 3.0, depth));
