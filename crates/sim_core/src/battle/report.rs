@@ -1,8 +1,8 @@
 //! What a battle tells the outside: events of the last tick and the final result.
 use super::{Battle, Phase};
 use crate::army::*;
-use crate::defs::MissileKind;
-use crate::math::Vec2;
+use crate::defs::{EngineKind, MissileKind};
+use crate::math::{Vec2, Vec3};
 
 /// Things that happened during the last tick, for effects, audio and logs.
 #[derive(Clone, Debug, PartialEq)]
@@ -50,6 +50,10 @@ pub enum BattleEvent {
     EngineHit {
         pos: Vec2,
         piece: Option<u16>,
+        kind: EngineKind,
+        /// How high it struck, and how fast it came.
+        z: f32,
+        vel: Vec3,
     },
     /// Men are ramming a gate or hacking at a barricade.
     Rammed {

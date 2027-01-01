@@ -82,6 +82,16 @@ siegeworn   --map castle_fushimi --worn 0.4 --focus 500,740 --dist 80 --pitch 0.
 siegewreck  --map castle_fushimi --worn 0.75 --focus 500,700 --dist 45 --pitch 0.2 --yaw 0.3 --after 5
 siegelast   --map castle_great --worn 0.75 --focus 600,960 --dist 75 --pitch 0.2 --yaw 0.4 --after 5
 siegesnow   --map castle_fushimi --season winter --focus 500,740 --dist 110 --pitch 0.3 --yaw 0.4 --after 5
+siegefire   --map castle_fushimi --ablaze 0.8 --focus 500,700 --dist 60 --pitch 0.2 --yaw 0.3 --after 14
+siegeblaze  --map castle_fushimi --ablaze 0.95 --focus 500,830 --dist 75 --pitch 0.12 --yaw 0.4 --after 20
+siegeembers --map castle_fushimi --dusk --ablaze 0.8 --focus 440,785 --dist 50 --pitch 0.28 --yaw 0.4 --after 20
+siegeinferno --map castle_great --night --ablaze 0.9 --focus 600,880 --dist 130 --pitch 0.3 --yaw 0.4 --after 20
+siegefall   --map castle_fushimi --topple 10 --focus 500,700 --dist 45 --pitch 0.2 --yaw 0.3 --after 11.6
+siegekeepfall --map castle_fushimi --ablaze 0.9 --topple 12 --focus 500,830 --dist 75 --pitch 0.12 --yaw 0.4 --after 13.8
+siegebreach --map castle_fushimi --topple 4 --focus 440,690 --dist 26 --pitch 0.18 --yaw 0.35 --after 20
+siegeruins  --map castle_fushimi --ablaze 0.9 --topple 8 --focus 470,760 --dist 70 --pitch 0.3 --yaw 0.4 --after 40
+siegescars  --map castle_fushimi --worn 0.5 --focus 440,690 --dist 20 --pitch 0.12 --yaw 0.35 --after 5
+siegecrew   --map castle_fushimi --ablaze 0.35 --focus 452,706 --dist 5 --pitch 0.6 --yaw 2.8 --after 9
 hills       --map open_plains --focus 200,600 --dist 90 --pitch 0.08 --yaw 0.8 --after 5
 LIST
 }
@@ -93,7 +103,7 @@ take() { # name flags...
     perl -e 'alarm shift; exec @ARGV' 90 "$GAME" --quick --3d --spectate --mute --seed 7 --budget 9000 --offscreen 1600x900 "$@" ${VIEWS_FLAGS:-} \
         --screenshot "$out/$name.png" >"$out/$name.log" 2>&1 </dev/null
     # A shader that fails to compile only leaves things out of the picture.
-    if [ -s "$out/$name.png" ] && ! grep -q "failed to process shader\|Shader validation error" "$out/$name.log"; then
+    if [ -s "$out/$name.png" ] && ! grep -q "failed to process shader\|Shader validation error\|failed to create shader module" "$out/$name.log"; then
         rm "$out/$name.log"
     else
         echo "FAIL $name: see $out/$name.log"

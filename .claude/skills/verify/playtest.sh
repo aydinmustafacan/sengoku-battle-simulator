@@ -62,10 +62,10 @@ wait "${running[@]}"
 status=0
 for i in "${!names[@]}"; do
     # The game runs on without what a broken shader draws.
-    if grep -q 'shader error' "$out/${names[$i]}/log.txt"; then rm -f "$out/claim-$i/passed"; fi
+    if grep -q 'shader error\|failed to create shader module' "$out/${names[$i]}/log.txt"; then rm -f "$out/claim-$i/passed"; fi
     if [ -e "$out/claim-$i/passed" ]; then result=PASS; else result=FAIL status=1; fi
     echo "== $result ${names[$i]}"
-    grep -E 'FAIL|panicked|shader error|end state|passed,' "$out/${names[$i]}/log.txt"
+    grep -E 'FAIL|panicked|shader error|failed to create shader module|end state|passed,' "$out/${names[$i]}/log.txt"
     rm -r "$out/claim-$i"
 done
 echo "logs, reports and screenshots: $out"

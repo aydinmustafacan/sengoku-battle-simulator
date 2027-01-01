@@ -77,7 +77,8 @@ it. Enter saves a picture to `pictures/`, Space lets the battle go on, P or Esc 
   12 m hardly anybody survives. Cannon and mangonels break walls into rubble that can be walked
   up, gates are rammed, burnt or taken from within, and fire spreads through towers and keeps
   but leaves the stone. The attacker wins by routing the garrison or by holding the highest
-  storey for 3 minutes. Right-click a piece of a castle to bombard, burn, ram or climb it, or to
+  storey for 3 minutes. Houses inside burn and fall in too, but only for the eye
+  ([ADR 13](docs/adr/0013-ruin-and-fire-are-for-the-eye.md)). Right-click a piece of a castle to bombard, burn, ram or climb it, or to
   man it if it is yours. See [ADR 11](docs/adr/0011-castles-are-ground.md).
 - **Melee**: hit chance from attack against defence, with modifiers for flank and
   rear attacks, slope, fatigue, wavering, stun and fighting more than one enemy.
@@ -273,7 +274,7 @@ cargo run --release -p game -- --quick --melee --budget 30000 --3d --spectate --
 # Armies of only some kinds of unit, here cavalry that walks into the fight:
 cargo run --release -p game -- --quick --melee --walk --army yari_cavalry,bow_cavalry --3d --spectate --unit cavalry --dist 9
 # Whether 8,000 soldiers still draw within 16.6 ms a frame at 3200x1800, the window on a Retina screen (meant for
-# an M1 Pro; a few minutes for fourteen viewpoints on land and four at sea). PERF_SIZE=1920x1080 for another size:
+# an M1 Pro; a few minutes for seventeen viewpoints on land and four at sea). PERF_SIZE=1920x1080 for another size:
 tools/perf.sh
 # Pictures from fixed places, to compare two builds: on land and at sea.
 tools/views.sh target/views

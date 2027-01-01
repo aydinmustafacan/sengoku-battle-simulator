@@ -26,10 +26,15 @@ const BARRACKS: (usize, Vec2) = (0, Vec2::new(7.5, 3.4));
 const STOREHOUSE: (usize, Vec2) = (1, Vec2::new(3.4, 3.4));
 const STABLE: (usize, Vec2) = (2, Vec2::new(6.2, 3.3));
 const HALL: (usize, Vec2) = (3, Vec2::new(9.5, 8.4));
+/// All of them, by shape.
+pub(crate) const HOUSES: [(usize, Vec2); 4] = [BARRACKS, STOREHOUSE, STABLE, HALL];
 /// Shapes of `Plant::Stores`.
 const SPEARS: usize = 0;
 const BALES: usize = 1;
 const TUBS: usize = 2;
+const FIREWOOD: usize = 3;
+const DRUM: usize = 4;
+const ARROWS: usize = 5;
 
 /// The shortest way from `a` to `b` around a storey, `off` metres from it.
 fn around(a: Vec2, b: Vec2, block: Option<&Rect>, off: f32) -> Vec<Vec2> {
@@ -224,6 +229,9 @@ impl Yard<'_> {
             let [racks, well, tree] = [330, 331, 332].map(|j| self.r(salt + k, j));
             self.set(tier, Plant::Stores, Some(SPEARS), at + front * 5.2 + side * (racks * 8.0 - 4.0), front, Vec2::new(2.4, 0.8));
             self.set(tier, Plant::Stores, Some(TUBS), at + side * 9.6, side, Vec2::new(1.1, 0.6));
+            if racks < 0.6 {
+                self.set(tier, Plant::Stores, Some(FIREWOOD), at - front * 5.0 - side * (well * 6.0 - 3.0), -front, Vec2::new(1.6, 0.7));
+            }
             if well < 0.5 {
                 self.set(tier, Plant::Well, None, at + front * 7.5 - side * 6.5, front, Vec2::splat(1.4));
             }
@@ -233,6 +241,7 @@ impl Yard<'_> {
         }
         for k in 0..many(15000.0, 3) {
             let Some((at, front)) = self.build(tier, STABLE, 16.0, salt + 40 + k) else { break };
+            self.set(tier, Plant::Stores, Some(FIREWOOD), at - right(front) * 8.6, right(front), Vec2::new(1.6, 0.7));
             self.set(tier, Plant::Stack, None, at + right(front) * 8.8, front, Vec2::splat(1.4));
             self.set(tier, Plant::Cart, None, at + front * 6.6 - right(front) * 3.0, front, Vec2::new(1.2, 2.4));
         }
@@ -264,6 +273,9 @@ impl Yard<'_> {
             let (inward, side) = (-g.facing.dir(), right(-g.facing.dir()));
             for s in [-1.0, 1.0] {
                 self.set(tier, Plant::Brazier, Some(0), g.centre() + inward * 9.7 + side * 6.0 * s, inward, Vec2::splat(0.5));
+                // A drum to call the garrison, and what it shoots.
+                let store = if s > 0.0 { DRUM } else { ARROWS };
+                self.set(tier, Plant::Stores, Some(store), g.centre() + inward * 9.9 + side * 8.4 * s, inward, Vec2::new(1.1, 0.7));
                 let banners = |x: f32| g.centre() + inward * 12.0 + side * x * s;
                 if [12.0, 16.0, 21.0].into_iter().any(|x| self.set(tier, Plant::Nobori, None, banners(x), inward, Vec2::new(4.9, 0.8))) {
                     self.out.last_mut().unwrap().side = Some(self.c.side);
@@ -287,7 +299,11 @@ impl Yard<'_> {
         for (a, b) in [(lo, Vec2::new(hi.x, lo.y)), (Vec2::new(hi.x, lo.y), hi), (hi, Vec2::new(lo.x, hi.y)), (Vec2::new(lo.x, hi.y), lo)] {
             let n = (a.distance(b) / APART).round().max(1.0) as i32;
             for k in 0..n {
-                self.set(tier, Plant::Brazier, Some(0), a.lerp(b, (k as f32 + 0.5) / n as f32), Vec2::Y, Vec2::splat(0.45));
+                let at = a.lerp(b, (k as f32 + 0.5) / n as f32);
+                let along = (b - a).normalize();
+                if self.set(tier, Plant::Brazier, Some(0), at, Vec2::Y, Vec2::splat(0.45)) && k % 2 == 0 {
+                    self.set(tier, Plant::Stores, Some(ARROWS), at + along * 2.4, along.perp(), Vec2::new(1.1, 0.7));
+                }
             }
         }
     }

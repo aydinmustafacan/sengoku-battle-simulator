@@ -16,3 +16,4 @@ newer record, not rewritten.
 - [10. Battles at sea are a game of their own beside the land battles](0010-battles-at-sea-are-a-game-of-their-own.md)
 - [11. Castles are ground, and their pieces stand on it](0011-castles-are-ground.md)
 - [12. What sets a unit apart is a field in its definition](0012-traits-are-fields-of-a-unit.md)
+- [13. Ruin and fire in a castle are for the eye only](0013-ruin-and-fire-are-for-the-eye.md)

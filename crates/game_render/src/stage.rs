@@ -2,6 +2,7 @@
 //! it is steered, the sun, the sky's light, grading, shadows, and what the
 //! player's choice under Graphics does to them. It knows the weather and the
 //! time of day, but no battle.
+use crate::fire::{FireMaterial, WIND};
 use crate::rain::RainPlugin;
 use crate::sky::{Sky, SkyPlugin};
 use crate::smoke::{SmokeMaterial, SmokePlugin};
@@ -198,6 +199,17 @@ impl Lighting {
             lit: self.smoke_colors.0.into(),
             shade: self.smoke_colors.1.into(),
             sun: (-self.sun_dir.normalize()).extend(f32::from(snowy)),
+            noise,
+        }
+    }
+
+    /// What the fires of castles are made of.
+    pub(crate) fn flames(&self, noise: Handle<Image>) -> FireMaterial {
+        FireMaterial {
+            lit: self.smoke_colors.0.into(),
+            shade: self.smoke_colors.1.into(),
+            sun: (-self.sun_dir.normalize()).extend(0.0),
+            wind: WIND.extend(0.0),
             noise,
         }
     }

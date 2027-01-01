@@ -6,6 +6,9 @@
 //!              [--screenshot out.png --after SECONDS]
 //!              [--focus X,Y] [--dist M] [--pitch R]   fixed camera, in sim metres
 //!              [--burn]            houses are on fire from the start
+//!              [--worn F]          a castle has lost this share of its strength
+//!              [--ablaze F]        a castle and what stands in it burn, this much of it (0..1)
+//!              [--topple SECONDS]  a castle's buildings and parts of its walls come down then
 //!              [--follow]          camera on the fighting
 //!              [--unit NAME]       camera on a unit, by part of its name, such as cavalry
 //!              [--offscreen WxH]   render to an image; works with the screen locked
@@ -233,6 +236,31 @@ fn wear(b: &mut Battle, lost: f32) {
     }
 }
 
+/// `--ablaze 0.8`: a castle on fire, for pictures and frame times. Every
+/// building burns, and of the walls the parapet here and there.
+fn set_ablaze(b: &mut Battle, much: f32) {
+    let much = much.clamp(0.0, 1.0);
+    for (i, p) in b.terrain.castle.iter_mut().flat_map(|c| &mut c.pieces).enumerate() {
+        if p.kind.burns() && p.stands() && (!p.has_parapet() || i % 3 == 0) {
+            p.fire = much;
+            p.burnt = p.burnt.max(0.5 * much);
+        }
+    }
+}
+
+/// `--topple 5`: brings down the towers, the gates, the keep and some of the
+/// walls. What is on fire burns down, the rest is shot to pieces.
+fn topple(b: &mut Battle) {
+    for (i, p) in b.terrain.castle.iter_mut().flat_map(|c| &mut c.pieces).enumerate() {
+        match p.kind {
+            PieceKind::Tower | PieceKind::Gate | PieceKind::Keep if p.alight() => (p.burnt, p.fire) = (1.0, 0.0),
+            PieceKind::Tower | PieceKind::Gate | PieceKind::Keep => p.hp = 0.0,
+            PieceKind::Wall if i % 4 == 1 => (p.hp, p.parapet, p.fire) = (0.0, 0.0, 0.0),
+            _ => {}
+        }
+    }
+}
+
 fn screenshot(
     cli: Res<CliArgs>,
     mut run: ResMut<CliRun>,
@@ -241,7 +269,7 @@ fn screenshot(
     mut land: Option<ResMut<BattleSession>>,
     mut sea: Option<ResMut<NavalSession>>,
     clock: Option<ResMut<SimClock>>,
-    mut roster: ResMut<game_render::roster::Roster>,
+    (mut roster, mut yards): (ResMut<game_render::roster::Roster>, ResMut<game_render::yard::Yards>),
     graphics: Res<game_core::graphics::Graphics>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -257,6 +285,9 @@ fn screenshot(
         if let Some((lost, s)) = cli.get("--worn").and_then(|s| s.parse().ok()).zip(land.as_mut()) {
             wear(&mut s.battle, lost);
             roster.worn = lost.clamp(0.0, 1.0);
+        }
+        if let Some((much, s)) = cli.get("--ablaze").and_then(|s| s.parse().ok()).zip(land.as_mut()) {
+            set_ablaze(&mut s.battle, much);
         }
         if cli.has("--spectate") {
             if let Some(b) = land.as_mut().map(|s| &mut s.battle).filter(|b| b.phase == Phase::Deployment) {
@@ -277,7 +308,13 @@ fn screenshot(
             attack_nearest(&mut s.battle, !cli.has("--walk"));
         }
     }
+    let before = run.timer;
     run.timer += time.delta_secs();
+    if let Some((_, s)) = cli.get("--topple").and_then(|s| s.parse().ok()).filter(|at| (before..run.timer).contains(at)).zip(land.as_mut())
+    {
+        topple(&mut s.battle);
+        yards.bring_down();
+    }
     let Some(path) = path else { return };
     let after: f32 = cli.get("--after").and_then(|s| s.parse().ok()).unwrap_or(5.0);
     // Skip the first half: pipelines are still compiling.
