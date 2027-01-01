@@ -101,8 +101,8 @@ impl Battle {
                 c + out * by
             }
             _ => {
-                let half = (p.cells.x1 - p.cells.x0) as f32 * self.terrain.cell * 0.5 + 2.0;
-                let sides = Facing::ALL.map(|f| c + f.dir() * half);
+                let half = |f: Facing| if f.is_along_x() { p.cells.y1 - p.cells.y0 } else { p.cells.x1 - p.cells.x0 } as f32;
+                let sides = Facing::ALL.map(|f| c + f.dir() * (half(f) * self.terrain.cell * 0.5 + 2.0));
                 let good = sides.into_iter().filter(|&s| self.terrain.passable(s) && self.terrain.level_at(s) == p.tier + 1);
                 good.min_by(|a, b| a.distance(from).total_cmp(&b.distance(from))).unwrap_or(c)
             }
@@ -168,6 +168,8 @@ impl Battle {
                 PieceKind::Gate => 4.0,
                 PieceKind::Keep => 9.0,
                 PieceKind::Tower => 3.0,
+                // Its roof and what is right below it.
+                PieceKind::Building(b) => 0.8 * b.make().high,
                 _ => 0.8,
             };
             // Of a wall, what burns is at the back of its face.
@@ -375,7 +377,7 @@ impl Battle {
         let Some(castle) = &mut self.terrain.castle else { return };
         let p = &mut castle.pieces[piece as usize];
         if p.kind.burns() && p.burnt < 1.0 && (!p.has_parapet() || p.parapet > 0.0) && (p.has_parapet() || p.hp > 0.0) {
-            p.fire = (p.fire + much * dry).min(1.0);
+            p.fire = (p.fire + much * dry * p.kind.catches()).min(1.0);
         }
     }
 
@@ -435,7 +437,7 @@ impl Battle {
             // Once most of it is alight, there is little left to save.
             let hopeless = if p.fire > 0.6 { 0.25 } else { 1.0 };
             let douse = DOUSES * buckets.min(BUCKETS) as f32 * hopeless;
-            let fire = p.fire + (SPREADS * dry * p.fire * (1.0 - p.fire) - douse) * SLOW;
+            let fire = p.fire + (SPREADS * p.kind.catches().sqrt() * dry * p.fire * (1.0 - p.fire) - douse) * SLOW;
             let burnt = (p.burnt + p.fire * SLOW / p.kind.burning_time()).min(1.0);
             let Some(castle) = &mut self.terrain.castle else { return };
             let was = castle.pieces[i].ablaze();
@@ -502,6 +504,7 @@ impl Battle {
             PieceKind::Gate => (0.5, 0.3),
             PieceKind::Tower => (1.0, 0.5),
             PieceKind::Keep => (6.0, 0.35),
+            PieceKind::Building(b) => (0.45 * b.make().high, 0.5),
             _ => (0.0, 0.0),
         };
         let hit: Vec<usize> = (0..self.soldiers.len())

@@ -37,7 +37,7 @@ pub use settings::AudioSettings;
 
 use bevy::audio::AddAudioSource;
 use bevy::prelude::*;
-use game_core::feedback::{BuildingFell, FenceBroken};
+use game_core::feedback::FenceBroken;
 use game_core::session::SimSet;
 use game_core::state::{in_battle, AppState};
 
@@ -81,7 +81,6 @@ impl Plugin for DirectorPlugin {
             .init_resource::<ambience::AmbienceSounds>()
             .init_resource::<music::Orchestra>()
             .add_message::<FenceBroken>()
-            .add_message::<BuildingFell>()
             .add_systems(OnEnter(AppState::Battle), (combat::reset, detail::reset, feedback::reset, ambience::arrive, music::arrive))
             .add_systems(OnEnter(AppState::Results), feedback::cheer)
             .configure_sets(Update, AudioSet.after(SimSet))

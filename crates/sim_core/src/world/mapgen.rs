@@ -1,6 +1,8 @@
 //! Procedural map construction from a small declarative description.
 use super::castle::lay_out;
-pub use super::castle::{CastleDef, Corner, GateDef, KeepDef, Tier, CASTLE_CELL, GATE_HEIGHT, KEEP_HEIGHTS, PARAPET_HEIGHT, WALL_HEIGHTS};
+pub use super::castle::{
+    Building, BuildingDef, CastleDef, Corner, GateDef, KeepDef, Tier, CASTLE_CELL, GATE_HEIGHT, KEEP_HEIGHTS, PARAPET_HEIGHT, WALL_HEIGHTS,
+};
 use super::terrain::{Deck, Terrain, TerrainKind, Work};
 use crate::math::{dist_to_polyline, Vec2};
 use crate::world::Season;

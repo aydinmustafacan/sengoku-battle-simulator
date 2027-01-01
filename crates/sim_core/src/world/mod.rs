@@ -8,7 +8,7 @@ pub mod mapgen;
 mod pathfind;
 mod terrain;
 
-pub use castle::{Castle, Ladder, Piece, PieceKind, Post, Rect, Step, Storey, Walker};
+pub use castle::{Building, BuildingDef, Castle, Ladder, Make, Piece, PieceKind, Post, Rect, Step, Storey, Walker};
 pub(crate) use flow::Flow;
 pub use mapgen::MapDef;
 pub(crate) use pathfind::{find_path, path_length};

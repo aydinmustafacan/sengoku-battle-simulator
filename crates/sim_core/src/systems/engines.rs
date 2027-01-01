@@ -52,6 +52,7 @@ impl Battle {
                 PieceKind::Wall | PieceKind::Flank | PieceKind::Corner => -0.2 * p.wall,
                 PieceKind::Gate => 2.5,
                 PieceKind::Keep => 8.0,
+                PieceKind::Building(b) => 0.5 * b.make().high,
                 _ => 1.5,
             };
             return in_range(c).then(|| c.extend(self.terrain.height_at(c) + up));

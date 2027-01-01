@@ -63,6 +63,25 @@ pub(crate) struct Look {
     ends: [bool; 2],
 }
 
+/// What has become of a building.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum House {
+    Whole,
+    Shot,
+    /// Flames have opened its roof.
+    Burning,
+    /// Its bare frame, about to fall.
+    BurntOut,
+    ShotDown,
+    BurntDown,
+}
+
+/// The shape of `Plant::House` for a building in this state.
+fn house_shape(kind: Building, state: House) -> usize {
+    let kind = if kind == Building::Powder { Building::Storehouse } else { kind };
+    kind as usize + 4 * [0, 1, 1, 1, 2, 2][state as usize]
+}
+
 /// How hot what smoulders is, as far as it can be seen.
 pub(crate) const KEEP_WARM: f32 = 0.22;
 /// How much of a building has burnt when it begins to lean.
@@ -81,7 +100,7 @@ fn look(p: &Piece, tick: u64) -> Look {
     };
     // Some stones stand for ever, and their strength is no number to divide by.
     let shot = if p.max_hp.is_finite() { step(1.0 - p.hp / p.max_hp, [0.25, 0.6]) } else { 0 };
-    let has_roof = matches!(p.kind, PieceKind::Gate | PieceKind::Tower | PieceKind::Keep);
+    let has_roof = matches!(p.kind, PieceKind::Gate | PieceKind::Tower | PieceKind::Keep | PieceKind::Building(_));
     let burnt = if has_roof { step(p.burnt, [0.35, 0.7]) + u8::from(p.burnt >= 1.0) } else { 0 };
     let parapet = if p.has_parapet() { parapet } else { 0 };
     Look { stands: p.stands(), open: p.open_until > tick || p.hp <= 0.0, parapet, shot, burnt, ends: [false; 2] }
@@ -166,6 +185,18 @@ impl Look {
         }
     }
 
+    /// Of a building. They are in the order of `STATES` in castle_yard.py.
+    fn house(self) -> House {
+        match (self.stands, self.burnt, self.shot) {
+            (false, 0, _) => House::ShotDown,
+            (false, ..) => House::BurntDown,
+            (_, 2.., _) => House::BurntOut,
+            (_, 1, _) => House::Burning,
+            (_, _, 0) => House::Whole,
+            _ => House::Shot,
+        }
+    }
+
     /// How much worse it looks than before, if it still stands.
     fn worse_than(self, before: Look) -> bool {
         self.stands && (self.shot > before.shot || self.burnt > before.burnt || self.parapet > before.parapet)
@@ -239,6 +270,7 @@ fn parts(c: &Castle, i: u16, tick: u64, cell: f32, scars: &Scars) -> Vec<Growth>
             let hacked = if look.stands { 2 * usize::from(look.shot > 0) } else { 1 };
             p.cells.cells().map(middle).for_each(|at| add(Plant::Barricade, hacked, at, front));
         }
+        PieceKind::Building(b) => add(Plant::House, house_shape(b, look.house()), p.centre(), front),
     }
     out
 }
@@ -273,6 +305,7 @@ fn leaning(p: &Piece, i: usize, tf: Transform) -> Transform {
         PieceKind::Gate => (0.035, 0.15),
         // It is large, and its stones don't move.
         PieceKind::Keep => (0.012, 0.0),
+        PieceKind::Building(_) => (0.05, 0.25),
         _ => return tf,
     };
     let way = Vec2::from_angle(hash01(i as u32, 270) * std::f32::consts::TAU);
@@ -297,6 +330,12 @@ fn manner(c: &Castle, i: usize, plant: Plant, heat: f32) -> Option<Manner> {
             let high = KEEP_HEIGHTS[usize::from(c.keep_is_great())];
             // It goes down on the stones that it stands on, which its ruin shows.
             Manner { size: 2.6, floor: KEEP_BASE, foot: KEEP_BASE, lean: lean(0.12, 0.16), half: high * 0.5, high, ..plain }
+        }
+        Plant::House => {
+            let (min, max) = p.cells.metres();
+            let high = p.building().map_or(5.0, |b| b.make().high);
+            let half = (max - min).max_element() * 0.5;
+            Manner { size: 1.5, floor: 0.5, lean: lean(0.3, 0.3), half, high, ..plain }
         }
         Plant::StoneWall => Manner { size: 1.3, foot: -p.wall, lean: out * 0.5, half: 2.5, high: p.wall, ..plain },
         _ => return None,
@@ -351,7 +390,7 @@ pub(crate) fn build(
             commands.entity(e).despawn();
         } else if p.burnt > 0.0 && planted.plant != Plant::Ramp {
             tag.set_if_neq(blackened(p, planted.plant, ashes.of(c, i)));
-            if p.burnt > LEANS && matches!(planted.plant, Plant::Tower | Plant::Gatehouse | Plant::Tenshu) {
+            if p.burnt > LEANS && matches!(planted.plant, Plant::Tower | Plant::Gatehouse | Plant::Tenshu | Plant::House) {
                 let (straight, _, _) = tf.rotation.to_euler(EulerRot::YXZ);
                 let level = c.storeys[p.tier as usize].height;
                 let upright = Transform::from_xyz(tf.translation.x, level, tf.translation.z).with_rotation(Quat::from_rotation_y(straight));
@@ -394,6 +433,7 @@ fn crumble(commands: &mut Commands, (fx, debris, models): (&mut Effects, &mut De
         PieceKind::Gate => (0.5, 7.5, 8),
         PieceKind::Tower => (2.5, 9.0, 8),
         PieceKind::Keep => (5.0, KEEP_HEIGHTS[usize::from(c.keep_is_great())] - 3.0, 20),
+        PieceKind::Building(b) => (1.5, b.make().high, 8),
         _ => (0.2, 1.2, 3),
     };
     let top = c.storeys[p.tier as usize].height;
@@ -725,6 +765,11 @@ fn sign(p: &Piece, tick: u64) -> Color {
         PieceKind::Tower if p.stands() => Color::srgb(0.25, 0.28, 0.33),
         PieceKind::Keep if p.stands() => Color::srgb(0.20, 0.23, 0.29),
         PieceKind::Barricade if p.stands() => Color::srgb(0.45, 0.33, 0.17),
+        PieceKind::Building(b) if p.stands() => match b {
+            Building::Storehouse => Color::srgb(0.80, 0.79, 0.74),
+            Building::Powder => Color::srgb(0.62, 0.20, 0.14),
+            _ => Color::srgb(0.36, 0.33, 0.30),
+        },
         _ => Color::srgb(0.16, 0.13, 0.11),
     };
     c.mix(&Color::srgb(1.0, 0.42, 0.06), p.fire * 0.85)
@@ -758,6 +803,7 @@ pub(crate) fn map_2d(
                     ((min + max) * 0.5 - out * 1.3, (max - min) * along + out.abs() * 1.4)
                 }
                 PieceKind::Keep => ((min + max) * 0.5, (max - min) * 0.86),
+                PieceKind::Building(_) => ((min + max) * 0.5, max - min - 1.0),
                 _ => ((min + max) * 0.5, max - min),
             };
             commands.spawn((
@@ -802,6 +848,7 @@ pub(crate) fn overhead(b: &Battle, p: Vec2) -> f32 {
         PieceKind::Gate => GATE_HEIGHT,
         PieceKind::Tower => 7.0,
         PieceKind::Keep => 14.0,
+        PieceKind::Building(b) => 0.7 * b.make().high,
         _ => 0.0,
     }
 }

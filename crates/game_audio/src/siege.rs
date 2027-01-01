@@ -4,7 +4,6 @@ use crate::assets::Sound;
 use crate::engine::{AudioEngine, Cue};
 use crate::spatial::Listener;
 use bevy::prelude::*;
-use game_core::feedback::BuildingFell;
 use game_core::session::BattleSession;
 use sim_core::{BattleEvent, EngineKind, PieceKind};
 
@@ -24,18 +23,10 @@ pub(crate) fn play(
     listener: Res<Listener>,
     mut engine: ResMut<AudioEngine>,
     mut waits: Local<Waits>,
-    mut fell: MessageReader<BuildingFell>,
 ) {
     let b = &session.battle;
     waits.ram -= time.delta_secs();
     waits.cry -= time.delta_secs();
-    for f in fell.read() {
-        let (near, _) = listener.hear_loud(f.pos);
-        for k in 0..2 {
-            let cue = Cue::new(Sound::WoodBreak).heard(&listener, f.pos, near).speed(0.6 + 0.1 * k as f32);
-            engine.play(cue.delay(0.2 * k as f32).important(2.5));
-        }
-    }
     for e in &session.frame_events {
         match *e {
             BattleEvent::EngineFired { pos, unit } => {

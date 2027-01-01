@@ -36,7 +36,6 @@ use crate::terrain_tex::grass_color;
 use crate::traces::{self, RelicAssets, Traces};
 use crate::tuning::{LodCounts, RenderTuning, Soldiers};
 use crate::water::{spawn_water, WaterMaterial, WaterPlugin};
-use crate::yard::{self, Yards};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::{NoAutoAabb, NoCpuCulling};
 use bevy::ecs::system::SystemParam;
@@ -179,13 +178,12 @@ impl Plugin for Render3dPlugin {
         .init_resource::<Debris>()
         .init_resource::<Scars>()
         .init_resource::<Ashes>()
-        .init_resource::<Yards>()
         .init_resource::<ContactMap>()
         .init_resource::<Herd>()
         .add_systems(Update, strays::roam.after(game_core::session::SimSet).before(sync_strays).run_if(in_state(AppState::Battle)))
         .add_systems(
             Update,
-            (traces::gather, burning::spread, scars::gather, (castle_fire::smoulder, yard::spread).chain().after(traces::gather))
+            (traces::gather, burning::spread, scars::gather, castle_fire::smoulder.after(traces::gather))
                 .after(game_core::session::SimSet)
                 .run_if(in_state(AppState::Battle)),
         )
@@ -215,7 +213,7 @@ impl Plugin for Render3dPlugin {
                     (castle::build, castle::ladders, castle::engines, castle::shots, castle::blasts, scars::show)
                         .chain()
                         .after(scars::gather),
-                    (castle_fire::hearths.after(castle_fire::smoulder), yard::show.after(yard::spread), castle_fire::crews).chain(),
+                    (castle_fire::hearths.after(castle_fire::smoulder), castle_fire::crews).chain(),
                     (fire::burn, fire::smoke, fire::glow, debris::tumble, debris::collect).chain(),
                     nature::plant_levels.after(CursorSet),
                     nature::dense_woods,

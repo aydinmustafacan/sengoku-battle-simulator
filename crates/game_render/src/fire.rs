@@ -3,7 +3,7 @@
 //! it all at dusk and by night.
 //!
 //! Whatever burns is a [`Hearth`]. They are gathered anew in every frame (see
-//! `castle_fire.rs` and `yard.rs`), and this file makes them visible. Its shader
+//! `castle_fire.rs`), and this file makes them visible. Its shader
 //! is not that of `smoke.rs`, which the sea shares and which has no kinds left.
 use crate::nature::{NatureModels, Plant};
 use crate::solid::{Seat, Solids};

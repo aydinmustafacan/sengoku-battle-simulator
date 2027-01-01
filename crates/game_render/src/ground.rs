@@ -328,7 +328,7 @@ fn lie_image(map: &MapDef, land: &Land) -> Image {
             let open = !matches!(t.kind_at(p), TerrainKind::DeepWater | TerrainKind::ShallowWater | TerrainKind::Paddy)
                 && matches!(t.work_at(p), Work::None | Work::House);
             // Within a castle everything is trodden.
-            let trodden = matches!(t.work_at(p), Work::Rampart | Work::Bailey | Work::Gate | Work::Ramp | Work::Tower | Work::Keep);
+            let trodden = in_castle(t, p);
             let path = if trodden {
                 PATH_RANGE * 0.12
             } else if open {
@@ -364,6 +364,15 @@ const HUMP_TEXEL: f32 = 1.0;
 /// The steepest slope that it can hold. As in ground.wesl.
 const HUMP_SLOPE: f32 = 0.6;
 
+/// Trodden earth and stone: the yards of a castle, and what stands on them.
+fn in_castle(t: &Terrain, p: Vec2) -> bool {
+    match t.work_at(p) {
+        Work::Rampart | Work::Bailey | Work::Gate | Work::Ramp | Work::Tower | Work::Keep | Work::Ruin => true,
+        Work::House => t.level_at(p) > 0,
+        _ => false,
+    }
+}
+
 /// Humps, hollows and tussocks, in metres above the mesh. Nobody walks over
 /// them: they are only for the light.
 fn humps(noise: &ValueNoise, t: &Terrain, p: Vec2) -> f32 {
@@ -378,7 +387,7 @@ fn humps(noise: &ValueNoise, t: &Terrain, p: Vec2) -> f32 {
     let steep = t.gradient_at(t.clamp_inside(p)).length();
     let ledge = (h * 5.2 + 2.4 * noise.noise(p / 9.0 + 50.0)).sin() * ((steep - 0.10) / 0.18).clamp(0.0, 1.0);
     // The yards of a castle have been levelled.
-    let yard = matches!(t.work_at(t.clamp_inside(p)), Work::Rampart | Work::Bailey | Work::Gate | Work::Ramp | Work::Tower | Work::Keep);
+    let yard = in_castle(t, t.clamp_inside(p));
     ((swells + 0.17 * tussock) * rough.max(0.15) + 0.11 * ledge) * if yard { 0.15 } else { 1.0 }
 }
 

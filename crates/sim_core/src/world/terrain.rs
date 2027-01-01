@@ -92,10 +92,13 @@ pub enum Work {
     Tower,
     /// Like a house, but higher.
     Keep,
+    /// What is left of a building: a low heap to climb over, or to crouch behind.
+    Ruin,
 }
 
 /// Height up to which a palisade or a house is in the way.
 const PALISADE_HEIGHT: f32 = 1.7;
+pub(crate) const RUIN_HEIGHT: f32 = 1.3;
 pub const HOUSE_HEIGHT: f32 = 5.0;
 /// Speed while climbing over a palisade.
 const CLIMBING: f32 = 0.2;
@@ -228,6 +231,8 @@ impl Terrain {
             Work::Rubble => "Breach",
             Work::Tower => "Tower",
             Work::Keep => "Keep",
+            Work::House => self.piece_at(p).zip(self.castle.as_ref()).map_or("House", |(i, c)| c.pieces[i as usize].kind.label()),
+            Work::Ruin => "Ruin",
             _ => self.kind_at(p).label(),
         }
     }
@@ -252,6 +257,13 @@ impl Terrain {
                     0.45
                 }
             }
+            Work::Ruin => {
+                if cavalry {
+                    0.25
+                } else {
+                    0.4
+                }
+            }
             _ => self.kind_at(p).speed_factor(cavalry),
         }
     }
@@ -260,7 +272,7 @@ impl Terrain {
         match self.work_at(p) {
             Work::Palisade => 0.6,
             Work::Face => 0.45,
-            Work::Rubble => 0.8,
+            Work::Rubble | Work::Ruin => 0.8,
             _ => self.kind_at(p).defence_factor(),
         }
     }
@@ -278,7 +290,8 @@ impl Terrain {
     pub fn in_the_way(&self, p: Vec3) -> Work {
         let above = |h: f32| p.z > self.height_at(p.truncate()) + h;
         match self.work_at(p.truncate()) {
-            Work::House if !above(HOUSE_HEIGHT) => Work::House,
+            Work::House if !above(self.house_height(p.truncate())) => Work::House,
+            Work::Ruin if !above(RUIN_HEIGHT) => Work::Ruin,
             Work::Palisade if !above(PALISADE_HEIGHT) => Work::Palisade,
             work @ (Work::Gate | Work::Keep) => {
                 let Some((castle, i)) = self.castle.as_ref().zip(self.piece_at(p.truncate())) else { return Work::None };
@@ -301,6 +314,11 @@ impl Terrain {
             }
             _ => Work::None,
         }
+    }
+    /// Of a house on a field, or of a building in a castle.
+    fn house_height(&self, p: Vec2) -> f32 {
+        let piece = self.castle.as_ref().zip(self.piece_at(p)).map(|(c, i)| &c.pieces[i as usize]);
+        piece.and_then(|p| p.building()).map_or(HOUSE_HEIGHT, |b| b.make().high)
     }
     /// How fast a man gets along on a wall's face, on the map: the steeper, the
     /// slower. None anywhere else.

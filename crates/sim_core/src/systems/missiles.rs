@@ -221,7 +221,8 @@ impl Battle {
             let len = seg.length();
             let n = (len / 0.8).ceil().max(1.0) as usize;
             let mut done = false;
-            let mut fenced = self.terrain.in_the_way(p0) == Work::Palisade;
+            let low = |work: Work| matches!(work, Work::Palisade | Work::Ruin);
+            let mut fenced = low(self.terrain.in_the_way(p0));
             let mut before = self.terrain.work_at(p0.truncate());
             let from = p0;
             for k in 1..=n {
@@ -245,13 +246,13 @@ impl Battle {
                 if !self.terrain.works.is_empty() {
                     let was_fenced = fenced;
                     let work = self.terrain.in_the_way(q);
-                    fenced = work == Work::Palisade;
+                    fenced = low(work);
                     // A company standing right behind a palisade shoots through its gaps.
                     let flown = (FLIGHT - p.ttl) * p.vel.truncate().length();
                     let stopped = match work {
                         Work::House | Work::Keep => true,
                         Work::Gate => self.gate_stops(from.truncate(), q2),
-                        Work::Palisade if !was_fenced && flown > 16.0 => self.rng.random::<f32>() < PALISADE_STOPS,
+                        Work::Palisade | Work::Ruin if !was_fenced && flown > 16.0 => self.rng.random::<f32>() < PALISADE_STOPS,
                         _ => {
                             let here = self.terrain.work_at(q2);
                             let over = std::mem::replace(&mut before, here) == Work::Face && matches!(here, Work::Rampart | Work::Tower);

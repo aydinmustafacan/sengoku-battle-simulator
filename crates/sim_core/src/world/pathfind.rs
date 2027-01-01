@@ -46,6 +46,7 @@ pub(super) fn cell_cost(t: &Terrain, cx: usize, cy: usize, w: Walker) -> f32 {
         }
         Work::Tower | Work::Palisade if t.castle.is_some() && t.step_onto(cx, cy, w) == Step::Shut => return f32::INFINITY,
         Work::Rubble => return if cavalry { 8.0 } else { 4.0 },
+        Work::Ruin => return if cavalry { 9.0 } else { WALK + 0.5 },
         Work::Palisade => return if cavalry { f32::INFINITY } else { PALISADE },
         _ if !k.passable() => return f32::INFINITY,
         _ => {}

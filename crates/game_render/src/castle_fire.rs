@@ -1,5 +1,6 @@
 //! How the pieces of a castle burn on after the battle is done with them, what
 //! of them burns in the scene, and the men who carry water to them.
+use crate::bailey::bailey;
 use crate::castle::Part;
 use crate::effects::Effects;
 use crate::fire::{Fires, Hearth, Hearths};
@@ -97,6 +98,20 @@ pub(crate) fn smoulder(
     let b = &session.battle;
     if b.tick < ashes.tick || ashes.seed != b.setup.seed {
         *ashes = Ashes { seed: b.setup.seed, quench: f32::from(b.setup.weather == Weather::Rain), ..default() };
+        // Bare ground where people stood and walked long before the battle.
+        for p in b.terrain.castle.iter().flat_map(|c| &c.pieces).filter(|p| p.building().is_some()) {
+            let (min, max) = p.cells.metres();
+            let deep = p.facing.dir().abs().dot(max - min) * 0.5;
+            traces.scour(p.centre() + p.facing.dir() * (deep + 1.0), 4.5, 110.0);
+        }
+        for g in bailey(&b.setup.map, &session.land.shape) {
+            let ahead = g.turn.map_or(Vec2::ZERO, |t| Vec2::new(-t.sin(), t.cos()));
+            match g.plant {
+                Plant::Brazier | Plant::Well => traces.scour(g.at, 2.6, 130.0),
+                Plant::Stores => traces.scour(g.at + ahead, 2.4, 80.0),
+                _ => {}
+            }
+        }
     }
     let Some(c) = &b.terrain.castle else { return };
     // Nothing falls in between two ticks.
@@ -139,6 +154,8 @@ pub(crate) fn hearths(
             (PieceKind::Keep, true) => (5.0, 54, 1.5),
             (PieceKind::Gate, false) => (7.5, 44, 1.25),
             (PieceKind::Tower, false) => (8.5, 44, 1.25),
+            (PieceKind::Building(b), false) => (b.make().high, 8 + 3 * cells, 1.0),
+            (PieceKind::Building(_), true) => (1.4, 8 + 3 * cells, 0.85),
             (_, true) => (1.8, 18, 1.0),
             (PieceKind::Barricade, _) => (1.2, 3 * cells, 0.8),
             _ => (1.4, 4 * cells, 0.72),
