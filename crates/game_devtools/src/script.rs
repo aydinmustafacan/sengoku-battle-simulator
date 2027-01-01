@@ -152,6 +152,8 @@ pub enum Cond {
     Facing(UnitRef, f32, f32, f32),
     FilesBetween(UnitRef, u32, u32),
     Running(UnitRef, bool),
+    /// What it was told: `Walk`, `Trot`, `Canter` or `Gallop` (a run on foot).
+    Gait(UnitRef, sim_core::Gait),
     /// This many orders wait for the unit to finish its present one.
     Queued(UnitRef, usize),
     FireAtWill(UnitRef, bool),
@@ -868,9 +870,13 @@ impl Io<'_, '_> {
                 let u = unit(r)?;
                 let run = match u.order {
                     Order::Move { run, .. } | Order::Attack { run, .. } => run,
-                    _ => u.run,
+                    _ => u.gait == sim_core::Gait::Gallop,
                 };
                 ok(run == *v, format!("{} run = {run}", u.name))
+            }
+            Cond::Gait(r, g) => {
+                let u = unit(r)?;
+                ok(u.gait == *g, format!("{} gait = {:?}", u.name, u.gait))
             }
             Cond::Queued(r, n) => {
                 let u = unit(r)?;

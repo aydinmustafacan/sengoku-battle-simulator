@@ -24,7 +24,7 @@ pub use army::{formation_depth, Engine, Fall, MoraleState, Order, Pace, Soldier,
 pub use battle::{Battle, BattleEvent, BattleResult, Phase, Sighting, UnitResult};
 pub use defs::{CombatRules, DefLibrary, EngineDef, EngineKind, MissileDef, MissileKind, UnitClass, UnitDef, BUILTIN_UNITS};
 pub use math::{Vec2, Vec3};
-pub use orders::{Command, CommandError, LoggedCommand, StatReload};
+pub use orders::{Command, CommandError, Gait, LoggedCommand, StatReload};
 pub use setup::{army_budget, army_limits, max_units, ArmySetup, BattleSetup, ScenarioDef, ATTACKER_MORE, STORMERS_MORE, TIME_LIMIT_S};
 pub use systems::engines::{engine_place, Shot};
 pub use systems::fatigue::fatigue_combat;

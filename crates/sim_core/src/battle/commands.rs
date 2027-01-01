@@ -21,9 +21,17 @@ impl Battle {
                 return Err(CommandError::UnitCannotObey);
             }
         }
-        if matches!(&cmd, Command::Queue(next) if !matches!(**next, Command::Move { .. } | Command::Attack { .. } | Command::Assault { .. }))
-        {
+        // Wrapped at most once each way: queued, then at a gait.
+        let next = if let Command::Queue(next) = &cmd { &**next } else { &cmd };
+        let order = if let Command::AtGait(_, order) = next { &**order } else { next };
+        let wrapped = !std::ptr::eq(order, &cmd);
+        if wrapped && !matches!(order, Command::Move { .. } | Command::Attack { .. } | Command::Assault { .. }) {
             return Err(CommandError::CannotQueue);
+        }
+        if let Command::SetGait { unit, gait: Gait::Trot | Gait::Canter } = cmd {
+            if !self.def_of(unit).class.is_cavalry() {
+                return Err(CommandError::UnitCannotObey);
+            }
         }
         if let Command::Attack { target, .. } = *cmd.order() {
             let t = self.units.get(target as usize).ok_or(CommandError::BadTarget)?;
@@ -56,7 +64,10 @@ impl Battle {
                     self.phase = Phase::Battle;
                 }
                 Command::FireAtWill { unit, on } => self.units[unit as usize].fire_at_will = on,
-                Command::SetRun { unit, run } => self.units[unit as usize].run = run,
+                Command::SetRun { unit, run } => self.units[unit as usize].gait = Gait::running(run),
+                Command::SetGait { unit, gait } => self.units[unit as usize].gait = gait,
+                // Units are simply put there.
+                Command::AtGait(_, order) => return self.issue(side, *order),
                 // For when the battle has begun.
                 Command::Queue(next) => self.queue(*next),
                 _ => return Err(CommandError::WrongPhase),
@@ -90,7 +101,9 @@ impl Battle {
         }
         match cmd {
             Command::Queue(next) => return self.queue(*next),
-            Command::Move { .. } | Command::Attack { .. } | Command::Assault { .. } | Command::Halt { .. } => self.units[ui].queue.clear(),
+            Command::Move { .. } | Command::Attack { .. } | Command::Assault { .. } | Command::AtGait(..) | Command::Halt { .. } => {
+                self.units[ui].queue.clear()
+            }
             _ => {}
         }
         self.obey(side, ui, cmd);
@@ -110,6 +123,7 @@ impl Battle {
 
     /// The moves and attacks before a unit: the one it is carrying out and those
     /// queued, with orders counted that wait for the next tick.
+    /// It leaves out at which gait.
     pub fn plan_of(&self, unit: UnitId) -> Vec<Command> {
         let u = &self.units[unit as usize];
         let now = match u.order {
@@ -118,16 +132,36 @@ impl Battle {
             Order::Assault { piece, run } => Some(Command::Assault { unit, piece, run }),
             Order::Idle | Order::Flee => None,
         };
-        let mut plan: Vec<Command> = now.into_iter().chain(u.queue.iter().cloned()).collect();
+        let mut plan: Vec<Command> = now.into_iter().chain(u.queue.iter().map(|next| next.order().clone())).collect();
         for (_, cmd) in self.pending.iter().filter(|(side, cmd)| *side == u.side && cmd.unit() == Some(unit)) {
             match cmd {
-                Command::Queue(next) => plan.push((**next).clone()),
-                Command::Move { .. } | Command::Attack { .. } | Command::Assault { .. } => plan = vec![cmd.clone()],
+                Command::Queue(next) => plan.push(next.order().clone()),
+                Command::Move { .. } | Command::Attack { .. } | Command::Assault { .. } | Command::AtGait(..) => {
+                    plan = vec![cmd.order().clone()]
+                }
                 Command::Halt { .. } => plan.clear(),
                 _ => {}
             }
         }
         plan
+    }
+
+    /// How fast it goes about the order in progress.
+    pub(crate) fn set_gait(&mut self, ui: usize, gait: Gait) {
+        let horse = self.defs.defs[self.units[ui].def].class.is_cavalry();
+        let u = &mut self.units[ui];
+        u.gait = if horse || gait == Gait::Gallop { gait } else { Gait::Walk };
+        if let Order::Move { run, .. } | Order::Attack { run, .. } | Order::Assault { run, .. } = &mut u.order {
+            *run = gait == Gait::Gallop;
+        }
+    }
+
+    /// The same for what is queued, too.
+    fn regait(&mut self, ui: usize, gait: Gait) {
+        self.set_gait(ui, gait);
+        for next in &mut self.units[ui].queue {
+            *next = next.clone().at(gait);
+        }
     }
 
     pub(crate) fn obey(&mut self, side: u8, ui: usize, cmd: Command) {
@@ -140,7 +174,7 @@ impl Battle {
                 }
                 let facing = facing.map(|f| safe_norm(f, u.facing)).unwrap_or_else(|| safe_norm(dest - u.centroid, u.facing));
                 u.order = Order::Move { dest, facing, run };
-                u.run = run;
+                u.gait = Gait::running(run);
                 u.engage = false;
                 if !self.defs.defs[u.def].class.is_missile() {
                     u.missile_target = None;
@@ -154,7 +188,7 @@ impl Battle {
                 }
                 let u = &mut self.units[ui];
                 u.order = Order::Attack { target, run };
-                u.run = run;
+                u.gait = Gait::running(run);
                 u.repath_timer = 0.0;
                 if self.defs.defs[u.def].missile.is_some() {
                     u.missile_target = Some(target);
@@ -162,19 +196,12 @@ impl Battle {
             }
             Command::Assault { piece, run, .. } => self.order_assault(ui, piece, run),
             Command::Halt { .. } => self.halt(ui),
-            Command::SetRun { run, .. } => {
-                let u = &mut self.units[ui];
-                u.run = run;
-                match &mut u.order {
-                    Order::Move { run: r, .. } | Order::Attack { run: r, .. } | Order::Assault { run: r, .. } => *r = run,
-                    _ => {}
-                }
-                for next in &mut u.queue {
-                    if let Command::Move { run: r, .. } | Command::Attack { run: r, .. } | Command::Assault { run: r, .. } = next {
-                        *r = run;
-                    }
-                }
+            Command::AtGait(gait, order) => {
+                self.obey(side, ui, *order);
+                self.set_gait(ui, gait);
             }
+            Command::SetRun { run, .. } => self.regait(ui, Gait::running(run)),
+            Command::SetGait { gait, .. } => self.regait(ui, gait),
             Command::FireAtWill { on, .. } => {
                 let u = &mut self.units[ui];
                 u.fire_at_will = on;

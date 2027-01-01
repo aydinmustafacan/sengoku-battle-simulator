@@ -9,6 +9,7 @@ use game_session::Commanders;
 /// For the pause menu.
 pub(super) const CONTROLS: &str = "Left-click / drag: select   Right-click: move / attack   Right-drag: form line\n\
                  Double right-click or R: run/charge   H: halt   F: fire at will   G: general's rally\n\
+                 Horses: T: trot   C: canter   R: gallop   the same key again: walk\n\
                  Ctrl+1-9: set group, 1-9: select group, Ctrl+A: select all\n\
                  WASD/arrows: pan   wheel: zoom   Q/E or middle-drag: rotate (3D)\n\
                  Ctrl+right-click or drag: queue the order   hold Space: show where units are headed\n\

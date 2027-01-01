@@ -3,6 +3,7 @@ use super::{Battle, Phase};
 use crate::army::*;
 use crate::defs::{DefLibrary, UnitClass};
 use crate::math::*;
+use crate::orders::Gait;
 use crate::setup::BattleSetup;
 use crate::systems::fire::wind_of;
 use crate::world::SpatialGrid;
@@ -125,7 +126,8 @@ impl Battle {
             queue: Vec::new(),
             path: Vec::new(),
             marching: false,
-            run: false,
+            gait: Gait::Walk,
+            gathered: def.walk_speed,
             engage: false,
             fire_at_will: true,
             missile_target: None,

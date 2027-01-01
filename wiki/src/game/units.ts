@@ -53,6 +53,9 @@ export interface Unit {
   mass: number;
   walk_speed: number;
   run_speed: number;
+  /** Of horses. */
+  trot_speed: number | null;
+  canter_speed: number | null;
   stamina: number;
   morale: number;
   spacing_x: number;
@@ -85,6 +88,11 @@ export interface CombatRules {
   fire_wind: number;
   fire_light: number;
   collapse: number;
+  horse_gathers: number;
+  horse_walk: number;
+  horse_trot: number;
+  horse_canter: number;
+  horse_gallop: number;
 }
 
 /** What the game assumes for fields that a unit leaves out (`defs/units.rs`). */
@@ -93,6 +101,8 @@ export const UNIT_DEFAULTS = {
   ap_damage: 0,
   charge_bonus: 0,
   bonus_vs_cavalry: 0,
+  trot_speed: null,
+  canter_speed: null,
   stamina: 1,
   spacing_x: 1.2,
   spacing_y: 1.2,

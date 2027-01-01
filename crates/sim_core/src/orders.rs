@@ -2,6 +2,35 @@ use crate::army::UnitId;
 use crate::math::Vec2;
 use serde::{Deserialize, Serialize};
 
+/// How fast a unit goes. Men on foot only walk and run, which for them is the gallop.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Gait {
+    #[default]
+    Walk,
+    Trot,
+    Canter,
+    Gallop,
+}
+
+impl Gait {
+    /// What `run` means in an order.
+    pub fn running(run: bool) -> Gait {
+        if run {
+            Gait::Gallop
+        } else {
+            Gait::Walk
+        }
+    }
+    /// The next one up.
+    pub fn faster(self) -> Gait {
+        match self {
+            Gait::Walk => Gait::Trot,
+            Gait::Trot => Gait::Canter,
+            Gait::Canter | Gait::Gallop => Gait::Gallop,
+        }
+    }
+}
+
 /// Everything a commander (player or AI) can tell the battle.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Command {
@@ -34,6 +63,12 @@ pub enum Command {
         unit: UnitId,
         run: bool,
     },
+    /// Go at this gait from now on, also when carrying out what is queued.
+    /// Only horses trot and canter.
+    SetGait {
+        unit: UnitId,
+        gait: Gait,
+    },
     FireAtWill {
         unit: UnitId,
         on: bool,
@@ -53,6 +88,9 @@ pub enum Command {
     /// Carry out a `Move`, `Attack` or `Assault` once the unit is done with all it was
     /// told before. Any such order without `Queue`, or a `Halt`, drops the rest.
     Queue(Box<Command>),
+    /// Carry out a `Move`, `Attack` or `Assault` at this gait, whatever its `run`
+    /// says. Men on foot walk instead of trotting and cantering. See [`Command::at`].
+    AtGait(Gait, Box<Command>),
 }
 
 impl Command {
@@ -63,18 +101,34 @@ impl Command {
             | Command::Assault { unit, .. }
             | Command::Halt { unit }
             | Command::SetRun { unit, .. }
+            | Command::SetGait { unit, .. }
             | Command::FireAtWill { unit, .. }
             | Command::Rally { unit }
             | Command::Deploy { unit, .. } => Some(unit),
-            Command::StartBattle | Command::Queue(_) => None,
+            Command::StartBattle | Command::Queue(_) | Command::AtGait(..) => None,
         }
     }
 
     /// What is to be done, now or later.
     pub fn order(&self) -> &Command {
         match self {
-            Command::Queue(next) => next,
+            Command::Queue(next) | Command::AtGait(_, next) => next.order(),
             now => now,
+        }
+    }
+
+    /// The same `Move`, `Attack` or `Assault` at a gait.
+    pub fn at(self, gait: Gait) -> Command {
+        let mut order = match self {
+            Command::AtGait(_, order) => *order,
+            order => order,
+        };
+        if let Command::Move { run, .. } | Command::Attack { run, .. } | Command::Assault { run, .. } = &mut order {
+            *run = gait == Gait::Gallop;
+        }
+        match gait {
+            Gait::Walk | Gait::Gallop => order,
+            _ => Command::AtGait(gait, Box::new(order)),
         }
     }
 }
@@ -103,6 +157,6 @@ pub enum CommandError {
     BadTarget,
     WrongPhase,
     OutsideDeployment,
-    /// Only moves and attacks can wait their turn.
+    /// Only moves and attacks can wait their turn or have a gait.
     CannotQueue,
 }

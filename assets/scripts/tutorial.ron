@@ -24,8 +24,9 @@
 
         Log("--- charge the archers in front"),
         SetSpeed(20),
-        // Alone across open ground, the horsemen would be shot to pieces.
-        WaitUntil(AnchorNear(EnemyNamed("Yumi Ashigaru I"), At(OwnNamed("Yumi Ashigaru I")), 150), 60),
+        // Alone across open ground, the horsemen would be shot to pieces. One distance
+        // in ten loses the battle; those around this one win it.
+        WaitUntil(AnchorNear(EnemyNamed("Yumi Ashigaru I"), At(OwnNamed("Yumi Ashigaru I")), 170), 60),
         SetSpeed(1),
         Click(Left, At(OwnNamed("Yari Cavalry I"))),
         Require(Selected(OwnNamed("Yari Cavalry I"))),

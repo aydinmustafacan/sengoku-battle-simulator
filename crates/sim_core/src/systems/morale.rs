@@ -3,6 +3,7 @@ use crate::army::*;
 use crate::battle::{Battle, BattleEvent};
 use crate::defs::UnitDef;
 use crate::math::*;
+use crate::orders::Gait;
 use crate::systems::siege::HOLD_S;
 use crate::{DT, SLOW_TICKS};
 
@@ -232,7 +233,7 @@ impl Battle {
         }
         u.path.clear();
         u.marching = false;
-        u.run = false;
+        u.gait = Gait::Walk;
         self.halt(ui);
     }
 }

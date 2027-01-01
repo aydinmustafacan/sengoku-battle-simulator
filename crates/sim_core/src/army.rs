@@ -1,7 +1,6 @@
 use crate::defs::UnitDef;
 use crate::math::Vec2;
-use crate::orders::Command;
-use crate::systems::fatigue::can_run;
+use crate::orders::{Command, Gait};
 use crate::world::Flow;
 use serde::{Deserialize, Serialize};
 
@@ -137,6 +136,9 @@ pub enum Order {
 pub enum Pace {
     Standing,
     Walking,
+    Trotting,
+    Cantering,
+    /// On horseback, the gallop.
     Running,
 }
 
@@ -169,7 +171,10 @@ pub struct Unit {
     pub path: Vec<Vec2>,
     /// The anchor is travelling along `path`.
     pub marching: bool,
-    pub run: bool,
+    /// How fast it was told to go; `Battle::pace` says what it does.
+    pub gait: Gait,
+    /// The speed its horses have worked up to, in m/s.
+    pub gathered: f32,
     /// Soldiers seek individual melee opponents in the target unit.
     pub engage: bool,
     pub fire_at_will: bool,
@@ -228,18 +233,6 @@ impl Unit {
     }
     pub fn is_moving(&self) -> bool {
         self.marching || matches!(self.order, Order::Move { .. }) || (self.engage && !self.in_melee)
-    }
-    /// Whether it walks or runs; the exhausted can't run, whatever they were told.
-    pub fn pace(&self) -> Pace {
-        if self.is_routing() {
-            Pace::Running
-        } else if !self.is_moving() {
-            Pace::Standing
-        } else if self.run && can_run(self.fatigue) {
-            Pace::Running
-        } else {
-            Pace::Walking
-        }
     }
 }
 

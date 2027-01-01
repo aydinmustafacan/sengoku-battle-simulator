@@ -205,6 +205,7 @@ pub(crate) fn cond_units<'a>(c: &'a Cond, out: &mut Vec<&'a UnitRef>) {
         | Cond::Facing(r, ..)
         | Cond::FilesBetween(r, ..)
         | Cond::Running(r, _)
+        | Cond::Gait(r, _)
         | Cond::Queued(r, _)
         | Cond::FireAtWill(r, _)
         | Cond::AliveBetween(r, ..)

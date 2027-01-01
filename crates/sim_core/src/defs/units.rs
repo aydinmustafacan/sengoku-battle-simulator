@@ -1,4 +1,5 @@
 use crate::defs::CombatRules;
+use crate::orders::Gait;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -128,6 +129,11 @@ pub struct UnitDef {
     pub mass: f32,
     pub walk_speed: f32,
     pub run_speed: f32,
+    /// Of horses. Left out (0), they lie between the walk and the gallop.
+    #[serde(default)]
+    pub trot_speed: f32,
+    #[serde(default)]
+    pub canter_speed: f32,
     #[serde(default = "d_stamina")]
     pub stamina: f32,
     pub morale: f32,
@@ -161,6 +167,17 @@ impl UnitDef {
     /// Neither mounted nor bound to an engine: its men can climb.
     pub fn on_foot(&self) -> bool {
         !self.class.is_cavalry() && self.engine.is_none()
+    }
+    /// How fast it goes at a gait when fresh. Men on foot walk instead of
+    /// trotting and cantering.
+    pub fn speed_at(&self, gait: Gait) -> f32 {
+        let or = |speed: f32, share: f32| if speed > 0.0 { speed } else { self.walk_speed + (self.run_speed - self.walk_speed) * share };
+        match gait {
+            Gait::Gallop => self.run_speed,
+            Gait::Trot if self.class.is_cavalry() => or(self.trot_speed, 0.25),
+            Gait::Canter if self.class.is_cavalry() => or(self.canter_speed, 0.55),
+            _ => self.walk_speed,
+        }
     }
     /// How many engines a full unit serves.
     pub fn engines(&self) -> u32 {

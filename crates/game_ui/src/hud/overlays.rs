@@ -5,7 +5,7 @@ use crate::uitarget::UiExt;
 use bevy_egui::egui;
 use game_core::input::DragState;
 use game_core::session::{BattleSession, Selection, SimClock};
-use sim_core::{Phase, PieceKind, Vec2, HOLD_S};
+use sim_core::{Gait, Phase, PieceKind, Vec2, HOLD_S};
 
 pub(super) fn hover_tooltip(ctx: &egui::Context, session: &BattleSession, selection: &Selection, drag: &DragState) {
     let player = session.player;
@@ -171,9 +171,15 @@ pub(super) fn hints(ctx: &egui::Context, session: &BattleSession, clock: &SimClo
             ui.label(egui::RichText::new("PAUSED - you can still give orders").size(20.0).strong().color(egui::Color32::YELLOW));
         });
     }
-    if drag.run_toggle {
+    let mode = match drag.gait {
+        Gait::Walk => None,
+        Gait::Trot => Some("TROT (T)"),
+        Gait::Canter => Some("CANTER (C)"),
+        Gait::Gallop => Some("RUN MODE (R)"),
+    };
+    if let Some(mode) = mode {
         egui::Area::new(egui::Id::new("runmode")).anchor(egui::Align2::CENTER_TOP, [0.0, 70.0]).show(ctx, |ui| {
-            ui.label(egui::RichText::new("RUN MODE (R)").strong().color(egui::Color32::from_rgb(255, 180, 80)));
+            ui.add(egui::Label::new(egui::RichText::new(mode).strong().color(egui::Color32::from_rgb(255, 180, 80))).extend());
         });
     }
 }

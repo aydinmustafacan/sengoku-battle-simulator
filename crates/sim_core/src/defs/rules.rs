@@ -2,6 +2,7 @@
 //! of a battle. They stand in `units.ron` beside the units, so a replay carries
 //! the rules it was fought by. The defaults are the original balance, by which older
 //! files and replays, which don't mention any rules, are played.
+use crate::orders::Gait;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -41,6 +42,15 @@ pub struct CombatRules {
     /// How many of those beside a building that falls it kills. By the original
     /// rules (0) it is gone at once, and only those right at its foot are hurt.
     pub collapse: f32,
+    /// How fast horses gather speed, in m/s each second. By the original rules (0)
+    /// they are at a gallop at once, and too tired for it they fall back to a slow trot.
+    pub horse_gathers: f32,
+    /// How much a horse tires each second at each gait; below 0 it gets its breath
+    /// back. By the original rules a gallop costs about the same per metre as a walk.
+    pub horse_walk: f32,
+    pub horse_trot: f32,
+    pub horse_canter: f32,
+    pub horse_gallop: f32,
 }
 
 impl Default for CombatRules {
@@ -61,12 +71,17 @@ impl Default for CombatRules {
             fire_wind: 0.0,
             fire_light: 0.0,
             collapse: 0.0,
+            horse_gathers: 0.0,
+            horse_walk: 0.0012,
+            horse_trot: 0.0025,
+            horse_canter: 0.004,
+            horse_gallop: 0.006,
         }
     }
 }
 
 impl CombatRules {
-    fn fields(&mut self) -> [(&'static str, &mut f32); 15] {
+    fn fields(&mut self) -> [(&'static str, &mut f32); 20] {
         [
             ("missile_lethality", &mut self.missile_lethality),
             ("arrow_lethality", &mut self.arrow_lethality),
@@ -83,6 +98,11 @@ impl CombatRules {
             ("fire_wind", &mut self.fire_wind),
             ("fire_light", &mut self.fire_light),
             ("collapse", &mut self.collapse),
+            ("horse_gathers", &mut self.horse_gathers),
+            ("horse_walk", &mut self.horse_walk),
+            ("horse_trot", &mut self.horse_trot),
+            ("horse_canter", &mut self.horse_canter),
+            ("horse_gallop", &mut self.horse_gallop),
         ]
     }
 
@@ -97,8 +117,10 @@ impl CombatRules {
             }
             let (name, value) = change.split_once('=').ok_or_else(|| format!("'{change}' is not NAME=NUMBER"))?;
             let value: f32 = value.parse().map_err(|_| format!("'{value}' is not a number"))?;
-            if !(0.0..=10.0).contains(&value) {
-                return Err(format!("{name} must be from 0 to 10"));
+            // A walk may rest horses.
+            let least = if name == "horse_walk" { -1.0 } else { 0.0 };
+            if !(least..=10.0).contains(&value) {
+                return Err(format!("{name} must be from {least} to 10"));
             }
             let mut fields = rules.fields();
             let (_, field) = fields.iter_mut().find(|(n, _)| *n == name).ok_or_else(|| format!("no rule '{name}'"))?;
@@ -112,6 +134,16 @@ impl CombatRules {
         match kind {
             crate::defs::MissileKind::Arrow => self.missile_lethality * self.arrow_lethality,
             crate::defs::MissileKind::Bullet => self.missile_lethality,
+        }
+    }
+
+    /// How much a horse tires each second at a gait.
+    pub(crate) fn horse_tires(&self, gait: Gait) -> f32 {
+        match gait {
+            Gait::Walk => self.horse_walk,
+            Gait::Trot => self.horse_trot,
+            Gait::Canter => self.horse_canter,
+            Gait::Gallop => self.horse_gallop,
         }
     }
 
@@ -142,6 +174,7 @@ mod tests {
         let r = CombatRules::default().with("melee_lethality=0.5, rally_time=2").unwrap();
         assert_eq!((r.melee_lethality, r.rally_time, r.missile_morale), (0.5, 2.0, 1.0));
         assert_eq!(r.with("original").unwrap(), CombatRules::default());
+        assert_eq!(r.with("horse_walk=-0.001").unwrap().horse_walk, -0.001);
         assert!(r.with("melee=1").is_err() && r.with("rally_time").is_err() && r.with("rally_time=-1").is_err());
     }
 

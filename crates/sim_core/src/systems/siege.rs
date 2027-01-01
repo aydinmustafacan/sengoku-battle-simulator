@@ -3,7 +3,7 @@ use crate::army::*;
 use crate::battle::{Battle, BattleEvent};
 use crate::defs::MissileKind;
 use crate::math::*;
-use crate::orders::Command;
+use crate::orders::{Command, Gait};
 use crate::systems::missiles::{Projectile, FLIGHT};
 use crate::world::castle::falls_for;
 use crate::world::mapgen::{Facing, PARAPET_HEIGHT};
@@ -87,7 +87,7 @@ impl Battle {
             u.files = u.files.min(8);
         }
         u.order = Order::Assault { piece, run };
-        u.run = run;
+        u.gait = Gait::running(run);
         u.engage = false;
         u.marching = false;
         u.repath_timer = 0.0;
@@ -116,7 +116,7 @@ impl Battle {
         }
     }
 
-    pub(super) fn advance_assault(&mut self, ui: usize, piece: u16, run: bool) {
+    pub(super) fn advance_assault(&mut self, ui: usize, piece: u16) {
         let Some(p) = self.terrain.castle.as_ref().map(|c| c.pieces[piece as usize].clone()) else { return };
         let gone = p.has_parapet() && p.parapet <= 0.0 && self.defs.defs[self.units[ui].def].engine.is_none();
         if gone || !self.can_assault(ui as UnitId, piece) {
@@ -128,14 +128,14 @@ impl Battle {
             let d = from.distance(c);
             let good = (min..=max * 0.93).contains(&d);
             if !good {
-                self.approach(ui, c + safe_norm(from - c, p.facing.dir()) * (max * 0.85).max(min), run);
+                self.approach(ui, c + safe_norm(from - c, p.facing.dir()) * (max * 0.85).max(min));
             }
             good
         } else {
             let place = self.assault_place(ui, &p);
             let there = self.units[ui].anchor.distance(place) < 1.5;
             if !there {
-                self.approach(ui, place, run);
+                self.approach(ui, place);
             }
             there
         };
