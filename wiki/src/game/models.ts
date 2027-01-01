@@ -67,10 +67,11 @@ export function movesOf(unit: Unit): Map<string, Step[]> {
     return { clip, seconds, turn };
   };
   const gait = (name: string, speed: number) => [step(name, (model.clips.get(name)?.stride ?? 0) / speed)];
-  const moves = new Map([
+  const moves = new Map<string, Step[]>([
     ['Ready', [step('guard', GUARD)]],
     ['Walk', gait('walk', unit.walk_speed)],
-    ['Run', gait('run', unit.run_speed)],
+    ...(unit.trot_speed && unit.canter_speed ? ([['Trot', gait('trot', unit.trot_speed)], ['Canter', gait('canter', unit.canter_speed)]] as const) : []),
+    [unit.canter_speed ? 'Gallop' : 'Run', gait('run', unit.run_speed)],
     ['Fight', ['attack', 'attack_b', 'attack_c', 'attack_d'].flatMap((a) => [step(a, ATTACK), step('guard', unit.attack_interval - ATTACK, GUARD)])],
   ]);
   if (unit.missile) moves.set('Shoot', [step('shoot', FIRE), step('reload', unit.missile.reload - FIRE)]);

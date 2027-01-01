@@ -47,9 +47,11 @@ they are packed in the second UV channel as `first + 64 * second`, and the
 second one's share. The vertex colour's red is baked occlusion; green is 1 on
 a horse's coat and a half on its mane and tail, which the game colours; alpha is how far wind and
 stride move that hair, a man's skirts and other cloth that hangs, or the tassels of a horse's tack (`Shape.hang`), 0 where it is tied; blue is a sixteenth of the number of a part
-that only some men wear (another helmet or crest, a cowl, a beard, a cape, a surcoat). `motion.py` holds 40 clips; their order is that of `Clip` in
-`soldier_model.rs`. A horse's trot and canter take the places of two that riders
-never need, `climb` and `haul`, and riders share rows for what only men on foot do in
+that only some men wear (another helmet or crest, a cowl, a beard, a cape, a surcoat). `motion.py` holds 42 clips; their order is that of `Clip` in
+`soldier_model.rs`. What only horses do (trot, canter, graze, look aside, shake the mane,
+hang the head) takes the places of clips that riders never need, such as `climb` and `haul`
+(`MOUNTED_CLIPS`). The hooves of neighbouring gaits are close together at every moment of the
+stride (`GAIT_SHIFT`), as the game blends from one to the next. Riders share rows for what only men on foot do in
 more than one way (`MOUNTED_SAME`). A blow lands halfway through its clip, and
 the clip ends before the weapon is back: the game blends the rest of the way to
 the guard. What the shader knows of each man (his clip, rank, what he wears, wounds, dust,
