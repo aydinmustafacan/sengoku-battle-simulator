@@ -48,7 +48,7 @@ pub(crate) struct Ashes {
 }
 
 fn is_down(p: &Piece) -> bool {
-    p.burnt >= 1.0 || !p.stands()
+    (p.burnt >= 1.0 || !p.stands()) && p.lands_at.is_none()
 }
 
 impl Ashes {

@@ -5,6 +5,7 @@ use crate::defs::MissileKind;
 use crate::math::*;
 use crate::orders::Command;
 use crate::systems::missiles::{Projectile, FLIGHT};
+use crate::world::castle::falls_for;
 use crate::world::mapgen::{Facing, PARAPET_HEIGHT};
 use crate::world::{Piece, PieceKind, Post, Weather, Work};
 use crate::{DT, SLOW_TICKS};
@@ -40,6 +41,10 @@ const RAMS: f32 = 0.75;
 const HACKS: f32 = 1.0;
 /// How many have room at it.
 const ROOM: u32 = 30;
+
+/// Seconds for which a building that gives way creaks before it falls: when it
+/// has burnt, and when it was shot to pieces.
+const CREAKS: (f32, f32) = (2.5, 0.5);
 
 impl Battle {
     /// Whether a unit can do anything about a piece of the castle.
@@ -144,6 +149,7 @@ impl Battle {
 
     pub(crate) fn update_siege(&mut self) {
         self.shoot_fire();
+        self.land();
         if !self.tick.is_multiple_of(SLOW_TICKS) {
             return;
         }
@@ -441,6 +447,9 @@ impl Battle {
         for i in burning {
             let Some(castle) = &self.terrain.castle else { return };
             let p = castle.pieces[i].clone();
+            if p.lands_at.is_some() {
+                continue;
+            }
             let mut buckets = 0;
             let mut hurt = Vec::new();
             let reach = 14.0 + p.cells.metres().0.distance(p.centre());
@@ -496,7 +505,45 @@ impl Battle {
             self.events.push(BattleEvent::PieceFell { piece, burnt: true });
             return;
         }
-        self.collapse(piece, true);
+        self.give_way(piece, true);
+    }
+
+    /// For tests and pictures: a piece has had one shot too many.
+    pub fn break_piece(&mut self, piece: u16) {
+        self.damage_piece(piece, 1e9, -99.0);
+    }
+
+    /// Something high doesn't vanish: it creaks, and then comes down.
+    fn give_way(&mut self, piece: u16, burnt: bool) {
+        let Some(castle) = &mut self.terrain.castle else { return };
+        let high = castle.height_of(&castle.pieces[piece as usize]);
+        let p = &mut castle.pieces[piece as usize];
+        let falls = matches!(p.kind, PieceKind::Tower | PieceKind::Keep | PieceKind::Building(_));
+        if self.defs.rules.collapse <= 0.0 || !falls {
+            return self.collapse(piece, burnt);
+        }
+        let creaks = if burnt { CREAKS.0 } else { CREAKS.1 };
+        p.lands_at = Some(self.tick + (creaks / DT) as u64 + falls_for(high));
+        if burnt {
+            // It is all in flames until it lies on the ground.
+            p.fire = 0.9;
+        }
+        castle.version += 1;
+        self.events.push(BattleEvent::PieceGivesWay { piece, burnt });
+    }
+
+    /// What gave way a moment ago hits the ground.
+    fn land(&mut self) {
+        let Some(castle) = &mut self.terrain.castle else { return };
+        let now = self.tick;
+        let mut down = Vec::new();
+        for (i, p) in castle.pieces.iter_mut().enumerate().filter(|(_, p)| p.lands_at.is_some_and(|t| t <= now)) {
+            down.push((i as u16, p.burnt >= 1.0));
+            (p.lands_at, p.fire) = (None, 0.0);
+        }
+        for (piece, burnt) in down {
+            self.collapse(piece, burnt);
+        }
     }
 
     /// Leaves nothing of a piece at once.
@@ -523,7 +570,7 @@ impl Battle {
             p.hp = 0.0;
             p.parapet = 0.0;
             p.fire = 0.0;
-            self.collapse(piece, false);
+            self.give_way(piece, false);
         }
     }
 
@@ -531,7 +578,13 @@ impl Battle {
     fn collapse(&mut self, piece: u16, burnt: bool) {
         let Some(castle) = &self.terrain.castle else { return };
         let (p, side) = (castle.pieces[piece as usize].clone(), castle.side);
+        let falls = matches!(p.kind, PieceKind::Tower | PieceKind::Keep | PieceKind::Building(_));
+        let deadlier = self.defs.rules.collapse;
+        let high = castle.height_of(&p);
+        // Near it most are crushed, and beams fly as far again.
+        let crushed = (0.6 * high).min(9.0);
         let (reach, deadly) = match p.kind {
+            PieceKind::Tower | PieceKind::Keep | PieceKind::Building(_) if deadlier > 0.0 => (2.0 * crushed, deadlier),
             PieceKind::Wall => (4.2, 0.4),
             PieceKind::Gate => (0.5, 0.3),
             PieceKind::Tower => (1.0, 0.5),
@@ -549,7 +602,22 @@ impl Battle {
             }
         }
         self.events.push(BattleEvent::PieceFell { piece, burnt });
+        let level = self.terrain.height_at(p.centre());
         for i in hit {
+            let mut deadly = deadly;
+            if deadlier > 0.0 && reach > 0.5 && falls {
+                let at = self.soldiers[i].pos;
+                // It falls on those below, not on those on the wall above.
+                if self.terrain.height_at(at) > level + 3.0 {
+                    continue;
+                }
+                let d = p.cells.distance(at);
+                deadly *= if d < crushed { 1.0 - 0.5 * d / crushed } else { 0.3 * (2.0 - d / crushed) };
+                // Of those further off only some are struck at all.
+                if d > crushed && self.rng.random::<f32>() > 0.4 {
+                    continue;
+                }
+            }
             let lucky = self.rng.random::<f32>() > deadly;
             let s = &mut self.soldiers[i];
             s.stun = 0.0;

@@ -337,9 +337,13 @@ impl Terrain {
     pub fn heat_at(&self, p: Vec2) -> f32 {
         self.castle.as_ref().map_or(0.0, |c| c.air.heat_at(p, self.cell))
     }
+    /// The same, and how badly men want to be away from there for other reasons.
+    pub(crate) fn dread_at(&self, p: Vec2) -> f32 {
+        self.castle.as_ref().map_or(0.0, |c| c.air.dread_at(p, self.cell))
+    }
     /// Which way it gets cooler, if it is hot at all.
     pub(crate) fn away_from_heat(&self, p: Vec2) -> Vec2 {
-        let h = |d: Vec2| self.heat_at(p + d);
+        let h = |d: Vec2| self.dread_at(p + d);
         const E: f32 = 2.0;
         let up = Vec2::new(h(Vec2::X * E) - h(Vec2::NEG_X * E), h(Vec2::Y * E) - h(Vec2::NEG_Y * E));
         -up.normalize_or_zero()
@@ -348,7 +352,7 @@ impl Terrain {
     pub(crate) fn cool_place(&self, p: Vec2) -> Vec2 {
         let mut q = p;
         for _ in 0..16 {
-            if self.heat_at(q) <= TOO_HOT {
+            if self.dread_at(q) <= TOO_HOT {
                 break;
             }
             q += self.away_from_heat(q);

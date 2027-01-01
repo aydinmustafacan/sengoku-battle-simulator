@@ -19,6 +19,8 @@
         fire_smoke: 1.0,
         fire_wind: 1.0,
         fire_light: 1.0,
+        // Of those right beside a building that falls, its share dies.
+        collapse: 0.6,
     ),
     units: [
         (

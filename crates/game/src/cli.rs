@@ -252,14 +252,17 @@ fn set_ablaze(b: &mut Battle, much: f32) {
 /// walls. What is on fire burns down, the rest is shot to pieces.
 fn topple(b: &mut Battle) {
     let falls = |k| matches!(k, PieceKind::Tower | PieceKind::Gate | PieceKind::Keep | PieceKind::Building(_));
+    let mut shot = Vec::new();
     for (i, p) in b.terrain.castle.iter_mut().flat_map(|c| &mut c.pieces).enumerate() {
         match p.kind {
-            PieceKind::Wall if i % 4 == 1 => (p.hp, p.parapet, p.fire) = (0.0, 0.0, 0.0),
+            PieceKind::Wall if i % 4 == 1 => shot.push(i as u16),
             _ if !falls(p.kind) => {}
-            _ if p.alight() => (p.burnt, p.fire) = (1.0, 0.0),
-            _ => p.hp = 0.0,
+            // The battle does the rest.
+            _ if p.alight() => p.burnt = 0.9999,
+            _ => shot.push(i as u16),
         }
     }
+    shot.into_iter().for_each(|i| b.break_piece(i));
 }
 
 fn screenshot(

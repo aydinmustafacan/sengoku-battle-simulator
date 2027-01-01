@@ -34,7 +34,7 @@ pub(super) fn cell_cost(t: &Terrain, cx: usize, cy: usize, w: Walker) -> f32 {
     const PALISADE: f32 = 10.0;
     let k = t.kind_cell(cx, cy);
     let cavalry = !w.foot;
-    let heat = t.castle.as_ref().map_or(0.0, |c| c.air.heat_cell(cx, cy));
+    let heat = t.castle.as_ref().map_or(0.0, |c| c.air.dread_cell(cx, cy));
     if heat > TOO_HOT {
         // Men run past a fire if the way round is long, but not into it.
         return if t.step_onto(cx, cy, w) == Step::Shut { f32::INFINITY } else { WALK + 60.0 * heat };

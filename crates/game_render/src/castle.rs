@@ -110,6 +110,11 @@ fn look(p: &Piece, tick: u64) -> Look {
 fn look_at(c: &Castle, i: usize, tick: u64) -> Look {
     let p = &c.pieces[i];
     let mut look = look(p, tick);
+    // What gives way stands as it is until it falls.
+    look.stands = p.holds(c.height_of(p), tick);
+    if look.stands {
+        look.burnt = look.burnt.min(2);
+    }
     if p.kind == PieceKind::Wall && !look.stands {
         let front = p.facing.dir();
         let (min, max) = p.cells.metres();
@@ -288,18 +293,22 @@ pub(crate) fn hot_tint(burnt: f32, heat: f32) -> MeshTag {
     MeshTag::new(byte(heat) | byte(burnt) << 24)
 }
 
-fn blackened(p: &Piece, plant: Plant, (flames, smoke): (f32, f32)) -> MeshTag {
+fn blackened(p: &Piece, down: bool, plant: Plant, (flames, smoke): (f32, f32)) -> MeshTag {
     // On a wall only the parapet burns.
     let stones = matches!(plant, Plant::StoneWall | Plant::Rubble);
     let much = if stones { 0.35 } else { 1.0 };
     let heat = if stones { 0.0 } else { flames.max(KEEP_WARM * smoke) };
     // The burnt models are painted black already.
-    hot_tint(much * if p.burnt >= 1.0 { 0.45 } else { (p.burnt * 0.95 * 64.0).round() / 64.0 }, (heat * 32.0).round() / 32.0)
+    hot_tint(much * if down { 0.45 } else { (p.burnt * 0.95 * 64.0).round() / 64.0 }, (heat * 32.0).round() / 32.0)
 }
 
-/// A building that is about to go leans and sinks a little.
-fn leaning(p: &Piece, i: usize, tf: Transform) -> Transform {
-    let Some(late) = Some((p.burnt - LEANS) / (1.0 - LEANS)).filter(|l| *l > 0.0 && p.burnt < 1.0) else { return tf };
+/// A building that is about to go leans and sinks a little, and shudders once it
+/// gives way. `now` in ticks.
+fn leaning(p: &Piece, i: usize, tf: Transform, now: f32) -> Transform {
+    let late = if p.lands_at.is_some() { 1.15 + 0.12 * (now * 0.9).sin() * (now * 0.37).cos() } else { (p.burnt - LEANS) / (1.0 - LEANS) };
+    if late <= 0.0 || p.burnt >= 1.0 && p.lands_at.is_none() {
+        return tf;
+    }
     let (much, sinks) = match p.kind {
         PieceKind::Tower => (0.065, 0.22),
         PieceKind::Gate => (0.035, 0.15),
@@ -349,7 +358,7 @@ const KEEP_BASE: f32 = 3.0;
 pub(crate) fn build(
     session: Res<BattleSession>,
     models: Res<NatureModels>,
-    ashes: Res<Ashes>,
+    (ashes, clock): (Res<Ashes>, Res<SimClock>),
     mut commands: Commands,
     (mut fx, mut debris, mut scars): (ResMut<Effects>, ResMut<Debris>, ResMut<Scars>),
     (mut meshes, mut solids): (ResMut<Assets<Mesh>>, ResMut<Solids>),
@@ -388,13 +397,15 @@ pub(crate) fn build(
         }
         if shown.get(i) != Some(&all[i]) {
             commands.entity(e).despawn();
-        } else if p.burnt > 0.0 && planted.plant != Plant::Ramp {
-            tag.set_if_neq(blackened(p, planted.plant, ashes.of(c, i)));
-            if p.burnt > LEANS && matches!(planted.plant, Plant::Tower | Plant::Gatehouse | Plant::Tenshu | Plant::House) {
+        } else if (p.burnt > 0.0 || p.lands_at.is_some()) && planted.plant != Plant::Ramp {
+            tag.set_if_neq(blackened(p, all[i].is_down(p.kind) || p.burnt >= 1.0 && !all[i].stands, planted.plant, ashes.of(c, i)));
+            if (p.burnt > LEANS || p.lands_at.is_some())
+                && matches!(planted.plant, Plant::Tower | Plant::Gatehouse | Plant::Tenshu | Plant::House)
+            {
                 let (straight, _, _) = tf.rotation.to_euler(EulerRot::YXZ);
                 let level = c.storeys[p.tier as usize].height;
                 let upright = Transform::from_xyz(tf.translation.x, level, tf.translation.z).with_rotation(Quat::from_rotation_y(straight));
-                tf.set_if_neq(leaning(p, i, upright));
+                tf.set_if_neq(leaning(p, i, upright, clock.alpha + b.tick as f32));
             }
         }
     }
@@ -411,7 +422,11 @@ pub(crate) fn build(
             commands.spawn((
                 Mesh3d(models.mesh(&planted)),
                 MeshMaterial3d(material.clone()),
-                if p.burnt > 0.0 && g.plant != Plant::Ramp { blackened(p, g.plant, ashes.of(c, i)) } else { plain_tag(g.seed) },
+                if p.burnt > 0.0 && g.plant != Plant::Ramp {
+                    blackened(p, !all[i].stands && p.burnt >= 1.0, g.plant, ashes.of(c, i))
+                } else {
+                    plain_tag(g.seed)
+                },
                 stand(c, i as u16, &g),
                 planted,
                 Part(i as u16),
@@ -685,7 +700,12 @@ pub(crate) fn shots(
 }
 
 /// Smoke and flashes of the guns, and dust of what they hit and what falls.
-pub(crate) fn blasts(session: Res<BattleSession>, mut commands: Commands, mut fx: ResMut<Effects>) {
+pub(crate) fn blasts(
+    session: Res<BattleSession>,
+    models: Res<NatureModels>,
+    mut commands: Commands,
+    (mut fx, mut debris): (ResMut<Effects>, ResMut<Debris>),
+) {
     let b = &session.battle;
     let t = &session.land.shape;
     for e in &session.frame_events {
@@ -741,12 +761,30 @@ pub(crate) fn blasts(session: Res<BattleSession>, mut commands: Commands, mut fx
                     fx.sized_puff(&mut commands, at + away * 0.25, kind, away, big * (0.6 + 0.6 * r(24)));
                     fx.puff(&mut commands, at + away * 0.3, PuffKind::Ember, away * 1.5);
                 }
+                let kinds = [Shard::Beam, Shard::Boards, Shard::Tiles, Shard::Plaster];
+                debris.throw(&mut commands, &models, (at, Vec3::new(3.0, 1.5, 3.0)), Vec3::Y * 11.0, 60, &kinds, 0.9);
+            }
+            BattleEvent::PieceGivesWay { piece, burnt } => {
+                let Some(c) = &b.terrain.castle else { continue };
+                // Dust and plaster come out of its joints first.
+                crumble(&mut commands, (&mut fx, &mut debris, &models), c, piece as u32, burnt);
             }
             BattleEvent::PieceFell { piece, burnt } => {
                 let Some(c) = &b.terrain.castle else { continue };
                 let p = &c.pieces[piece as usize];
                 let high = p.wall.max(4.0);
                 let n = if p.kind == PieceKind::Keep { 48 } else { 18 };
+                if matches!(p.kind, PieceKind::Tower | PieceKind::Keep | PieceKind::Building(_)) {
+                    // A wall of dust rolls away from it along the ground.
+                    let (half, wide) = (p.cells.metres().1 - p.centre(), c.height_of(p).min(14.0));
+                    for k in 0..n {
+                        let turn = (k as f32 + hash01(k, 281)) / n as f32 * std::f32::consts::TAU;
+                        let way = Vec2::from_angle(turn);
+                        let at = w3(t, t.clamp_inside(p.centre() + way * half * 1.1), 0.8);
+                        let away = Vec3::new(way.x, 0.10, -way.y) * (0.5 + 0.35 * hash01(k, 282)) * wide;
+                        fx.sized_puff(&mut commands, at, if k % 3 == 0 { PuffKind::Bank } else { PuffKind::Cloud }, away, 1.9);
+                    }
+                }
                 let (min, max) = p.cells.metres();
                 for k in 0..n {
                     let r = |salt| hash01(k * 11 + piece as u32 * 97, salt);
@@ -898,9 +936,13 @@ mod tests {
                     p.hp = if left > 0.0 { p.max_hp * left } else { 0.0 };
                     p.parapet = left;
                     p.burnt = if i % 2 == 0 || left == 0.0 { 1.0 - left } else { 0.0 };
-                    let all = parts(c, i as u16, 0, CASTLE_CELL, &Scars::default());
-                    assert!(!all.is_empty(), "{:?}", c.pieces[i]);
-                    assert!(all.iter().all(|g| g.shape.unwrap() < g.plant.shapes()), "{all:?}");
+                    // At once, and while it gives way.
+                    for lands_at in [None, Some(200)] {
+                        c.pieces[i].lands_at = lands_at;
+                        let all = parts(c, i as u16, 0, CASTLE_CELL, &Scars::default());
+                        assert!(!all.is_empty(), "{:?}", c.pieces[i]);
+                        assert!(all.iter().all(|g| g.shape.unwrap() < g.plant.shapes()), "{all:?}");
+                    }
                 }
             }
         }

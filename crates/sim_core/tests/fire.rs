@@ -221,6 +221,66 @@ fn powder_blows_up_when_it_burns_but_not_when_it_is_shot() {
     }
 }
 
+/// Men stand round a building when it is shot to pieces. Returns how many of
+/// those beside it and of those ten metres off are dead a few seconds later.
+fn crushed(kind: Building, burnt: bool) -> (usize, usize, usize, usize) {
+    let (mut near, mut near_dead, mut far, mut far_dead) = (0, 0, 0, 0);
+    for seed in 0..12 {
+        let map = town(&[(kind, 420.0, 540.0)], (0.0, 0.0));
+        let mut b = battle(map, &["yari_ashigaru", "yari_ashigaru"], &["yari_ashigaru"], Weather::Clear, TimeOfDay::Day, seed);
+        b.teleport_unit(2, Vec2::new(60.0, 760.0), Vec2::NEG_Y);
+        let house = houses(&b)[0];
+        let cells = pieces(&mut b)[house].cells;
+        let south = cells.metres().0.y;
+        b.teleport_unit(0, Vec2::new(420.0, south - 0.7), Vec2::Y);
+        b.teleport_unit(1, Vec2::new(420.0, south - 22.0), Vec2::Y);
+        b.run_ticks(1);
+        let of = |b: &Battle, lo: f32, hi: f32| {
+            let d = |s: &Soldier| cells.distance(s.pos);
+            b.soldiers.iter().enumerate().filter(|(_, s)| s.alive() && d(s) >= lo && d(s) < hi).map(|(i, _)| i).collect::<Vec<_>>()
+        };
+        let (beside, apart) = (of(&b, 0.0, 2.0), of(&b, 20.0, 40.0));
+        if burnt {
+            (pieces(&mut b)[house].fire, pieces(&mut b)[house].burnt) = (0.3, 0.999);
+        } else {
+            b.break_piece(house as u16);
+        }
+        let mut fell = false;
+        for _ in 0..20 * 8 {
+            b.run_ticks(1);
+            let now = b.events.iter().any(|e| matches!(e, BattleEvent::PieceFell { .. }));
+            // Nobody walks over it before it has landed.
+            assert!(fell || now || !b.terrain.passable(Vec2::new(420.0, 540.0)));
+            fell |= now;
+        }
+        assert!(fell && b.terrain.passable(Vec2::new(420.0, 540.0)));
+        // What burnt is too hot to step into at first.
+        assert_eq!(pieces(&mut b)[house].glows(), burnt);
+        let dead = |ids: &[usize]| ids.iter().filter(|&&i| !b.soldiers[i].alive()).count();
+        (near, near_dead) = (near + beside.len(), near_dead + dead(&beside));
+        (far, far_dead) = (far + apart.len(), far_dead + dead(&apart));
+    }
+    (near_dead, near, far_dead, far)
+}
+
+#[test]
+fn a_building_that_is_shot_down_buries_those_beside_it() {
+    for kind in [Building::Barracks, Building::Hall] {
+        let (dead, all, far_dead, far) = crushed(kind, false);
+        println!("{kind:?} shot: {dead} of {all} beside it, {far_dead} of {far} further off");
+        let share = dead as f32 / all as f32;
+        assert!((0.25..0.65).contains(&share) && far_dead == 0 && far > 0, "{share}");
+    }
+}
+
+#[test]
+fn a_building_that_burns_down_gives_more_warning() {
+    let (dead, all, ..) = crushed(Building::Hall, true);
+    let (shot, of, ..) = crushed(Building::Hall, false);
+    println!("burnt: {dead} of {all}, shot: {shot} of {of}");
+    assert!((dead as f32 / all as f32) < shot as f32 / of as f32);
+}
+
 #[test]
 fn the_garrison_burns_its_own_and_lets_it_burn() {
     let map = town(&[(Building::Barracks, 420.0, 540.0)], (0.0, 0.0));

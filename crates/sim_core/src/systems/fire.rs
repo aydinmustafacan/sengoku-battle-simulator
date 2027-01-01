@@ -4,7 +4,7 @@ use crate::army::*;
 use crate::battle::{Battle, BattleEvent};
 use crate::math::*;
 use crate::world::air::{TOO_HOT, WOUNDS};
-use crate::world::{Building, PieceKind, Weather};
+use crate::world::{Building, PieceKind, Rect, Weather};
 use crate::{DT, SLOW_TICKS};
 use rand::RngExt;
 
@@ -63,7 +63,7 @@ impl Battle {
         let Order::Assault { piece, .. } = u.order else { return false };
         self.terrain.castle.as_ref().is_some_and(|c| {
             let p = &c.pieces[piece as usize];
-            p.stands() && p.fire < 0.4 && self.defs.defs[u.def].on_foot()
+            p.stands() && p.fire < if p.building() == Some(Building::Powder) { 0.04 } else { 0.4 } && self.defs.defs[u.def].on_foot()
         })
     }
 
@@ -85,8 +85,19 @@ impl Battle {
         let heights = &self.terrain.heights;
         let height = |x: usize, y: usize| heights[y.min(rows) * (cols + 1) + x.min(cols)];
         let counts = (rules.real_fire(), rules.fire_smoke, rules.fire_light > 0.0);
+        // What burns creaks long enough before it falls for men to look up. What
+        // is shot to pieces doesn't. Powder that is on fire.
+        let perils: Vec<(Rect, f32)> = castle
+            .pieces
+            .iter()
+            .filter_map(|p| match p.kind {
+                _ if p.lands_at.is_some() && p.burnt >= 1.0 => Some((p.cells, (1.0 * castle.height_of(p)).min(14.0))),
+                PieceKind::Building(Building::Powder) if p.stands() && p.alight() => Some((p.cells, BLAST.1)),
+                _ => None,
+            })
+            .collect();
         let mut air = std::mem::take(&mut castle.air);
-        let changed = air.renew(&castle.pieces, area, cell, height, wind, counts);
+        let changed = air.renew(&castle.pieces, &perils, area, cell, height, wind, counts);
         castle.air = air;
         castle.ways_changed |= changed;
         if castle.ways_changed && (self.tick / SLOW_TICKS).is_multiple_of(REPLAN) {
@@ -215,6 +226,11 @@ impl Battle {
 }
 
 /// Whether fire lets a man go to a place, or stay there.
-pub(crate) fn bearable(heat: f32) -> bool {
-    heat <= TOO_HOT
+pub(crate) fn bearable(dread: f32) -> bool {
+    dread <= TOO_HOT
+}
+
+/// Whether he looks up in time when something is about to fall on him.
+pub(crate) fn notices(man: usize) -> bool {
+    (man as u32).wrapping_mul(2_654_435_761) >> 30 != 0
 }

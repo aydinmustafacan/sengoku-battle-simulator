@@ -402,6 +402,8 @@ pub struct Piece {
     pub burnt: f32,
     /// How hot its ruin still is, 1 when it has just burnt down.
     pub embers: f32,
+    /// It gives way: the tick at which it has come down.
+    pub lands_at: Option<u64>,
     /// Its own garrison set it on fire, and lets it burn.
     pub given_up: bool,
     /// Whose gate it is. Others pass once it is broken or open.
@@ -410,6 +412,12 @@ pub struct Piece {
     pub open_until: u64,
     /// How far the enemy inside has got with taking it, 0..1.
     pub taken: f32,
+}
+
+/// Ticks between the moment at which something so high starts to fall and the one
+/// at which it has come down. As long as `debris.rs` takes to show it.
+pub fn falls_for(high: f32) -> u64 {
+    ((0.35 + (high / 3.04).sqrt()) / crate::DT) as u64
 }
 
 impl Piece {
@@ -427,6 +435,7 @@ impl Piece {
             fire: 0.0,
             burnt: 0.0,
             embers: 0.0,
+            lands_at: None,
             given_up: false,
             holder,
             open_until: 0,
@@ -439,6 +448,10 @@ impl Piece {
     /// It has neither been shot to pieces nor burnt down.
     pub fn stands(&self) -> bool {
         self.hp > 0.0 && (self.burnt < 1.0 || matches!(self.kind, PieceKind::Wall | PieceKind::Flank | PieceKind::Corner))
+    }
+    /// Whether it still holds together at this tick, though it may be giving way.
+    pub fn holds(&self, high: f32, tick: u64) -> bool {
+        self.stands() || self.lands_at.is_some_and(|t| t > tick + falls_for(high))
     }
     /// Too hot to go near, let alone through.
     pub fn ablaze(&self) -> bool {
@@ -538,6 +551,17 @@ impl Castle {
         self.pieces.iter().find(|p| p.kind == PieceKind::Keep).expect("a castle has a keep")
     }
     /// Five storeys rather than three.
+    /// How high a piece stands above its storey.
+    pub fn height_of(&self, p: &Piece) -> f32 {
+        match p.kind {
+            PieceKind::Keep => KEEP_HEIGHTS[usize::from(self.keep_is_great())],
+            PieceKind::Tower => 10.0,
+            PieceKind::Gate => 9.0,
+            PieceKind::Building(b) => b.make().high,
+            _ => PARAPET_HEIGHT,
+        }
+    }
+
     pub fn keep_is_great(&self) -> bool {
         self.great
     }
@@ -617,6 +641,9 @@ impl Castle {
             // Not in older replays.
             if p.embers > 0.0 || p.given_up {
                 write(p.embers + f32::from(p.given_up) * 2.0);
+            }
+            if let Some(t) = p.lands_at {
+                write(t as f32);
             }
         }
         write(self.ladders.len() as f32);

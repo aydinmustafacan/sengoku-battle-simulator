@@ -60,6 +60,9 @@ impl Piece {
 pub struct Air {
     area: Option<Rect>,
     heat: Vec<f32>,
+    /// The same with what else men keep away from: what is about to fall or to
+    /// blow up.
+    dread: Vec<f32>,
     smoke: Vec<f32>,
     /// Where fires burn, and how far each lights up the night.
     lights: Vec<(Vec2, f32)>,
@@ -84,18 +87,30 @@ impl Air {
         self.at(&self.heat, cx, cy)
     }
 
+    pub(super) fn dread_cell(&self, cx: usize, cy: usize) -> f32 {
+        self.at(&self.dread, cx, cy)
+    }
+
     pub(super) fn smoke_cell(&self, cx: usize, cy: usize) -> f32 {
         self.at(&self.smoke, cx, cy)
     }
 
     /// Between the middles of the cells around it.
     pub(super) fn heat_at(&self, p: Vec2, cell: f32) -> f32 {
+        self.between(&self.heat, p, cell)
+    }
+
+    pub(super) fn dread_at(&self, p: Vec2, cell: f32) -> f32 {
+        self.between(&self.dread, p, cell)
+    }
+
+    fn between(&self, grid: &[f32], p: Vec2, cell: f32) -> f32 {
         if self.is_clear() {
             return 0.0;
         }
         let q = (p / cell - 0.5).max(Vec2::ZERO);
         let (x, y, f) = (q.x as usize, q.y as usize, q.fract());
-        let row = |y: usize| self.heat_cell(x, y) * (1.0 - f.x) + self.heat_cell(x + 1, y) * f.x;
+        let row = |y: usize| self.at(grid, x, y) * (1.0 - f.x) + self.at(grid, x + 1, y) * f.x;
         row(y) * (1.0 - f.y) + row(y + 1) * f.y
     }
 
@@ -105,11 +120,12 @@ impl Air {
     }
 
     /// Looks at what burns in `area`. `height` of a cell's middle; `wind` points
-    /// where it blows to. The last three are how much heat, smoke and light count.
+    /// where it blows to. `perils`: what to keep away from, and how far. The last three are how much heat, smoke and light count.
     /// True if men have to look for other ways.
     pub(crate) fn renew(
         &mut self,
         pieces: &[Piece],
+        perils: &[(Rect, f32)],
         area: Rect,
         cell: f32,
         height: impl Fn(usize, usize) -> f32,
@@ -117,7 +133,7 @@ impl Air {
         (heats, smokes, lights): (bool, f32, bool),
     ) -> bool {
         let burning: Vec<&Piece> = pieces.iter().filter(|p| p.flames() > 0.02).collect();
-        if burning.is_empty() {
+        if burning.is_empty() && perils.is_empty() {
             let had = self.shunned.iter().any(|s| *s);
             *self = Air::default();
             return had;
@@ -180,12 +196,19 @@ impl Air {
                 }
             }
         }
+        self.dread.clone_from(&self.heat);
+        for (cells, far) in perils {
+            for (x, y) in cells.grown((far / cell) as isize + 1).cells().filter(|&(x, y)| area.has(x, y)) {
+                let gap = cells.distance(Vec2::new(x as f32 + 0.5, y as f32 + 0.5) * cell);
+                self.dread[(y - area.y0) * w + x - area.x0] += (1.0 - gap / (far + 0.5 * cell)).max(0.0);
+            }
+        }
         self.smoke.iter_mut().for_each(|v| *v = v.min(1.5));
         // A little either way changes no plans.
         let was = std::mem::take(&mut self.shunned);
-        let mut changed = was.len() != w * h && self.heat.iter().any(|v| *v > TOO_HOT);
+        let mut changed = was.len() != w * h && self.dread.iter().any(|v| *v > TOO_HOT);
         self.shunned =
-            self.heat.iter().enumerate().map(|(i, v)| *v > TOO_HOT * if was.get(i) == Some(&true) { 0.7 } else { 1.3 }).collect();
+            self.dread.iter().enumerate().map(|(i, v)| *v > TOO_HOT * if was.get(i) == Some(&true) { 0.7 } else { 1.3 }).collect();
         changed |= was.len() == w * h && was != self.shunned;
         changed
     }
@@ -207,7 +230,7 @@ mod tests {
         let mut p = Piece::new(PieceKind::Building(Building::Barracks), 0, Facing::South, cells, 0.0, 1);
         p.fire = 1.0;
         let mut a = Air::default();
-        assert!(a.renew(&[p], Rect { x0: 0, y0: 0, x1: 100, y1: 100 }, 4.0, |_, _| 0.0, wind, (true, 1.0, true)));
+        assert!(a.renew(&[p], &[], Rect { x0: 0, y0: 0, x1: 100, y1: 100 }, 4.0, |_, _| 0.0, wind, (true, 1.0, true)));
         a
     }
 

@@ -52,6 +52,13 @@ pub(crate) fn play(
                 engine.play(Cue::at(Sound::GroundHit, &listener, pos).speed(0.7).gain(1.8).important(2.0));
                 engine.play(Cue::at(Sound::WoodBreak, &listener, pos).speed(0.6).gain(0.5).important(2.0));
             }
+            BattleEvent::PieceGivesWay { piece, .. } => {
+                let Some(p) = b.terrain.castle.as_ref().map(|c| &c.pieces[piece as usize]) else { continue };
+                for k in 0..3 {
+                    let creak = Cue::at(Sound::WoodBreak, &listener, p.centre()).speed(0.34 + 0.07 * k as f32).gain(0.7);
+                    engine.play(creak.delay(0.45 * k as f32).important(2.5));
+                }
+            }
             BattleEvent::PieceFell { piece, .. } => {
                 let Some(p) = b.terrain.castle.as_ref().map(|c| &c.pieces[piece as usize]) else { continue };
                 let (near, far) = listener.hear_loud(p.centre());

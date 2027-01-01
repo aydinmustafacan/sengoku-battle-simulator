@@ -38,6 +38,9 @@ pub struct CombatRules {
     pub fire_wind: f32,
     /// How far a fire by night gives away those near it.
     pub fire_light: f32,
+    /// How many of those beside a building that falls it kills. By the original
+    /// rules (0) it is gone at once, and only those right at its foot are hurt.
+    pub collapse: f32,
 }
 
 impl Default for CombatRules {
@@ -57,12 +60,13 @@ impl Default for CombatRules {
             fire_smoke: 0.0,
             fire_wind: 0.0,
             fire_light: 0.0,
+            collapse: 0.0,
         }
     }
 }
 
 impl CombatRules {
-    fn fields(&mut self) -> [(&'static str, &mut f32); 14] {
+    fn fields(&mut self) -> [(&'static str, &mut f32); 15] {
         [
             ("missile_lethality", &mut self.missile_lethality),
             ("arrow_lethality", &mut self.arrow_lethality),
@@ -78,6 +82,7 @@ impl CombatRules {
             ("fire_smoke", &mut self.fire_smoke),
             ("fire_wind", &mut self.fire_wind),
             ("fire_light", &mut self.fire_light),
+            ("collapse", &mut self.collapse),
         ]
     }
 

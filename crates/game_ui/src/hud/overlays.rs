@@ -42,6 +42,7 @@ pub(super) fn piece_tooltip(ctx: &egui::Context, session: &BattleSession, select
     }
     let p = &castle.pieces[i as usize];
     let state = match () {
+        _ if p.lands_at.is_some() => "About to fall!".into(),
         _ if !p.stands() && p.kind == PieceKind::Wall => "Breached: it can be walked up".into(),
         _ if !p.stands() => {
             if p.burnt >= 1.0 {

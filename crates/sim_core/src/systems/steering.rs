@@ -1,6 +1,6 @@
 //! Soldiers walk to their places, around obstacles and each other.
 use super::fatigue::{base_speed, can_run};
-use super::fire::bearable;
+use super::fire::{bearable, notices};
 use crate::army::*;
 use crate::battle::Battle;
 use crate::math::*;
@@ -189,11 +189,11 @@ impl Battle {
                 };
 
                 if !bold[s.unit as usize] && s.target.is_none() && on_face.is_none() {
-                    if !bearable(terrain.heat_at(s.pos)) {
+                    if !bearable(if notices(i) { terrain.dread_at(s.pos) } else { terrain.heat_at(s.pos) }) {
                         // Away from it first, whatever he was told.
                         desired = s.pos + terrain.away_from_heat(s.pos) * 6.0;
                         max_speed = base_speed(def, true, u.fatigue);
-                    } else if !routing && !bearable(terrain.heat_at(desired)) {
+                    } else if !routing && !bearable(terrain.dread_at(desired)) {
                         // His place is too hot: he stays as near to it as he can.
                         desired = terrain.cool_place(desired);
                         slot_err = desired.distance(s.pos);
