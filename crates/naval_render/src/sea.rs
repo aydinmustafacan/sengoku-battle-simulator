@@ -55,6 +55,16 @@ pub struct SeaExt {
     /// When waves get to a place near land, see surf.rs.
     #[texture(107)]
     surf: Handle<Image>,
+    /// Depth of the water again, finer: for the edge of the sea.
+    #[texture(108)]
+    shore: Handle<Image>,
+}
+
+/// What the sand must know of the waves that wet it, laid out as in `SeaParams`.
+pub struct Wash {
+    pub chart: Vec4,
+    pub surf: Vec4,
+    pub map: Handle<Image>,
 }
 
 impl SeaExt {
@@ -104,6 +114,11 @@ impl MaterialExtension for SeaExt {
 pub const MARGIN: f32 = 700.0;
 /// Metres between the chart's depths.
 pub const CELL: f32 = 8.0;
+/// Into how many parts a side of a cell is cut where the sea ends, whose edge
+/// would be a row of straight lines otherwise. As in sea.wesl.
+pub const FINE: usize = 4;
+/// Heights between which that is: as far as waves run up, and where they break.
+const EDGE: (f32, f32) = (-1.5, 2.0);
 
 #[derive(Component)]
 pub struct Surface;
@@ -119,6 +134,9 @@ pub struct Relief {
     pub cols: usize,
     pub rows: usize,
     pub heights: Vec<f32>,
+    /// The same with `FINE` times as many to a side. Between the heights only
+    /// where the sea ends is it any better than they are. May be empty.
+    pub fine: Vec<f32>,
 }
 
 impl Relief {
@@ -130,7 +148,45 @@ impl Relief {
         let at = b.map().relief();
         let heights =
             (0..(cols + 1) * (rows + 1)).map(|i| at(corner + Vec2::new((i % (cols + 1)) as f32, (i / (cols + 1)) as f32) * cell)).collect();
-        Relief { corner, cell, cols, rows, heights }
+        let mut r = Relief { corner, cell, cols, rows, heights, fine: vec![] };
+        r.refine(at);
+        r
+    }
+
+    /// Whether the sea ends somewhere in a cell. There is none beyond the last.
+    pub fn at_edge(&self, i: usize, j: usize) -> bool {
+        if i >= self.cols || j >= self.rows {
+            return false;
+        }
+        let corners = [self.at(i, j), self.at(i + 1, j), self.at(i, j + 1), self.at(i + 1, j + 1)];
+        corners.iter().any(|&h| h > EDGE.0) && corners.iter().any(|&h| h < EDGE.1)
+    }
+
+    fn refine(&mut self, at: impl Fn(Vec2) -> f32) {
+        let (w, h) = (self.cols * FINE + 1, self.rows * FINE + 1);
+        let edge: Vec<bool> = (0..self.rows * self.cols).map(|k| self.at_edge(k % self.cols, k / self.cols)).collect();
+        let mut fine = Vec::with_capacity(w * h);
+        for y in 0..h {
+            for x in 0..w {
+                let (i, j) = (x / FINE, y / FINE);
+                // All cells that it lies in or on the side of must be fine ones:
+                // else there would be gaps between them and the others.
+                let (left, below) = (if x % FINE == 0 { i.wrapping_sub(1) } else { i }, if y % FINE == 0 { j.wrapping_sub(1) } else { j });
+                let inside = |i: usize, j: usize| i < self.cols && j < self.rows && edge[j * self.cols + i];
+                let p = self.corner + Vec2::new(x as f32, y as f32) * (self.cell / FINE as f32);
+                fine.push(match () {
+                    _ if x % FINE == 0 && y % FINE == 0 => self.at(i, j),
+                    _ if inside(i, j) && inside(left, j) && inside(i, below) => at(p),
+                    _ => self.height(p),
+                });
+            }
+        }
+        self.fine = fine;
+    }
+
+    /// One of the fine heights. Beyond the last there are more of the same.
+    pub fn fine_at(&self, x: usize, y: usize) -> f32 {
+        self.fine[y.min(self.rows * FINE) * (self.cols * FINE + 1) + x.min(self.cols * FINE)]
     }
     pub fn at(&self, i: usize, j: usize) -> f32 {
         self.heights[j.min(self.rows) * (self.cols + 1) + i.min(self.cols)]
@@ -140,9 +196,24 @@ impl Relief {
     }
     pub fn height(&self, p: Vec2) -> f32 {
         let q = ((p - self.corner) / self.cell).clamp(Vec2::ZERO, Vec2::new(self.cols as f32, self.rows as f32) - 0.001);
-        let (i, j, f) = (q.x as usize, q.y as usize, q.fract());
-        let low = self.at(i, j).lerp(self.at(i + 1, j), f.x);
-        low.lerp(self.at(i, j + 1).lerp(self.at(i + 1, j + 1), f.x), f.y)
+        let between = |q: Vec2, at: &dyn Fn(usize, usize) -> f32| {
+            let (i, j, f) = (q.x as usize, q.y as usize, q.fract());
+            let low = at(i, j).lerp(at(i + 1, j), f.x);
+            low.lerp(at(i, j + 1).lerp(at(i + 1, j + 1), f.x), f.y)
+        };
+        if self.fine.is_empty() {
+            between(q, &|i, j| self.at(i, j))
+        } else {
+            between(q * FINE as f32, &|x, y| self.fine_at(x, y))
+        }
+    }
+
+    /// The fine depths, for the shader, laid out like the chart.
+    fn shore(&self) -> Image {
+        let w = self.cols * FINE + 1;
+        let data = self.fine.chunks(w).rev().flatten().flat_map(|&h| half(-h).to_le_bytes()).collect();
+        let size = Extent3d { width: w as u32, height: (self.rows * FINE) as u32 + 1, depth_or_array_layers: 1 };
+        Image::new(size, TextureDimension::D2, data, TextureFormat::R16Float, RenderAssetUsages::RENDER_WORLD)
     }
 
     /// Depth and current, for the shader, and room for what stains.rs draws; its rows run north to south as z does.
@@ -201,7 +272,7 @@ pub fn spawn_sea(
     images: &mut Assets<Image>,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<SeaMaterial>,
-) {
+) -> Wash {
     let map = b.map();
     let wind = Vec2::new(map.wind.0, -map.wind.1);
     let rain = if b.setup.weather == Weather::Rain && !map.season.snows(b.setup.weather) { 1.0 } else { 0.0 };
@@ -212,6 +283,11 @@ pub fn spawn_sea(
     let depths = images.add(relief.chart(b));
     stains.draw_on(depths.clone(), relief.corner - half, UVec2::new(relief.cols as u32, relief.rows as u32) + 1);
     let swell = Swell::new(b.sea.wind, waves.most());
+    let wash = Wash {
+        chart,
+        surf: Vec4::new(swell.undisturbed(Vec2::X), swell.undisturbed(Vec2::NEG_Y), swell.period, swell.height),
+        map: images.add(relief.surf(&swell)),
+    };
     let material = SeaMaterial {
         base: StandardMaterial { reflectance: 0.5, perceptual_roughness: 0.2, ..default() },
         extension: SeaExt {
@@ -221,14 +297,15 @@ pub fn spawn_sea(
                 weather: wind.normalize_or(Vec2::X).extend(wind.length().max(map.swell)).extend(rain),
                 chart,
                 tide: Vec4::new(1.0, if b.setup.weather == Weather::Clear { 0.0 } else { 1.0 }, 0.0, waves.most()),
-                surf: Vec4::new(swell.undisturbed(Vec2::X), swell.undisturbed(Vec2::NEG_Y), swell.period, swell.height),
+                surf: wash.surf,
                 lights: [Vec4::ZERO; LIGHTS],
             },
             noise: noise.clone(),
             chart: depths,
             foam: foam.0.clone(),
             mirror: None,
-            surf: images.add(relief.surf(&swell)),
+            surf: wash.map.clone(),
+            shore: images.add(relief.shore()),
         },
     };
     commands.spawn((
@@ -239,6 +316,7 @@ pub fn spawn_sea(
         Surface,
         View3d,
     ));
+    wash
 }
 
 /// Metres between the vertices in the middle of the sheet.
@@ -338,6 +416,36 @@ pub fn mirror_lights(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_edge_of_the_sea_is_finer_and_has_no_gaps() {
+        // A beach that winds more than the cells can follow, and deep water.
+        let at = |p: Vec2| ((p.y - 100.0) * 0.1 + 0.8 * (p.x / 4.0).sin()).clamp(-16.0, 30.0);
+        let (cell, cols, rows) = (CELL, 20, 30);
+        let heights = (0..21 * 31).map(|k| at(Vec2::new((k % 21) as f32, (k / 21) as f32) * cell)).collect();
+        let mut r = Relief { corner: Vec2::ZERO, cell, cols, rows, heights, fine: vec![] };
+        let coarse = r.height(Vec2::new(46.0, 102.0));
+        r.refine(at);
+        let p = Vec2::new(46.0, 102.0);
+        assert!((r.height(p) - at(p)).abs() < 1e-3 && (coarse - at(p)).abs() > 0.1);
+        for j in 0..rows {
+            for i in 0..cols {
+                // The side that a coarse cell shares with any other is straight.
+                if !r.at_edge(i, j) {
+                    let middle = r.fine_at(i * FINE + FINE / 2, (j + 1) * FINE);
+                    let straight = (r.at(i, j + 1) + r.at(i + 1, j + 1)) * 0.5;
+                    // `height` stays a hair inside the last row.
+                    assert!((middle - straight).abs() < 2e-3, "{i} {j}: {middle} {straight}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_shader_finds_the_fine_depths() {
+        let inset = (CELL - CELL / FINE as f32) * 0.5;
+        assert!(include_str!("sea.wesl").contains(&format!("const SHORE_INSET = {inset:.1};")));
+    }
 
     #[test]
     fn halves() {

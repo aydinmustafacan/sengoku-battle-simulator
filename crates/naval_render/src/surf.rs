@@ -168,7 +168,7 @@ mod tests {
     fn relief(height: impl Fn(Vec2) -> f32) -> Relief {
         let (cell, cols, rows) = (8.0, 100, 100);
         let heights = (0..101 * 101).map(|k| height(Vec2::new((k % 101) as f32, (k / 101) as f32) * cell)).collect();
-        Relief { corner: Vec2::ZERO, cell, cols, rows, heights }
+        Relief { corner: Vec2::ZERO, cell, cols, rows, heights, fine: vec![] }
     }
 
     #[test]

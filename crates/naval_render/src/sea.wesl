@@ -56,6 +56,13 @@ struct Sea {
 /// and the gradient of their arrival.
 @group(constants::MATERIAL_BIND_GROUP) @binding(107) var surf_map: texture_2d<f32>;
 
+/// Depth again, finer.
+@group(constants::MATERIAL_BIND_GROUP) @binding(108) var shore: texture_2d<f32>;
+
+/// The first texel of `shore` lies so much further in than that of the chart,
+/// whose texels are larger. As in sea.rs.
+const SHORE_INSET = 3.0;
+
 // As in foam.rs.
 const FOAM_SPAN = 819.2;
 const FOAM_LEVEL = 128.0 / 255.0;
@@ -71,6 +78,14 @@ const FOAM_SKYLIGHT = 0.7;
 
 fn chart_at(p: vec2<f32>) -> vec4<f32> {
     return textureSampleLevel(chart, chart_sampler, (p - sea.chart.xy) / sea.chart.zw, 0.0);
+}
+
+/// The finer depth where it matters, at the edge of the sea; else `coarse`.
+fn depth_at(p: vec2<f32>, coarse: f32) -> f32 {
+    if coarse > 3.5 || coarse < -3.5 {
+        return coarse;
+    }
+    return textureSampleLevel(shore, chart_sampler, (p - sea.chart.xy - SHORE_INSET) / (sea.chart.zw - 2.0 * SHORE_INSET), 0.0).r;
 }
 
 /// Waves beyond this many metres of water are the open sea's alone.
@@ -112,7 +127,7 @@ fn vertex(packed: Vertex) -> VertexOutput {
     var p = mesh_functions::mesh_position_local_to_world(mesh_functions::get_world_from_local(i), vec4(v.position, 1.0));
     // Where the vertices lie too far apart for waves, only the light shows them.
     let near = 1.0 - smoothstep(300.0, 900.0, length(v.position.xz));
-    let depth = chart_at(p.xz).x;
+    let depth = depth_at(p.xz, chart_at(p.xz).x);
     var height = swell(sea.waves, p.xz, depth, globals.time).x;
     if depth < SURF_DEPTH {
         height += surf_at(p.xz, depth).x;
@@ -212,19 +227,34 @@ const MIRRORED_AT = 6.0;
 /// Looking down as steeply as this, no ships are mirrored. As in mirror.rs.
 const STEEP = 0.8;
 
-/// Ships in the mirror, premultiplied. `back`: where the sight goes from `p`.
+/// The same for land, which is further off.
+const LAND_AT = 45.0;
+/// Ships hide what is behind them in the mirror, land only so much of it, for
+/// waves far apart mirror other parts of the sky. As in coast.wesl.
+const LAND_HIDES = 0.6;
+
+/// The mirror `away` metres from `p`, where the sight goes `back` from.
 @if(!PREPASS_PIPELINE)
-fn mirrored_ships(p: vec3<f32>, back: vec3<f32>, to_eye: vec3<f32>) -> vec4<f32> {
+fn mirror_at(p: vec3<f32>, back: vec3<f32>, to_eye: vec3<f32>, away: f32) -> vec4<f32> {
     // A wave that tilts away far enough to mirror what is below the horizon
     // mirrors another wave, and that one the ship.
-    let there = p + vec3(back.x, max(back.y, 0.5 * to_eye.y), back.z) * MIRRORED_AT;
+    let there = p + vec3(back.x, max(back.y, 0.5 * to_eye.y), back.z) * away;
     // The mirror's camera sees a place where the view would see its mirror
     // image, but upside down.
     let at = position_world_to_clip(there * vec3(1.0, -1.0, 1.0));
     let uv = at.xy / at.w * 0.5 + 0.5;
-    let inside = smoothstep(vec2(0.0), vec2(0.02), uv) * smoothstep(vec2(1.0), vec2(0.98), uv);
     let edge = 0.5 / vec2<f32>(textureDimensions(mirror));
-    return textureSampleLevel(mirror, noise_sampler, clamp(uv, edge, 1.0 - edge), 0.0) * (inside.x * inside.y * smoothstep(STEEP, STEEP - 0.2, to_eye.y));
+    return textureSampleLevel(mirror, noise_sampler, clamp(uv, edge, 1.0 - edge), 0.0);
+}
+
+/// Ships and land in the mirror, premultiplied.
+@if(!PREPASS_PIPELINE)
+fn mirrored_things(p: vec3<f32>, back: vec3<f32>, to_eye: vec3<f32>) -> vec4<f32> {
+    let near = mirror_at(p, back, to_eye, MIRRORED_AT);
+    let far = mirror_at(p, back, to_eye, LAND_AT);
+    // So far off, no ship may show.
+    let land = select(far, near, far.a > LAND_HIDES + 0.02);
+    return mix(land, near, smoothstep(LAND_HIDES, 0.95, near.a)) * smoothstep(STEEP, STEEP - 0.2, to_eye.y);
 }
 
 @if(!PREPASS_PIPELINE)
@@ -233,7 +263,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let p = in.world_position.xz;
     let eye = view.world_position.xyz;
     let texel = fwidth(p.x) + fwidth(p.y);
-    let here = chart_at(p);
+    var here = chart_at(p);
+    here.x = depth_at(p, here.x);
     let blow = sea.weather.xy;
     let hard = clamp(sea.weather.z, 0.0, 1.2);
     let current = here.yz * sea.tide.x;
@@ -384,13 +415,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Waves too far to see turn their near sides to the eye: the mirror never
     // gets as full as that of a flat sea.
     let tilt = 0.04 + 0.10 * hard + 0.09 * gust * (0.5 + hard) + 0.06 * smoothstep(200.0, 2000.0, far);
-    let mirror = 0.02 + 0.98 * pow(1.0 - max(dot(pbr.N, to_eye), tilt), 5.0);
+    // The front of a breaker is rough and full of sand: it mirrors no more than
+    // the water around it, or it would be a bright line.
+    let even = slope - surge.yz * 0.85;
+    let mirror = 0.02 + 0.98 * pow(1.0 - max(dot(normalize(vec3(-even.x, 1.0, -even.y)), to_eye), tilt), 5.0);
     let back = reflect(-to_eye, normalize(mix(vec3(0.0, 1.0, 0.0), pbr.N, 0.6)));
-    let shine = clamp(mirror * 1.1, 0.0, 0.85) * (1.0 - foam);
+    // Where water ends on the sand there is hardly any to mirror the sky.
+    let shine = clamp(mirror * 1.1, 0.0, 0.85) * (1.0 - foam) * mix(0.3, 1.0, smoothstep(0.0, 0.25, depth));
     var above = mirrored(back) * (1.0 - 0.75 * shaded);
     if sea.skies[0].w > 0.0 {
-        let ships = mirrored_ships(in.world_position.xyz, back, to_eye);
-        above = above * (1.0 - ships.a) + ships.rgb;
+        let things = mirrored_things(in.world_position.xyz, back, to_eye);
+        above = above * (1.0 - things.a) + things.rgb;
     }
     var seen = mix(lit.rgb, above, shine);
     // White foam shows the colour of the light: it must be that of the sky which

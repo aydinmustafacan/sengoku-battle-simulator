@@ -182,13 +182,15 @@ fn spawn_scene(
 
     let relief = Relief::of(b);
     let waves = Waves::of(b.map(), b.setup.weather);
-    sea::spawn_sea(&mut commands, b, &relief, &waves, &sky, &noise, &foam, &mut stains, &mut images, &mut meshes, &mut materials.seas);
+    let wash =
+        sea::spawn_sea(&mut commands, b, &relief, &waves, &sky, &noise, &foam, &mut stains, &mut images, &mut meshes, &mut materials.seas);
     let season = b.map().season;
     let wetness = if b.setup.weather == Weather::Rain && !season.snows(b.setup.weather) { 1.0 } else { 0.0 };
     let horizon = sky.reflected()[0];
-    coast::spawn_coast(&mut commands, b, &relief, horizon, wetness, &ground, &noise, &mut meshes, &mut materials.coasts);
-    let smoke = look.smoke(noise, false);
+    let smoke = look.smoke(noise.clone(), false);
     scene.light = [smoke.lit.to_vec4(), smoke.shade.to_vec4(), smoke.sun];
+    let light = (horizon, scene.light);
+    coast::spawn_coast(&mut commands, b, &relief, light, wetness, &wash, &ground, &noise, &mut meshes, &mut materials.coasts);
     let smoke = materials.smokes.add(smoke);
     effects.begin(smoke, &mut meshes);
     effects.set_wind(world(b.sea.wind, 0.0));

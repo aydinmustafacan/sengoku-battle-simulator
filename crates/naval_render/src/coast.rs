@@ -1,5 +1,6 @@
 //! Islands, coasts and what stands on them, and the bottom where it is shallow.
-use crate::sea::Relief;
+use crate::mirror;
+use crate::sea::{Relief, Wash, FINE};
 use crate::world;
 use bevy::asset::{embedded_asset, RenderAssetUsages};
 use bevy::light::NotShadowCaster;
@@ -15,7 +16,7 @@ use game_render::nature::{Growth, NatureMaterial, NatureModels, Plant};
 use game_render::palette::Palette;
 use game_render::stage::{hash01, View3d};
 use naval_core::noise::ValueNoise;
-use naval_core::NavalBattle;
+use naval_core::{NavalBattle, Weather};
 
 pub type CoastMaterial = ExtendedMaterial<StandardMaterial, CoastExt>;
 
@@ -39,6 +40,10 @@ pub struct CoastExt {
     #[texture(103)]
     #[sampler(104)]
     noise: Handle<Image>,
+    /// When waves get to a place, see surf.rs.
+    #[texture(105)]
+    #[sampler(106)]
+    surf_map: Handle<Image>,
 }
 
 #[derive(ShaderType, Clone, Debug)]
@@ -46,10 +51,16 @@ struct CoastParams {
     /// From the map's `Palette`; in w: how much snow lies, and how wet it is.
     grass: Vec4,
     rock: Vec4,
-    /// Woods, as seen from afar.
+    /// Woods, as seen from afar; in w: 1 for how the water mirrors the land.
     canopy: Vec4,
     /// The sky at the horizon.
     haze: Vec4,
+    /// See `Wash`.
+    chart: Vec4,
+    surf: Vec4,
+    /// For the mirror image: the light in the sun, in the shade, and where it
+    /// comes from; in the last w, how thick the air is.
+    light: [Vec4; 3],
 }
 
 impl MaterialExtension for CoastExt {
@@ -74,15 +85,23 @@ pub fn spawn_coast(
     commands: &mut Commands,
     b: &NavalBattle,
     relief: &Relief,
-    horizon: Vec4,
+    (horizon, light): (Vec4, [Vec4; 3]),
     wetness: f32,
+    wash: &Wash,
     textures: &GroundTextures,
     noise: &Handle<Image>,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<CoastMaterial>,
 ) {
     let palette = Palette::new(b.map().seed, b.map().season);
-    let material = materials.add(CoastMaterial {
+    // As the sky's `fog`, near enough: what the water mirrors has none of its own.
+    let mut light = light;
+    light[2].w = match b.setup.weather {
+        Weather::Fog => 0.004,
+        Weather::Rain => 0.0017,
+        Weather::Clear => 0.0004,
+    };
+    let whole = CoastMaterial {
         base: StandardMaterial { perceptual_roughness: 0.95, reflectance: 0.15, ..default() },
         extension: CoastExt {
             params: CoastParams {
@@ -90,11 +109,21 @@ pub fn spawn_coast(
                 rock: palette.rock.extend(wetness),
                 canopy: palette.canopy.extend(0.0),
                 haze: horizon,
+                chart: wash.chart,
+                surf: wash.surf,
+                light,
             },
             colors: textures.colors.clone(),
             noise: noise.clone(),
+            surf_map: wash.map.clone(),
         },
-    });
+    };
+    let mut image = whole.clone();
+    image.extension.params.canopy.w = 1.0;
+    if let Some(mesh) = mirrored_mesh(b, relief) {
+        commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(materials.add(image)), mirror::only_mirrored(), NotShadowCaster, View3d));
+    }
+    let material = materials.add(whole);
     if let Some(mesh) = land_mesh(relief) {
         commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(material.clone()), View3d));
     }
@@ -102,9 +131,11 @@ pub fn spawn_coast(
     commands.spawn((Mesh3d(meshes.add(far)), MeshMaterial3d(material), NotShadowCaster, View3d));
 }
 
-/// Whatever lies above water or shows through it. None in the open sea.
+/// Whatever lies above water or shows through it, with small faces where the
+/// sea ends. None in the open sea.
 fn land_mesh(r: &Relief) -> Option<Mesh> {
-    let mut number = vec![u32::MAX; r.heights.len()];
+    let wide = r.cols * FINE + 1;
+    let mut number = vec![u32::MAX; wide * (r.rows * FINE + 1)];
     let (mut pos, mut nor, mut idx) = (vec![], vec![], vec![]);
     for j in 0..r.rows {
         for i in 0..r.cols {
@@ -112,21 +143,74 @@ fn land_mesh(r: &Relief) -> Option<Mesh> {
             if corners.iter().all(|&(i, j)| r.at(i, j) < UNSEEN) {
                 continue;
             }
+            let step = if r.at_edge(i, j) { 1 } else { FINE };
+            for k in 0..(FINE / step).pow(2) {
+                let (x, y) = (i * FINE + k % (FINE / step) * step, j * FINE + k / (FINE / step) * step);
+                let [a, b, c, d] = [(x, y), (x + step, y), (x + step, y + step), (x, y + step)].map(|(x, y)| {
+                    let n = &mut number[y * wide + x];
+                    if *n == u32::MAX {
+                        *n = pos.len() as u32;
+                        let fine = r.cell / FINE as f32;
+                        pos.push(world(r.corner + Vec2::new(x as f32, y as f32) * fine, r.fine_at(x, y)).to_array());
+                        // As far to both sides for all, or cells would show.
+                        let east = r.fine_at(x + FINE, y) - r.fine_at(x.saturating_sub(FINE), y);
+                        let north = r.fine_at(x, y + FINE) - r.fine_at(x, y.saturating_sub(FINE));
+                        nor.push(Vec3::new(-east, 2.0 * r.cell, north).normalize().to_array());
+                    }
+                    *n
+                });
+                idx.extend([a, b, c, a, c, d]);
+            }
+        }
+    }
+    (!pos.is_empty()).then(|| mesh(pos, nor, idx))
+}
+
+/// The share of a place that trees take, 0 to 1. Woods are thick inland and thin
+/// towards the beach. `wild` is noise.
+fn woods(h: f32, wild: f32) -> f32 {
+    ((h - 2.5) / 9.0).clamp(0.0, 1.0) * (0.55 + 0.9 * wild).clamp(0.0, 0.85)
+}
+
+/// The land as the water mirrors it: waves leave so little of it that the tops of
+/// woods will do for their trees. There are thousands of those.
+fn mirrored_mesh(b: &NavalBattle, r: &Relief) -> Option<Mesh> {
+    /// Metres from the ground to the top of most trees.
+    const TREES: f32 = 9.0;
+    let noise = growth_noise(b);
+    let mut number = vec![u32::MAX; r.heights.len()];
+    let (mut pos, mut nor, mut uv, mut idx) = (vec![], vec![], vec![], vec![]);
+    for j in 0..r.rows {
+        for i in 0..r.cols {
+            let corners = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)];
+            if corners.iter().all(|&(i, j)| r.at(i, j) < 0.0) {
+                continue;
+            }
             let [a, b, c, d] = corners.map(|(i, j)| {
                 let n = &mut number[j * (r.cols + 1) + i];
                 if *n == u32::MAX {
                     *n = pos.len() as u32;
-                    pos.push(world(r.place(i, j), r.at(i, j)).to_array());
+                    let (p, h) = (r.place(i, j), r.at(i, j));
                     let x = r.at(i + 1, j) - r.at(i.saturating_sub(1), j);
                     let y = r.at(i, j + 1) - r.at(i, j.saturating_sub(1));
+                    let steep = Vec2::new(x, y).length() / (2.0 * r.cell);
+                    let thick = if steep < 1.1 { (woods(h, noise.fbm(p / 70.0, 3)) * 5.0).min(1.0) } else { 0.0 };
+                    let top = thick * TREES * (0.8 + 0.35 * hash01(*n, 350));
+                    pos.push(world(p, h + top).to_array());
                     nor.push(Vec3::new(-x, 2.0 * r.cell, y).normalize().to_array());
+                    // How much of it is woods, for the shader.
+                    uv.push([thick, 0.0]);
                 }
                 *n
             });
             idx.extend([a, b, c, a, c, d]);
         }
     }
-    (!pos.is_empty()).then(|| mesh(pos, nor, idx))
+    (!pos.is_empty()).then(|| mesh(pos, nor, idx).with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv))
+}
+
+fn growth_noise(b: &NavalBattle) -> ValueNoise {
+    ValueNoise::new(b.map().seed ^ 0x77)
 }
 
 fn mesh(pos: Vec<[f32; 3]>, nor: Vec<[f32; 3]>, idx: Vec<u32>) -> Mesh {
@@ -172,7 +256,7 @@ fn far_islands(size: Vec2, seed: u64) -> Mesh {
 
 /// What stands on the land; each with its height.
 fn growths(b: &NavalBattle, r: &Relief) -> Vec<(Growth, f32)> {
-    let noise = ValueNoise::new(b.map().seed ^ 0x77);
+    let noise = growth_noise(b);
     let (mut out, mut houses) = (vec![], 0);
     for j in 1..r.rows {
         for i in 1..r.cols {
@@ -190,9 +274,8 @@ fn growths(b: &NavalBattle, r: &Relief) -> Vec<(Growth, f32)> {
                 )
                 .length()
                     / 8.0;
-                // Woods are thick inland and thin towards the beach.
                 let wild = noise.fbm(p / 70.0, 3);
-                let thick = ((h - 2.5) / 9.0).clamp(0.0, 1.0) * (0.55 + 0.9 * wild).clamp(0.0, 0.85);
+                let thick = woods(h, wild);
                 let plant = match () {
                     _ if (-1.0..2.4).contains(&h) && steep > 0.22 && roll(3) < 0.10 => Plant::Crag,
                     _ if (-0.8..2.2).contains(&h) && roll(3) < 0.05 => Plant::Rock,

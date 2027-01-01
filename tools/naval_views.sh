@@ -15,7 +15,7 @@
 # GAME: the binary (default: builds the dev one). BATTLE_ASSETS: other assets,
 # such as those of a worktree at the base commit. VIEWS_JOBS: how many at once.
 # VIEWS_GRAPHICS: a preset (default medium, not what this player chose).
-# Only high and ultra mirror ships in the water.
+# Medium mirrors ships and land only in clear weather and not at night, low never.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:?usage: tools/naval_views.sh OUT [VIEW...]}
@@ -30,7 +30,7 @@ export BATTLE_ASSETS=${BATTLE_ASSETS:-$repo/assets}
 
 first=1_kizugawaguchi_1576
 second=2_kizugawaguchi_1578
-views() { # name, scenario, tick, flags
+views() { # name, scenario or --map=, tick, flags
     cat <<LIST
 fleet       $first  900  --unit sekibune --dist 85 --pitch 0.22 --yaw 0.7 --after 6
 boat        $first  1300 --unit kobaya --dist 15 --pitch 0.3 --yaw 0.7 --after 6
@@ -40,6 +40,7 @@ wake        $first  900  --unit kobaya --dist 42 --pitch 0.4 --yaw 2.4 --after 6
 fire        $first  6400 --unit 18 --dist 60 --pitch 0.22 --yaw 0.6 --after 14
 shallows    $second 900  --focus 1080,1050 --dist 260 --pitch 0.5 --yaw 0.3 --after 6
 beach       $second 900  --focus 1080,1335 --dist 28 --pitch 0.4 --yaw 1.2 --after 11
+island      --map=island_strait 300 --focus 560,585 --dist 90 --pitch 0.14 --yaw 0.0 --after 6
 splash      $second 3220 --unit 23 --dist 22 --pitch 0.2 --yaw 0.5 --after 6
 damage      $second 4440 --unit 11 --dist 45 --pitch 0.35 --yaw 3.6 --after 12
 melee       $first  6400 --unit 18 --dist 190 --pitch 0.35 --yaw 0.6 --after 14
@@ -63,10 +64,13 @@ take() { # name scenario tick flags...
     local name=$1 scenario=$2 tick=$3 flags="" game
     shift 3
     for f in "$@"; do flags+="\"$f\", "; done
+    # A scenario, or a map for a battle that is none.
+    local battle="\"--naval-scenario\", \"$scenario\""
+    [[ "$scenario" != --map=* ]] || battle="\"--naval\", \"--map\", \"${scenario#--map=}\""
     cat >"$out/$name.ron" <<RON
 (
     name: "$name",
-    launch: ["--naval-scenario", "$scenario", "--spectate", "--3d", $flags"--graphics", "${VIEWS_GRAPHICS:-medium}",
+    launch: [$battle, "--spectate", "--3d", $flags"--graphics", "${VIEWS_GRAPHICS:-medium}",
         "--offscreen", "1600x900", "--screenshot", "$out/$name.png"],
     window: Some((640, 360)),
     steps: [Key("Enter"), Require(Phase(Battle)), RunTicks($tick), SetSpeed(1), Wait(60)],
