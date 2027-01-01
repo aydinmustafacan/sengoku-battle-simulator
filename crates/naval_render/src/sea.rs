@@ -2,7 +2,7 @@
 //! shader. It is opaque; how the bottom shows through shallows is painted.
 use crate::foam::FoamMap;
 use crate::stains::Stains;
-use crate::surf::{self, Swell};
+use crate::surf::Surf;
 use crate::waves::{Waves, COUNT};
 use bevy::asset::{embedded_asset, RenderAssetUsages};
 use bevy::camera::visibility::NoFrustumCulling;
@@ -195,17 +195,19 @@ impl Relief {
         self.corner + Vec2::new(i as f32, j as f32) * self.cell
     }
     pub fn height(&self, p: Vec2) -> f32 {
-        let q = ((p - self.corner) / self.cell).clamp(Vec2::ZERO, Vec2::new(self.cols as f32, self.rows as f32) - 0.001);
-        let between = |q: Vec2, at: &dyn Fn(usize, usize) -> f32| {
-            let (i, j, f) = (q.x as usize, q.y as usize, q.fract());
-            let low = at(i, j).lerp(at(i + 1, j), f.x);
-            low.lerp(at(i, j + 1).lerp(at(i + 1, j + 1), f.x), f.y)
-        };
-        if self.fine.is_empty() {
-            between(q, &|i, j| self.at(i, j))
-        } else {
-            between(q * FINE as f32, &|x, y| self.fine_at(x, y))
-        }
+        let q = self.cells(p);
+        let [h] = if self.fine.is_empty() { mixed(q, |i, j| [self.at(i, j)]) } else { mixed(q * FINE as f32, |x, y| [self.fine_at(x, y)]) };
+        h
+    }
+
+    /// What lies between values at the corners of the cells.
+    pub fn between<const N: usize>(&self, p: Vec2, at: impl Fn(usize, usize) -> [f32; N]) -> [f32; N] {
+        mixed(self.cells(p), at)
+    }
+
+    /// Cells from the corner to a place, which stays inside.
+    fn cells(&self, p: Vec2) -> Vec2 {
+        ((p - self.corner) / self.cell).clamp(Vec2::ZERO, Vec2::new(self.cols as f32, self.rows as f32) - 0.001)
     }
 
     /// The fine depths, for the shader, laid out like the chart.
@@ -233,9 +235,8 @@ impl Relief {
     }
 
     /// The arrival of waves, for the shader, laid out like the chart.
-    fn surf(&self, swell: &Swell) -> Image {
-        let chart = surf::chart(self, swell);
-        let rows = chart.chunks(self.cols + 1).rev().flatten();
+    fn surf(&self, surf: &Surf) -> Image {
+        let rows = surf.chart.chunks(self.cols + 1).rev().flatten();
         self.image(rows.flat_map(|&[late, left, x, y]| [late, left, x, -y]).flat_map(|v| half(v).to_le_bytes()).collect())
     }
 
@@ -246,6 +247,12 @@ impl Relief {
         image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor::linear());
         image
     }
+}
+
+fn mixed<const N: usize>(q: Vec2, at: impl Fn(usize, usize) -> [f32; N]) -> [f32; N] {
+    let (i, j, f) = (q.x as usize, q.y as usize, q.fract());
+    let [a, b, c, d] = [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)];
+    std::array::from_fn(|k| a[k].lerp(b[k], f.x).lerp(c[k].lerp(d[k], f.x), f.y))
 }
 
 /// A number at half precision; what is too small for it becomes nought.
@@ -264,7 +271,7 @@ pub fn spawn_sea(
     commands: &mut Commands,
     b: &NavalBattle,
     relief: &Relief,
-    waves: &Waves,
+    (waves, breakers): (&Waves, &Surf),
     sky: &Sky,
     noise: &Handle<Image>,
     foam: &FoamMap,
@@ -282,11 +289,11 @@ pub fn spawn_sea(
     let chart = Vec4::new(relief.corner.x - half, -(relief.corner.y + size.y) - half, size.x + 2.0 * half, size.y + 2.0 * half);
     let depths = images.add(relief.chart(b));
     stains.draw_on(depths.clone(), relief.corner - half, UVec2::new(relief.cols as u32, relief.rows as u32) + 1);
-    let swell = Swell::new(b.sea.wind, waves.most());
+    let swell = &breakers.swell;
     let wash = Wash {
         chart,
         surf: Vec4::new(swell.undisturbed(Vec2::X), swell.undisturbed(Vec2::NEG_Y), swell.period, swell.height),
-        map: images.add(relief.surf(&swell)),
+        map: images.add(relief.surf(breakers)),
     };
     let material = SeaMaterial {
         base: StandardMaterial { reflectance: 0.5, perceptual_roughness: 0.2, ..default() },

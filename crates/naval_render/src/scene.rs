@@ -9,6 +9,7 @@ use crate::sea::{self, Relief, SeaMaterial, SeaPlugin};
 use crate::ship_model::{ShipMaterial, ShipModelPlugin, ShipModels};
 use crate::ships::{self, Decks};
 use crate::stains::{self, Stains};
+use crate::surf::{Surf, Swell};
 use crate::waves::Waves;
 use crate::whitecaps::{self, Whitecaps};
 use crate::wreckage::{self, Wreckage};
@@ -47,10 +48,21 @@ pub struct Scene {
     manned: bool,
     pub relief: Option<Relief>,
     pub waves: Option<Waves>,
+    pub surf: Option<Surf>,
     /// How far fire has blackened each ship, 0 to 1.
     pub burnt: Vec<f32>,
     /// See `ShipParams::light`.
     light: [Vec4; 3],
+}
+
+impl Scene {
+    /// How high the sea stands at a place in the rules' axes, as its shader draws it.
+    pub fn water(&self, p: Vec2, time: f32) -> f32 {
+        let depth = self.relief.as_ref().map_or(20.0, |r| -r.height(p));
+        let swell = self.waves.as_ref().map_or(0.0, |w| w.height(p, depth, time));
+        let surf = self.relief.as_ref().zip(self.surf.as_ref());
+        swell + surf.map_or(0.0, |(r, s)| s.height(r, p, depth, time))
+    }
 }
 
 impl Plugin for NavalRenderPlugin {
@@ -182,8 +194,20 @@ fn spawn_scene(
 
     let relief = Relief::of(b);
     let waves = Waves::of(b.map(), b.setup.weather);
-    let wash =
-        sea::spawn_sea(&mut commands, b, &relief, &waves, &sky, &noise, &foam, &mut stains, &mut images, &mut meshes, &mut materials.seas);
+    let surf = Surf::new(&relief, Swell::new(b.sea.wind, waves.most()));
+    let wash = sea::spawn_sea(
+        &mut commands,
+        b,
+        &relief,
+        (&waves, &surf),
+        &sky,
+        &noise,
+        &foam,
+        &mut stains,
+        &mut images,
+        &mut meshes,
+        &mut materials.seas,
+    );
     let season = b.map().season;
     let wetness = if b.setup.weather == Weather::Rain && !season.snows(b.setup.weather) { 1.0 } else { 0.0 };
     let horizon = sky.reflected()[0];
@@ -201,6 +225,7 @@ fn spawn_scene(
     spawn_falling(&mut commands, b.sea.size, 40.0, season, conditions.1, conditions.0, &corners, &mut meshes, &mut materials.rains);
     scene.relief = Some(relief);
     scene.waves = Some(waves);
+    scene.surf = Some(surf);
 }
 
 /// The height of the ground at the corners of the map's cells, for the splashes of

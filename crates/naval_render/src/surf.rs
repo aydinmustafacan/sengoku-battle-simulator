@@ -35,6 +35,62 @@ impl Swell {
     }
 }
 
+/// As in surf.wesl, which says what they are.
+const BREAKS_IN: f32 = 2.2;
+const RUNS_UP: f32 = 0.55;
+const FRONT: f32 = 0.13;
+
+/// The surf of a battle: the shader draws it, and what floats rides it.
+pub struct Surf {
+    pub swell: Swell,
+    /// See `chart`.
+    pub chart: Vec<[f32; 4]>,
+}
+
+impl Surf {
+    pub fn new(r: &Relief, swell: Swell) -> Surf {
+        Surf { chart: chart(r, &swell), swell }
+    }
+
+    /// How high it lifts the water at a place in the rules' axes, as `surf` in
+    /// surf.wesl does. `depth` of the water there.
+    pub fn height(&self, r: &Relief, p: Vec2, depth: f32, time: f32) -> f32 {
+        if depth >= 8.5 {
+            return 0.0;
+        }
+        let [late, left] = r.between(p, |i, j| {
+            let c = self.chart[j.min(r.rows) * (r.cols + 1) + i.min(r.cols)];
+            [c[0], c[1]]
+        });
+        // The shader's z runs south.
+        let (x, z) = (p.x, -p.y);
+        let turn = (time - self.swell.undisturbed(p) - late + unevenly(x, z)) / self.swell.period;
+        let (one, s) = (turn.floor(), turn - turn.floor());
+        let height = self.swell.height * left;
+        let size = size_of(one, x, z, height);
+        let after = (depth / (BREAKS_IN * size).max(0.1)).clamp(0.0, 1.0);
+        let high = smooth(8.5, 2.5, depth) * RUNS_UP.lerp(1.0, after);
+        let front = 0.30f32.lerp(FRONT, smooth(5.0, 1.0, depth));
+        let up = if s < front { smooth(0.0, front, s) } else { (1.0 - (s - front) / (1.0 - front)).powi(2) };
+        (up * size - 0.24 * height) * high
+    }
+}
+
+fn smooth(from: f32, to: f32, x: f32) -> f32 {
+    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// `late` in surf.wesl.
+fn unevenly(x: f32, z: f32) -> f32 {
+    0.75 * (x / 19.0 + 1.7 * (z / 23.0).sin()).sin() + 0.45 * (z / 9.1 - x / 11.3).sin() + 0.12 * (x / 2.9 + z / 3.7).sin()
+}
+
+/// As in surf.wesl.
+fn size_of(one: f32, x: f32, z: f32, height: f32) -> f32 {
+    height * (0.74 + 0.30 * (one * 2.4 + x / 27.0 + z / 41.0).sin() + 0.24 * (one * 5.1 - x / 15.0 + z / 12.0).sin())
+}
+
 fn speed(depth: f32) -> f32 {
     (9.81 * depth.max(0.0)).sqrt().clamp(SLOWEST, FASTEST)
 }
@@ -132,7 +188,7 @@ fn left(r: &Relief, t: &[f32]) -> Vec<f32> {
 /// For each corner of the relief: how much later than undisturbed a wave gets
 /// there, how much of it is
 /// left by then, and the gradient of its arrival in seconds a metre.
-pub fn chart(r: &Relief, swell: &Swell) -> Vec<[f32; 4]> {
+fn chart(r: &Relief, swell: &Swell) -> Vec<[f32; 4]> {
     let t = arrivals(r, swell);
     let left = left(r, &t);
     let w = r.cols + 1;
@@ -207,6 +263,39 @@ mod tests {
         let c = chart(&r, &swell);
         let at = |x: usize, y: usize| c[y * 101 + x][1];
         assert!(at(50, 35) > 0.95 && at(50, 50) < 0.5 && at(20, 60) > 0.95, "{} {} {}", at(50, 35), at(50, 50), at(20, 60));
+    }
+
+    #[test]
+    fn surf_lifts_what_floats_in_the_shallows_alone() {
+        let r = relief(|p| (p.y - 700.0) * 0.02);
+        let surf = Surf::new(&r, Swell::new(Vec2::Y, 1.0));
+        let range = |y: f32| {
+            let p = Vec2::new(400.0, y);
+            let all = (0..400).map(|k| surf.height(&r, p, -r.height(p), k as f32 * 0.05));
+            all.fold((f32::MAX, f32::MIN), |(a, b), h| (a.min(h), b.max(h)))
+        };
+        assert_eq!(range(200.0), (0.0, 0.0));
+        let (low, high) = range(600.0);
+        assert!(low < -0.05 && high > 0.3 && high < 1.2, "{low} {high}");
+    }
+
+    /// Ships would lie above the surf or in it.
+    #[test]
+    fn the_shader_draws_the_same_surf() {
+        let shader = include_str!("surf.wesl");
+        for line in [
+            format!("const BREAKS_IN = {BREAKS_IN};"),
+            format!("const RUNS_UP = {RUNS_UP};"),
+            format!("const FRONT = {FRONT};"),
+            "0.75 * sin(p.x / 19.0 + 1.7 * sin(p.y / 23.0)) + 0.45 * sin(p.y / 9.1 - p.x / 11.3) + 0.12 * sin(p.x / 2.9 + p.y / 3.7);"
+                .into(),
+            "(0.74 + 0.30 * sin(one * 2.4 + p.x / 27.0 + p.y / 41.0) + 0.24 * sin(one * 5.1 - p.x / 15.0 + p.y / 12.0));".into(),
+            "let shoals = smoothstep(8.5, 2.5, depth);".into(),
+            "let level = 0.24 * height * shoals * mix(RUNS_UP, 1.0, after);".into(),
+            "let front = mix(0.30, FRONT, smoothstep(5.0, 1.0, depth));".into(),
+        ] {
+            assert!(shader.contains(&line), "surf.rs must follow surf.wesl: {line}");
+        }
     }
 
     #[test]
