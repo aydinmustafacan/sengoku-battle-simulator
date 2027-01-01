@@ -9,6 +9,7 @@ import bevy_render::globals::Globals;
 @else
 import bevy_pbr::render::{
     forward_io::{FragmentOutput, Vertex, VertexOutput, decompress_vertex},
+    mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT,
     mesh_view_bindings::{globals, lights as sky_lights, view},
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
@@ -408,6 +409,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let low = clamp(0.2 / max(sky_lights.directional_lights[0].direction_to_light.y, 0.05), 0.0, 1.0);
     let fray = (small.xy * near + large.yx * 4.0 * middle) * low * (1.0 - shaded);
     pbr.world_position += vec4(fray.x, 0.0, fray.y, 0.0);
+    // Clouds light the sea from all over: a shadow with an edge would lie on the
+    // waves like a dark wedge. That `shaded` is all there is then.
+    if sea.tide.y > 0.5 {
+        pbr.flags &= ~MESH_FLAGS_SHADOW_RECEIVER_BIT;
+    }
     // Its reflections come from `mirrored`.
     pbr.specular_occlusion = 0.0;
     var out: FragmentOutput;
