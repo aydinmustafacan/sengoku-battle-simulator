@@ -15,6 +15,8 @@ import bevy_pbr::render::{
 };
 import package::waves::{Waves, swell};
 @if(!PREPASS_PIPELINE)
+import package::surf::{SURF_DEPTH, shore_at, surf_on};
+@if(!PREPASS_PIPELINE)
 import game_render::matte_light::{lattice, shade_from, through_clouds};
 
 @if(PREPASS_PIPELINE)
@@ -32,6 +34,10 @@ struct Params {
     /// Lanterns in the model's axes, and how bright they are.
     lanterns: array<vec4<f32>, 4>,
     waves: Waves,
+    /// Corner and size of the sea's chart, and the waves that reach land: as in
+    /// sea.wesl.
+    chart: vec4<f32>,
+    surf: vec4<f32>,
     /// For her image in the water: the light in the sun, in the shade, and where
     /// it comes from.
     light: array<vec4<f32>, 3>,
@@ -44,6 +50,13 @@ struct Params {
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var layer_sampler: sampler;
 @if(!PREPASS_PIPELINE)
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var surfaces: texture_2d_array<f32>;
+/// As in sea.wesl.
+@if(!PREPASS_PIPELINE)
+@group(constants::MATERIAL_BIND_GROUP) @binding(104) var surf_map: texture_2d<f32>;
+@if(!PREPASS_PIPELINE)
+@group(constants::MATERIAL_BIND_GROUP) @binding(105) var surf_sampler: sampler;
+@if(!PREPASS_PIPELINE)
+@group(constants::MATERIAL_BIND_GROUP) @binding(106) var shore: texture_2d<f32>;
 
 // What a vertex belongs to, times 32, with its layer in the second UV.
 const OAR = 1;
@@ -253,7 +266,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // The sea wets her sides as it rises and falls along them.
     var washed = 0.0;
     if (layer == HULL || layer == IRON) && at.y < 3.5 {
-        let above = at.y - swell(params.waves, at.xz, 20.0, globals.time).x;
+        let depth = shore_at(shore, surf_sampler, params.chart, at.xz);
+        var sea = swell(params.waves, at.xz, depth, globals.time).x;
+        if depth < SURF_DEPTH {
+            sea += surf_on(surf_map, surf_sampler, params.chart, params.surf, at.xz, depth, globals.time).x;
+        }
+        let above = at.y - sea;
         washed = max(smoothstep(1.0, 0.2, height), smoothstep(0.75, 0.15, above + 0.35 * (blotch - 0.5)));
     }
     let wet = max(params.weather.x, washed * 0.9 * f32(layer == HULL || layer == IRON));

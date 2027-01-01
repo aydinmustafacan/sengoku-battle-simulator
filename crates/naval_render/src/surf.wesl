@@ -19,6 +19,26 @@ fn size_of(one: f32, p: vec2<f32>, height: f32) -> f32 {
 const RUNS_UP = 0.55;
 const FRONT = 0.13;
 
+/// Waves beyond this many metres of water are the open sea's alone.
+const SURF_DEPTH = 9.0;
+
+/// The first texel of the finer depths lies so much further in than that of the
+/// chart, whose texels are larger. As in sea.rs.
+const SHORE_INSET = 3.0;
+
+/// The finer depth at a place. `chart`: corner and size of the chart.
+fn shore_at(shore: texture_2d<f32>, linear: sampler, chart: vec4<f32>, p: vec2<f32>) -> f32 {
+    return textureSampleLevel(shore, linear, (p - chart.xy - SHORE_INSET) / (chart.zw - 2.0 * SHORE_INSET), 0.0).r;
+}
+
+/// As `surf`, at a place on the chart. `waves`: those that reach land, as in
+/// sea.wesl.
+fn surf_on(surf_map: texture_2d<f32>, linear: sampler, chart: vec4<f32>, waves: vec4<f32>, p: vec2<f32>, depth: f32, time: f32) -> vec4<f32> {
+    let there = textureSampleLevel(surf_map, linear, (p - chart.xy) / chart.zw, 0.0);
+    let since = time - dot(p, waves.xy) - there.x;
+    return surf(p, depth, since, waves.z, waves.w * there.y, there.zw);
+}
+
 /// Seconds since the last wave left a place on the beach `high` metres above
 /// still water; many if none of the latest got there. The rest as for `surf`.
 fn since_washed(p: vec2<f32>, high: f32, since: f32, period: f32, height: f32) -> f32 {

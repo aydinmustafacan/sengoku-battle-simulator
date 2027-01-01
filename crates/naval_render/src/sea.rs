@@ -60,11 +60,14 @@ pub struct SeaExt {
     shore: Handle<Image>,
 }
 
-/// What the sand must know of the waves that wet it, laid out as in `SeaParams`.
+/// What sand and hulls must know of the waves that wet them, laid out as in
+/// `SeaParams`.
 pub struct Wash {
     pub chart: Vec4,
     pub surf: Vec4,
     pub map: Handle<Image>,
+    /// See `SeaExt::shore`.
+    pub shore: Handle<Image>,
 }
 
 impl SeaExt {
@@ -115,7 +118,7 @@ pub const MARGIN: f32 = 700.0;
 /// Metres between the chart's depths.
 pub const CELL: f32 = 8.0;
 /// Into how many parts a side of a cell is cut where the sea ends, whose edge
-/// would be a row of straight lines otherwise. As in sea.wesl.
+/// would be a row of straight lines otherwise. As in surf.wesl.
 pub const FINE: usize = 4;
 /// Heights between which that is: as far as waves run up, and where they break.
 const EDGE: (f32, f32) = (-1.5, 2.0);
@@ -294,6 +297,7 @@ pub fn spawn_sea(
         chart,
         surf: Vec4::new(swell.undisturbed(Vec2::X), swell.undisturbed(Vec2::NEG_Y), swell.period, swell.height),
         map: images.add(relief.surf(breakers)),
+        shore: images.add(relief.shore()),
     };
     let material = SeaMaterial {
         base: StandardMaterial { reflectance: 0.5, perceptual_roughness: 0.2, ..default() },
@@ -312,7 +316,7 @@ pub fn spawn_sea(
             foam: foam.0.clone(),
             mirror: None,
             surf: wash.map.clone(),
-            shore: images.add(relief.shore()),
+            shore: wash.shore.clone(),
         },
     };
     commands.spawn((
@@ -454,7 +458,7 @@ mod tests {
     #[test]
     fn the_shader_finds_the_fine_depths() {
         let inset = (CELL - CELL / FINE as f32) * 0.5;
-        assert!(include_str!("sea.wesl").contains(&format!("const SHORE_INSET = {inset:.1};")));
+        assert!(include_str!("surf.wesl").contains(&format!("const SHORE_INSET = {inset:.1};")));
     }
 
     #[test]

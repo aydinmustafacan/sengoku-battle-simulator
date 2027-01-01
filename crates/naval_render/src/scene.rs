@@ -5,7 +5,7 @@ use crate::crew::{self, Cheers};
 use crate::foam::{self, Foam, FoamMap};
 use crate::gear::{self, Gear};
 use crate::mirror;
-use crate::sea::{self, Relief, SeaMaterial, SeaPlugin};
+use crate::sea::{self, Relief, SeaMaterial, SeaPlugin, Wash};
 use crate::ship_model::{ShipMaterial, ShipModelPlugin, ShipModels};
 use crate::ships::{self, Decks};
 use crate::stains::{self, Stains};
@@ -49,6 +49,7 @@ pub struct Scene {
     pub relief: Option<Relief>,
     pub waves: Option<Waves>,
     pub surf: Option<Surf>,
+    wash: Option<Wash>,
     /// How far fire has blackened each ship, 0 to 1.
     pub burnt: Vec<f32>,
     /// See `ShipParams::light`.
@@ -226,6 +227,7 @@ fn spawn_scene(
     scene.relief = Some(relief);
     scene.waves = Some(waves);
     scene.surf = Some(surf);
+    scene.wash = Some(wash);
 }
 
 /// The height of the ground at the corners of the map's cells, for the splashes of
@@ -253,10 +255,10 @@ fn man_ships(
     if !scene.spawned || scene.manned || !ships.ready(&assets) || !soldiers.ready(&assets) {
         return;
     }
-    let Some(waves) = scene.waves else { return };
-    scene.manned = true;
+    let (Some(waves), Some(wash)) = (scene.waves, &scene.wash) else { return };
     let b = &session.battle;
-    ships::spawn_ships(&mut commands, b, &ships, &waves, scene.light, &mut hulls, &mut decks);
+    ships::spawn_ships(&mut commands, b, &ships, (&waves, wash), scene.light, &mut hulls, &mut decks);
+    scene.manned = true;
     crew::spawn_crews(&mut commands, b, &soldiers, &mut clothes, &mut images, &mut roster);
     fx::spawn_fires(&mut commands, b, &effects);
 }
