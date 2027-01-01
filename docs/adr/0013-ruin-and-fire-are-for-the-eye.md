@@ -1,6 +1,6 @@
 # 13. Ruin and fire in a castle are for the eye only
 
-Date: 2027-01-01. Status: accepted.
+Date: 2027-01-01. Status: superseded by [14](0014-buildings-and-fire-are-part-of-the-battle.md).
 
 ## Context
 
