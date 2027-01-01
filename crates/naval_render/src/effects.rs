@@ -3,6 +3,7 @@ use crate::foam::Foam;
 use crate::scene::Scene;
 use crate::sea::Glow;
 use crate::ships::Decks;
+use crate::stains::witnessed;
 use crate::world;
 use crate::wreckage::level;
 use bevy::prelude::*;
@@ -210,6 +211,7 @@ pub fn show_events(
                         }
                         sized(&mut fx, at + Vec3::Y * 0.25, PuffKind::Ring, Vec3::ZERO, 1.0, true);
                         foam.splash(pos, 1.8);
+                        foam.ring(pos, if kind == ShotKind::Ball { 1.0 } else { 0.8 });
                     }
                     ShotKind::Bullet => {
                         let big = 0.5 + 0.2 * any(&fx, 3);
@@ -231,9 +233,11 @@ pub fn show_events(
                     sized(&mut fx, at, PuffKind::Dust, Vec3::Y * 0.5, 1.0, true);
                 }
             }
-            NavalEvent::Explosion { pos } => {
+            NavalEvent::Explosion { pos } if witnessed(&session, pos.truncate()) => {
                 let at = world(pos.truncate(), pos.z + 0.4);
                 fx.flash(at + Vec3::Y);
+                // The blast strikes the water around the ship, too.
+                foam.ring(pos.truncate(), 1.4);
                 for k in 0..4 {
                     let off = Vec3::new(any(&fx, 3), any(&fx, 4) + 0.4, any(&fx, 5));
                     sized(&mut fx, at + off * 0.8, PuffKind::Flash, off * 5.0, 1.0, true);
@@ -258,6 +262,7 @@ pub fn show_events(
                     sized(&mut fx, world(mid, 1.6) + off, PuffKind::Kick, off * 3.0, 1.0, false);
                 }
                 foam.splash(mid, 3.5);
+                foam.ring(mid, (0.4 + force * 0.2).min(1.2));
             }
             _ => {}
         }

@@ -88,8 +88,57 @@ struct Piece {
     age: f32,
 }
 
+/// Waves that run outwards from where something struck the water.
+struct Ring {
+    at: Vec2,
+    /// 1 for a cannonball.
+    big: f32,
+    age: f32,
+}
+
+/// Most of them at once.
+const RINGS: usize = 40;
+
+impl Ring {
+    fn life(&self) -> f32 {
+        3.2 + 1.6 * self.big
+    }
+
+    /// A few waves in a band that runs outwards and dies away.
+    fn draw(&self, map: &mut [u8]) {
+        const RUNS: f32 = 3.4;
+        let long = 2.6 + 0.9 * self.big;
+        let out = 0.8 + RUNS * self.age;
+        let band = long * 1.3;
+        let left = 1.0 - self.age / self.life();
+        let steep = 0.62 * self.big.min(1.4) * left * left;
+        let c = world_xz(self.at) / TEXEL;
+        let r = (out + band) / TEXEL;
+        let (low, high) = ((c - r).floor().as_ivec2(), (c + r).ceil().as_ivec2());
+        for y in low.y..high.y {
+            let row = y.rem_euclid(SIZE as i32) as usize * SIZE;
+            for x in low.x..high.x {
+                let off = (Vec2::new(x as f32, y as f32) + 0.5 - c) * TEXEL;
+                let far = off.length();
+                let t = (far - out) / band;
+                if t.abs() >= 1.0 || far < 0.1 {
+                    continue;
+                }
+                let near = (1.0 - t * t) * (1.0 - t * t);
+                let (down, up) = ((far - out) / long * std::f32::consts::TAU).sin_cos();
+                let at = BYTES * (row + x.rem_euclid(SIZE as i32) as usize);
+                let tilt = off / far * (-down * near * steep * 127.0 / STEEPEST);
+                map[at] = map[at].saturating_add((up.max(0.0) * near * left * left * left * 150.0) as u8);
+                map[at + 2] = (map[at + 2] as f32 + tilt.x + 0.5) as u8;
+                map[at + 3] = (map[at + 3] as f32 + tilt.y + 0.5) as u8;
+            }
+        }
+    }
+}
+
 #[derive(Resource, Default)]
 pub struct Foam {
+    rings: Vec<Ring>,
     stirs: Vec<Stir>,
     wakes: Vec<Piece>,
     /// Where each ship last left a piece of her wake, and how far she has gone.
@@ -102,6 +151,13 @@ impl Foam {
     /// A splash as wide as `radius`.
     pub fn splash(&mut self, at: Vec2, radius: f32) {
         self.churn(at, radius, 0.6);
+    }
+
+    /// Waves that run outwards; `big` is 1 for a cannonball.
+    pub fn ring(&mut self, at: Vec2, big: f32) {
+        if self.rings.len() < RINGS {
+            self.rings.push(Ring { at, big, age: 0.0 });
+        }
     }
 
     /// Water stirred less than by a splash, or more. Where many overlap they add up.
@@ -119,6 +175,10 @@ pub fn stir(clock: Res<SimClock>, session: Res<NavalSession>, mut foam: ResMut<F
     foam.stirs.retain_mut(|s| {
         s.age += dt;
         s.age < s.life
+    });
+    foam.rings.retain_mut(|r| {
+        r.age += dt;
+        r.age < r.life()
     });
     foam.wakes.retain_mut(|w| {
         w.age += dt;
@@ -188,6 +248,9 @@ pub fn draw(
     for s in &foam.stirs {
         let left = 1.0 - s.age / s.life;
         dab(texels, s.at, s.radius * (0.6 + 0.8 * (1.0 - left)), s.strength * left * left);
+    }
+    for r in foam.rings.iter().filter(|r| near(r.at)) {
+        r.draw(texels);
     }
     for w in &foam.wakes {
         let left = 1.0 - w.age / LIFE;
@@ -428,6 +491,22 @@ mod tests {
         let once = map[texel(at)];
         whiten(&mut map, Vec2::new(at.x, -at.y), 3.0, 0.4);
         assert!(once > 60 && map[texel(at)] > once);
+    }
+
+    #[test]
+    fn rings_run_outwards_and_die_away() {
+        let slope = |age: f32, far: f32| {
+            let mut map = CALM.repeat(SIZE * SIZE);
+            Ring { at: Vec2::new(100.0, -100.0), big: 1.0, age }.draw(&mut map);
+            let row = (100.0 / TEXEL) as usize * SIZE;
+            let most = |from: f32, to: f32| {
+                ((from / TEXEL) as usize..(to / TEXEL) as usize).map(|x| map[BYTES * (row + x) + 2].abs_diff(LEVEL as u8)).max().unwrap()
+            };
+            most(100.0 + far - 3.0, 100.0 + far + 3.0)
+        };
+        assert!(slope(0.5, 2.5) > 25 && slope(0.5, 11.0) == 0, "near at first");
+        assert!(slope(3.0, 11.0) > 3 && slope(3.0, 1.0) == 0, "then further out");
+        assert!(slope(3.0, 11.0) < slope(0.5, 2.5));
     }
 
     #[test]

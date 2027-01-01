@@ -14,6 +14,7 @@ mod scene;
 mod sea;
 mod ship_model;
 mod ships;
+mod stains;
 mod surf;
 mod waves;
 mod whitecaps;
