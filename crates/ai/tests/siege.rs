@@ -11,8 +11,6 @@ struct Siege {
     /// Somebody of the attackers got into the castle.
     inside: bool,
     reason: String,
-    /// Orders to burn a building: of the attacker, and of the garrison.
-    burns: [usize; 2],
     /// Orders to walk into flames.
     into_fire: usize,
 }
@@ -45,17 +43,12 @@ fn siege(castle: &str, player_defends: bool, seed: u64) -> Siege {
         ai.deploy(&mut b);
     }
     b.issue(0, Command::StartBattle).unwrap();
-    let (mut inside, mut burns, mut into_fire) = (false, [0; 2], 0);
+    let (mut inside, mut into_fire) = (false, 0);
     while b.phase == Phase::Battle {
         for ai in &mut ais {
             for c in ai.think(&b) {
-                match &c {
-                    Command::Assault { piece, .. } => {
-                        let castle = b.terrain.castle.as_ref().unwrap();
-                        burns[usize::from(ai.side != attacker)] += usize::from(castle.pieces[*piece as usize].building().is_some());
-                    }
-                    Command::Move { dest, .. } => into_fire += usize::from(b.terrain.is_deadly(*dest)),
-                    _ => {}
+                if let Command::Move { dest, .. } = &c {
+                    into_fire += usize::from(b.terrain.is_deadly(*dest));
                 }
                 let _ = b.issue(ai.side, c);
             }
@@ -65,7 +58,7 @@ fn siege(castle: &str, player_defends: bool, seed: u64) -> Siege {
             b.tick.is_multiple_of(100) && b.units.iter().any(|u| u.side == attacker && u.alive > 0 && b.terrain.level_at(u.centroid) > 0);
     }
     let r = b.result.unwrap();
-    Siege { winner: r.winner, inside, reason: r.reason, burns, into_fire }
+    Siege { winner: r.winner, inside, reason: r.reason, into_fire }
 }
 
 #[test]
@@ -75,15 +68,6 @@ fn ais_storm_and_hold_a_castle_on_either_side_of_the_map() {
         println!("player defends {player_defends}: {all:?}");
         assert!(all.iter().filter(|o| o.inside).count() >= 3, "they hardly get in: {all:?}");
         assert!(all.iter().all(|o| o.winner.is_some()), "{all:?}");
+        assert!(all.iter().all(|o| o.into_fire == 0), "men are sent into flames: {all:?}");
     }
-}
-
-#[test]
-fn ais_use_fire_and_keep_out_of_it() {
-    let all: Vec<_> = (0..2).map(|seed| siege("castle_great", false, seed)).collect();
-    println!("{all:?}");
-    for who in 0..2 {
-        assert!(all.iter().any(|o| o.burns[who] > 0), "side {who} burns nothing: {all:?}");
-    }
-    assert!(all.iter().all(|o| o.into_fire == 0), "{all:?}");
 }

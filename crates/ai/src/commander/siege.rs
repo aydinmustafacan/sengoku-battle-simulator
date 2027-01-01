@@ -545,3 +545,74 @@ impl AiCommander {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_util::battle;
+
+    /// The Great Castle in a calm. `stormers` stand beside a barracks or the like
+    /// on its lowest storey, or `garrison` does, and the others 45 m away.
+    fn in_the_bailey(stormers: &[&str], garrison: &[&str], stormers_beside: bool, weather: Weather) -> Battle {
+        let maps = content::load_maps(&content::find_assets_dir());
+        let mut map = maps.into_iter().find(|(stem, _)| stem == "castle_great").expect("the great castle").1;
+        map.wind = Some((0.0, 0.0));
+        let mut b = battle(map, stormers, garrison, 1);
+        b.setup.weather = weather;
+        b.setup.attacker = Some(0);
+        b.issue(0, Command::StartBattle).unwrap();
+        let c = b.terrain.castle.as_ref().unwrap();
+        assert_eq!(c.side, 1);
+        let houses = c.pieces.iter().filter(|p| p.tier == 0 && p.building().is_some_and(|k| k != Building::Powder));
+        let free = |p: Vec2| b.terrain.passable(p) && b.terrain.level_at(p) == 1;
+        // Beside one of them, and from there along the bailey where nothing is in the way.
+        let places = houses.flat_map(|p| {
+            [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].into_iter().flat_map(move |d| {
+                let half = (p.cells.metres().1 - p.cells.metres().0) * 0.5;
+                let near = p.centre() + d * (half.dot(d.abs()) + 5.0);
+                [d, d.perp(), -d.perp()].map(|away| (near, near + away * 45.0))
+            })
+        });
+        let clear = |(near, far): &(Vec2, Vec2)| (0..=15).all(|k| free(near.lerp(*far, k as f32 / 15.0)));
+        let (near, far) = places.into_iter().find(clear).expect("room in the bailey");
+        for id in 0..b.units.len() as UnitId {
+            let beside = (b.units[id as usize].side == 0) == stormers_beside;
+            b.teleport_unit(id, if beside { near } else { far }, Vec2::Y);
+        }
+        // Long enough for both to see each other.
+        b.step();
+        b
+    }
+
+    /// The buildings that a side is told to burn.
+    fn burns(b: &Battle, side: u8, difficulty: Difficulty) -> usize {
+        let mut ai = AiCommander::new(side, AiConfig::new(difficulty), 1);
+        ai.siege.assault = true;
+        let castle = b.terrain.castle.as_ref().unwrap();
+        let house = |c: &Command| matches!(c, Command::Assault { piece, .. } if castle.pieces[*piece as usize].building().is_some());
+        ai.think(b).iter().filter(|c| house(c)).count()
+    }
+
+    #[test]
+    fn a_garrison_burns_what_it_is_about_to_lose() {
+        // Gunners: archers would also shoot fire at stormers beside a building.
+        let many = ["yari_samurai"; 4];
+        let b = in_the_bailey(&many, &["teppo_ashigaru"], false, Weather::Clear);
+        assert!(burns(&b, 1, Difficulty::Hard) > 0);
+        assert_eq!(burns(&b, 1, Difficulty::Easy), 0);
+        let rain = in_the_bailey(&many, &["teppo_ashigaru"], false, Weather::Rain);
+        assert_eq!(burns(&rain, 1, Difficulty::Hard), 0);
+        // Not while it has the upper hand.
+        let holds = in_the_bailey(&["yari_samurai"], &["teppo_ashigaru"; 4], false, Weather::Clear);
+        assert_eq!(burns(&holds, 1, Difficulty::Hard), 0);
+    }
+
+    #[test]
+    fn stormers_burn_the_buildings_among_which_the_enemy_stands() {
+        let b = in_the_bailey(&["yumi_ashigaru"], &["yari_samurai"], false, Weather::Clear);
+        assert!(burns(&b, 0, Difficulty::Hard) > 0);
+        // Not with their own men beside it.
+        let mixed = in_the_bailey(&["yumi_ashigaru"], &["yari_samurai"], true, Weather::Clear);
+        assert_eq!(burns(&mixed, 0, Difficulty::Hard), 0);
+    }
+}
