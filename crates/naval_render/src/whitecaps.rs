@@ -32,6 +32,11 @@ const DEPTH: f32 = 7.0;
 const SPRAY_SEEN: f32 = 170.0;
 const SPRAY_ROOM: usize = 320;
 
+/// Next to one that began less than so many seconds before, no other breaks,
+/// within this share of both their widths.
+const FRESH: f32 = 3.0;
+const APART: f32 = 0.7;
+
 struct Cap {
     /// Where it began to break, and which way it runs, in the rules' axes.
     at: Vec2,
@@ -94,15 +99,12 @@ impl Whitecaps {
         }
         // Many small ones and a few great ones, on the highest crests.
         let big = (0.25 + 0.9 * r(304).powi(2) + 2.0 * over).min(1.5) * (0.5 + 0.3 * waves.most());
-        self.caps.push(Cap {
-            at,
-            way: turned,
-            half: 1.8 + 5.0 * big,
-            runs: 0.45 + 0.75 * big,
-            strength: 0.75 + 0.25 * big,
-            lumps: r(311) * 6.3,
-            age,
-        });
+        let half = 1.8 + 5.0 * big;
+        // Many places lead to the same crest: it breaks once, not into a heap.
+        if self.caps.iter().any(|c| c.age < age + FRESH && c.front().distance(at) < APART * (c.half + half)) {
+            return;
+        }
+        self.caps.push(Cap { at, way: turned, half, runs: 0.45 + 0.75 * big, strength: 0.75 + 0.25 * big, lumps: r(311) * 6.3, age });
     }
 }
 
@@ -168,8 +170,9 @@ pub fn roll(
     }
 }
 
-/// Places to try for each that should break: most crests are too low.
-const TRIES: f32 = 5.0;
+/// Places to try for each that should break: most crests are too low, or
+/// break already.
+const TRIES: f32 = 10.0;
 
 impl Whitecaps {
     /// Draws those that the camera may see onto the map.
@@ -202,6 +205,11 @@ fn between(from: f32, step: f32, low: f32, high: f32) -> (f32, f32) {
 }
 
 impl Cap {
+    /// Where it has run to.
+    fn front(&self) -> Vec2 {
+        self.at + self.way * SPEED * self.age.min(self.runs)
+    }
+
     /// `clear`: how much of it shows, 0 to 1.
     fn draw(&self, map: &mut [u8], clear: f32) {
         let way = Vec2::new(self.way.x, -self.way.y);
@@ -216,9 +224,10 @@ impl Cap {
             let v = (k as f32 + 0.5) / COLUMNS as f32 * 2.0 - 1.0;
             let lump = (v * 4.1 + self.lumps).sin() * 0.6 + (v * 9.7 - self.lumps * 3.0).sin() * 0.4;
             let white = clear * self.strength * ((1.0 - v * v) * 1.3).min(1.0) * 255.0;
-            (bend * v * v - 0.9 * lump, 0.58 * white, (0.36 + 0.20 * lump) * white)
+            let notch = (v * 23.0 + self.lumps * 5.0).sin() * 0.35;
+            (bend * v * v - 0.9 * lump - notch, 0.68 * white, (0.44 + 0.20 * lump) * white)
         });
-        let (ahead, astern) = (long + TEXEL + 0.9, -bend - 0.9);
+        let (ahead, astern) = (long + TEXEL + 1.25, -bend - 1.25);
         let ends = [ahead, astern].map(|s| from.y + way.y * s);
         let side = across.y.abs() * self.half * self.half;
         let low = ((ends[0].min(ends[1]) - side) / TEXEL).floor() as i32;
@@ -247,7 +256,8 @@ impl Cap {
                 let left = 1.0 - since / LIFE;
                 let white = (falling * falls + lasting * left * left) * front * (0.25 + s / 3.0).min(1.0);
                 let t = &mut map[BYTES * (row + x.rem_euclid(SIZE as i32) as usize)];
-                *t = t.saturating_add(white as u8);
+                // Where two meet, foam gets no thicker than that of the whiter one.
+                *t = (*t).max(white as u8);
             }
         }
     }
@@ -280,6 +290,20 @@ mod tests {
         caps.caps.clear();
         caps.try_one(&waves, |_| 3.0, Vec2::ZERO, 50.0, 0.0);
         assert!(caps.caps.is_empty());
+    }
+
+    #[test]
+    fn a_crest_breaks_once_and_not_into_a_heap() {
+        let waves = sea(0.25, Weather::Rain);
+        let mut caps = Whitecaps::default();
+        for _ in 0..2000 {
+            caps.try_one(&waves, |_| 20.0, Vec2::ZERO, 50.0, 0.0);
+        }
+        for (i, a) in caps.caps.iter().enumerate() {
+            for b in &caps.caps[..i] {
+                assert!(a.at.distance(b.at) >= APART * (a.half + b.half), "{} {}", a.at, b.at);
+            }
+        }
     }
 
     #[test]
