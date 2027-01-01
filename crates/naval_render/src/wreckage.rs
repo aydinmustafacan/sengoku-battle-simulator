@@ -5,6 +5,7 @@ use crate::foam::Foam;
 use crate::scene::Scene;
 use crate::ship_model::{Look, ShipMaterial, ShipModels, STANDARD};
 use crate::ships::{hurt, standard_size, Afloat, Decks, STANDARD_HIGH};
+use crate::stains::drift;
 use crate::world;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
@@ -24,9 +25,9 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 const GRAVITY: f32 = 9.81;
 
 /// Most loose pieces at once.
-const PIECES: usize = 220;
+const PIECES: usize = 320;
 /// Seconds that they float.
-const AFLOAT_S: f32 = 26.0;
+const AFLOAT_S: f32 = 150.0;
 /// Most holes a ship shows.
 const HOLES: usize = 8;
 
@@ -35,6 +36,10 @@ enum Piece {
     Plank,
     Splinter,
     Shield,
+    /// A plank that burnt through.
+    Charred,
+    Oar,
+    Cask,
     /// Of this side, on a ship with this heading.
     Banner(u8, Quat),
 }
@@ -63,8 +68,8 @@ pub struct Wreckage {
     /// How hurt each ship looked in the last frame, in the steps of `Look::tag`.
     steps: Vec<Option<u32>>,
     count: u32,
-    pieces: [Handle<Mesh>; 5],
-    woods: [Handle<StandardMaterial>; 3],
+    pieces: [Handle<Mesh>; 7],
+    woods: [Handle<StandardMaterial>; 4],
     cloth: Handle<StandardMaterial>,
     pane: Handle<Mesh>,
     gaps: [Handle<StandardMaterial>; 3],
@@ -86,9 +91,11 @@ impl Wreckage {
         let sizes = [Vec3::new(1.7, 0.08, 0.26), Vec3::new(0.8, 0.06, 0.08), Vec3::new(0.85, 0.05, 0.95)];
         let [plank, splinter, shield] = sizes.map(|s| meshes.add(Cuboid::from_size(s)));
         let [ours, theirs] = [0, 1].map(|side: usize| meshes.add(banner(dyed(b.setup.fleets[side].color))));
-        self.pieces = [plank, splinter, shield, ours, theirs];
-        // Old planks, and wood where it broke.
-        self.woods = [(0.23, 0.15, 0.09), (0.55, 0.40, 0.24), (0.34, 0.25, 0.16)].map(|(r, g, b)| {
+        // Lies along X, as all of them.
+        let cask = meshes.add(Cylinder::new(0.34, 0.95).mesh().resolution(10).build().rotated_by(Quat::from_rotation_z(FRAC_PI_2)));
+        self.pieces = [plank, splinter, shield, ours, theirs, meshes.add(oar()), cask];
+        // Old planks, wood where it broke, shields, and charcoal.
+        self.woods = [(0.23, 0.15, 0.09), (0.55, 0.40, 0.24), (0.34, 0.25, 0.16), (0.05, 0.045, 0.04)].map(|(r, g, b)| {
             materials.add(StandardMaterial { base_color: Color::srgb(r, g, b), perceptual_roughness: 0.9, reflectance: 0.2, ..default() })
         });
         self.cloth = materials.add(StandardMaterial {
@@ -135,6 +142,14 @@ impl Wreckage {
             self.holes.push(Hole { ship, at, size });
         }
     }
+}
+
+/// An oar: a shaft along X, and its blade.
+fn oar() -> Mesh {
+    let mut mesh = Cuboid::new(4.6, 0.08, 0.08).mesh().build();
+    let blade = Cuboid::new(1.3, 0.05, 0.24).mesh().build().translated_by(Vec3::X * 2.6);
+    mesh.merge(&blade).expect("both are cuboids");
+    mesh
 }
 
 /// A flag on its pole as it falls: X along the pole, Y through the cloth.
@@ -263,14 +278,23 @@ pub fn note(session: Res<NavalSession>, mut wreck: ResMut<Wreckage>) {
                 let n = (1.0 + force).min(9.0) as u32;
                 wreck.tear(n, at, Vec3::Y * 4.5, Piece::Plank);
                 wreck.tear(n, at, Vec3::Y * 5.5, Piece::Splinter);
+                wreck.tear(n / 3, at, Vec3::Y * 3.0, Piece::Oar);
             }
             NavalEvent::Sinking { ship } => {
                 let s = &b.ships[ship as usize];
                 let deck = b.deck_of(ship);
-                for k in 0..10 {
-                    let along = deck.stern + (deck.bow - deck.stern) * k as f32 / 9.0;
+                let large = deck.deck > 1.0;
+                let n = if large { 20 } else { 9 };
+                for k in 0..n {
+                    let along = deck.stern + (deck.bow - deck.stern) * k as f32 / (n - 1) as f32;
                     let at = world(s.to_world(Vec2::new(0.0, along)), deck.deck + 0.5);
-                    wreck.tear(1, at, Vec3::Y * 2.5, Piece::Plank);
+                    let what = match k % 5 {
+                        1 | 3 => Piece::Oar,
+                        2 if large => Piece::Cask,
+                        _ if s.fire > 0.3 => Piece::Charred,
+                        _ => Piece::Plank,
+                    };
+                    wreck.tear(1, at, Vec3::Y * 2.5, what);
                 }
             }
             _ => {}
@@ -369,6 +393,9 @@ pub fn fly(
             Piece::Plank => (0, wood),
             Piece::Splinter => (1, wood),
             Piece::Shield => (2, wreck.woods[2].clone()),
+            Piece::Charred => (0, wreck.woods[3].clone()),
+            Piece::Oar => (5, wreck.woods[2].clone()),
+            Piece::Cask => (6, wood),
             Piece::Banner(side, _) => (3 + side as usize, wreck.cloth.clone()),
         };
         let mut turn = Quat::from_euler(EulerRot::YXZ, r[1] * TAU, r[2] * TAU, 0.0);
@@ -379,6 +406,9 @@ pub fn fly(
             turn = ship * Quat::from_rotation_z(FRAC_PI_2);
             size = Vec3::ONE;
             spin = Vec3::Y.cross(speed).normalize_or_zero() * (1.2 + r[4]);
+        }
+        if matches!(what, Piece::Oar | Piece::Cask) {
+            size = Vec3::splat(0.85 + 0.3 * r[3]);
         }
         commands.spawn((
             Mesh3d(wreck.pieces[piece].clone()),
@@ -401,7 +431,6 @@ pub fn fly(
         return;
     }
     let now = time.elapsed_secs_wrapped();
-    let wind = world(session.battle.sea.wind, 0.0) * 0.35;
     for (e, mut l, mut tf) in &mut q {
         let sea = level(&scene, tf.translation, now);
         let Some(wet) = l.wet else {
@@ -424,10 +453,11 @@ pub fn fly(
             commands.entity(e).try_despawn();
             continue;
         }
+        let carried = world(drift(&session.battle, Vec2::new(tf.translation.x, -tf.translation.z)), 0.0);
         // It bobs up, comes to lie flat, and soaks until it goes under.
         let float = sea - 0.02 - (-wet * 2.5).exp() * 0.5 * (wet * 5.0).sin().abs() - (wet - l.life).max(0.0) * 0.12;
         let ease = 1.0 - (-dt * 3.0).exp();
-        tf.translation += (l.speed.with_y(0.0) * (-wet * 1.6).exp() + wind) * dt;
+        tf.translation += (l.speed.with_y(0.0) * (-wet * 1.6).exp() + carried) * dt;
         tf.translation.y += (float - tf.translation.y) * (1.0 - (-dt * 9.0).exp());
         let up = tf.rotation * Vec3::Y;
         let flat = Quat::from_rotation_arc(up, if up.y < 0.0 { Vec3::NEG_Y } else { Vec3::Y }) * tf.rotation;
@@ -515,9 +545,21 @@ pub fn lose(
     mut commands: Commands,
     (session, decks, models, scene): (Res<NavalSession>, Res<Decks>, Res<ShipModels>, Res<Scene>),
     mut wreck: ResMut<Wreckage>,
+    (time, clock): (Res<Time>, Res<SimClock>),
     ships: Query<(&Afloat, &MeshMaterial3d<ShipMaterial>)>,
 ) {
+    let dt = if clock.paused { 0.0 } else { time.delta_secs() * clock.speed };
     let b = &session.battle;
+    // What burns falls overboard bit by bit.
+    for s in b.ships.iter().filter(|s| s.fire > 0.3 && s.afloat() && decks.shown[s.id as usize]) {
+        if wreck.roll() < s.fire * 0.5 * dt {
+            let (deck, side) = (b.deck_of(s.id), if wreck.roll() < 0.5 { -1.0 } else { 1.0 });
+            let along = deck.stern + (deck.bow - deck.stern) * wreck.roll();
+            let at = decks.place(s.id, Vec2::new(side * (deck.half + 0.6), along), deck.deck + 0.4);
+            let out = decks.at[s.id as usize].rotation * Vec3::X * side;
+            wreck.tear(1, at, out * 1.5 + Vec3::Y, Piece::Charred);
+        }
+    }
     wreck.steps.resize(b.ships.len(), None);
     for (a, paint) in &ships {
         let i = a.ship as usize;

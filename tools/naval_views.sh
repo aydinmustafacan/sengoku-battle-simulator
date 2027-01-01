@@ -43,6 +43,9 @@ beach       $second 900  --focus 1080,1335 --dist 28 --pitch 0.4 --yaw 1.2 --aft
 splash      $second 3220 --unit 23 --dist 22 --pitch 0.2 --yaw 0.5 --after 6
 damage      $second 4440 --unit 11 --dist 45 --pitch 0.35 --yaw 3.6 --after 12
 melee       $first  6400 --unit 18 --dist 190 --pitch 0.35 --yaw 0.6 --after 14
+rings       $second 3220 --unit 23 --dist 45 --pitch 0.45 --yaw 0.5 --after 7
+soot        $first  10000 --unit 18 --dist 130 --pitch 0.6 --yaw 0.6 --after 14
+slick       $second 8000 --unit 11 --dist 200 --pitch 0.6 --yaw 3.6 --after 12
 dusk        $second 900  --unit tekkosen --dist 60 --pitch 0.14 --yaw 2.2 --dusk --after 6
 mirror      $first  900  --unit sekibune --dist 55 --pitch 0.12 --yaw 1.9 --after 6
 night       $first  900  --unit sekibune --dist 85 --pitch 0.22 --yaw 0.7 --night --after 6

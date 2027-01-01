@@ -1,6 +1,7 @@
 //! The surface of the sea: one sheet that follows the camera, bent by its
 //! shader. It is opaque; how the bottom shows through shallows is painted.
 use crate::foam::FoamMap;
+use crate::stains::Stains;
 use crate::surf::{self, Swell};
 use crate::waves::{Waves, COUNT};
 use bevy::asset::{embedded_asset, RenderAssetUsages};
@@ -101,6 +102,8 @@ impl MaterialExtension for SeaExt {
 
 /// Metres around the map that the chart and the coasts reach.
 pub const MARGIN: f32 = 700.0;
+/// Metres between the chart's depths.
+pub const CELL: f32 = 8.0;
 
 #[derive(Component)]
 pub struct Surface;
@@ -120,7 +123,7 @@ pub struct Relief {
 
 impl Relief {
     pub fn of(b: &NavalBattle) -> Relief {
-        let cell = 8.0;
+        let cell = CELL;
         let corner = Vec2::splat(-MARGIN);
         let size = b.sea.size + 2.0 * MARGIN;
         let (cols, rows) = ((size.x / cell).ceil() as usize, (size.y / cell).ceil() as usize);
@@ -142,7 +145,7 @@ impl Relief {
         low.lerp(self.at(i, j + 1).lerp(self.at(i + 1, j + 1), f.x), f.y)
     }
 
-    /// Depth and current, for the shader; its rows run north to south as z does.
+    /// Depth and current, for the shader, and room for what stains.rs draws; its rows run north to south as z does.
     fn chart(&self, b: &NavalBattle) -> Image {
         let mut data = Vec::with_capacity((self.cols + 1) * (self.rows + 1) * 8);
         for j in (0..=self.rows).rev() {
@@ -154,7 +157,8 @@ impl Relief {
                 }
             }
         }
-        self.image(data)
+        // Kept on this side too, to draw on.
+        Image { asset_usage: RenderAssetUsages::default(), ..self.image(data) }
     }
 
     /// The arrival of waves, for the shader, laid out like the chart.
@@ -174,7 +178,7 @@ impl Relief {
 }
 
 /// A number at half precision; what is too small for it becomes nought.
-fn half(v: f32) -> u16 {
+pub fn half(v: f32) -> u16 {
     let bits = v.to_bits();
     let sign = (bits >> 16 & 0x8000) as u16;
     let exponent = (bits >> 23 & 0xff) as i32 - 112;
@@ -193,6 +197,7 @@ pub fn spawn_sea(
     sky: &Sky,
     noise: &Handle<Image>,
     foam: &FoamMap,
+    stains: &mut Stains,
     images: &mut Assets<Image>,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<SeaMaterial>,
@@ -204,6 +209,8 @@ pub fn spawn_sea(
     // Texels lie at the corners of the cells.
     let half = relief.cell * 0.5;
     let chart = Vec4::new(relief.corner.x - half, -(relief.corner.y + size.y) - half, size.x + 2.0 * half, size.y + 2.0 * half);
+    let depths = images.add(relief.chart(b));
+    stains.draw_on(depths.clone(), relief.corner - half, UVec2::new(relief.cols as u32, relief.rows as u32) + 1);
     let swell = Swell::new(b.sea.wind, waves.most());
     let material = SeaMaterial {
         base: StandardMaterial { reflectance: 0.5, perceptual_roughness: 0.2, ..default() },
@@ -218,7 +225,7 @@ pub fn spawn_sea(
                 lights: [Vec4::ZERO; LIGHTS],
             },
             noise: noise.clone(),
-            chart: images.add(relief.chart(b)),
+            chart: depths,
             foam: foam.0.clone(),
             mirror: None,
             surf: images.add(relief.surf(&swell)),

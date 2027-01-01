@@ -327,6 +327,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // The waves that ships send out. From far off they are too fine to draw.
     slope += (near_ships.ba - FOAM_LEVEL) * FOAM_STEEPEST * known * (1.0 - smoothstep(0.8, 5.0, texel));
 
+    // ---- Soot that drifts on it, combed into lines and torn by the ripples. Kept
+    // short: more of it cost 0.5 ms a frame.
+    let soot = smoothstep(0.02, 0.60, here.w * (0.45 + 1.1 * smoothstep(0.10, 0.45, threads * 0.6 + lace * 0.4)));
+
     // ---- Its colour: deep blue green, and over shallows the bottom.
     let sun_side = 0.5 + 0.5 * dot(normalize(vec3(slope.x, 1.0, slope.y)).xz, blow);
     let lifted = clamp(0.30 + height * 0.9 + sun_side * 0.2, 0.0, 1.0);
@@ -356,6 +360,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let against = clamp(-dot(normalize(to_eye.xz), normalize(sun.xz + 1e-4)), 0.0, 1.0);
     let thin = smoothstep(0.10, 0.75, height) * smoothstep(0.0, 0.30, dot(slope, -to_eye.xz) + 0.10);
     color += vec3(0.010, 0.115, 0.085) * thin * (0.20 + 0.65 * (1.0 - sea.tide.y) * against * against);
+    color = mix(color, vec3(0.011, 0.010, 0.009), 0.82 * soot);
     // Her side keeps the sky from the water next to it.
     let shaded = hug * hug;
 

@@ -8,6 +8,7 @@ use crate::mirror;
 use crate::sea::{self, Relief, SeaMaterial, SeaPlugin};
 use crate::ship_model::{ShipMaterial, ShipModelPlugin, ShipModels};
 use crate::ships::{self, Decks};
+use crate::stains::{self, Stains};
 use crate::waves::Waves;
 use crate::whitecaps::{self, Whitecaps};
 use crate::wreckage::{self, Wreckage};
@@ -65,13 +66,14 @@ impl Plugin for NavalRenderPlugin {
             .init_resource::<Foam>()
             .init_resource::<FoamMap>()
             .init_resource::<Whitecaps>()
+            .init_resource::<Stains>()
             .init_resource::<Gear>()
             .init_resource::<Wreckage>()
             .add_systems(OnEnter(AppState::NavalBattle), (begin, chart::make_chart))
             .add_systems(OnExit(ViewMode::ThreeD), forget)
             .add_systems(OnExit(AppState::NavalBattle), forget)
             .add_systems(OnExit(ViewMode::TwoD), chart::clear)
-            .add_systems(Update, (ships::char_ships, wreckage::note).after(SimSet).run_if(at_sea))
+            .add_systems(Update, (ships::char_ships, wreckage::note, stains::spread).after(SimSet).run_if(at_sea))
             .add_systems(Update, (spawn_scene, man_ships, coast::plant).chain().run_if(in_3d.clone()))
             .add_systems(Update, game_render::photo::take_picture.run_if(in_3d.clone()))
             .add_systems(Update, (steer, pick).chain().in_set(CursorSet).run_if(in_3d.clone()))
@@ -81,6 +83,7 @@ impl Plugin for NavalRenderPlugin {
                     (apply_tuning, fit_shadows.after(CursorSet), apply_quality).chain(),
                     sea::follow_camera.after(CursorSet),
                     sea::turn_tide,
+                    stains::draw,
                     mirror::set_up,
                     plant_levels.after(CursorSet),
                     (
@@ -124,7 +127,7 @@ impl Plugin for NavalRenderPlugin {
 fn begin(
     mut scene: ResMut<Scene>,
     mut foam: ResMut<Foam>,
-    mut caps: ResMut<Whitecaps>,
+    (mut caps, mut stains): (ResMut<Whitecaps>, ResMut<Stains>),
     mut cheers: ResMut<Cheers>,
     mut wreck: ResMut<Wreckage>,
 ) {
@@ -132,6 +135,7 @@ fn begin(
     *scene = Scene::default();
     *foam = Foam::default();
     *caps = Whitecaps::default();
+    *stains = Stains::default();
     *cheers = Cheers::default();
 }
 
@@ -157,7 +161,7 @@ fn spawn_scene(
     mut scene: ResMut<Scene>,
     session: Res<NavalSession>,
     (rig, tuning, ground, foam): (Res<CamRig>, Res<RenderTuning>, Res<GroundTextures>, Res<FoamMap>),
-    (mut effects, mut gear, mut wreck): (ResMut<Effects>, ResMut<Gear>, ResMut<Wreckage>),
+    (mut effects, mut gear, mut wreck, mut stains): (ResMut<Effects>, ResMut<Gear>, ResMut<Wreckage>, ResMut<Stains>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
     mut media: ResMut<Assets<ScatteringMedium>>,
@@ -178,7 +182,7 @@ fn spawn_scene(
 
     let relief = Relief::of(b);
     let waves = Waves::of(b.map(), b.setup.weather);
-    sea::spawn_sea(&mut commands, b, &relief, &waves, &sky, &noise, &foam, &mut images, &mut meshes, &mut materials.seas);
+    sea::spawn_sea(&mut commands, b, &relief, &waves, &sky, &noise, &foam, &mut stains, &mut images, &mut meshes, &mut materials.seas);
     let season = b.map().season;
     let wetness = if b.setup.weather == Weather::Rain && !season.snows(b.setup.weather) { 1.0 } else { 0.0 };
     let horizon = sky.reflected()[0];
