@@ -224,21 +224,30 @@ fn bench(
     if b.round == ROUNDS {
         // Whichever kind of battle this is.
         let men = land.map_or(0, |s| s.battle.soldiers.len()).max(sea.map_or(0, |s| s.battle.men.len()));
-        report(&b.cases, men);
-        let frame = median(b.cases[0].samples.iter().map(|s| s[0]).collect());
-        let too_slow = b.cases.len() == 1 && frame > BUDGET;
-        if too_slow {
-            eprintln!("FAIL: {frame:.2} ms a frame is over the budget of {BUDGET} ms");
-        }
-        exit.write(if too_slow { AppExit::error() } else { AppExit::Success });
+        exit.write(judge(&b.cases, men));
     }
 }
 
-fn battle_over(b: Res<Bench>, mut exit: MessageWriter<AppExit>) {
-    if b.round < ROUNDS {
-        eprintln!("--render-bench: the battle ended before the measurements did");
-        exit.write(AppExit::error());
+/// Reports, and fails if the game as it is takes too long.
+fn judge(cases: &[Case], men: usize) -> AppExit {
+    report(cases, men);
+    let frame = median(cases[0].samples.iter().map(|s| s[0]).collect());
+    if cases.len() == 1 && frame > BUDGET {
+        eprintln!("FAIL: {frame:.2} ms a frame is over the budget of {BUDGET} ms");
+        return AppExit::error();
     }
+    AppExit::Success
+}
+
+fn battle_over(b: Res<Bench>, (land, sea): (Option<Res<BattleSession>>, Option<Res<NavalSession>>), mut exit: MessageWriter<AppExit>) {
+    if b.round == ROUNDS {
+        return;
+    }
+    // A castle that falls on its garrison ends the battle. What was measured counts.
+    let enough = b.cases.iter().all(|c| c.samples.len() >= 2);
+    eprintln!("--render-bench: the battle ended after {} of {ROUNDS} rounds", b.round);
+    let men = land.map_or(0, |s| s.battle.soldiers.len()).max(sea.map_or(0, |s| s.battle.men.len()));
+    exit.write(if enough { judge(&b.cases, men) } else { AppExit::error() });
 }
 
 fn median(mut v: Vec<f64>) -> f64 {
@@ -248,7 +257,7 @@ fn median(mut v: Vec<f64>) -> f64 {
 }
 
 fn report(cases: &[Case], soldiers: usize) {
-    println!("{soldiers} soldiers; medians of {} rounds of up to {FRAMES} frames, in ms", ROUNDS - 1);
+    println!("{soldiers} soldiers; medians of {} rounds of up to {FRAMES} frames, in ms", cases[0].samples.len());
     println!("'vs base' compares within each round, with its lowest and highest value");
     println!(
         "{:<27}{:>7}{:>7}{:>8}{:>9}  {:<16}{:>9}  soldiers and plants per level",
