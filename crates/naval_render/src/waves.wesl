@@ -8,6 +8,25 @@ struct Waves {
     parts: array<vec4<f32>, COUNT>,
 }
 
+/// Share of the way from the middle of the sea's mesh that its vertices lie
+/// apart. As in sea.rs.
+const GROWS = 0.028;
+
+/// Height of the surface for the mesh, `off` metres from its middle. Waves too
+/// short for the gaps between its vertices would be jagged, and jump about when
+/// it moves along with the camera: they sink into the sea before that.
+fn swell_far(waves: Waves, p: vec2<f32>, depth: f32, time: f32, off: f32) -> f32 {
+    var sum = 0.0;
+    for (var i = 0; i < COUNT; i++) {
+        let w = waves.parts[i];
+        // Gaps to a wave, from crest to crest.
+        let coarse = GROWS * off * length(w.xy) / 6.2831853;
+        let at = dot(w.xy, p) - w.w * time;
+        sum += (sin(at - SHARP * cos(at)) + SHARP * 0.48) * w.z * smoothstep(0.45, 0.22, coarse);
+    }
+    return sum * smoothstep(0.0, 6.0, depth);
+}
+
 /// Height of the surface, and its slope in x and z.
 fn swell(waves: Waves, p: vec2<f32>, depth: f32, time: f32) -> vec3<f32> {
     var sum = vec3(0.0);

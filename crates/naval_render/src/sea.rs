@@ -329,23 +329,26 @@ pub fn spawn_sea(
 /// Metres between the vertices in the middle of the sheet.
 const STEP: f32 = 2.2;
 
+/// Further out the gaps are this share of the way from the middle. As in
+/// waves.wesl, which leaves out the waves that are too short for them.
+const GROWS: f32 = 0.028;
+/// Metres from the middle where no wave is left, and the gaps soon get wide.
+const FLAT: f32 = 950.0;
+const HORIZON: f32 = 5300.0;
+
+/// Where the vertices lie to one side of the middle.
+fn spread() -> Vec<f32> {
+    let gap = |x: f32| (x * if x < FLAT { GROWS } else { 0.13 }).max(STEP);
+    std::iter::successors(Some(0.0), |x| (*x < HORIZON).then(|| x + gap(*x))).collect()
+}
+
 /// A square of vertices, close together in the middle and ever further apart
 /// towards the horizon.
 fn sheet() -> Mesh {
-    const HALF: i32 = 120;
-    let at = |k: i32| {
-        let t = k.abs() as f32;
-        // Even for the first hundred metres.
-        let far = (t - 45.0).max(0.0);
-        (k.signum() as f32) * (STEP * t + 0.012 * far.powi(3))
-    };
-    let n = (2 * HALF + 1) as u32;
-    let mut pos = Vec::with_capacity((n * n) as usize);
-    for j in -HALF..=HALF {
-        for i in -HALF..=HALF {
-            pos.push([at(i), 0.0, at(j)]);
-        }
-    }
+    let side = spread();
+    let line: Vec<f32> = side.iter().skip(1).rev().map(|x| -x).chain(side.iter().copied()).collect();
+    let n = line.len() as u32;
+    let pos: Vec<[f32; 3]> = line.iter().flat_map(|z| line.iter().map(|x| [*x, 0.0, *z])).collect();
     let mut idx = Vec::with_capacity(((n - 1) * (n - 1) * 6) as usize);
     for j in 0..n - 1 {
         for i in 0..n - 1 {
@@ -466,5 +469,18 @@ mod tests {
         let mesh = sheet();
         let Some(bevy::mesh::VertexAttributeValues::Float32x3(p)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!() };
         assert!(p[0][0] < -4500.0, "{:?}", p[0]);
+    }
+
+    /// Or waves would be jagged far off, and jump as the camera moves.
+    #[test]
+    fn waves_end_before_the_sheet_gets_too_coarse_for_them() {
+        let shader = include_str!("waves.wesl");
+        assert!(shader.contains(&format!("const GROWS = {GROWS};")) && shader.contains("smoothstep(0.45, 0.22, coarse)"));
+        let waves = Waves::of(&naval_core::SeaMap::open(800.0, 800.0), Weather::Rain);
+        let longest = waves.0.iter().map(|w| std::f32::consts::TAU / w.truncate().truncate().length()).fold(0.0, f32::max);
+        for pair in spread().windows(2) {
+            let (from, gap) = (pair[0], pair[1] - pair[0]);
+            assert!(gap <= (GROWS * from).max(STEP) + 1e-2 || GROWS * from > 0.45 * longest, "{gap} at {from}");
+        }
     }
 }
