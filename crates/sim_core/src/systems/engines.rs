@@ -180,7 +180,7 @@ impl Battle {
         let Some(e) = self.defs.defs[self.units[s.unit as usize].def].engine.clone() else { return };
         let p = at.truncate();
         let piece = self.terrain.piece_at(p);
-        self.events.push(BattleEvent::EngineHit { pos: p, piece });
+        self.events.push(BattleEvent::EngineHit { pos: p, piece, kind: s.kind, z: at.z, vel: s.vel });
         if let Some(i) = piece {
             let damage = e.structure * self.rng.random_range(0.8..1.2);
             self.damage_piece(i, damage, at.z);

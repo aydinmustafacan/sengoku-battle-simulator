@@ -177,12 +177,17 @@ pub enum Plant {
     /// In the baileys, see `bailey.rs`: barracks, storehouse, stable, hall.
     House,
     Brazier,
-    /// Spears, rice, water.
+    /// Spears, rice, water, firewood, a drum, arrows.
     Stores,
+    /// What a shot leaves in a wall or a roof, see `scars.rs`.
+    Scar,
+    /// Pieces that fly, see `debris.rs`.
+    Shard,
+    Bucket,
 }
 
 impl Plant {
-    pub const ALL: [Plant; 55] = {
+    pub const ALL: [Plant; 58] = {
         use Plant::*;
         [
             Cedar,
@@ -240,6 +245,9 @@ impl Plant {
             House,
             Brazier,
             Stores,
+            Scar,
+            Shard,
+            Bucket,
         ]
     };
 
@@ -300,6 +308,9 @@ impl Plant {
             "house",
             "brazier",
             "stores",
+            "scar",
+            "shard",
+            "bucket",
         ][self as usize]
     }
 
@@ -313,13 +324,18 @@ impl Plant {
             Plant::Palisade => 3,
             // For each height: whole, twice shot at, twice about to fall.
             Plant::StoneWall => 15,
-            Plant::StoneCorner | Plant::Rubble | Plant::Ramp | Plant::Ladder => 3,
+            Plant::StoneCorner | Plant::Ramp | Plant::Ladder => 3,
+            // For each height: twice in the middle of a breach, then where the wall
+            // still stands on the right of it, and on the left.
+            Plant::Rubble => 12,
             // See `parts` in `castle.rs` for which is which.
             Plant::Gatehouse => 7,
             Plant::Parapet | Plant::Tower => 4,
             Plant::Tenshu => 6,
-            Plant::House => 4,
-            Plant::Stores | Plant::Barricade => 3,
+            // Each of four whole, half burnt, in ruins.
+            Plant::House => 12,
+            Plant::Stores | Plant::Scar | Plant::Shard => 6,
+            Plant::Barricade => 3,
             Plant::TenshuRuin | Plant::Mangonel => 2,
             _ => 1,
         }
@@ -333,7 +349,8 @@ impl Plant {
             Plant::Reeds | Plant::Sapling | Plant::Lantern | Plant::Campfire => 220.0,
             Plant::Bush | Plant::Rock | Plant::Fence | Plant::Stack => 420.0,
             Plant::Well | Plant::Cart | Plant::Garden | Plant::Command => 420.0,
-            Plant::Brazier | Plant::Stores => 420.0,
+            Plant::Brazier | Plant::Stores | Plant::Scar => 420.0,
+            Plant::Shard | Plant::Bucket => 160.0,
             Plant::Wall => 900.0,
             _ => f32::INFINITY,
         }
@@ -788,6 +805,11 @@ pub struct Planted {
 impl Planted {
     pub fn new(plant: Plant, shape: usize) -> Planted {
         Planted { plant, shape, level: 0, outside: false }
+    }
+
+    /// One whose level of detail nobody looks after: fine enough from nearby.
+    pub(crate) fn near(plant: Plant, shape: usize) -> Planted {
+        Planted { level: 1, ..Planted::new(plant, shape) }
     }
 }
 

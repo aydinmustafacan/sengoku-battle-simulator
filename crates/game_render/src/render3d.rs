@@ -4,8 +4,11 @@
 use crate::banner::{self, BannerMaterial, BannerPlugin};
 use crate::burning;
 use crate::castle;
+use crate::castle_fire::{self, Ashes};
 use crate::contact::{self, ContactMap};
+use crate::debris::{self, Debris};
 use crate::effects::{self, Effects};
+use crate::fire::{self, FireMaterial, FirePlugin, Fires};
 use crate::grass::{self, GrassMaterial, GrassPlugin};
 use crate::ground::{ground_material, river_alpha, GroundMaterial, GroundPlugin, GroundTextures, OutlandMaterial};
 use crate::meshes::*;
@@ -15,6 +18,7 @@ use crate::outland::Outland;
 use crate::palette::Palette;
 use crate::rain::{spawn_falling, RainMaterial};
 use crate::roster::{Bearing, Person, Rank, Roster, Strain, Wear};
+use crate::scars::{self, Scars};
 use crate::shafts::{spawn_shafts, ShaftMaterial, ShaftPlugin};
 use crate::sky::{Sky, SkyMaterial};
 use crate::smoke::SmokeMaterial;
@@ -22,6 +26,7 @@ use crate::soldier_anim::{Fall, Gait, SoldierAnimPlugin, SoldierExt, SoldierMate
 use crate::soldier_model::{
     build_of, Blows, Cause, Doing, Figure, ModelMaterial, Motion, SoldierModelPlugin, SoldierModels, Stance, LEVELS,
 };
+use crate::solid::Solids;
 use crate::stage::{
     apply_quality, apply_tuning, bullet_material, bullet_mesh, dyed, hash01, trail_material, trail_mesh, Lighting, Picking, Shadows,
     Steering, View3d,
@@ -31,6 +36,7 @@ use crate::terrain_tex::grass_color;
 use crate::traces::{self, RelicAssets, Traces};
 use crate::tuning::{LodCounts, RenderTuning, Soldiers};
 use crate::water::{spawn_water, WaterMaterial, WaterPlugin};
+use crate::yard::{self, Yards};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::{NoAutoAabb, NoCpuCulling};
 use bevy::ecs::system::SystemParam;
@@ -118,6 +124,9 @@ struct LandAssets<'w> {
     rains: ResMut<'w, Assets<RainMaterial>>,
     banners: ResMut<'w, Assets<BannerMaterial>>,
     smokes: ResMut<'w, Assets<SmokeMaterial>>,
+    flames: ResMut<'w, Assets<FireMaterial>>,
+    fires: ResMut<'w, Fires>,
+    debris: ResMut<'w, Debris>,
     traces: ResMut<'w, Traces>,
     effects: ResMut<'w, Effects>,
     contact: Res<'w, ContactMap>,
@@ -157,7 +166,7 @@ impl Plugin for Render3dPlugin {
             WaterPlugin,
             SoldierAnimPlugin,
             SoldierModelPlugin,
-            (BannerPlugin, MistPlugin, ShaftPlugin),
+            (BannerPlugin, MistPlugin, ShaftPlugin, FirePlugin),
             crate::stage::StagePlugin,
         ))
         .init_resource::<Scene3d>()
@@ -166,10 +175,20 @@ impl Plugin for Render3dPlugin {
         .init_resource::<Effects>()
         .init_resource::<RelicAssets>()
         .init_resource::<burning::Blazes>()
+        .init_resource::<Solids>()
+        .init_resource::<Debris>()
+        .init_resource::<Scars>()
+        .init_resource::<Ashes>()
+        .init_resource::<Yards>()
         .init_resource::<ContactMap>()
         .init_resource::<Herd>()
         .add_systems(Update, strays::roam.after(game_core::session::SimSet).before(sync_strays).run_if(in_state(AppState::Battle)))
-        .add_systems(Update, (traces::gather, burning::spread).after(game_core::session::SimSet).run_if(in_state(AppState::Battle)))
+        .add_systems(
+            Update,
+            (traces::gather, burning::spread, scars::gather, (castle_fire::smoulder, yard::spread).chain().after(traces::gather))
+                .after(game_core::session::SimSet)
+                .run_if(in_state(AppState::Battle)),
+        )
         .add_systems(OnExit(ViewMode::ThreeD), forget_scene)
         .add_systems(OnExit(AppState::Battle), forget_scene)
         .add_systems(Update, spawn_scene.run_if(in_3d.clone()))
@@ -193,7 +212,11 @@ impl Plugin for Render3dPlugin {
                 grass::follow_camera.after(CursorSet),
                 (
                     nature::plant_models,
-                    (castle::build, castle::ladders, castle::engines, castle::shots, castle::blasts, castle::fires).chain(),
+                    (castle::build, castle::ladders, castle::engines, castle::shots, castle::blasts, scars::show)
+                        .chain()
+                        .after(scars::gather),
+                    (castle_fire::hearths.after(castle_fire::smoulder), yard::show.after(yard::spread), castle_fire::crews).chain(),
+                    (fire::burn, fire::smoke, fire::glow, debris::tumble, debris::collect).chain(),
                     nature::plant_levels.after(CursorSet),
                     nature::dense_woods,
                     crate::see_through::thin_crowns,
@@ -401,8 +424,11 @@ fn spawn_scene(
     scene.arrow_mat = mats.add(traces::relic_material());
     scene.trail_mat = mats.add(trail_material(b.setup.time_of_day));
     scene.bullet_mat = mats.add(bullet_material());
-    let smoke = land.smokes.add(look.smoke(noise, b.setup.map.season == Season::Winter));
+    let smoke = land.smokes.add(look.smoke(noise.clone(), b.setup.map.season == Season::Winter));
     land.effects.begin(smoke, &mut meshes);
+    let flames = land.flames.add(look.flames(noise));
+    land.fires.begin(&mut commands, flames, &mut meshes, b.setup.time_of_day);
+    land.debris.clear();
     effects::spawn_lamps(&mut commands, b.setup.time_of_day);
     let (season, weather) = (b.setup.map.season, b.setup.weather);
     spawn_falling(

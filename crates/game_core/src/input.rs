@@ -1,6 +1,6 @@
 //! Player input shared by both views: selection, orders, hotkeys.
 use crate::camera::{commanding, MainCam};
-use crate::feedback::{CommandFeedback, FenceBroken};
+use crate::feedback::{BuildingFell, CommandFeedback, FenceBroken};
 use crate::session::*;
 use crate::state::*;
 use bevy::prelude::*;
@@ -67,6 +67,7 @@ impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<CommandFeedback>()
             .add_message::<FenceBroken>()
+            .add_message::<BuildingFell>()
             .init_resource::<CursorWorld>()
             .init_resource::<DragState>()
             .init_resource::<ScriptCursor>()

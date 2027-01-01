@@ -101,6 +101,21 @@ impl Traces {
         self.dirty = true;
     }
 
+    /// Nothing grows any more around `at`: something burnt or came down there.
+    /// `much` is out of 255.
+    pub(crate) fn scour(&mut self, at: Vec2, radius: f32, much: f32) {
+        let n = radius.ceil() as i32;
+        for (x, y) in (-n..=n).flat_map(|y| (-n..=n).map(move |x| (x, y))) {
+            let off = Vec2::new(x as f32, y as f32);
+            let p = at + off;
+            let rough = hash01((p.x as i32 * 4099 + p.y as i32) as u32, 89);
+            let f = 1.0 - off.length() / radius + 0.35 * (rough - 0.5);
+            if f > 0.0 {
+                self.mark(p, 0, much * (f * 2.0).min(1.0));
+            }
+        }
+    }
+
     fn drop_relic(&mut self, relic: Relic, at: Transform) {
         let slot = self.dropped % RELICS;
         if slot < self.relics.len() {

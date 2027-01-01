@@ -8,7 +8,9 @@ import numpy as np
 
 from buildings import X, Y, pole, walls
 from castle import Plant
+from castle_debris import DEBRIS, lump
 from castle_roof import SIDES, gable, hip_and_gable, straight, sweep, trim, wavy
+from castle_wear import hollow
 from nature import SEEN, SEEN_AND_SHADOW, Z
 from shapes import unit, vec
 
@@ -118,10 +120,88 @@ def hall(m):
     gable(m, vec(0, d + 3.6, 3.25), Y, 2.75, 1.25, 3.4, wavy, rows=m.pick(10, 6, 4), over=0.4, board=0.32, cap=0.13)
 
 
+# Half widths and depths of the four, how high their floors and eaves lie, and
+# how much came down.
+SIZES = ((6.9, 2.4, 0.35, 3.3), (2.9, 2.3, 0.55, 4.6), (5.6, 2.3, 0.05, 2.7), (7.6, 4.6, 0.78, 3.9))
+
+
+def holes(which):
+    """What fire and shot have opened in a house that still stands."""
+    w, d, low, eave = SIZES[which]
+    roof = eave + 0.9
+    out = [(vec(0.35 * w, 0.55 * d, roof), 1.5), (vec(-0.55 * w, -0.5 * d, roof), 1.3), (vec(-0.15 * w, 0.1, roof + 0.7), 1.0)]
+    out += [(vec(0.55 * w, d, (low + eave) / 2), 0.95), (vec(-w, -0.2 * d, (low + eave) / 2 + 0.3), 0.9)]
+    if which == 3:
+        out += [(vec(-0.6 * w, 0.8 * d, 4.6), 1.7), (vec(0.1 * w, -0.6 * d, 5.6), 1.6)]
+    return out
+
+
+def remains(m, which, seed):
+    """What a fire leaves: the stones it stood on, stumps of wall, posts, and the
+    roof in a heap of tiles and beams between them."""
+    w, d, low, eave = SIZES[which]
+    r = np.random.default_rng(70 + seed)
+    plinth(m, w + 0.3, d + 0.3, max(low, 0.2))
+    floor = max(low, 0.2)
+    clay = which == 1
+    for a, b in SIDES:
+        a, b = vec(a[0] * w, a[1] * d, floor), vec(b[0] * w, b[1] * d, floor)
+        parts = max(2, round(np.linalg.norm(b - a) / m.pick(0.7, 1.1, 2.2, 4.0)))
+        # Walls of clay outlast the fire; those of boards don't.
+        high = 2.3 if clay else 0.9
+        tops = [floor * 0 + max(0.1, high * (0.55 + 0.45 * math.sin(0.9 * k * 7 / parts + seed + a[0])) + r.uniform(-0.25, 0.25)) for k in range(parts + 1)]
+        for k in range(parts):
+            p, q = a + (b - a) * k / parts, a + (b - a) * (k + 1) / parts
+            n = unit(np.cross(b - a, Z))
+            for s in (1, -1):
+                f = [p + n * 0.09 * s, q + n * 0.09 * s, q + n * 0.09 * s + Z * tops[k + 1], p + n * 0.09 * s + Z * tops[k]]
+                if s < 0:
+                    f = [f[1], f[0], f[3], f[2]]
+                m.panel(*f, "white" if clay else "planks", shade=(0.50, 0.16) if clay else (0.42, 0.14))
+            m.panel(p + n * 0.09 + Z * tops[k], q + n * 0.09 + Z * tops[k + 1], q - n * 0.09 + Z * tops[k + 1], p - n * 0.09 + Z * tops[k], "mud_wall", uv=(0, 0, 1, 0.1), shade=(0.2, 0.2), normal=Z)
+    for x in np.linspace(-w, w, 6 if w > 4 else 3):
+        for y in (-d, 0, d) if which == 3 else (-d, d):
+            tall = r.uniform(0.3, 1.0) ** 1.4 * (eave - low)
+            lean = vec(r.uniform(-0.16, 0.16), r.uniform(-0.16, 0.16), 1)
+            m.block(vec(x, y, floor) + lean * tall / 2, X * 0.10, Y * 0.10, lean * tall / 2, "beam", shade=(0.28, 0.16))
+    # The heap, higher towards the middle.
+    hump = lambda x, y: floor + (1.15 if which == 3 else 0.85) * max(0, 1 - (x / w) ** 2) ** 0.7 * max(0, 1 - (y / d) ** 2) ** 0.7 * (0.8 + 0.25 * math.sin(1.7 * x + 2.3 * y + seed))
+    i, j = m.pick(12, 8, 5, 3), m.pick(6, 4, 3, 2)
+    for a in range(i):
+        for b in range(j):
+            at = lambda u, v: vec(w * 0.94 * (2 * u / i - 1), d * 0.92 * (2 * v / j - 1), hump(w * 0.94 * (2 * u / i - 1), d * 0.92 * (2 * v / j - 1)))
+            dark = r.uniform(0.16, 0.36)
+            m.panel(at(a, b), at(a + 1, b), at(a + 1, b + 1), at(a, b + 1), "soil" if r.uniform() < 0.35 else "dark", shade=(dark, dark * 1.25))
+    for _ in range(int(m.pick(46, 24, 9, 0) * (1.5 if which == 3 else 1))):
+        x, y, t = r.uniform(-w, w) * 0.95, r.uniform(-d, d) * 1.1, r.uniform(0, math.pi)
+        u = unit(vec(math.cos(t), math.sin(t), r.uniform(-0.45, 0.45)))
+        v = unit(np.cross(Z, u))
+        m.block(vec(x, y, (hump(x, y) if abs(y) < d else 0.0) + 0.05), u * 0.17, v * 0.15, np.cross(u, v) * 0.03, "tiles", shade=(0.35, 0.75))
+    for _ in range(int(m.pick(17, 11, 6, 3) * (1.5 if which == 3 else 1))):
+        x, y, t, long = r.uniform(-w, w) * 0.75, r.uniform(-d, d) * 0.7, r.normal(math.pi / 2, 0.7), r.uniform(0.7, 2.1)
+        along = vec(math.cos(t), math.sin(t), r.uniform(-0.25, 0.45)) * long
+        side = unit(np.cross(along, Z))
+        m.block(vec(x, y, hump(x, y) + 0.18 + abs(along[2]) * 0.5), side * 0.08, unit(np.cross(side, along)) * 0.09, along, "beam", shade=(0.16, 0.30), bottom=True)
+    if clay and m.detail < 2:
+        for _ in range(14):
+            a = r.uniform(0, math.tau)
+            lump(m, vec(math.cos(a) * (w + r.uniform(0.2, 0.9)), math.sin(a) * (d + r.uniform(0.2, 0.9)), 0.08), r, r.uniform(0.1, 0.26), "white", (0.4, 0.7))
+
+
 def house(detail, seed):
-    """Seeds: barracks, storehouse, stable, hall."""
+    """Seeds: barracks, storehouse, stable, hall; the same burnt and shot open,
+    and what is left of them."""
     m = Plant(detail, seed)
-    (barracks, storehouse, stable, hall)[seed - 1](m)
+    which, worn = (seed - 1) % 4, (seed - 1) // 4
+    if worn == 2:
+        remains(m, which, seed)
+        return m
+    if worn:
+        m.charred, m.holes = True, holes(which)
+        w, d, low, eave = SIZES[which]
+        if which != 2:
+            hollow(m, w, d, low, eave)
+    (barracks, storehouse, stable, hall)[which](m)
     return m
 
 
@@ -162,8 +242,45 @@ def tub(m, c, r, high):
 
 
 def stores(detail, seed):
-    """Seeds: spears and shields in racks, bales of rice, tubs of water against fire."""
+    """Seeds: spears and shields in racks, bales of rice, tubs of water against
+    fire, split wood under a little roof, a war drum on its stand, sheaves of arrows."""
     m = Plant(detail, seed)
+    if seed == 4:
+        for x in (-1.5, 1.5):
+            for y, tall in ((-0.45, 1.35), (0.45, 1.65)):
+                m.block(vec(x, y, tall / 2), X * 0.05, Y * 0.05, Z * tall / 2, "beam", shade=(0.5, 0.8))
+        m.panel(vec(1.75, 0.75, 1.72), vec(-1.75, 0.75, 1.72), vec(-1.75, -0.75, 1.32), vec(1.75, -0.75, 1.32), "planks", shade=(0.6, 0.85), normal=Z)
+        r = np.random.default_rng(44)
+        rows, each = m.pick(5, 5, 1, 1), m.pick(13, 9, 1, 1)
+        if m.detail > 1:
+            m.block(vec(0, 0, 0.5), X * 1.4, Y * 0.35, Z * 0.5, "rings", shade=(0.4, 0.7))
+        else:
+            for j in range(rows):
+                for k in range(each):
+                    x = -1.35 + 2.7 * (k + 0.5) / each
+                    c, g = vec(x, r.uniform(-0.05, 0.05), 0.11 + 0.2 * j), r.uniform(0.07, 0.10)
+                    m.block(c, X * 1.35 / each * 0.92, Y * 0.36, Z * g, "rings", shade=(r.uniform(0.45, 0.6), r.uniform(0.7, 0.95)))
+        return m
+    if seed == 5:
+        for x in (-0.55, 0.55):
+            m.block(vec(x, 0, 0.06), X * 0.07, Y * 0.42, Z * 0.06, "beam", shade=(0.6, 0.8))
+            m.block(vec(x, 0, 0.75), X * 0.05, Y * 0.06, Z * 0.72, "vermilion", shade=(0.7, 0.95))
+        m.block(vec(0, 0, 1.50), X * 0.85, Y * 0.06, Z * 0.05, "vermilion", shade=(0.7, 0.95), bottom=True)
+        c, n = vec(0, 0, 0.88), m.pick(14, 10, 7, 5)
+        m.limb([c - Y * 0.36, c - Y * 0.20, c + Y * 0.20, c + Y * 0.36], [0.36, 0.43, 0.43, 0.36], "vermilion", n, SEEN_AND_SHADOW, (0, 0), (0.55, 0.55))
+        for s in (1, -1):
+            m.disc(c + Y * 0.362 * s, X * 0.35, Z * 0.35 * -s, "hide", n, 0.95)
+        return m
+    if seed == 6:
+        m.block(vec(0, 0, 0.10), X * 1.2, Y * 0.35, Z * 0.10, "planks", shade=(0.5, 0.75))
+        for k in range(m.pick(6, 5, 3, 1)):
+            x = -1.0 + 2.0 * k / max(m.pick(6, 5, 3, 1) - 1, 1)
+            m.limb([vec(x, 0, 0.2), vec(x, -0.05, 0.62), vec(x, -0.10, 1.02)], [0.10, 0.07, 0.13], "straw_rope", m.pick(7, 5, 4, 3), SEEN_AND_SHADOW, (0, 0), (0.55, 0.85))
+            if m.detail < 2:
+                # Their feathers.
+                m.core([(vec(x, -0.10, 1.00), 0.13, 0.13), (vec(x, -0.12, 1.20), 0.15, 0.15), (vec(x, -0.12, 1.20), 0, 0)], "white", 6, SEEN, 0, 0.8, leaf=0)
+        m.block(vec(0, -0.12, 0.70), X * 1.2, Y * 0.03, Z * 0.04, "beam", shade=(0.6, 0.8), bottom=True)
+        return m
     if seed == 1:
         for x in (-1.7, 1.7):
             m.block(vec(x, 0, 0.75), X * 0.06, Y * 0.06, Z * 0.75, "beam", shade=(0.6, 0.85))
@@ -200,5 +317,15 @@ def stores(detail, seed):
     return m
 
 
+def bucket(detail, seed):
+    """A pail of water, hung from its handle at the origin."""
+    m = Plant(detail, seed)
+    tub(m, vec(0, 0, -0.42), 0.15, 0.24)
+    if m.detail < 2:
+        for s in (1, -1):
+            pole(m, vec(s * 0.14, 0, -0.20), vec(0, 0, 0), 0.008, "straw_rope", 4)
+    return m
+
+
 # As PARTS in castle.py, and after those in game_render's nature.rs.
-YARD = {"house": (house, 4), "brazier": (brazier, 1), "stores": (stores, 3)}
+YARD = {"house": (house, 12), "brazier": (brazier, 1), "stores": (stores, 6), **DEBRIS, "bucket": (bucket, 1)}

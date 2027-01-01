@@ -160,7 +160,8 @@ def stone_wall(detail, seed):
             high = 0.05 + 0.012 * k + (0.35 if m.detail > 2 and badly else 0.10 if m.detail > 2 else 0)
             p = [plane(u + x * du, v + y * dv, high) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
             m.whole = True
-            m.panel(*p, "soil", shade=(0.65, 1.0))
+            # Behind the faced stones lies a packing of small ones and earth.
+            m.panel(*p, "rock", shade=(0.26, 0.44))
             m.whole = False
         face(m, lambda u, v: plane(u, v, swell(u, v)), m.pick(6, 4, 2, 1), m.pick(2, 2, 1, 1) * max(rows, 2))
         m.whole = True
@@ -168,6 +169,13 @@ def stone_wall(detail, seed):
         if m.detail < 2:
             # Some hang loose at the edge of the hole.
             for u, v, size in spots:
+                for _ in range(m.pick(26, 10)):
+                    a, far = r.uniform(0, 2 * math.pi), size * r.uniform(0, 1) ** 0.5 * 0.95
+                    x, y = u + math.cos(a) * far / CELL, v + math.sin(a) * far / long
+                    if 0.05 < x < 0.95 and 0.04 < y < 0.96:
+                        g, a = r.uniform(0.07, 0.17), r.uniform(-1.5, 1.5)
+                        up = np.cross(n, X)
+                        m.block(ground(x, y) + n * g * 0.3, (X * math.cos(a) + up * math.sin(a)) * g * 1.2, (up * math.cos(a) - X * math.sin(a)) * g, n * g * 0.8, "stone", shade=(0.24, 0.52))
                 for _ in range(m.pick(11, 5)):
                     a, far = r.uniform(0, 2 * math.pi), size * r.uniform(0.5, 1.0)
                     x, y = u + math.cos(a) * far / CELL, v + math.sin(a) * far / long
@@ -202,28 +210,69 @@ def stone_corner(detail, seed):
 
 
 def rubble(detail, seed):
-    """A breach: what lay in the wall slid down in front of it."""
-    m, h = Plant(detail, seed), HEIGHTS[seed - 1]
+    """A breach: what lay in the wall slid down in front of it, and fans out at
+    the foot. For each height: twice in the middle of a breach, then where the
+    wall still stands at +x and at -x, with what is left of its face."""
+    m, h = Plant(detail, seed), HEIGHTS[(seed - 1) % 3]
+    kind = (seed - 1) // 3
     r = np.random.default_rng(seed + 60)
-    k = m.pick(5, 4, 3, 2)
-    bumps = r.uniform(-0.30, 0.55, (k + 1, k + 1))
-    bumps[:, 0], bumps[:, -1] = -0.05, 0.05
-    def at(i, j):
-        u, v = i / k, j / k
-        # It bulges over the plane at the bottom.
-        return vec(2.1 - 4.2 * u, 2.6 - 4.8 * v, -h + h * v + bumps[i, j] + 0.12)
+    m.foot, m.rise = -h, math.hypot(h, CELL) / h
+    k = m.pick(9, 6, 4, 2)
+    # Humps that are the same at every level of detail, and nothing at the sides,
+    # where the next cell goes on. No hollows: the ground of the battle is there.
+    waves = [(r.uniform(1.0, 3.2), r.uniform(1.0, 3.0), r.uniform(0, 6.3), r.uniform(0.10, 0.22)) for _ in range(5)]
+    def at(u, v):
+        bump = sum(high * math.sin(a * 2.2 * u + b * 2.2 * v + c) for a, b, c, high in waves) * math.sin(math.pi * min(max(u, 0), 1)) ** 0.5
+        # The fan at the bottom, and a bite out of the top.
+        y = 3.3 - 5.5 * v
+        slope = -h * min((y + 2.0) / 4.0, 1.0)
+        fan = 0.55 * math.exp(-((y - 2.2) / 1.1) ** 2) * (1 if y < 3.2 else 0.3)
+        return vec(2.02 - 4.04 * u, y, max(slope, -h) + 0.16 + 0.8 * max(bump, -0.06) + fan)
     for i in range(k):
         for j in range(k):
-            p = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]
-            m.panel(*p, "rock", uv=(i / k, j / k, (i + 1) / k, (j + 1) / k), shade=(0.62, 0.95))
-    z = lambda x, y: -h * (y + 2.0) / 4.0
-    stones(m, int(m.pick(22, 16, 8, 3) * (1 + h / 8)), (-1.9, 1.9, -2.0, 4.2), 0.85, lambda x, y: max(z(x, y), -h), seed)
+            p = [at(i / k, j / k), at((i + 1) / k, j / k), at((i + 1) / k, (j + 1) / k), at(i / k, (j + 1) / k)]
+            # Hollows between the stones, where the packing ran out.
+            u, v = (i + 0.5) / k, (j + 0.5) / k
+            earth = math.sin(6.1 * u + seed) * math.sin(8.3 * v + 2.0 * seed) + r.uniform(-0.55, 0.55) > 0.42 and 0.15 < u < 0.85
+            dark = r.uniform(0.85, 1.0)
+            m.panel(*p, "rock", uv=(i / k, j / k, (i + 1) / k, (j + 1) / k), shade=(0.10 * dark, 0.34 * dark) if earth else (0.44 * dark, 0.72 * dark))
+    z = lambda x, y: at((2.02 - x) / 4.04, (3.3 - y) / 5.5)[2]
+    # The large ones of its face rolled furthest.
+    many = 1 + h / 9
+    for count, low, high, far in ((m.pick(20, 13, 7, 3), 0.30, 0.62, (0.6, 5.0)), (m.pick(70, 30, 8, 0), 0.10, 0.30, (-1.9, 4.6))):
+        for _ in range(int(count * many)):
+            x, y = r.uniform(-1.9, 1.9), r.uniform(0, 1) ** 0.8 * (far[1] - far[0]) + far[0]
+            g = r.uniform(low, high) * (1 if y < 3.6 else 0.7)
+            a, b = r.uniform(0, math.tau), r.uniform(-0.5, 0.5)
+            s = vec(math.cos(a) * math.cos(b), math.sin(a) * math.cos(b), math.sin(b))
+            t = vec(-math.sin(a), math.cos(a), r.uniform(-0.3, 0.3))
+            floor = z(x, min(y, 3.3)) if y < 3.3 else -h
+            m.block(vec(x, y, floor + g * 0.16), s * g, t * g * r.uniform(0.6, 0.9), np.cross(s, t) * g * r.uniform(0.45, 0.7), "stone", shade=(0.40, 0.92))
+    for _ in range(m.pick(16, 9, 3, 0)):
+        # Earth of the core ran down in heaps.
+        x, y, g = r.uniform(-1.5, 1.5), r.uniform(-1.6, 3.2), r.uniform(0.25, 0.6)
+        a = r.uniform(0, math.tau)
+        m.block(vec(x, y, z(x, y) - 0.02), vec(math.cos(a), math.sin(a), -0.2) * g, vec(-math.sin(a), math.cos(a), 0.15) * g * 0.8, Z * g * 0.28, "soil", shade=(0.30, 0.55))
     if m.detail < 2:
-        for q in range(4):
-            c = vec(r.uniform(-1.6, 1.6), r.uniform(-1.4, 1.6), 0)
-            c[2] = z(c[0], c[1]) + 0.35
-            a = r.uniform(0, math.pi)
-            m.block(c, vec(math.cos(a), math.sin(a), 0.25) * 0.9, vec(-math.sin(a), math.cos(a), 0) * 0.08, Z * 0.08, "beam", shade=(0.6, 0.8))
+        for q in range(5):
+            x, y, a = r.uniform(-1.6, 1.6), r.uniform(-1.4, 2.6), r.uniform(0, math.pi)
+            m.block(vec(x, y, z(x, y) + 0.22), vec(math.cos(a), math.sin(a), r.uniform(-0.1, 0.4)) * r.uniform(0.5, 1.1), vec(-math.sin(a), math.cos(a), 0) * 0.08, Z * 0.08, "beam", shade=(0.6, 0.8))
+        stones(m, m.pick(12, 6), (-1.8, 1.8, -1.5, 3.4), 0.17, z, seed, region="tiles")
+    if kind > 1 and m.detail < 3:
+        # Steps of stones that still hang on to the wall beside it.
+        side = 1 if kind == 2 else -1
+        n = np.array((0.0, h, CELL)) / math.hypot(h, CELL)
+        plane = lambda u, v, out: vec(side * (2.0 - CELL * u), 2.0 - CELL * v, -h + h * v) + n * out
+        left = lambda v: 0.10 + 0.30 * (1 - v) + 0.07 * math.sin(v * 9 + seed) + 0.05 * math.sin(v * 23 + 2 * seed)
+        rows = max(3, round(math.hypot(h, CELL) / m.pick(0.62, 0.9, 1.6)))
+        for j in range(rows):
+            v0, v1 = j / rows, (j + 1) / rows
+            u = left((v0 + v1) / 2)
+            p = [plane(0, v0, 0.42), plane(u, v0, 0.42), plane(u, v1, 0.42), plane(0, v1, 0.42)]
+            m.panel(*(p if side > 0 else p[::-1]), "ishigaki", shade=(0.72, 0.95), normal=n)
+            # The broken end of the course.
+            q = [plane(u, v0, 0.42), plane(u, v0, -0.3), plane(u, v1, -0.3), plane(u, v1, 0.42)]
+            m.panel(*(q if side > 0 else q[::-1]), "stone", shade=(0.35, 0.6))
     return m
 
 
@@ -760,7 +809,7 @@ def mangonel(detail, seed):
 
 # name: (shape, how many). The order is that of `Part` in game_render's castle.rs.
 PARTS = {
-    "stone_wall": (stone_wall, 15), "stone_corner": (stone_corner, 3), "rubble": (rubble, 3), "ramp": (ramp, 3),
+    "stone_wall": (stone_wall, 15), "stone_corner": (stone_corner, 3), "rubble": (rubble, 12), "ramp": (ramp, 3),
     "parapet": (parapet, 4), "gatehouse": (gatehouse, 7), "tower": (tower, 4), "tenshu": (tenshu, 6), "tenshu_ruin": (tenshu_ruin, 2),
     "barricade": (barricade, 3), "ladder": (ladder, 3), "ram": (ram, 1), "cannon": (cannon, 1), "mangonel": (mangonel, 2),
 }

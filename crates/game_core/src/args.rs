@@ -5,6 +5,7 @@ use bevy::prelude::*;
 /// Every flag the game understands, and whether a value follows it.
 const FLAGS: &[(&str, bool)] = &[
     ("--3d", false),
+    ("--ablaze", true),
     ("--after", true),
     ("--army", true),
     ("--audio-capture", true),
@@ -42,6 +43,7 @@ const FLAGS: &[(&str, bool)] = &[
     ("--speed", true),
     ("--sturdy", false),
     ("--time-limit", true),
+    ("--topple", true),
     ("--unit", true),
     ("--walk", false),
     ("--weather", true),
