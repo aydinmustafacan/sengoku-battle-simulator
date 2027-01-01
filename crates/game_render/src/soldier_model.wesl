@@ -711,6 +711,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             color = mix(mix(fur, vec3(0.62, 0.59, 0.54) * min(light, 1.15), white), bare, smoothstep(0.86, 0.95, surface.a));
         }
     }
+    // What a man wears must look like what it is: lacquer black with a soft
+    // gloss, cords and cloth matt and full of colour, iron and gilding bright.
+    let glaze = armour * (1.0 - paint.a) * (1.0 - metal) * smoothstep(0.62, 0.42, surface.b);
+    let woven = select(smoothstep(0.62, 0.82, surface.b) * (1.0 - metal), 0.0, hair || skin);
+    color *= 1.0 - 0.60 * glaze;
     color *= 0.65 + 0.35 * open;
     let held = !hair && in.color.b > 0.5;
     let rest = vec3(in.uv_b, in.color.a);
@@ -804,6 +809,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr.material.base_color = vec4(color * (1.0 - 0.28 * wet), 1.0);
     pbr.material.perceptual_roughness = mix(mix(clamp(surface.b, 0.089, 1.0), 0.95, dirt), 0.38, gloss * 0.8) * (1.0 - 0.38 * wet);
     pbr.material.metallic = metal * (1.0 - dirt);
+    if !hair {
+        // White light all over would turn red cords pink and black lacquer grey.
+        pbr.material.reflectance = vec3(0.5 * mix(mix(1.0, 0.80, glaze), 0.35, woven));
+        pbr.material.perceptual_roughness = max(pbr.material.perceptual_roughness - (0.08 * glaze + 0.10 * metal) * (1.0 - dirt), 0.12);
+    }
     if hair {
         // Most of what hair throws back has been through it and has its colour.
         // White light all over would make a brown horse look chalky.
