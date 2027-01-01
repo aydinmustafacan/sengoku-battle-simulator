@@ -49,6 +49,8 @@ pub struct Battle {
     pub shots: Vec<Shot>,
     /// Seconds for which the attackers have held the castle's highest storey.
     pub top_held: f32,
+    /// Where the wind blows to, and how hard: 1 is a strong breeze.
+    pub wind: Vec2,
     pub(crate) rng: ChaCha8Rng,
     pub(crate) grid: SpatialGrid,
     /// visible[side][unit]: whether `side` currently sees `unit`.

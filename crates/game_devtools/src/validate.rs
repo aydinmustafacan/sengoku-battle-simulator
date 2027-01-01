@@ -234,6 +234,7 @@ pub(crate) fn cond_units<'a>(c: &'a Cond, out: &mut Vec<&'a UnitRef>) {
         | Cond::UiEnabled(_)
         | Cond::UiSelected(..)
         | Cond::PiecesFallen(_)
+        | Cond::PiecesAlight(_)
         | Cond::Ship(..)
         | Cond::BattleTick(_)
         | Cond::BattleHash(_) => {}

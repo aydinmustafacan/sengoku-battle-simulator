@@ -725,6 +725,23 @@ pub(crate) fn blasts(session: Res<BattleSession>, mut commands: Commands, mut fx
                     }
                 }
             }
+            BattleEvent::Explosion { pos } => {
+                let at = w3(t, pos, 1.5);
+                fx.flash(at + Vec3::Y * 2.0);
+                for k in 0..46 {
+                    let r = |salt| hash01(k * 13 + b.tick as u32, salt);
+                    let out = Quat::from_rotation_y(r(21) * std::f32::consts::TAU) * Vec3::X;
+                    let away = out * (4.0 + 15.0 * r(22)) + Vec3::Y * (3.0 + 13.0 * r(23));
+                    let (kind, big) = match k % 5 {
+                        0 | 1 => (PuffKind::Flash, 7.0),
+                        2 => (PuffKind::Bank, 3.5),
+                        3 => (PuffKind::Soot, 2.5),
+                        _ => (PuffKind::Kick, 3.0),
+                    };
+                    fx.sized_puff(&mut commands, at + away * 0.25, kind, away, big * (0.6 + 0.6 * r(24)));
+                    fx.puff(&mut commands, at + away * 0.3, PuffKind::Ember, away * 1.5);
+                }
+            }
             BattleEvent::PieceFell { piece, burnt } => {
                 let Some(c) = &b.terrain.castle else { continue };
                 let p = &c.pieces[piece as usize];

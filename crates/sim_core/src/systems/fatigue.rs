@@ -58,6 +58,10 @@ impl Battle {
             if rate > 0.0 {
                 rate *= self.terrain.kind_at(u.centroid).fatigue_factor() * weather / def.stamina;
             }
+            if u.choked > 0.0 || u.scorched > 0.0 {
+                // Nobody gets his breath back in smoke.
+                rate += 0.009 * u.choked + 0.006 * u.scorched.min(1.0);
+            }
             u.fatigue = (u.fatigue + rate * DT).clamp(0.0, 1.0);
         }
     }

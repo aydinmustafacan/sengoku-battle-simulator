@@ -3,6 +3,7 @@
 //! on which the outcome of a battle depends.
 pub(crate) mod engines;
 pub(crate) mod fatigue;
+pub(crate) mod fire;
 mod manoeuvre;
 pub(crate) mod melee;
 pub(crate) mod missiles;

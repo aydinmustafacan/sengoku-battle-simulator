@@ -1,10 +1,11 @@
 //! Things drawn over the battlefield that don't take clicks away from it:
 //! battle log, hover tooltip, selection box and mode hints.
 use super::{fatigue_label, HudState};
+use crate::uitarget::UiExt;
 use bevy_egui::egui;
 use game_core::input::DragState;
 use game_core::session::{BattleSession, Selection, SimClock};
-use sim_core::{Phase, PieceKind, HOLD_S};
+use sim_core::{Phase, PieceKind, Vec2, HOLD_S};
 
 pub(super) fn hover_tooltip(ctx: &egui::Context, session: &BattleSession, selection: &Selection, drag: &DragState) {
     let player = session.player;
@@ -44,11 +45,16 @@ pub(super) fn piece_tooltip(ctx: &egui::Context, session: &BattleSession, select
         _ if !p.stands() && p.kind == PieceKind::Wall => "Breached: it can be walked up".into(),
         _ if !p.stands() => {
             if p.burnt >= 1.0 {
-                "Burnt down".into()
+                if p.glows() {
+                    "Burnt down, and still too hot to cross".into()
+                } else {
+                    "Burnt down".into()
+                }
             } else {
                 "Broken".into()
             }
         }
+        _ if p.alight() && p.given_up => format!("Set on fire by its garrison ({:.0}%)", p.fire * 100.0),
         _ if p.alight() => format!("On fire ({:.0}%)", p.fire * 100.0),
         _ if p.hp.is_finite() => format!("{:.0}% whole", p.hp / p.max_hp * 100.0),
         _ => "Too solid to break".into(),
@@ -64,6 +70,7 @@ pub(super) fn piece_tooltip(ctx: &egui::Context, session: &BattleSession, select
     let hint = match p.kind {
         _ if selection.units.is_empty() || session.replay => "",
         PieceKind::Wall | PieceKind::Flank | PieceKind::Gate | PieceKind::Corner if own && p.stands() => "Right-click to man it",
+        PieceKind::Building(_) if own && able(&|_| true) => "Shift + right-click to burn it, so that the enemy cannot use it",
         _ if own => "",
         _ if able(&engine) => "Right-click to bombard it",
         _ if able(&archer) => "Right-click to shoot fire at it",
@@ -83,6 +90,22 @@ pub(super) fn piece_tooltip(ctx: &egui::Context, session: &BattleSession, select
     });
 }
 
+/// Which way fire and smoke go.
+fn show_wind(ui: &mut egui::Ui, wind: Vec2) {
+    let name = match wind.length() {
+        w if w < 0.12 => "No wind",
+        w if w < 0.45 => "Light wind",
+        w if w < 0.8 => "Wind",
+        _ => "Strong wind",
+    };
+    // North is up on the map.
+    let to = ["east", "north-east", "north", "north-west", "west", "south-west", "south", "south-east"];
+    let turn = (wind.to_angle() / std::f32::consts::FRAC_PI_4).round() as i32;
+    let way = to[turn.rem_euclid(8) as usize];
+    let text = if wind.length() < 0.12 { name.to_string() } else { format!("{name} to the {way}") };
+    ui.tlabel(text).on_hover_text("The wind carries sparks and smoke. What stands downwind of a fire burns next.");
+}
+
 /// How the siege stands: who is where, and for how long the top has been held.
 pub(super) fn siege(ctx: &egui::Context, session: &BattleSession) {
     let b = &session.battle;
@@ -98,6 +121,7 @@ pub(super) fn siege(ctx: &egui::Context, session: &BattleSession) {
         .resizable(false)
         .collapsible(true)
         .show(ctx, |ui| {
+            show_wind(ui, b.wind);
             egui::Grid::new("storeys").striped(true).show(ui, |ui| {
                 for head in ["Storey", "Garrison", "Stormers", "Gates", "Breaches"] {
                     ui.label(egui::RichText::new(head).small().weak());

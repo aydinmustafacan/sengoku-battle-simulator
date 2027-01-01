@@ -2,6 +2,7 @@
 //!
 //! Nothing here knows of units, orders or battles: besides its own files, `world`
 //! uses only `math`. Keep it so, and it can become a crate of its own.
+pub(crate) mod air;
 pub(crate) mod castle;
 mod flow;
 pub mod mapgen;

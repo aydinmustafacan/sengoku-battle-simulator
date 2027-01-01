@@ -164,6 +164,10 @@ pub struct MapDef {
     pub palisades: Vec<Vec<(f32, f32)>>,
     #[serde(default)]
     pub houses: Vec<House>,
+    /// Where the wind blows to, and how hard: 1 is a strong breeze. Left out, it
+    /// comes from the battle's seed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wind: Option<(f32, f32)>,
     /// Held by the side in whose half it stands, which deploys inside.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub castle: Option<CastleDef>,
@@ -201,6 +205,7 @@ impl MapDef {
             bridges: vec![],
             palisades: vec![],
             houses: vec![],
+            wind: None,
             castle: None,
             deploy_depth: 160.0,
             season: Season::default(),
@@ -254,6 +259,7 @@ impl MapDef {
             flip(&mut h.y);
             h.facing = h.facing.mirrored();
         }
+        m.wind = m.wind.map(|(x, y)| (x, -y));
         m.castle = m.castle.map(|c| c.mirrored(self.depth));
         m
     }

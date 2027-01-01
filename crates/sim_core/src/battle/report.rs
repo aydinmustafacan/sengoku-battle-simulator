@@ -64,6 +64,10 @@ pub enum BattleEvent {
         piece: u16,
         burnt: bool,
     },
+    /// A powder store blew up.
+    Explosion {
+        pos: Vec2,
+    },
     GateTaken {
         piece: u16,
         side: u8,

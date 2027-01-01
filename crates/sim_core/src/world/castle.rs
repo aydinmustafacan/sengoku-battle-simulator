@@ -1,6 +1,7 @@
 //! Castles: storeys of raised ground inside each other, open to the sky, with
 //! stone faces around them, gates between them and a keep on the highest.
 //! Why they are built this way: `docs/adr/0011-castles-are-ground.md`.
+use super::air::{Air, TOO_HOT};
 use super::mapgen::Facing;
 use super::terrain::{Terrain, Work};
 use crate::math::Vec2;
@@ -399,6 +400,10 @@ pub struct Piece {
     /// How much of it is alight, 0..1, and how much has burnt.
     pub fire: f32,
     pub burnt: f32,
+    /// How hot its ruin still is, 1 when it has just burnt down.
+    pub embers: f32,
+    /// Its own garrison set it on fire, and lets it burn.
+    pub given_up: bool,
     /// Whose gate it is. Others pass once it is broken or open.
     pub holder: u8,
     /// The tick until which it stands open for its holder's men.
@@ -408,7 +413,7 @@ pub struct Piece {
 }
 
 impl Piece {
-    fn new(kind: PieceKind, tier: u8, facing: Facing, cells: Rect, wall: f32, holder: u8) -> Piece {
+    pub(super) fn new(kind: PieceKind, tier: u8, facing: Facing, cells: Rect, wall: f32, holder: u8) -> Piece {
         let max_hp = kind.strength(wall);
         Piece {
             kind,
@@ -421,6 +426,8 @@ impl Piece {
             parapet: f32::from(matches!(kind, PieceKind::Wall | PieceKind::Flank)),
             fire: 0.0,
             burnt: 0.0,
+            embers: 0.0,
+            given_up: false,
             holder,
             open_until: 0,
             taken: 0.0,
@@ -436,6 +443,10 @@ impl Piece {
     /// Too hot to go near, let alone through.
     pub fn ablaze(&self) -> bool {
         self.fire > 0.3 && self.stands() && matches!(self.kind, PieceKind::Gate | PieceKind::Tower | PieceKind::Barricade)
+    }
+    /// A ruin too hot to step into.
+    pub fn glows(&self) -> bool {
+        self.embers > 0.4
     }
     pub fn alight(&self) -> bool {
         self.fire > 0.0
@@ -499,6 +510,10 @@ pub struct Castle {
     pub area: Rect,
     /// Counts up whenever ways open or close.
     pub version: u32,
+    /// Fire has shut or opened ways since `version` last counted up.
+    pub(crate) ways_changed: bool,
+    /// Heat and smoke of what burns.
+    pub air: Air,
     pub(super) cols: usize,
     great: bool,
     /// Per cell of the map: the piece there, or behind whose parapet it lies.
@@ -599,6 +614,10 @@ impl Castle {
             for v in [p.hp.min(1e9), p.parapet, p.fire, p.burnt, p.taken, p.holder as f32] {
                 write(v);
             }
+            // Not in older replays.
+            if p.embers > 0.0 || p.given_up {
+                write(p.embers + f32::from(p.given_up) * 2.0);
+            }
         }
         write(self.ladders.len() as f32);
     }
@@ -624,12 +643,17 @@ pub enum Step {
 impl Terrain {
     pub fn step_onto(&self, cx: usize, cy: usize, w: Walker) -> Step {
         let open = |yes: bool| if yes { Step::Open } else { Step::Shut };
+        // Neither horses nor powder go near a fire.
+        if !w.foot && self.castle.as_ref().is_some_and(|c| c.air.heat_cell(cx, cy) > TOO_HOT) {
+            return Step::Shut;
+        }
         match self.work_cell(cx, cy) {
             Work::House | Work::Keep => Step::Shut,
             Work::Palisade | Work::Tower => {
                 let ablaze = self.castle.as_ref().is_some_and(|c| c.piece_at(cx, cy).is_some_and(|p| c.pieces[p as usize].ablaze()));
                 open(!ablaze && (w.foot || self.work_cell(cx, cy) == Work::Tower))
             }
+            Work::Ruin => open(!self.castle.as_ref().is_some_and(|c| c.piece_at(cx, cy).is_some_and(|p| c.pieces[p as usize].glows()))),
             Work::Face if w.foot => Step::Climb,
             Work::Face => Step::Shut,
             Work::Gate => {
@@ -948,6 +972,19 @@ pub(super) fn lay_out(def: &CastleDef, cols: usize, rows: usize, cell: f32, grou
     let around = outer.grown((ramp + REACH) as isize);
     let area = Rect { x1: around.x1.min(cols), y1: around.y1.min(rows), ..around };
     let works = work.into_iter().enumerate().filter(|(_, w)| *w != Work::None).collect();
-    let castle = Castle { side, storeys, pieces, ladders: Vec::new(), area, version: 0, cols, great: def.keep.storeys > 3, piece, level };
+    let castle = Castle {
+        side,
+        storeys,
+        pieces,
+        ladders: Vec::new(),
+        area,
+        version: 0,
+        ways_changed: false,
+        air: Air::default(),
+        cols,
+        great: def.keep.storeys > 3,
+        piece,
+        level,
+    };
     Layout { castle, ground, heights, works }
 }

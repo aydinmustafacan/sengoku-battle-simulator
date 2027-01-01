@@ -29,6 +29,15 @@ pub struct CombatRules {
     /// Above 0, men on foot stand still to shoot and to reload. By the original
     /// rules (0) those still running to their places shoot, and all reload on the march.
     pub steady_fire: f32,
+    /// What burning castles do. By the original rules (all 0) fire hurts only
+    /// those who stand in it. How badly its heat wounds those near it: men keep away.
+    pub fire_heat: f32,
+    /// How thick smoke lies on the ground, where it blocks sight and chokes men.
+    pub fire_smoke: f32,
+    /// How hard the wind blows that carries sparks and smoke.
+    pub fire_wind: f32,
+    /// How far a fire by night gives away those near it.
+    pub fire_light: f32,
 }
 
 impl Default for CombatRules {
@@ -44,12 +53,16 @@ impl Default for CombatRules {
             flank_morale: 1.0,
             rally_time: 1.0,
             steady_fire: 0.0,
+            fire_heat: 0.0,
+            fire_smoke: 0.0,
+            fire_wind: 0.0,
+            fire_light: 0.0,
         }
     }
 }
 
 impl CombatRules {
-    fn fields(&mut self) -> [(&'static str, &mut f32); 10] {
+    fn fields(&mut self) -> [(&'static str, &mut f32); 14] {
         [
             ("missile_lethality", &mut self.missile_lethality),
             ("arrow_lethality", &mut self.arrow_lethality),
@@ -61,6 +74,10 @@ impl CombatRules {
             ("flank_morale", &mut self.flank_morale),
             ("rally_time", &mut self.rally_time),
             ("steady_fire", &mut self.steady_fire),
+            ("fire_heat", &mut self.fire_heat),
+            ("fire_smoke", &mut self.fire_smoke),
+            ("fire_wind", &mut self.fire_wind),
+            ("fire_light", &mut self.fire_light),
         ]
     }
 
@@ -91,6 +108,11 @@ impl CombatRules {
             crate::defs::MissileKind::Arrow => self.missile_lethality * self.arrow_lethality,
             crate::defs::MissileKind::Bullet => self.missile_lethality,
         }
+    }
+
+    /// Whether fire spreads, wounds and smoulders as it does now.
+    pub(crate) fn real_fire(&self) -> bool {
+        self.fire_heat > 0.0
     }
 
     /// Whether men of this class have to stand still to shoot and reload.

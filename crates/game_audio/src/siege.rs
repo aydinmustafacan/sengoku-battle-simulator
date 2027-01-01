@@ -63,6 +63,16 @@ pub(crate) fn play(
                 engine.play(Cue::new(Sound::MatchlockFar).heard(&listener, p.centre(), far).speed(0.4).important(4.0));
                 engine.ducker.blast(near.gain);
             }
+            BattleEvent::Explosion { pos } => {
+                let (near, far) = listener.hear_loud(pos);
+                engine.play(Cue::new(Sound::MatchlockVolley).heard(&listener, pos, near).speed(0.3).gain(1.8).important(9.0));
+                engine.play(Cue::new(Sound::MatchlockFar).heard(&listener, pos, far).speed(0.28).gain(1.8).important(8.0));
+                for k in 0..3 {
+                    let rubble = Cue::new(Sound::WoodBreak).heard(&listener, pos, near).speed(0.45 + 0.1 * k as f32);
+                    engine.play(rubble.delay(0.5 + 0.35 * k as f32).important(5.0));
+                }
+                engine.ducker.blast(near.gain);
+            }
             BattleEvent::GateTaken { side, .. } => {
                 let ours = side == session.player;
                 engine.play(Cue::new(Sound::Taiko).speed(if ours { 1.0 } else { 0.75 }).important(6.0));

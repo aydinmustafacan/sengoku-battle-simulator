@@ -120,6 +120,10 @@ fn narrate(session: &mut BattleSession, e: &BattleEvent) {
             let ours = castle.side == player;
             session.push_log(text, !ours);
         }
+        BattleEvent::Explosion { .. } => {
+            let ours = session.battle.terrain.castle.as_ref().is_some_and(|c| c.side == player);
+            session.push_log("A powder store has blown up!".into(), !ours);
+        }
         BattleEvent::GateTaken { piece, side } => {
             let Some(castle) = &session.battle.terrain.castle else { return };
             let storey = castle.pieces[piece as usize].tier + 1;

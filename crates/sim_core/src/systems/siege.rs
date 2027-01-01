@@ -48,7 +48,9 @@ impl Battle {
         let (Some(p), Some(u)) = (castle.pieces.get(piece as usize), self.units.get(unit as usize)) else { return false };
         let def = &self.defs.defs[u.def];
         let own = if p.kind == PieceKind::Gate { p.holder == u.side } else { castle.side == u.side };
-        !own && p.stands() && !def.class.is_cavalry() && (p.kind != PieceKind::Corner || def.engine.is_some())
+        // The garrison may leave the enemy nothing but ashes.
+        let burns_own = own && p.building().is_some() && def.engine.is_none();
+        (!own || burns_own) && p.stands() && !def.class.is_cavalry() && (p.kind != PieceKind::Corner || def.engine.is_some())
     }
 
     /// Whether it does so from afar: with engines or burning arrows.
@@ -149,6 +151,10 @@ impl Battle {
         self.tend_gates();
         self.tend_ladders();
         self.spread_fire();
+        if self.defs.rules.real_fire() {
+            self.blow_up();
+        }
+        self.update_air();
         self.count_top();
     }
 
@@ -208,6 +214,7 @@ impl Battle {
                 fired = true;
             }
             if fired {
+                self.give_up(ui, piece);
                 let u = &mut self.units[ui];
                 u.fired_recently = 6.0;
                 self.events.push(BattleEvent::Fired { pos: u.centroid, kind: m.kind, unit: ui as UnitId });
@@ -246,6 +253,7 @@ impl Battle {
                 continue;
             }
             let work = men as f32 * SLOW;
+            self.give_up(ui, piece);
             match kind {
                 PieceKind::Gate => {
                     self.events.push(BattleEvent::Rammed { pos: centre });
@@ -257,6 +265,14 @@ impl Battle {
                 }
                 _ => self.ignite(piece, work * TORCH),
             }
+        }
+    }
+
+    /// What the garrison itself sets on fire, it doesn't put out.
+    fn give_up(&mut self, ui: usize, piece: u16) {
+        let side = self.units[ui].side;
+        if let Some(castle) = self.terrain.castle.as_mut().filter(|c| c.side == side) {
+            castle.pieces[piece as usize].given_up |= castle.pieces[piece as usize].building().is_some();
         }
     }
 
@@ -364,7 +380,7 @@ impl Battle {
     }
 
     /// How well something burns in this weather.
-    fn dryness(&self) -> f32 {
+    pub(super) fn dryness(&self) -> f32 {
         match self.setup.weather {
             Weather::Clear => 1.0,
             Weather::Fog => 0.8,
@@ -395,13 +411,19 @@ impl Battle {
     fn spread_fire(&mut self) {
         let dry = self.dryness();
         let Some(castle) = &self.terrain.castle else { return };
-        let burning: Vec<usize> = (0..castle.pieces.len()).filter(|&i| castle.pieces[i].alight()).collect();
+        let hot: Vec<usize> = (0..castle.pieces.len()).filter(|&i| castle.pieces[i].flames() > 0.0).collect();
+        let burning: Vec<usize> = hot.iter().copied().filter(|&i| castle.pieces[i].alight()).collect();
+        if self.defs.rules.real_fire() {
+            self.throw_sparks(&hot);
+        }
+        let Some(castle) = &self.terrain.castle else { return };
         if burning.is_empty() {
             return;
         }
+        let real = self.defs.rules.real_fire();
         // Sparks fly to what stands close by.
         let mut sparks = vec![0.0f32; castle.pieces.len()];
-        for &i in &burning {
+        for &i in burning.iter().filter(|_| !real) {
             let p = &castle.pieces[i];
             if p.fire < 0.4 {
                 continue;
@@ -430,13 +452,14 @@ impl Battle {
                 }
                 let d = p.cells.distance(at);
                 buckets += u32::from(s.side == castle.side && u.is_active() && s.target.is_none() && d < 14.0);
-                if d <= 0.5 && p.fire > 0.3 && p.kind != PieceKind::Keep {
+                if !real && d <= 0.5 && p.fire > 0.3 && p.kind != PieceKind::Keep {
                     hurt.push(j);
                 }
             });
             // Once most of it is alight, there is little left to save.
             let hopeless = if p.fire > 0.6 { 0.25 } else { 1.0 };
-            let douse = DOUSES * buckets.min(BUCKETS) as f32 * hopeless;
+            let buckets = if p.given_up { 0 } else { buckets.min(BUCKETS) };
+            let douse = DOUSES * buckets as f32 * hopeless;
             let fire = p.fire + (SPREADS * p.kind.catches().sqrt() * dry * p.fire * (1.0 - p.fire) - douse) * SLOW;
             let burnt = (p.burnt + p.fire * SLOW / p.kind.burning_time()).min(1.0);
             let Some(castle) = &mut self.terrain.castle else { return };
@@ -444,6 +467,7 @@ impl Battle {
             let q = &mut castle.pieces[i];
             q.fire = if fire < 0.004 { 0.0 } else { fire.min(1.0) };
             q.burnt = burnt;
+            q.given_up &= q.fire > 0.0;
             if q.ablaze() != was {
                 castle.version += 1;
             }
@@ -473,6 +497,14 @@ impl Battle {
             return;
         }
         self.collapse(piece, true);
+    }
+
+    /// Leaves nothing of a piece at once.
+    pub(super) fn raze(&mut self, piece: u16, burnt: bool) {
+        let Some(castle) = &mut self.terrain.castle else { return };
+        let p = &mut castle.pieces[piece as usize];
+        (p.hp, p.parapet, p.fire) = (0.0, 0.0, 0.0);
+        self.collapse(piece, burnt);
     }
 
     /// `z` is where it was hit.
@@ -511,6 +543,11 @@ impl Battle {
             .filter(|&i| self.soldiers[i].alive() && p.cells.distance(self.soldiers[i].pos) < reach && reach > 0.0)
             .collect();
         self.terrain.bring_down(piece);
+        if self.defs.rules.real_fire() && !p.has_parapet() && (burnt || p.burnt > 0.3) {
+            if let Some(castle) = &mut self.terrain.castle {
+                castle.pieces[piece as usize].embers = 1.0;
+            }
+        }
         self.events.push(BattleEvent::PieceFell { piece, burnt });
         for i in hit {
             let lucky = self.rng.random::<f32>() > deadly;

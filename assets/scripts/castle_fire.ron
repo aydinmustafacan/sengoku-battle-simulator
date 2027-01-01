@@ -1,0 +1,41 @@
+// The garrison burns a building of its own. The map is turned round for a player
+// who defends, so the castle lies in the south.
+(
+    name: "a building of one's own is burnt",
+    launch: ["--quick", "--map", "castle_fushimi", "--seed", "3", "--defend", "--3d"],
+    window: Some((1600, 900)),
+    steps: [
+        Require(Phase(Deployment)),
+        Key("Enter"),
+        Require(Phase(Battle)),
+        Expect(UiVisible("Wind to the north-east")),
+        ClearErrors,
+
+        Log("--- a click alone burns nothing"),
+        ClickUi("Yari Ashigaru I"),
+        Expect(Selected(OwnNamed("Yari Ashigaru I"))),
+        Focus(World(600, 276)),
+        Scroll(4),
+        Wait(0.5),
+        Click(Right, World(600, 276)),
+        Expect(Order(OwnNamed("Yari Ashigaru I"), Move)),
+
+        Log("--- with Shift they set it on fire"),
+        KeyDown("Shift"),
+        Click(Right, World(600, 276)),
+        KeyUp("Shift"),
+        Expect(Order(OwnNamed("Yari Ashigaru I"), Assault)),
+        SetSpeed(20),
+        WaitUntil(PiecesAlight(1), 30),
+        SetSpeed(4),
+        Wait(6.0),
+        SetSpeed(1),
+        Screenshot("burning.png"),
+        SetSpeed(20),
+        WaitUntil(PiecesFallen(1), 30),
+        SetSpeed(1),
+        Wait(1.0),
+        Screenshot("ruin.png"),
+        Expect(NoCommandErrors),
+    ],
+)

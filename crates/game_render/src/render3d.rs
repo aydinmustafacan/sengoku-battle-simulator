@@ -424,7 +424,7 @@ fn spawn_scene(
     scene.bullet_mat = mats.add(bullet_material());
     let smoke = land.smokes.add(look.smoke(noise.clone(), b.setup.map.season == Season::Winter));
     land.effects.begin(smoke, &mut meshes);
-    let flames = land.flames.add(look.flames(noise));
+    let flames = land.flames.add(look.flames(noise, crate::fire::wind_over(b)));
     land.fires.begin(&mut commands, flames, &mut meshes, b.setup.time_of_day);
     land.debris.clear();
     effects::spawn_lamps(&mut commands, b.setup.time_of_day);

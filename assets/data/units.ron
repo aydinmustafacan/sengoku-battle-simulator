@@ -14,6 +14,11 @@
         flank_morale: 1.0,
         rally_time: 1.0,
         steady_fire: 1.0,
+        // In castles: heat, smoke, wind and the light of fires.
+        fire_heat: 1.0,
+        fire_smoke: 1.0,
+        fire_wind: 1.0,
+        fire_light: 1.0,
     ),
     units: [
         (

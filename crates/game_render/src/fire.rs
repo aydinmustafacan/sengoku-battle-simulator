@@ -57,7 +57,16 @@ impl Material for FireMaterial {
 }
 
 /// Which way the wind blows on land, as in `effects.rs`.
-pub(crate) const WIND: Vec3 = Vec3::new(0.93, 0.0, -0.37);
+const WIND: Vec3 = Vec3::new(0.93, 0.0, -0.37);
+
+/// The wind that blows in this battle, in the scene. Smoke leans a little even
+/// in a calm.
+pub(crate) fn wind_over(b: &sim_core::Battle) -> Vec3 {
+    if b.terrain.castle.is_none() || b.defs.rules.fire_wind <= 0.0 {
+        return WIND;
+    }
+    Vec3::new(b.wind.x, 0.0, -b.wind.y) * 1.3 + WIND * 0.08
+}
 /// Most billows of smoke, most flames, and lights.
 const BILLOWS: usize = 400;
 const FLAMES: usize = 700;
@@ -316,6 +325,7 @@ pub(crate) fn smoke(
 ) {
     let dt = if clock.paused { 0.0 } else { time.delta_secs() * clock.speed.min(3.0) };
     let facing = cam.rotation();
+    let wind = wind_over(&session.battle);
     let mut billows = 0;
     for (e, mut p, mut tf, mut mark) in &mut q {
         p.age += dt;
@@ -327,9 +337,9 @@ pub(crate) fn smoke(
         let f = p.age / p.life;
         // It climbs, slower as it cools, and the higher the more the wind takes it.
         let blown = match p.kind {
-            Kind::Billow => Vec3::Y * (3.6 - 2.5 * f.sqrt()) + WIND * (0.35 + 3.0 * f.sqrt()),
-            Kind::Steam => WIND * 0.7,
-            Kind::Sparks => Vec3::Y * 2.6 + WIND * (0.6 + 2.0 * f),
+            Kind::Billow => Vec3::Y * (3.6 - 2.5 * f.sqrt()) + wind * (0.35 + 3.0 * f.sqrt()),
+            Kind::Steam => wind * 0.7,
+            Kind::Sparks => Vec3::Y * 2.6 + wind * (0.6 + 2.0 * f),
             _ => Vec3::ZERO,
         };
         tf.translation += (blown + p.vel * (-p.age * 0.5).exp()) * dt;

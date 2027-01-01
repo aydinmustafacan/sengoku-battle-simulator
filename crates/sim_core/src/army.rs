@@ -211,6 +211,9 @@ pub struct Unit {
     pub engines: Vec<Engine>,
     pub repath_timer: f32,
     pub path_goal: Vec2,
+    /// The heat and the smoke that its men stand in, on average.
+    pub scorched: f32,
+    pub choked: f32,
     pub hidden: bool,
     pub fired_recently: f32,
 }

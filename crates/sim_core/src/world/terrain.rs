@@ -1,3 +1,4 @@
+use super::air::{Air, TOO_HOT};
 use super::castle::{Castle, PieceKind, GATE_HEIGHT, KEEP_HEIGHTS};
 use crate::math::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
@@ -332,6 +333,33 @@ impl Terrain {
         let (low, high) = self.face_span(cx, cy);
         Some(rate * self.cell / (high - low).max(2.0))
     }
+    /// How hot it is at a point, 1 beside a house that is all in flames.
+    pub fn heat_at(&self, p: Vec2) -> f32 {
+        self.castle.as_ref().map_or(0.0, |c| c.air.heat_at(p, self.cell))
+    }
+    /// Which way it gets cooler, if it is hot at all.
+    pub(crate) fn away_from_heat(&self, p: Vec2) -> Vec2 {
+        let h = |d: Vec2| self.heat_at(p + d);
+        const E: f32 = 2.0;
+        let up = Vec2::new(h(Vec2::X * E) - h(Vec2::NEG_X * E), h(Vec2::Y * E) - h(Vec2::NEG_Y * E));
+        -up.normalize_or_zero()
+    }
+    /// The nearest place from `p` that men can bear, going away from the fire.
+    pub(crate) fn cool_place(&self, p: Vec2) -> Vec2 {
+        let mut q = p;
+        for _ in 0..16 {
+            if self.heat_at(q) <= TOO_HOT {
+                break;
+            }
+            q += self.away_from_heat(q);
+        }
+        q
+    }
+    /// How thick the smoke is at a point.
+    pub fn smoke_at(&self, p: Vec2) -> f32 {
+        let Some((c, (x, y))) = self.castle.as_ref().filter(|c| !c.air.is_clear()).zip(self.cell_of(p)) else { return 0.0 };
+        c.air.smoke_cell(x, y)
+    }
     pub fn cell_center(&self, cx: usize, cy: usize) -> Vec2 {
         Vec2::new((cx as f32 + 0.5) * self.cell, (cy as f32 + 0.5) * self.cell)
     }
@@ -355,6 +383,10 @@ impl Terrain {
         let step = self.cell * 0.75;
         let n = (dist / step).ceil() as usize;
         let mut forest_run = 0.0;
+        /// Metres of the thickest smoke through which nobody sees.
+        const SMOKE: f32 = 12.0;
+        let smoky = self.castle.as_ref().is_some_and(|c| !c.air.is_clear());
+        let mut smoke = 0.0;
         for i in 1..n {
             let t = i as f32 / n as f32;
             let p = a2.lerp(b2, t);
@@ -362,6 +394,12 @@ impl Terrain {
             let ground = self.height_at(p);
             if ground > line_h || matches!(self.in_the_way(p.extend(line_h)), Work::House | Work::Gate | Work::Keep) {
                 return false;
+            }
+            if smoky && Air::reaches(line_h - ground) {
+                smoke += self.smoke_at(p) * step;
+                if smoke > SMOKE {
+                    return false;
+                }
             }
             // Forest blocks once the ray has passed through a deep belt of trees
             // (soldiers at the forest edge can still see out / be seen).
