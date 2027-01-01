@@ -16,6 +16,7 @@ mod ship_model;
 mod ships;
 mod surf;
 mod waves;
+mod whitecaps;
 mod wreckage;
 
 pub use scene::NavalRenderPlugin;
