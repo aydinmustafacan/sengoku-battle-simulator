@@ -53,6 +53,43 @@ describe('the wiki agrees with the Rust source', () => {
     ]);
   });
 
+  it('about buildings in castles', () => {
+    const source = rust('world/castle');
+    const float = (n: number) => (Number.isInteger(n) ? n.toFixed(1) : String(n));
+    for (const b of m.BUILDINGS) {
+      const numbers = [b.high, b.strength, b.catches, b.burns, b.hot].map(float).join(', ');
+      expect(source).toContain(`Building::${b.id} => make((${b.cells.join(', ')}), ${numbers}),`);
+    }
+    expect(source).toContain(`ALL: [Building; ${m.BUILDINGS.length}]`);
+  });
+
+  it('about fire and collapse', () => {
+    const { FIRE } = m;
+    expectIn('world/air', [
+      `WOUNDS: f32 = ${FIRE.wounds};`,
+      `TOO_HOT: f32 = ${FIRE.tooHot};`,
+      '(b.make().hot, 1.05 * b.make().high)',
+      's.heat * near * near.sqrt()',
+    ]);
+    expectIn('world/terrain', [`SMOKE: f32 = ${FIRE.smoke.toFixed(1)};`]);
+    expectIn('systems/fire', [
+      `SEARS: f32 = ${FIRE.sears.toFixed(1)};`,
+      `COOLS: f32 = ${FIRE.cools.toFixed(1)};`,
+      `SPARKS_FLY: (f32, f32) = (${FIRE.sparks.map((v) => v.toFixed(1)).join(', ')});`,
+      `BLAST: (f32, f32, f32) = (${FIRE.blast.map((v) => v.toFixed(1)).join(', ')});`,
+      '1.05 * (1.0 - d / BLAST.0)',
+      'SEARS * much * (heat - WOUNDS) * SLOW',
+    ]);
+    expectIn('systems/siege', ['(0.6 * high).min(9.0)', '1.0 - 0.5 * d / crushed', '0.3 * (2.0 - d / crushed)', 'self.rng.random::<f32>() > 0.4']);
+    expectIn('systems/morale', ['if horse { 110.0 } else { 45.0 }', '-fear.min(14.0)', '-6.0 * u.choked']);
+    expectIn('systems/fatigue', ['0.009 * u.choked + 0.006 * u.scorched.min(1.0)']);
+    const hall = m.BUILDINGS.find((b) => b.id === 'Hall')!;
+    expect(m.heatAt(hall, 0)).toBeGreaterThan(m.heatAt(hall, 3));
+    expect(m.searing(m.heatAt(hall, 20))).toBe(0);
+    expect(m.collapseKills(hall.high, 0)).toBe(RULES.collapse);
+    expect(m.collapseKills(hall.high, 20)).toBe(0);
+  });
+
   it('about weather and sight', () => {
     const factor = (fn: string, kind: string, part = 0) => {
       const source = rust('conditions', 'sim_base').split(`fn ${fn}(`)[part + 1]!.split('} }')[0]!;

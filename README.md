@@ -78,9 +78,13 @@ it. Enter saves a picture to `pictures/`, Space lets the battle go on, P or Esc 
   12 m hardly anybody survives. Cannon and mangonels break walls into rubble that can be walked
   up, gates are rammed, burnt or taken from within, and fire spreads through towers and keeps
   but leaves the stone. The attacker wins by routing the garrison or by holding the highest
-  storey for 3 minutes. Houses inside burn and fall in too, but only for the eye
-  ([ADR 13](docs/adr/0013-ruin-and-fire-are-for-the-eye.md)). Right-click a piece of a castle to bombard, burn, ram or climb it, or to
+  storey for 3 minutes. Right-click a piece of a castle to bombard, burn, ram or climb it, or to
   man it if it is yours. See [ADR 11](docs/adr/0011-castles-are-ground.md).
+- **Buildings and fire in castles**: barracks, halls, stables and stores block the way and give
+  cover. Fire wounds whoever is close, drives men and horses back, leaps with the wind, hides men
+  in smoke and lights them up by night. What burns through or is shot to pieces falls on those
+  beside it, and a powder store blows up. See
+  [ADR 14](docs/adr/0014-buildings-and-fire-are-part-of-the-battle.md).
 - **Melee**: hit chance from attack against defence, with modifiers for flank and
   rear attacks, slope, fatigue, wavering, stun and fighting more than one enemy.
   Armour reduces damage; armour-piercing damage ignores it.
@@ -406,6 +410,7 @@ results and replay (49 checks; it saves a replay into `replays/`);
 `rout_and_rally.ron` has a unit break, flee, regroup and be rallied;
 `time_limit.ron` lets the clock run out;
 `siege_attack.ron` and `siege_defence.ron` give orders to those who storm and who hold a castle;
+`castle_fire.ron` burns the buildings of a castle;
 `naval.ron` covers the naval page of the menu and all controls at sea, and `kizugawaguchi.ron` has two AI
 fleets fight a historical battle.
 The others let two AI armies fight to a result: `fight.ron`, the four historical

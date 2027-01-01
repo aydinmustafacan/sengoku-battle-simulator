@@ -99,7 +99,7 @@ pub struct Make {
     pub catches: f32,
     /// How long it burns before it falls.
     burns: f32,
-    /// How hot it is next to it when all of it burns: 1 kills within a minute.
+    /// How hot it is next to it when all of it burns: 1 kills in a few seconds.
     pub hot: f32,
 }
 

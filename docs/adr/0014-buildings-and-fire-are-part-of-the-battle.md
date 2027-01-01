@@ -23,8 +23,9 @@ castle is a town of timber and straw: where it burns, and what stands in the way
   further with it, and smoke drifts along it. Smoke blocks sight and takes the men's breath.
 - **By night, fire gives away those near it.** Everyone sees a burning building, hidden enemies beside it or not.
   Fighting alone no longer lights houses: their smoke would tell of fights that nobody sees.
-- **A building warns before it falls.** It creaks for some seconds, and men who can, run. It kills when it reaches
-  the ground, not when it starts to fall: about half of those right beside it, and wounds or stuns the rest. Its ruin
+- **A burnt building warns before it falls.** It creaks for some seconds, and men who can, run. One that is shot to
+  pieces falls almost at once. It kills when it reaches the ground, not when it starts to fall: about half of
+  those right beside it who are still there, and it wounds or stuns the rest. Its ruin
   slows men, gives some cover, and is too hot to enter for a while.
 - **The garrison may burn its own buildings**, by the same order as the enemy. It doesn't put out such a fire.
 - **The strength of all this is in the `rules` of `units.ron`**, each 0 unless it is given. A replay carries its

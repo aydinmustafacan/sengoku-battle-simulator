@@ -5,6 +5,10 @@
 //! his men through it, or over the walls if there is none. The defender mans
 //! the walls that are threatened, sends his swordsmen where the enemy gets in,
 //! and gives up a storey once it is lost.
+//!
+//! Both send nobody into a fire, and use it: archers and mangonels burn the
+//! buildings among which the enemy stands, and a garrison that falls back leaves
+//! its own in flames.
 use super::*;
 use crate::view::Known;
 
@@ -18,6 +22,8 @@ pub(super) struct Siege {
     losing_since: Option<u64>,
     /// Whom the attacker has sent where, so that they don't change their minds.
     way: BTreeMap<UnitId, (usize, u16)>,
+    /// Who of the garrison sets what on fire before he falls back, and until when.
+    torches: BTreeMap<UnitId, (u16, u64)>,
 }
 
 /// Seconds after which the attacker waits no longer for a breach.
@@ -30,6 +36,11 @@ const FOOTHOLD: u32 = 70;
 const STAGING: f32 = 185.0;
 /// How near an enemy on the same storey is a target.
 const NEAR: f32 = 55.0;
+/// Enemies around a building that make it worth burning, and how near they are.
+const SHELTERED: u32 = 25;
+const BESIDE: f32 = 18.0;
+/// Seconds that a garrison takes to burn what it leaves behind.
+const TORCHING_S: u64 = 25;
 
 /// What a unit is good for in a siege.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -87,6 +98,89 @@ impl AiCommander {
             self.storm_castle(b, castle, view, out);
         }
         self.siege_rally(b, out);
+        // Nobody is sent to stand in a fire.
+        for (_, cmd) in out.iter_mut() {
+            if let Command::Move { dest, .. } = cmd {
+                *dest = b.terrain.cool_place(*dest);
+            }
+        }
+    }
+
+    /// Whether fire would catch at all, and he is clever enough to think of it.
+    fn may_burn(&self, b: &Battle) -> bool {
+        b.defs.rules.fire_heat > 0.0 && b.setup.weather != Weather::Rain && self.cfg.difficulty != Difficulty::Easy && !ablated("burning")
+    }
+
+    /// The building that is best burnt from `at`: the enemy stands beside it, and
+    /// none of ours.
+    fn worth_burning(&self, b: &Battle, c: &Castle, view: &SideView, u: &Unit, reach: (f32, f32)) -> Option<u16> {
+        if !self.may_burn(b) {
+            return None;
+        }
+        let mut best: Option<(f32, u16)> = None;
+        for (i, p) in c.pieces.iter().enumerate().filter(|(_, p)| p.stands() && p.fire < 0.35) {
+            let Some(kind) = p.building() else { continue };
+            let at = p.centre();
+            if !(reach.0..reach.1 * 0.9).contains(&at.distance(u.centroid)) {
+                continue;
+            }
+            // Powder takes everybody around with it.
+            let beside = if kind == Building::Powder { 1.5 * BESIDE } else { BESIDE };
+            let storey = p.tier as usize + 1;
+            let foes = view.enemies.iter().filter(|e| e.visible && level(b, e.pos) == storey && p.cells.distance(e.pos) < beside);
+            let foes: u32 = foes.map(|e| e.alive).sum();
+            let ours = b.units.iter().any(|v| v.side == self.side && v.alive > 0 && p.cells.distance(v.centroid) < beside + 12.0);
+            if foes < SHELTERED || ours {
+                continue;
+            }
+            // He finishes what he has begun.
+            let begun = matches!(u.order, Order::Assault { piece, .. } if piece as usize == i);
+            let worth =
+                foes as f32 * kind.make().catches * if kind == Building::Powder { 12.0 } else { 1.0 } * if begun { 2.0 } else { 1.0 };
+            if best.is_none_or(|b| worth > b.0) {
+                best = Some((worth, i as u16));
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    /// The nearest building in reach on a storey that the garrison has given up.
+    fn left_behind(&self, b: &Battle, c: &Castle, u: &Unit, reach: f32) -> Option<u16> {
+        if !self.may_burn(b) {
+            return None;
+        }
+        let lost = c.pieces.iter().enumerate().filter(|(_, p)| (p.tier as usize) < self.siege.hold && p.stands() && p.fire < 0.12);
+        let lost = lost.filter(|(_, p)| p.building().is_some()).map(|(i, p)| (p.centre().distance(u.centroid), i as u16));
+        lost.filter(|(d, _)| *d < reach * 0.9).min_by(|x, y| x.0.total_cmp(&y.0)).map(|l| l.1)
+    }
+
+    /// Who burns what on a storey that is being given up.
+    fn leave_ashes(&mut self, b: &Battle, c: &Castle, view: &SideView, units: &[(&Unit, Use)], storey: usize) {
+        if !self.may_burn(b) {
+            return;
+        }
+        // Mostly archers and gunners: the others are in the fight that is being lost.
+        let hands = units.iter().filter(|(u, k)| matches!(k, Use::Foot | Use::Archers | Use::Gunners) && !u.in_melee);
+        let mut free: Vec<&Unit> = hands.filter(|(u, _)| level(b, u.centroid) == storey + 1).map(|u| u.0).collect();
+        free.retain(|u| self.foe_at_hand(b, view, u, 15.0).is_none());
+        let keep = c.keep().centre();
+        for (i, p) in c.pieces.iter().enumerate().filter(|(_, p)| p.tier as usize == storey && p.stands() && !p.alight()) {
+            if p.building().is_none() || p.building() == Some(Building::Powder) || self.siege.torches.len() >= 2 {
+                continue;
+            }
+            // Not if the wind carries it to where he goes.
+            let next = &c.storeys[storey + 1].cells;
+            if next.distance(p.centre()) < 16.0 && b.wind.dot(keep - p.centre()) > 0.0 {
+                continue;
+            }
+            let near = (0..free.len()).min_by(|&x, &y| p.cells.distance(free[x].centroid).total_cmp(&p.cells.distance(free[y].centroid)));
+            let Some(k) = near.filter(|&k| p.cells.distance(free[k].centroid) < 70.0) else { continue };
+            let u = free.swap_remove(k);
+            self.siege.torches.insert(u.id, (i as u16, b.tick + TORCHING_S * TICK_HZ as u64));
+        }
+        if !self.siege.torches.is_empty() {
+            self.note(format!("[{:.0}s] Leave them nothing but ashes!", b.time_s()));
+        }
     }
 
     fn siege_rally(&self, b: &Battle, out: &mut Vec<(UnitId, Command)>) {
@@ -161,7 +255,8 @@ impl AiCommander {
                     let towers = (goal..storeys).flat_map(|t| pieces(c, t, PieceKind::Tower)).filter(|(_, p)| p.stands() && p.fire < 0.6);
                     towers.min_by(|x, y| x.1.centre().distance(u.centroid).total_cmp(&y.1.centre().distance(u.centroid))).map(|t| t.0)
                 };
-                gate.or_else(tower)
+                let reach = b.def_of(u.id).engine.as_ref().map_or((0.0, 0.0), |e| (e.min_range, e.range));
+                gate.or_else(|| self.worth_burning(b, c, view, u, reach)).or_else(tower)
             };
             match target {
                 Some(piece) => out.push((u.id, Command::Assault { unit: u.id, piece, run: false })),
@@ -184,6 +279,13 @@ impl AiCommander {
             if *what == Use::Archers && !lighting && self.siege.assault && b.setup.weather != Weather::Rain {
                 if let Some((piece, _)) = burnable {
                     lighting = true;
+                    out.push((u.id, Command::Assault { unit: u.id, piece, run: false }));
+                    continue;
+                }
+            }
+            if *what == Use::Archers && self.siege.assault {
+                let reach = b.def_of(u.id).missile.as_ref().map_or(0.0, |m| m.range);
+                if let Some(piece) = self.worth_burning(b, c, view, u, (0.0, reach)) {
                     out.push((u.id, Command::Assault { unit: u.id, piece, run: false }));
                     continue;
                 }
@@ -246,7 +348,9 @@ impl AiCommander {
                 // Not alone.
                 continue;
             }
-            let open = ways(here);
+            // Nobody gets through one that is still in flames.
+            let mut open = ways(here);
+            open.retain(|(_, p)| !b.terrain.is_deadly(p.centre()));
             // Two companies at a time have room in a gate or a breach.
             let room = |i: u16| *what == Use::Horse || through.get(&i).copied().unwrap_or(0) < 2;
             let nearest = open
@@ -278,7 +382,7 @@ impl AiCommander {
                 }
             }
             // One company rams the gate; the others climb on both sides of it.
-            let piece = if rams == 0 && g.fire < 0.3 && open.is_empty() {
+            let piece = if rams == 0 && g.stands() && g.fire < 0.3 && open.is_empty() {
                 rams += 1;
                 gate
             } else {
@@ -307,6 +411,9 @@ impl AiCommander {
         let theirs: u32 = foes.iter().filter(|e| level(b, e.pos) > hold).map(|e| e.alive).sum();
         let ours: u32 = units.iter().filter(|(u, _)| level(b, u.centroid) == hold + 1).map(|(u, _)| u.alive).sum();
         if hold + 1 < storeys && theirs >= FOOTHOLD && theirs * 10 > ours * 11 {
+            if self.siege.losing_since.is_none() {
+                self.leave_ashes(b, c, view, &units, hold);
+            }
             let since = *self.siege.losing_since.get_or_insert(b.tick);
             if b.tick > since + 8 * TICK_HZ as u64 {
                 self.siege.hold += 1;
@@ -317,6 +424,21 @@ impl AiCommander {
             self.siege.losing_since = None;
         }
         let hold = self.siege.hold;
+        let mut torches = std::mem::take(&mut self.siege.torches);
+        torches.retain(|u, (piece, until)| {
+            let (u, p) = (&b.units[*u as usize], &c.pieces[*piece as usize]);
+            b.tick < *until && u.is_active() && !u.in_melee && p.stands() && p.fire < 0.12 && self.foe_at_hand(b, view, u, 10.0).is_none()
+        });
+        self.siege.torches = torches;
+        out.extend(self.siege.torches.iter().map(|(&unit, &(piece, _))| (unit, Command::Assault { unit, piece, run: true })));
+        // Burning arrows from above, at where the enemy has got in.
+        for (u, _) in units.iter().filter(|(u, k)| *k == Use::Archers && !u.in_melee && level(b, u.centroid) > hold) {
+            let reach = b.def_of(u.id).missile.as_ref().map_or(0.0, |m| m.range);
+            if let Some(piece) = self.worth_burning(b, c, view, u, (0.0, reach)).or_else(|| self.left_behind(b, c, u, reach)) {
+                out.push((u.id, Command::Assault { unit: u.id, piece, run: false }));
+                break;
+            }
+        }
 
         // Where he is getting in, the worst first: behind it, and which way to face.
         let mut spots: Vec<(f32, Vec2, Vec2)> = Vec::new();
@@ -361,6 +483,9 @@ impl AiCommander {
         let mut free: Vec<&Unit> = Vec::new();
         let mut homeless: Vec<(&Unit, Use)> = Vec::new();
         for &(u, what) in &units {
+            if self.siege.torches.contains_key(&u.id) {
+                continue;
+            }
             if u.in_melee && !(level(b, u.centroid) <= hold && what != Use::Foot) {
                 continue;
             }

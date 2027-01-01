@@ -120,7 +120,9 @@ impl Air {
     }
 
     /// Looks at what burns in `area`. `height` of a cell's middle; `wind` points
-    /// where it blows to. `perils`: what to keep away from, and how far. The last three are how much heat, smoke and light count.
+    /// where it blows to. `perils`: what to keep away from, and how far. The last
+    /// three are whether there is heat, how thick the smoke is, and whether fire
+    /// lights the night.
     /// True if men have to look for other ways.
     pub(crate) fn renew(
         &mut self,

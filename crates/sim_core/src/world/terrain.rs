@@ -348,8 +348,12 @@ impl Terrain {
         let up = Vec2::new(h(Vec2::X * E) - h(Vec2::NEG_X * E), h(Vec2::Y * E) - h(Vec2::NEG_Y * E));
         -up.normalize_or_zero()
     }
+    /// Too hot to walk through, or something is about to fall there.
+    pub fn is_deadly(&self, p: Vec2) -> bool {
+        self.dread_at(p) > 3.0 * TOO_HOT
+    }
     /// The nearest place from `p` that men can bear, going away from the fire.
-    pub(crate) fn cool_place(&self, p: Vec2) -> Vec2 {
+    pub fn cool_place(&self, p: Vec2) -> Vec2 {
         let mut q = p;
         for _ in 0..16 {
             if self.dread_at(q) <= TOO_HOT {

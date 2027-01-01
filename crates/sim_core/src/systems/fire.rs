@@ -91,7 +91,7 @@ impl Battle {
             .pieces
             .iter()
             .filter_map(|p| match p.kind {
-                _ if p.lands_at.is_some() && p.burnt >= 1.0 => Some((p.cells, (1.0 * castle.height_of(p)).min(14.0))),
+                _ if p.lands_at.is_some() && p.burnt >= 1.0 => Some((p.cells, castle.height_of(p).min(14.0))),
                 PieceKind::Building(Building::Powder) if p.stands() && p.alight() => Some((p.cells, BLAST.1)),
                 _ => None,
             })
@@ -206,11 +206,8 @@ impl Battle {
             }
             let Some(castle) = &self.terrain.castle else { return };
             let near = castle.pieces.iter().enumerate().filter(|(i, p)| *i as u16 != store && p.stands());
-            let near: Vec<(u16, f32, bool)> = near
-                .map(|(i, p)| (i as u16, 1.0 - p.cells.distance(at) / BLAST.0, p.kind == PieceKind::Keep))
-                .filter(|n| n.1 > 0.0)
-                .collect();
-            for (i, hard, _) in near {
+            let near: Vec<(u16, f32)> = near.map(|(i, p)| (i as u16, 1.0 - p.cells.distance(at) / BLAST.0)).filter(|n| n.1 > 0.0).collect();
+            for (i, hard) in near {
                 self.damage_piece(i, BREAKS * hard, level + 99.0);
                 self.ignite(i, 0.3 * hard);
             }

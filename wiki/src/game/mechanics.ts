@@ -43,6 +43,34 @@ export function slips(wall: number, ladder: boolean, rain = false): number {
   return 1 - Math.exp((-each * wall * wall) / 2 / rate);
 }
 
+/** What stands in the baileys: `Building::make` in `world/castle.rs`. `cells` of 4 m, `high` in metres, `burns` in seconds. */
+export const BUILDINGS = [
+  { id: 'Barracks', name: 'Barracks', cells: [4, 2], high: 5.4, strength: 700, catches: 1, burns: 100, hot: 1 },
+  { id: 'Storehouse', name: 'Storehouse', cells: [2, 2], high: 6.5, strength: 1300, catches: 0.25, burns: 240, hot: 0.6 },
+  { id: 'Stable', name: 'Stable', cells: [3, 2], high: 4.5, strength: 450, catches: 1.8, burns: 70, hot: 1.1 },
+  { id: 'Hall', name: 'Hall', cells: [5, 4], high: 7.2, strength: 1700, catches: 0.8, burns: 160, hot: 1.3 },
+  { id: 'Powder', name: 'Powder store', cells: [2, 2], high: 5, strength: 1500, catches: 0.2, burns: 240, hot: 0.6 },
+] as const;
+
+/** Burning castles: `systems/fire.rs` and `world/air.rs`. Distances in metres, `cools` in seconds. */
+export const FIRE = { wounds: 0.25, tooHot: 0.12, sears: 10, cools: 150, sparks: [9, 16], blast: [15, 26, 90], smoke: 12 } as const;
+/** Heat so many metres from a building that is all in flames, in a calm. */
+export function heatAt(building: { hot: number; high: number }, distance: number): number {
+  const near = Math.max(0, 1 - distance / (1.05 * building.high));
+  return building.hot * near * Math.sqrt(near) * RULES.fire_heat;
+}
+/** Health a man loses in a second in such heat. */
+export const searing = (heat: number): number => FIRE.sears * Math.max(0, heat - FIRE.wounds);
+/** The chance that the explosion of a powder store kills at this distance. */
+export const blastKills = (distance: number): number => clamp(1.05 * (1 - distance / FIRE.blast[0]), 0, 1);
+/** The chance that something `high` metres tall kills a man so far from its foot when it falls. */
+export function collapseKills(high: number, distance: number): number {
+  const crushed = Math.min(0.6 * high, 9);
+  if (distance < crushed) return RULES.collapse * (1 - (0.5 * distance) / crushed);
+  // Beams fly as far again, and strike two in five.
+  return distance < 2 * crushed ? RULES.collapse * 0.4 * 0.3 * (2 - distance / crushed) : 0;
+}
+
 /** Share of its speed that a unit keeps when it climbs `rise` metres per metre. */
 export const slopeSpeed = (rise: number): number => 1 - clamp(rise * 1.5, -0.1, 0.45);
 /** What the slope adds to melee attack; `rise` is positive when striking uphill. */

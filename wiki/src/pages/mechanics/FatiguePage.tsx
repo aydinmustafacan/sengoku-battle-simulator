@@ -127,6 +127,7 @@ export default function FatiguePage() {
           <li>Walk up to the enemy and charge only the last stretch. After {round((0.4 / 0.008) * unitById('yari_ashigaru').run_speed)} m of running, a levy has used up the 40% that costs it nothing.</li>
           <li>Let a unit stand for a minute or two before it fights again.</li>
           <li>Fighting in a ford or a paddy tires men 80% faster. Make the enemy cross it.</li>
+          <li>Keep out of the smoke of a burning castle: in the thick of it even men who stand still grow tired.</li>
           <li>Running away is running: a unit that comes back from a rout comes back tired.</li>
         </ul>
       } />

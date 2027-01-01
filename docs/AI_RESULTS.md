@@ -33,6 +33,25 @@ cargo run --release -p headless -- exam --a hard --b v4:hard                    
 **Everything below was measured with a time limit of 20 minutes.** It is 30 since
 2026-12-27, which favours the attacker: [ADR 6](adr/0006-thirty-minutes.md).
 
+## Sieges with buildings and dangerous fire (2027-01-01)
+
+What changed and why: [ADR 14](adr/0014-buildings-and-fire-are-part-of-the-battle.md). Hard against Hard,
+100 battles per castle on the same seeds (`headless siege --battles 100 --a hard --b hard`), time limit 30
+minutes. Raw data: [`ai_data/siege/`](ai_data/siege). The attacker's wins in 100, with paired 95% intervals:
+
+| Castle | Before | Now | Change | Now, but the AI burns no buildings |
+|---|---|---|---|---|
+| Fushimi | 61 | 64 | +3 ± 12 | 53 |
+| Great | 35 | 35 | 0 ± 8 | 36 |
+| Hill Fort | 66 | 53 | -13 ± 11 | 55 |
+| All | 54% | 51% | -3 ± 6 | 48% |
+
+- **Sieges are as even as before**, taken together. The Hill Fort became harder to take, which makes it even.
+- **No gain is shown for burning buildings** (`AI_ABLATE=burning` turns it off): +3 ± 6 points for the attacker over all
+  castles. Both sides do it. It stays because it makes use of the castle, not because it wins.
+- **The first version of scorched earth never happened.** A garrison that falls back has no swordsmen free to
+  light anything. Archers and gunners do it now, as soon as the storey looks lost. It is still rare.
+
 ## A new combat balance (2026-12-26)
 
 What was decided and why: [ADR 5](adr/0005-slower-fights-and-weaker-missiles.md).

@@ -13,6 +13,9 @@ struct Outcome {
     minutes: f32,
     breaches: usize,
     burnt: usize,
+    /// Buildings burnt down or shot to pieces, and powder stores that blew up.
+    houses: usize,
+    blasts: usize,
     gates: usize,
     fallen: usize,
     losses: [f32; 2],
@@ -49,11 +52,13 @@ pub fn run(maps: &[(String, MapDef)], defs: &DefLibrary, args: &Args) {
         let all: Vec<Outcome> = if trace.is_some() { (0..n).map(play).collect() } else { (0..n).into_par_iter().map(play).collect() };
         let mean = |f: &dyn Fn(&Outcome) -> f32| all.iter().map(f).sum::<f32>() / n as f32;
         println!(
-            "{stem}: the attacker won {} of {n}, avg {:.0} min | walls breached {:.1}, burnt down {:.1}, gates taken {:.1}, men fallen {:.0} | lost {:.0}% and {:.0}%",
+            "{stem}: the attacker won {} of {n}, avg {:.0} min | walls breached {:.1}, burnt down {:.1}, buildings lost {:.1}, powder blown up {:.1}, gates taken {:.1}, men fallen {:.0} | lost {:.0}% and {:.0}%",
             all.iter().filter(|o| o.attacker_won).count(),
             mean(&|o| o.minutes),
             mean(&|o| o.breaches as f32),
             mean(&|o| o.burnt as f32),
+            mean(&|o| o.houses as f32),
+            mean(&|o| o.blasts as f32),
             mean(&|o| o.gates as f32),
             mean(&|o| o.fallen as f32),
             mean(&|o| o.losses[0] * 100.0),
@@ -73,7 +78,7 @@ fn fight(setup: BattleSetup, defs: &DefLibrary, ais: [ai::Difficulty; 2], trace:
         ai.deploy(&mut b);
     }
     b.issue(0, Command::StartBattle).expect("a battle in deployment can start");
-    let (mut burnt, mut gates) = (0, 0);
+    let (mut burnt, mut gates, mut blasts) = (0, 0, 0);
     while b.phase == Phase::Battle {
         for ai in &mut ais {
             for c in ai.think(&b) {
@@ -85,6 +90,7 @@ fn fight(setup: BattleSetup, defs: &DefLibrary, ais: [ai::Difficulty; 2], trace:
             match e {
                 BattleEvent::PieceFell { burnt: true, .. } => burnt += 1,
                 BattleEvent::GateTaken { .. } => gates += 1,
+                BattleEvent::Explosion { .. } => blasts += 1,
                 _ => {}
             }
         }
@@ -101,6 +107,8 @@ fn fight(setup: BattleSetup, defs: &DefLibrary, ais: [ai::Difficulty; 2], trace:
         minutes: r.duration_s / 60.0,
         breaches: castle.pieces.iter().filter(|p| p.kind == PieceKind::Wall && !p.stands()).count(),
         burnt,
+        houses: castle.pieces.iter().filter(|p| p.building().is_some() && !p.stands()).count(),
+        blasts,
         gates,
         fallen: b.soldiers.iter().filter(|s| s.fall.is_some()).count(),
         losses: [lost(0), lost(1)],
