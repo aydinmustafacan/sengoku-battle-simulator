@@ -160,7 +160,7 @@ const PLANTS: [usize; nature::LEVELS] = [2900, 1750, 520, 430];
 /// A castle has one keep, and a gate and some towers to each storey.
 const CASTLE_BUILDINGS: [usize; nature::LEVELS] = [8500, 6600, 2400, 400];
 /// The one keep, once its roofs are full of holes with rafters in them.
-const WORN_KEEP: [usize; nature::LEVELS] = [15500, 11000, 3800, 400];
+const WORN_KEEP: [usize; nature::LEVELS] = [15500, 11000, 3800, 1000];
 
 #[test]
 fn plant_models_load_and_keep_to_their_budget() {

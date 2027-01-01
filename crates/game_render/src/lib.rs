@@ -38,7 +38,6 @@ pub mod terrain_tex;
 pub mod traces;
 pub mod tuning;
 pub mod water;
-pub mod yard;
 
 pub use render2d::Render2dPlugin;
 pub use render3d::Render3dPlugin;

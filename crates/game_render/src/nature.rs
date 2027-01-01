@@ -174,7 +174,8 @@ pub enum Plant {
     Ram,
     Cannon,
     Mangonel,
-    /// In the baileys, see `bailey.rs`: barracks, storehouse, stable, hall.
+    /// In the baileys: each kind of `Building` in each state of `House`, see
+    /// `castle.rs`.
     House,
     Brazier,
     /// Spears, rice, water, firewood, a drum, arrows.
@@ -329,14 +330,15 @@ impl Plant {
             // still stands on the right of it, and on the left.
             Plant::Rubble => 12,
             // See `parts` in `castle.rs` for which is which.
-            Plant::Gatehouse => 7,
-            Plant::Parapet | Plant::Tower => 4,
-            Plant::Tenshu => 6,
-            // Each of four whole, half burnt, in ruins.
-            Plant::House => 12,
-            Plant::Stores | Plant::Scar | Plant::Shard => 6,
+            Plant::Gatehouse => 8,
+            Plant::Parapet | Plant::TenshuRuin => 4,
+            // Two sizes, each in five states.
+            Plant::Tenshu => 10,
+            // Five kinds, each in six states.
+            Plant::House => 30,
+            Plant::Tower | Plant::Stores | Plant::Scar | Plant::Shard => 6,
             Plant::Barricade => 3,
-            Plant::TenshuRuin | Plant::Mangonel => 2,
+            Plant::Mangonel => 2,
             _ => 1,
         }
     }

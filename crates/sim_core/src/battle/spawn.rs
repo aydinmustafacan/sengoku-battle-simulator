@@ -4,6 +4,7 @@ use crate::army::*;
 use crate::defs::{DefLibrary, UnitClass};
 use crate::math::*;
 use crate::setup::BattleSetup;
+use crate::systems::fire::wind_of;
 use crate::world::SpatialGrid;
 use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
@@ -15,6 +16,7 @@ impl Battle {
     pub fn new(setup: BattleSetup, defs: DefLibrary) -> Self {
         let terrain = setup.map.build();
         let grid = SpatialGrid::new(terrain.width(), terrain.depth(), 2.0);
+        let wind = wind_of(setup.seed, setup.weather, setup.map.wind, defs.rules.fire_wind);
         let mut b = Battle {
             tick: 0,
             phase: Phase::Deployment,
@@ -26,6 +28,7 @@ impl Battle {
             projectiles: Vec::new(),
             shots: Vec::new(),
             top_held: 0.0,
+            wind,
             grid,
             visible: [Vec::new(), Vec::new()],
             last_seen: [Vec::new(), Vec::new()],
@@ -152,6 +155,8 @@ impl Battle {
             detour: Vec::new(),
             flow: None,
             path_version: 0,
+            scorched: 0.0,
+            choked: 0.0,
             ladders: if self.terrain.castle.is_some() && def.class.is_melee_infantry() && def.on_foot() { LADDERS } else { 0 },
             engines: match &def.engine {
                 // They come loaded.

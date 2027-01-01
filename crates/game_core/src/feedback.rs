@@ -29,9 +29,3 @@ pub enum CommandFeedback {
 pub struct FenceBroken {
     pub pos: Vec2,
 }
-
-/// A building inside a castle came down, which the simulation doesn't know.
-#[derive(Message, Clone, Copy, Debug, PartialEq)]
-pub struct BuildingFell {
-    pub pos: Vec2,
-}

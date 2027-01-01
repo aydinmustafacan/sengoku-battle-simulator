@@ -12,6 +12,7 @@ pub(super) const CONTROLS: &str = "Left-click / drag: select   Right-click: move
                  Ctrl+1-9: set group, 1-9: select group, Ctrl+A: select all\n\
                  WASD/arrows: pan   wheel: zoom   Q/E or middle-drag: rotate (3D)\n\
                  Ctrl+right-click or drag: queue the order   hold Space: show where units are headed\n\
+                 Shift+right-click on a building of your own castle: burn it\n\
                  B: pause   +/-: speed   Tab: 2D/3D   `: AI debug";
 
 pub(super) fn ai_debug(ctx: &egui::Context, session: &mut BattleSession, commanders: &Commanders) {

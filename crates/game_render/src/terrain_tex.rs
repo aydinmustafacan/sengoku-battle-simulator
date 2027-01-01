@@ -42,7 +42,7 @@ fn dry_tint(c: [f32; 3], h: f32, n: f32) -> [f32; 3] {
 fn ground_color(t: &Terrain, noise: &ValueNoise, p: sim_core::Vec2) -> [f32; 3] {
     match t.work_at(p) {
         Work::Bridge { .. } => return [0.52, 0.38, 0.24],
-        Work::House => return [0.45, 0.36, 0.22],
+        Work::House if t.castle.is_none() || t.level_at(p) == 0 => return [0.45, 0.36, 0.22],
         Work::Palisade => {
             // Stakes, with the grass showing between them.
             let middle = ((p.y / t.cell).fract() - 0.5).abs() < 0.26 || ((p.x / t.cell).fract() - 0.5).abs() < 0.16;
@@ -56,7 +56,8 @@ fn ground_color(t: &Terrain, noise: &ValueNoise, p: sim_core::Vec2) -> [f32; 3] 
             return [light, light * 0.97, light * 0.90];
         }
         Work::Rampart => return [0.66, 0.60, 0.48],
-        Work::Bailey => {
+        // The buildings in a castle are drawn over its ground.
+        Work::Bailey | Work::House | Work::Ruin => {
             let light = 1.0 + 0.10 * noise.fbm(p / 9.0, 3);
             return [0.62 * light, 0.55 * light, 0.42 * light];
         }

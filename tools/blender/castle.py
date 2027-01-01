@@ -14,6 +14,7 @@ import nature
 from buildings import X, Y, pole, stone_base, walls
 from castle_paint import LAYERS, METRES
 from castle_roof import balcony, gable, hip_and_gable, quad, quoins, skirt, trim, wavy
+from castle_ruin import beam, embers, frame, wreck
 from castle_wear import gone, hollow, keep_holes, tear
 from nature import SEEN, SEEN_AND_SHADOW, Z
 from shapes import unit, vec
@@ -384,7 +385,7 @@ def ramp(detail, seed):
 def gatehouse(detail, seed):
     """A yagura-mon over a way of two cells: great posts, two leaves, and a storey
     of white walls above. Seeds: shut, open, burnt; battered, broken in; and with
-    its roof burnt open, shut and open."""
+    its roof burnt open, shut and open; then its bare frame."""
     m = Plant(detail, seed)
     half, lintel = 3.75, 4.0
     if seed == 3:
@@ -394,6 +395,20 @@ def gatehouse(detail, seed):
         m.block(vec(-1.2, -0.7, 0.40), vec(2.3, 0.5, 0.25), vec(-0.06, 0.24, 0), Z * 0.24, "beam", shade=(0.18, 0.30), bottom=True)
         m.block(vec(3.2, 1.0, 0.75), vec(0.7, 1.4, 0.55), vec(0.2, -0.1, 0), Z * 0.18, "beam", shade=(0.18, 0.30), bottom=True)
         stones(m, m.pick(20, 10, 5, 2), (-4.6, 4.6, -1.8, 1.8), 0.35, seed=9, region="tiles")
+        return m
+    if seed == 8:
+        for s in (1, -1):
+            m.block(vec(s * half, 0.55, lintel / 2), X * 0.34, Y * 0.28, Z * lintel / 2, "beam", shade=(0.14, 0.26))
+            m.block(vec(s * half, -1.35, lintel / 2), X * 0.22, Y * 0.22, Z * lintel / 2, "beam", shade=(0.12, 0.24))
+            m.block(vec(s * 4.95, -0.3, 1.9), X * 0.95, Y * 1.45, Z * 2.1, "ishigaki", shade=(0.40, 0.22))
+            # What is left of the leaves hangs from their irons.
+            m.charred, m.holes = True, [(vec(0.2, 0.5, 2.9), 1.7), (vec(-2.3, 0.5, 0.9), 0.8), (vec(1.9, 0.5, 0.7), 0.7)]
+            m.block(vec(s * 1.68, 0.50, 1.88), X * 1.68, Y * 0.07, Z * 1.84, "planks", shade=(0.18, 0.12))
+            m.holes = ()
+        m.block(vec(0, 0.55, lintel + 0.05), X * 5.6, Y * 0.40, Z * 0.34, "beam", shade=(0.14, 0.24), bottom=True)
+        m.block(vec(0, -0.4, lintel + 0.46), X * 5.7, Y * 1.95, Z * 0.10, "planks", shade=(0.14, 0.2), bottom=True)
+        embers(m, 5.3, 1.7, lintel + 0.56, 8, 0.5)
+        frame(m, 5.4, 1.7, lintel + 0.55, lintel + 3.0, lintel + 4.7, 8, 0.25, over=1.1, hip=0.9, at=vec(0, -0.4, 0))
         return m
     if seed > 5:
         m.charred = True
@@ -495,8 +510,8 @@ def broken_leaf(m, s, wide):
 
 def tower(detail, seed):
     """A corner yagura of two by two cells. Men stand between the posts of its
-    open ground floor behind breast-high boards. Seeds: whole, burnt; shot at, and
-    with its roof burnt open."""
+    open ground floor behind breast-high boards. Seeds: whole, burnt down; shot at,
+    and with its roof burnt open; its bare frame; shot down."""
     m = Plant(detail, seed)
     w = 3.55
     if seed == 2:
@@ -508,6 +523,21 @@ def tower(detail, seed):
             a, l = r.uniform(0, math.pi), r.uniform(0.8, 2.0)
             m.block(vec(r.uniform(-2.6, 2.6), r.uniform(-2.6, 2.6), r.uniform(0.12, 0.6)), vec(math.cos(a), math.sin(a), 0.1) * l, vec(-math.sin(a), math.cos(a), 0) * 0.12, Z * 0.12, "beam", shade=(0.2, 0.32))
         stones(m, m.pick(16, 9, 5, 2), (-3.4, 3.4, -3.4, 3.4), 0.34, seed=4, region="tiles")
+        return m
+    if seed == 5:
+        embers(m, w, w, 0.0, 5, 0.6)
+        frame(m, w, w, 0.0, 2.7, None, 51, 0.0, thick=0.16)
+        frame(m, w, w, 2.8, 5.3, None, 52, 0.3, "castle", thick=0.14)
+        frame(m, 2.6, 2.6, 5.35, 8.2, 10.0, 53, 0.25, "castle", over=1.2, hip=0.9)
+        for s in (1, -1) if m.detail < 3 else ():
+            # Stumps of the lower roof's rafters.
+            for x in np.linspace(-3.4, 3.4, m.pick(9, 7, 4, 2)):
+                if (x * 7.3 + s) % 1 < 0.7:
+                    beam(m, vec(x, s * 4.6, 4.9), vec(x * 0.8, s * 2.7, 6.2), 0.07)
+                    beam(m, vec(s * 4.6, x, 4.9), vec(s * 2.7, x * 0.8, 6.2), 0.07)
+        return m
+    if seed == 6:
+        wreck(m, w, w, 2.5, 61, "white", 0.0, 1.25)
         return m
     if seed == 3:
         m.holes = [(vec(w, 1.0, 4.1), 1.15), (vec(0.4, w, 3.9), 0.95), (vec(2.9, 3.4, 5.5), 1.35), (vec(0.9, 2.6, 7.2), 0.80), (vec(-1.6, 2.9, 8.4), 1.10), (vec(3.5, 2.1, 0.8), 0.6)]
@@ -575,13 +605,33 @@ KEEPS = (
 
 def tenshu(detail, seed):
     """The keep, five by five cells, of three storeys or five. It closes the top
-    of a castle; nobody goes in. Then both with holes, and both about to go."""
+    of a castle; nobody goes in. Then both shot at, and shot to pieces; both on
+    fire, their roofs open; and their bare frames."""
     m = Plant(detail, seed)
     worn, seed = (seed - 1) // 2, (seed - 1) % 2 + 1
     floors = KEEPS[seed - 1]
     base(m, seed)
+    if worn == 4:
+        a, b, z, _ = floors[0]
+        embers(m, a, b, z, seed, 1.5)
+        for k, (a, b, z, tall) in enumerate(floors):
+            last = k == len(floors) - 1
+            up = z + tall if last else floors[k + 1][2] + 0.1
+            frame(m, a, b, z, up, z + tall + 3.0 if last else None, 80 + 10 * seed + k, 0.16, "castle", thick=0.19, over=1.4, hip=a * 0.3)
+            if last:
+                break
+            a1, b1 = floors[k + 1][:2]
+            # The rafters of the roofs between the storeys.
+            for s in (1, -1) if m.detail < 3 else ():
+                for x in np.linspace(-1, 1, m.pick(9, 7, 4, 2)):
+                    lot = (x * 5.77 + 0.37 * s + 0.61 * k) % 1
+                    if lot < 0.72:
+                        e = 1.0 - 0.45 * (lot < 0.2)
+                        for p, q in ((vec(x * (a + 1.2), s * (b + 1.4), z + tall - 0.3), vec(x * a1, s * b1, up + 0.5)), (vec(s * (a + 1.4), x * (b + 1.2), z + tall - 0.3), vec(s * a1, x * b1, up + 0.5))):
+                            beam(m, q + (p - q) * e, q, 0.09)
+        return m
     if worn:
-        m.charred, m.holes, m.coarse = True, keep_holes(floors, worn > 1), 1.7
+        m.charred, m.holes, m.coarse = worn == 3, keep_holes(floors, worn > 1), 1.7
     top = len(floors) - 1
     for k, (a, b, z, tall) in enumerate(floors):
         walls(m, a, b, z, z + tall, "castle", vec(0, 0, 0))
@@ -655,8 +705,14 @@ def base(m, seed):
 
 
 def tenshu_ruin(detail, seed):
-    """Its stone base stands; on it, posts and a heap of tiles."""
+    """Its stone base stands; on it, posts and a heap of tiles. Then both shot down."""
     m = Plant(detail, seed)
+    if seed > 2:
+        seed -= 2
+        base(m, seed)
+        w, d = KEEPS[seed - 1][0][0], KEEPS[seed - 1][0][1]
+        wreck(m, w * 0.98, d * 0.98, 4.6 + 0.9 * seed, 90 + seed, "white", BASE, 2.2)
+        return m
     w, d = KEEPS[seed - 1][0][0], KEEPS[seed - 1][0][1]
     r = np.random.default_rng(seed + 20)
     base(m, seed)
@@ -810,6 +866,6 @@ def mangonel(detail, seed):
 # name: (shape, how many). The order is that of `Part` in game_render's castle.rs.
 PARTS = {
     "stone_wall": (stone_wall, 15), "stone_corner": (stone_corner, 3), "rubble": (rubble, 12), "ramp": (ramp, 3),
-    "parapet": (parapet, 4), "gatehouse": (gatehouse, 7), "tower": (tower, 4), "tenshu": (tenshu, 6), "tenshu_ruin": (tenshu_ruin, 2),
+    "parapet": (parapet, 4), "gatehouse": (gatehouse, 8), "tower": (tower, 6), "tenshu": (tenshu, 10), "tenshu_ruin": (tenshu_ruin, 4),
     "barricade": (barricade, 3), "ladder": (ladder, 3), "ram": (ram, 1), "cannon": (cannon, 1), "mangonel": (mangonel, 2),
 }

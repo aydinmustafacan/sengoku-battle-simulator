@@ -4,7 +4,6 @@ use crate::assets::Sound;
 use crate::engine::{AudioEngine, Cue};
 use crate::spatial::Listener;
 use bevy::prelude::*;
-use game_core::feedback::BuildingFell;
 use game_core::session::BattleSession;
 use sim_core::{BattleEvent, EngineKind, PieceKind};
 
@@ -24,18 +23,10 @@ pub(crate) fn play(
     listener: Res<Listener>,
     mut engine: ResMut<AudioEngine>,
     mut waits: Local<Waits>,
-    mut fell: MessageReader<BuildingFell>,
 ) {
     let b = &session.battle;
     waits.ram -= time.delta_secs();
     waits.cry -= time.delta_secs();
-    for f in fell.read() {
-        let (near, _) = listener.hear_loud(f.pos);
-        for k in 0..2 {
-            let cue = Cue::new(Sound::WoodBreak).heard(&listener, f.pos, near).speed(0.6 + 0.1 * k as f32);
-            engine.play(cue.delay(0.2 * k as f32).important(2.5));
-        }
-    }
     for e in &session.frame_events {
         match *e {
             BattleEvent::EngineFired { pos, unit } => {
@@ -61,6 +52,13 @@ pub(crate) fn play(
                 engine.play(Cue::at(Sound::GroundHit, &listener, pos).speed(0.7).gain(1.8).important(2.0));
                 engine.play(Cue::at(Sound::WoodBreak, &listener, pos).speed(0.6).gain(0.5).important(2.0));
             }
+            BattleEvent::PieceGivesWay { piece, .. } => {
+                let Some(p) = b.terrain.castle.as_ref().map(|c| &c.pieces[piece as usize]) else { continue };
+                for k in 0..3 {
+                    let creak = Cue::at(Sound::WoodBreak, &listener, p.centre()).speed(0.34 + 0.07 * k as f32).gain(0.7);
+                    engine.play(creak.delay(0.45 * k as f32).important(2.5));
+                }
+            }
             BattleEvent::PieceFell { piece, .. } => {
                 let Some(p) = b.terrain.castle.as_ref().map(|c| &c.pieces[piece as usize]) else { continue };
                 let (near, far) = listener.hear_loud(p.centre());
@@ -70,6 +68,16 @@ pub(crate) fn play(
                     engine.play(cue.delay(0.25 * k as f32).gain(1.4).important(5.0));
                 }
                 engine.play(Cue::new(Sound::MatchlockFar).heard(&listener, p.centre(), far).speed(0.4).important(4.0));
+                engine.ducker.blast(near.gain);
+            }
+            BattleEvent::Explosion { pos } => {
+                let (near, far) = listener.hear_loud(pos);
+                engine.play(Cue::new(Sound::MatchlockVolley).heard(&listener, pos, near).speed(0.3).gain(1.8).important(9.0));
+                engine.play(Cue::new(Sound::MatchlockFar).heard(&listener, pos, far).speed(0.28).gain(1.8).important(8.0));
+                for k in 0..3 {
+                    let rubble = Cue::new(Sound::WoodBreak).heard(&listener, pos, near).speed(0.45 + 0.1 * k as f32);
+                    engine.play(rubble.delay(0.5 + 0.35 * k as f32).important(5.0));
+                }
                 engine.ducker.blast(near.gain);
             }
             BattleEvent::GateTaken { side, .. } => {

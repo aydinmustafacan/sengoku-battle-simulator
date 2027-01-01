@@ -188,6 +188,8 @@ pub enum Cond {
     UiSelected(String, bool),
     /// At least this many pieces of the castle have been broken or burnt down.
     PiecesFallen(usize),
+    /// So many pieces of the castle are on fire.
+    PiecesAlight(usize),
     /// The unit is on this storey, 0 outside the castle.
     Storey(UnitRef, u8),
     /// Something about a ship, in a battle at sea. Of the checks above and below,
@@ -804,6 +806,11 @@ impl Io<'_, '_> {
                     Order::Flee => OrderKind::Flee,
                 };
                 ok(kind == *k, format!("{} order is {:?}", u.name, u.order))
+            }
+            Cond::PiecesAlight(n) => {
+                let Some(castle) = &session.battle.terrain.castle else { return Err("there is no castle".into()) };
+                let alight = castle.pieces.iter().filter(|p| p.alight()).count();
+                ok(alight >= *n, format!("{alight} pieces are on fire"))
             }
             Cond::PiecesFallen(n) => {
                 let Some(castle) = &session.battle.terrain.castle else { return Err("there is no castle".into()) };

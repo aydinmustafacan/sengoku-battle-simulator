@@ -20,3 +20,4 @@ Commands are described in the main README.
 | balance/matchup_*.txt | an army without archers against missile armies, before and after arrows were weakened and loading slowed |
 | balance/chosen_* | exam, duels, evaluation, anatomy, laboratory and forecasts by the chosen rules |
 | time_limit/ | 2026-12-27: `headless duel`, Hard against itself with 20 and with 30 minutes, and with 30 and equal armies |
+| siege/ | 2027-01-01: `headless siege --battles 100 --a hard --b hard`, before and after buildings and fire counted, and after with `AI_ABLATE=burning` |

@@ -64,6 +64,15 @@ pub enum BattleEvent {
         piece: u16,
         burnt: bool,
     },
+    /// A building creaks and will come down in a moment, burnt or shot to pieces.
+    PieceGivesWay {
+        piece: u16,
+        burnt: bool,
+    },
+    /// A powder store blew up.
+    Explosion {
+        pos: Vec2,
+    },
     GateTaken {
         piece: u16,
         side: u8,

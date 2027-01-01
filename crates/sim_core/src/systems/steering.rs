@@ -1,5 +1,6 @@
 //! Soldiers walk to their places, around obstacles and each other.
 use super::fatigue::{base_speed, can_run};
+use super::fire::{bearable, notices};
 use crate::army::*;
 use crate::battle::Battle;
 use crate::math::*;
@@ -86,6 +87,9 @@ impl Battle {
         let terrain = &self.terrain;
         let grid = &self.grid;
         let tick = self.tick;
+        // Who doesn't heed the fire, as long as anything burns.
+        let hot = terrain.castle.as_ref().is_some_and(|c| !c.air.is_clear());
+        let bold: Vec<bool> = units.iter().map(|u| !hot || self.keeps_at_it(u)).collect();
         let widest = units.iter().map(|u| defs[u.def].radius).fold(0.0, f32::max);
 
         let results: Vec<Option<(Vec2, Vec2, Vec2, f32)>> = (0..soldiers.len())
@@ -183,6 +187,18 @@ impl Battle {
                         Step::Shut => stuck && !matches!(terrain.work_at(p), Work::House | Work::Keep | Work::Face),
                     }
                 };
+
+                if !bold[s.unit as usize] && s.target.is_none() && on_face.is_none() {
+                    if !bearable(if notices(i) { terrain.dread_at(s.pos) } else { terrain.heat_at(s.pos) }) {
+                        // Away from it first, whatever he was told.
+                        desired = s.pos + terrain.away_from_heat(s.pos) * 6.0;
+                        max_speed = base_speed(def, true, u.fatigue);
+                    } else if !routing && !bearable(terrain.dread_at(desired)) {
+                        // His place is too hot: he stays as near to it as he can.
+                        desired = terrain.cool_place(desired);
+                        slot_err = desired.distance(s.pos);
+                    }
+                }
 
                 desired = way_round(terrain, s.pos, desired, can_enter, i);
                 let to = desired - s.pos;

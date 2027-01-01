@@ -165,6 +165,8 @@ export default function MoralePage() {
               ['Attacked in the flank', signed(-10 * RULES.flank_morale), 'The same from the side, for every seven men.'],
               ['Allies fleeing', '−6 each, down to −24', 'Within 100 m. This is how a line collapses. Warrior monks do not care.'],
               ['Under missile fire', `Down to ${signed(-12 * RULES.missile_morale)}`, 'Being shot at, whether men fall or not.'],
+              ['Close to a fire', 'Down to −14', 'The hotter, the worse. Horses fear it more than twice as much as men.'],
+              ['Choking in the smoke', 'Down to −6', 'In the smoke of a burning castle.'],
               ['Tired, exhausted', '−6, −14', 'Above 70% and 90% fatigue.'],
               ['Army losing', '−3 for each 10%', 'Once the army has lost 30%. Units that flee count half.'],
               ['General killed', '−15', 'For the rest of the battle, with a shock of 10 on top.'],

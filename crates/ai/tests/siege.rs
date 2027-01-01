@@ -3,11 +3,21 @@ use ai::{compose_siege_army, AiCommander, AiConfig, Difficulty};
 use rand::SeedableRng;
 use sim_core::*;
 
-/// Plays a siege of the hill fort and tells who won, whether anybody of the
-/// attackers got into it, and how it ended.
-fn siege(player_defends: bool, seed: u64) -> (Option<u8>, bool, String) {
+/// What came of a siege.
+#[derive(Debug)]
+#[allow(dead_code)] // `reason` is for the messages of failed tests
+struct Siege {
+    winner: Option<u8>,
+    /// Somebody of the attackers got into the castle.
+    inside: bool,
+    reason: String,
+    /// Orders to walk into flames.
+    into_fire: usize,
+}
+
+fn siege(castle: &str, player_defends: bool, seed: u64) -> Siege {
     let maps = content::load_maps(&content::find_assets_dir());
-    let map = maps.into_iter().find(|(stem, _)| stem == "castle_hill_fort").expect("the hill fort").1;
+    let map = maps.into_iter().find(|(stem, _)| stem == castle).expect("the castle").1;
     let map = if player_defends { map.mirrored() } else { map };
     let defs = DefLibrary::builtin();
     let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(seed);
@@ -33,10 +43,13 @@ fn siege(player_defends: bool, seed: u64) -> (Option<u8>, bool, String) {
         ai.deploy(&mut b);
     }
     b.issue(0, Command::StartBattle).unwrap();
-    let mut inside = false;
+    let (mut inside, mut into_fire) = (false, 0);
     while b.phase == Phase::Battle {
         for ai in &mut ais {
             for c in ai.think(&b) {
+                if let Command::Move { dest, .. } = &c {
+                    into_fire += usize::from(b.terrain.is_deadly(*dest));
+                }
                 let _ = b.issue(ai.side, c);
             }
         }
@@ -45,15 +58,16 @@ fn siege(player_defends: bool, seed: u64) -> (Option<u8>, bool, String) {
             b.tick.is_multiple_of(100) && b.units.iter().any(|u| u.side == attacker && u.alive > 0 && b.terrain.level_at(u.centroid) > 0);
     }
     let r = b.result.unwrap();
-    (r.winner, inside, r.reason)
+    Siege { winner: r.winner, inside, reason: r.reason, into_fire }
 }
 
 #[test]
 fn ais_storm_and_hold_a_castle_on_either_side_of_the_map() {
     for player_defends in [false, true] {
-        let all: Vec<_> = (0..4).map(|seed| siege(player_defends, seed)).collect();
+        let all: Vec<_> = (0..4).map(|seed| siege("castle_hill_fort", player_defends, seed)).collect();
         println!("player defends {player_defends}: {all:?}");
-        assert!(all.iter().filter(|o| o.1).count() >= 3, "they hardly get in: {all:?}");
-        assert!(all.iter().all(|o| o.0.is_some()), "{all:?}");
+        assert!(all.iter().filter(|o| o.inside).count() >= 3, "they hardly get in: {all:?}");
+        assert!(all.iter().all(|o| o.winner.is_some()), "{all:?}");
+        assert!(all.iter().all(|o| o.into_fire == 0), "men are sent into flames: {all:?}");
     }
 }

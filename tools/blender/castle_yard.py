@@ -1,7 +1,8 @@
-"""What stands in the baileys of a castle: halls, barracks, storehouses and
-stables, fire baskets, and what a garrison keeps at hand. Made like the parts in
-castle.py, but the simulation knows nothing of them. They face +y, z = 0 is the
-ground; game_render's bailey.rs knows how much room each needs."""
+"""What stands in the baileys of a castle: halls, barracks, storehouses, stables
+and powder stores, fire baskets, and what a garrison keeps at hand. Made like the
+parts in castle.py. They face +y, z = 0 is the ground. The buildings are pieces
+of the castle: sim_core's `Building::make` says how many cells each has and how
+high it is. Of the rest game_render's bailey.rs knows how much room it needs."""
 import math
 
 import numpy as np
@@ -10,6 +11,7 @@ from buildings import X, Y, pole, walls
 from castle import Plant
 from castle_debris import DEBRIS, lump
 from castle_roof import SIDES, gable, hip_and_gable, straight, sweep, trim, wavy
+from castle_ruin import embers, frame, wreck
 from castle_wear import hollow
 from nature import SEEN, SEEN_AND_SHADOW, Z
 from shapes import unit, vec
@@ -120,14 +122,57 @@ def hall(m):
     gable(m, vec(0, d + 3.6, 3.25), Y, 2.75, 1.25, 3.4, wavy, rows=m.pick(10, 6, 4), over=0.4, board=0.32, cap=0.13)
 
 
-# Half widths and depths of the four, how high their floors and eaves lie, and
-# how much came down.
-SIZES = ((6.9, 2.4, 0.35, 3.3), (2.9, 2.3, 0.55, 4.6), (5.6, 2.3, 0.05, 2.7), (7.6, 4.6, 0.78, 3.9))
+def powder(m):
+    """An enshogura: low, its thick walls on fitted stones, no window, a door with
+    straps of iron, and a bank of earth round it that is open to the front."""
+    w, d = 2.5, 2.2
+    m.block(vec(0, 0, 0.65), X * (w + 0.22), Y * (d + 0.22), Z * 0.75, "ishigaki", shade=(0.7, 0.9))
+    walls(m, w, d, 1.35, 3.2, "white")
+    hip_and_gable(m, (w + 1.05, d + 1.05), 2.98, (w - 0.9, d - 0.9), 3.95, 4.95, (w, d, 3.18), curl=0.25, over=0.35)
+    door(m, 0, d + 0.24, 0.1, 0.72, 1.9)
+    if m.detail < 3:
+        for z in (0.45, 1.05, 1.65):
+            c = vec(0, d + 0.34, z)
+            trim(m, c - X * 0.70 - Z * 0.08, c + X * 0.70 - Z * 0.08, c + X * 0.70 + Z * 0.08, c - X * 0.70 + Z * 0.08, "iron", Y, passes=SEEN)
+        # Red posts and a rope: no fire beyond here.
+        for s in (1, -1):
+            m.block(vec(s * 1.5, d + 1.35, 0.85), X * 0.07, Y * 0.07, Z * 0.85, "vermilion", shade=(0.75, 1.0))
+        pole(m, vec(-1.5, d + 1.35, 1.5), vec(0, d + 1.35, 1.32), 0.035, "straw_rope", 4)
+        pole(m, vec(0, d + 1.35, 1.32), vec(1.5, d + 1.35, 1.5), 0.035, "straw_rope", 4)
+    bank(m)
+
+
+def bank(m):
+    """The earth round a powder store, that sends the blast upwards."""
+    low, high, tall = 3.85, 3.25, 1.05
+    runs = [(vec(1, 1, 0), vec(1, -1, 0)), (vec(1, -1, 0), vec(-1, -1, 0)), (vec(-1, -1, 0), vec(-1, 1, 0))]
+    bump = lambda e: Z * tall * (0.9 + 0.12 * math.sin(5 * e[0] + 3 * e[1]))
+    for a, b in runs:
+        n = m.pick(5, 4, 2, 1)
+        for k in range(n):
+            p, q = a + (b - a) * k / n, a + (b - a) * (k + 1) / n
+            m.panel(q * low, p * low, p * high + bump(p), q * high + bump(q), "soil", shade=(0.75, 0.95))
+            m.panel(p * 2.85, q * 2.85, q * high + bump(q), p * high + bump(p), "soil", shade=(0.55, 0.9))
+    for s in (1, -1):
+        # Its ends, on either side of the door.
+        e = vec(s, 1, 0)
+        a, b, top = vec(s * low, high, 0), vec(s * 2.85, high, 0), vec(s * high, high, 0) + bump(e)
+        foot = vec(s * high, high + 1.1, 0)
+        for p, q in ((a, foot), (foot, b)):
+            p, q = (p, q) if s > 0 else (q, p)
+            m.panel(p, q, top, top, "soil", shade=(0.7, 0.9), normal=unit(vec(0.2 * s, 1, 0.8)))
+
+
+# Half widths and depths of the five, how high their floors and eaves lie, and
+# their ridges.
+SIZES = ((6.9, 2.4, 0.35, 3.3, 5.35), (2.9, 2.3, 0.55, 4.6, 6.5), (5.6, 2.3, 0.05, 2.7, 4.5), (7.6, 4.6, 0.78, 3.9, 7.2), (2.5, 2.2, 0.4, 3.1, 4.95))
+# What they can be, in the order of `House` in game_render's castle.rs.
+STATES = ("whole", "shot", "burning", "burnt out", "shot down", "burnt down")
 
 
 def holes(which):
-    """What fire and shot have opened in a house that still stands."""
-    w, d, low, eave = SIZES[which]
+    """What the fire has opened in a house that still stands."""
+    w, d, low, eave, _ = SIZES[which]
     roof = eave + 0.9
     out = [(vec(0.35 * w, 0.55 * d, roof), 1.5), (vec(-0.55 * w, -0.5 * d, roof), 1.3), (vec(-0.15 * w, 0.1, roof + 0.7), 1.0)]
     out += [(vec(0.55 * w, d, (low + eave) / 2), 0.95), (vec(-w, -0.2 * d, (low + eave) / 2 + 0.3), 0.9)]
@@ -136,14 +181,40 @@ def holes(which):
     return out
 
 
+def shot_through(which):
+    """What guns have: fewer holes, and lower."""
+    w, d, low, eave, _ = SIZES[which]
+    out = [(vec(0.45 * w, d, (low + eave) / 2 + 0.2), 1.05), (vec(-0.5 * w, d, eave), 0.95), (vec(w, 0.25 * d, (low + eave) / 2), 0.9)]
+    out += [(vec(0.15 * w, 0.6 * d, eave + 0.9), 1.2), (vec(-0.3 * w, -d, (low + eave) / 2), 1.0)]
+    if which == 3:
+        out += [(vec(0.5 * w, d + 1.2, 4.2), 1.5), (vec(-0.7 * w, -0.3 * d, 5.0), 1.4)]
+    return out
+
+
+def shell(m, which, seed):
+    """Burnt out: the frame stands for a few moments yet."""
+    w, d, low, eave, ridge = SIZES[which]
+    if which == 4:
+        m.block(vec(0, 0, 0.65), X * (w + 0.22), Y * (d + 0.22), Z * 0.75, "ishigaki", shade=(0.25, 0.45))
+        bank(m)
+        low = 1.4
+    else:
+        plinth(m, w + 0.3, d + 0.3, max(low, 0.2))
+    clay = which in (1, 4)
+    embers(m, w, d, max(low, 0.2), seed)
+    frame(m, w, d, max(low, 0.2), eave, ridge, seed, 0.75 if clay else 0.05 if which == 2 else 0.35, "white" if clay else "planks", over=0.95, hip=1.9 if which == 3 else 0.0)
+
+
 def remains(m, which, seed):
     """What a fire leaves: the stones it stood on, stumps of wall, posts, and the
     roof in a heap of tiles and beams between them."""
-    w, d, low, eave = SIZES[which]
+    w, d, low, eave, _ = SIZES[which]
     r = np.random.default_rng(70 + seed)
     plinth(m, w + 0.3, d + 0.3, max(low, 0.2))
     floor = max(low, 0.2)
-    clay = which == 1
+    clay = which in (1, 4)
+    if which == 4:
+        bank(m)
     for a, b in SIDES:
         a, b = vec(a[0] * w, a[1] * d, floor), vec(b[0] * w, b[1] * d, floor)
         parts = max(2, round(np.linalg.norm(b - a) / m.pick(0.7, 1.1, 2.2, 4.0)))
@@ -189,19 +260,29 @@ def remains(m, which, seed):
 
 
 def house(detail, seed):
-    """Seeds: barracks, storehouse, stable, hall; the same burnt and shot open,
-    and what is left of them."""
+    """Seeds: barracks, storehouse, stable, hall, powder store; then all five in
+    each of the other `STATES`."""
     m = Plant(detail, seed)
-    which, worn = (seed - 1) % 4, (seed - 1) // 4
-    if worn == 2:
+    which, state = (seed - 1) % len(SIZES), STATES[(seed - 1) // len(SIZES)]
+    w, d, low, eave, _ = SIZES[which]
+    if state == "burnt down":
         remains(m, which, seed)
         return m
-    if worn:
-        m.charred, m.holes = True, holes(which)
-        w, d, low, eave = SIZES[which]
+    if state == "burnt out":
+        shell(m, which, seed)
+        return m
+    if state == "shot down":
+        plinth(m, w + 0.3, d + 0.3, max(low, 0.2))
+        if which == 4:
+            bank(m)
+        wreck(m, w, d, 0.48 * eave if which != 3 else 2.3, seed, "planks" if which == 2 else "white", max(low, 0.2))
+        return m
+    if state != "whole":
+        m.charred = state == "burning"
+        m.holes = holes(which) if m.charred else shot_through(which)
         if which != 2:
             hollow(m, w, d, low, eave)
-    (barracks, storehouse, stable, hall)[which](m)
+    (barracks, storehouse, stable, hall, powder)[which](m)
     return m
 
 
@@ -328,4 +409,4 @@ def bucket(detail, seed):
 
 
 # As PARTS in castle.py, and after those in game_render's nature.rs.
-YARD = {"house": (house, 12), "brazier": (brazier, 1), "stores": (stores, 6), **DEBRIS, "bucket": (bucket, 1)}
+YARD = {"house": (house, len(SIZES) * len(STATES)), "brazier": (brazier, 1), "stores": (stores, 6), **DEBRIS, "bucket": (bucket, 1)}

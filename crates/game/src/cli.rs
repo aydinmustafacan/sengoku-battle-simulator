@@ -251,14 +251,18 @@ fn set_ablaze(b: &mut Battle, much: f32) {
 /// `--topple 5`: brings down the towers, the gates, the keep and some of the
 /// walls. What is on fire burns down, the rest is shot to pieces.
 fn topple(b: &mut Battle) {
+    let falls = |k| matches!(k, PieceKind::Tower | PieceKind::Gate | PieceKind::Keep | PieceKind::Building(_));
+    let mut shot = Vec::new();
     for (i, p) in b.terrain.castle.iter_mut().flat_map(|c| &mut c.pieces).enumerate() {
         match p.kind {
-            PieceKind::Tower | PieceKind::Gate | PieceKind::Keep if p.alight() => (p.burnt, p.fire) = (1.0, 0.0),
-            PieceKind::Tower | PieceKind::Gate | PieceKind::Keep => p.hp = 0.0,
-            PieceKind::Wall if i % 4 == 1 => (p.hp, p.parapet, p.fire) = (0.0, 0.0, 0.0),
-            _ => {}
+            PieceKind::Wall if i % 4 == 1 => shot.push(i as u16),
+            _ if !falls(p.kind) => {}
+            // The battle does the rest.
+            _ if p.alight() => p.burnt = 0.9999,
+            _ => shot.push(i as u16),
         }
     }
+    shot.into_iter().for_each(|i| b.break_piece(i));
 }
 
 fn screenshot(
@@ -269,7 +273,7 @@ fn screenshot(
     mut land: Option<ResMut<BattleSession>>,
     mut sea: Option<ResMut<NavalSession>>,
     clock: Option<ResMut<SimClock>>,
-    (mut roster, mut yards): (ResMut<game_render::roster::Roster>, ResMut<game_render::yard::Yards>),
+    mut roster: ResMut<game_render::roster::Roster>,
     graphics: Res<game_core::graphics::Graphics>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -313,7 +317,6 @@ fn screenshot(
     if let Some((_, s)) = cli.get("--topple").and_then(|s| s.parse().ok()).filter(|at| (before..run.timer).contains(at)).zip(land.as_mut())
     {
         topple(&mut s.battle);
-        yards.bring_down();
     }
     let Some(path) = path else { return };
     let after: f32 = cli.get("--after").and_then(|s| s.parse().ok()).unwrap_or(5.0);

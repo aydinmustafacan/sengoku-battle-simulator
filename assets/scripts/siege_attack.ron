@@ -1,7 +1,7 @@
 // The orders of one who storms a castle: bombard, shoot fire, ram, climb.
 (
     name: "storming a castle",
-    launch: ["--quick", "--map", "castle_hill_fort", "--seed", "3"],
+    launch: ["--quick", "--map", "castle_hill_fort", "--seed", "4"],
     window: Some((1600, 900)),
     steps: [
         Require(Phase(Deployment)),

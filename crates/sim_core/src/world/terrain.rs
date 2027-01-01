@@ -1,3 +1,4 @@
+use super::air::{Air, TOO_HOT};
 use super::castle::{Castle, PieceKind, GATE_HEIGHT, KEEP_HEIGHTS};
 use crate::math::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
@@ -92,10 +93,13 @@ pub enum Work {
     Tower,
     /// Like a house, but higher.
     Keep,
+    /// What is left of a building: a low heap to climb over, or to crouch behind.
+    Ruin,
 }
 
 /// Height up to which a palisade or a house is in the way.
 const PALISADE_HEIGHT: f32 = 1.7;
+pub(crate) const RUIN_HEIGHT: f32 = 1.3;
 pub const HOUSE_HEIGHT: f32 = 5.0;
 /// Speed while climbing over a palisade.
 const CLIMBING: f32 = 0.2;
@@ -228,6 +232,8 @@ impl Terrain {
             Work::Rubble => "Breach",
             Work::Tower => "Tower",
             Work::Keep => "Keep",
+            Work::House => self.piece_at(p).zip(self.castle.as_ref()).map_or("House", |(i, c)| c.pieces[i as usize].kind.label()),
+            Work::Ruin => "Ruin",
             _ => self.kind_at(p).label(),
         }
     }
@@ -252,6 +258,13 @@ impl Terrain {
                     0.45
                 }
             }
+            Work::Ruin => {
+                if cavalry {
+                    0.25
+                } else {
+                    0.4
+                }
+            }
             _ => self.kind_at(p).speed_factor(cavalry),
         }
     }
@@ -260,7 +273,7 @@ impl Terrain {
         match self.work_at(p) {
             Work::Palisade => 0.6,
             Work::Face => 0.45,
-            Work::Rubble => 0.8,
+            Work::Rubble | Work::Ruin => 0.8,
             _ => self.kind_at(p).defence_factor(),
         }
     }
@@ -278,7 +291,8 @@ impl Terrain {
     pub fn in_the_way(&self, p: Vec3) -> Work {
         let above = |h: f32| p.z > self.height_at(p.truncate()) + h;
         match self.work_at(p.truncate()) {
-            Work::House if !above(HOUSE_HEIGHT) => Work::House,
+            Work::House if !above(self.house_height(p.truncate())) => Work::House,
+            Work::Ruin if !above(RUIN_HEIGHT) => Work::Ruin,
             Work::Palisade if !above(PALISADE_HEIGHT) => Work::Palisade,
             work @ (Work::Gate | Work::Keep) => {
                 let Some((castle, i)) = self.castle.as_ref().zip(self.piece_at(p.truncate())) else { return Work::None };
@@ -302,6 +316,11 @@ impl Terrain {
             _ => Work::None,
         }
     }
+    /// Of a house on a field, or of a building in a castle.
+    fn house_height(&self, p: Vec2) -> f32 {
+        let piece = self.castle.as_ref().zip(self.piece_at(p)).map(|(c, i)| &c.pieces[i as usize]);
+        piece.and_then(|p| p.building()).map_or(HOUSE_HEIGHT, |b| b.make().high)
+    }
     /// How fast a man gets along on a wall's face, on the map: the steeper, the
     /// slower. None anywhere else.
     pub(crate) fn climbing_speed(&self, p: Vec2, tick: u64) -> Option<f32> {
@@ -313,6 +332,41 @@ impl Terrain {
         let rate = if ladder { CLIMB_RATE.1 } else { CLIMB_RATE.0 };
         let (low, high) = self.face_span(cx, cy);
         Some(rate * self.cell / (high - low).max(2.0))
+    }
+    /// How hot it is at a point, 1 beside a house that is all in flames.
+    pub fn heat_at(&self, p: Vec2) -> f32 {
+        self.castle.as_ref().map_or(0.0, |c| c.air.heat_at(p, self.cell))
+    }
+    /// The same, and how badly men want to be away from there for other reasons.
+    pub(crate) fn dread_at(&self, p: Vec2) -> f32 {
+        self.castle.as_ref().map_or(0.0, |c| c.air.dread_at(p, self.cell))
+    }
+    /// Which way it gets cooler, if it is hot at all.
+    pub(crate) fn away_from_heat(&self, p: Vec2) -> Vec2 {
+        let h = |d: Vec2| self.dread_at(p + d);
+        const E: f32 = 2.0;
+        let up = Vec2::new(h(Vec2::X * E) - h(Vec2::NEG_X * E), h(Vec2::Y * E) - h(Vec2::NEG_Y * E));
+        -up.normalize_or_zero()
+    }
+    /// Too hot to walk through, or something is about to fall there.
+    pub fn is_deadly(&self, p: Vec2) -> bool {
+        self.dread_at(p) > 3.0 * TOO_HOT
+    }
+    /// The nearest place from `p` that men can bear, going away from the fire.
+    pub fn cool_place(&self, p: Vec2) -> Vec2 {
+        let mut q = p;
+        for _ in 0..16 {
+            if self.dread_at(q) <= TOO_HOT {
+                break;
+            }
+            q += self.away_from_heat(q);
+        }
+        q
+    }
+    /// How thick the smoke is at a point.
+    pub fn smoke_at(&self, p: Vec2) -> f32 {
+        let Some((c, (x, y))) = self.castle.as_ref().filter(|c| !c.air.is_clear()).zip(self.cell_of(p)) else { return 0.0 };
+        c.air.smoke_cell(x, y)
     }
     pub fn cell_center(&self, cx: usize, cy: usize) -> Vec2 {
         Vec2::new((cx as f32 + 0.5) * self.cell, (cy as f32 + 0.5) * self.cell)
@@ -337,6 +391,10 @@ impl Terrain {
         let step = self.cell * 0.75;
         let n = (dist / step).ceil() as usize;
         let mut forest_run = 0.0;
+        /// Metres of the thickest smoke through which nobody sees.
+        const SMOKE: f32 = 12.0;
+        let smoky = self.castle.as_ref().is_some_and(|c| !c.air.is_clear());
+        let mut smoke = 0.0;
         for i in 1..n {
             let t = i as f32 / n as f32;
             let p = a2.lerp(b2, t);
@@ -344,6 +402,12 @@ impl Terrain {
             let ground = self.height_at(p);
             if ground > line_h || matches!(self.in_the_way(p.extend(line_h)), Work::House | Work::Gate | Work::Keep) {
                 return false;
+            }
+            if smoky && Air::reaches(line_h - ground) {
+                smoke += self.smoke_at(p) * step;
+                if smoke > SMOKE {
+                    return false;
+                }
             }
             // Forest blocks once the ray has passed through a deep belt of trees
             // (soldiers at the forest edge can still see out / be seen).

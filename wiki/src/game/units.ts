@@ -80,6 +80,11 @@ export interface CombatRules {
   flank_morale: number;
   rally_time: number;
   steady_fire: number;
+  fire_heat: number;
+  fire_smoke: number;
+  fire_wind: number;
+  fire_light: number;
+  collapse: number;
 }
 
 /** What the game assumes for fields that a unit leaves out (`defs/units.rs`). */

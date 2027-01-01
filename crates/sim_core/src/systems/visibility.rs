@@ -6,11 +6,13 @@ pub const FOREST_SPOT_RANGE: f32 = 60.0;
 
 impl Battle {
     pub(crate) fn update_visibility(&mut self) {
-        let sight_f = self.setup.weather.sight_factor() * self.setup.time_of_day.sight_factor();
+        let (clear, dark) = (self.setup.weather.sight_factor(), self.setup.time_of_day.sight_factor());
         let n = self.units.len();
         for u in self.units.iter_mut() {
             u.hidden = u.fired_recently <= 0.0 && !u.in_melee && self.terrain.kind_at(u.centroid) == TerrainKind::Forest;
         }
+        // Whoever stands near a fire by night is seen by its light.
+        let sight_of: Vec<f32> = self.units.iter().map(|u| clear * self.sight_by_firelight(u.centroid, dark)).collect();
         for side in 0..2u8 {
             let mut vis = vec![false; n];
             for (ei, e) in self.units.iter().enumerate() {
@@ -21,6 +23,7 @@ impl Battle {
                     vis[ei] = true;
                     continue;
                 }
+                let sight_f = sight_of[ei];
                 let e_head = e.centroid.extend(self.terrain.height_at(e.centroid) + self.defs.defs[e.def].body_height());
                 for o in self.units.iter().filter(|o| o.side == side && o.alive > 0) {
                     let d = o.centroid.distance(e.centroid) - e.radius;

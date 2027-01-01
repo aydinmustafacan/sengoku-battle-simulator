@@ -1,6 +1,7 @@
 //! Castles: storeys of raised ground inside each other, open to the sky, with
 //! stone faces around them, gates between them and a keep on the highest.
-//! Why they are built this way: `docs/adr/0010-castles-are-ground.md`.
+//! Why they are built this way: `docs/adr/0011-castles-are-ground.md`.
+use super::air::{Air, TOO_HOT};
 use super::mapgen::Facing;
 use super::terrain::{Terrain, Work};
 use crate::math::Vec2;
@@ -74,6 +75,79 @@ pub struct KeepDef {
     pub storeys: u8,
 }
 
+/// What a garrison builds in its baileys. Each is a piece of the castle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Building {
+    Barracks,
+    /// Thick clay walls around rice.
+    Storehouse,
+    Stable,
+    Hall,
+    /// A storehouse full of gunpowder.
+    Powder,
+}
+
+/// What a building is made of, in metres and seconds.
+#[derive(Clone, Copy, Debug)]
+pub struct Make {
+    /// Its cells along its front and from front to back.
+    pub cells: (usize, usize),
+    pub high: f32,
+    /// The damage that brings it down.
+    strength: f32,
+    /// How easily it catches fire and how fast that grows: a barracks has 1.
+    pub catches: f32,
+    /// How long it burns before it falls.
+    burns: f32,
+    /// How hot it is next to it when all of it burns: 1 kills in a few seconds.
+    pub hot: f32,
+}
+
+impl Building {
+    pub const ALL: [Building; 5] = [Building::Barracks, Building::Storehouse, Building::Stable, Building::Hall, Building::Powder];
+
+    pub fn make(self) -> Make {
+        let make = |cells, high, strength, catches, burns, hot| Make { cells, high, strength, catches, burns, hot };
+        match self {
+            Building::Barracks => make((4, 2), 5.4, 700.0, 1.0, 100.0, 1.0),
+            Building::Storehouse => make((2, 2), 6.5, 1300.0, 0.25, 240.0, 0.6),
+            Building::Stable => make((3, 2), 4.5, 450.0, 1.8, 70.0, 1.1),
+            Building::Hall => make((5, 4), 7.2, 1700.0, 0.8, 160.0, 1.3),
+            Building::Powder => make((2, 2), 5.0, 1500.0, 0.2, 240.0, 0.6),
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Building::Barracks => "Barracks",
+            Building::Storehouse => "Storehouse",
+            Building::Stable => "Stable",
+            Building::Hall => "Hall",
+            Building::Powder => "Powder store",
+        }
+    }
+}
+
+/// A building, `x`, `y` its middle. Its door looks along `facing`.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct BuildingDef {
+    pub kind: Building,
+    pub x: f32,
+    pub y: f32,
+    pub facing: Facing,
+}
+
+impl BuildingDef {
+    /// Its cells.
+    fn rect(&self, cell: f32) -> Rect {
+        let (w, d) = self.kind.make().cells;
+        let (w, d) = if self.facing.is_along_x() { (w, d) } else { (d, w) };
+        let low = |v: f32, n: usize| (v / cell - n as f32 * 0.5).round().max(0.0) as usize;
+        let (x0, y0) = (low(self.x, w), low(self.y, d));
+        Rect { x0, y0, x1: x0 + w, y1: y0 + d }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CastleDef {
     pub name: String,
@@ -83,6 +157,9 @@ pub struct CastleDef {
     /// Lines of planks and sacks across the baileys, along the grid.
     #[serde(default)]
     pub barricades: Vec<Vec<(f32, f32)>>,
+    /// On the level ground of a storey, clear of walls and ways.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buildings: Vec<BuildingDef>,
 }
 
 impl CastleDef {
@@ -100,6 +177,10 @@ impl CastleDef {
         c.keep.y = depth - c.keep.y;
         for p in c.barricades.iter_mut().flatten() {
             p.1 = depth - p.1;
+        }
+        for b in &mut c.buildings {
+            b.y = depth - b.y;
+            b.facing = b.facing.mirrored();
         }
         c
     }
@@ -157,6 +238,19 @@ impl CastleDef {
         if !rects.last()?.grown(-3).holds(&keep) {
             return Some("the keep doesn't stand on the highest storey".into());
         }
+        let mut taken = vec![keep];
+        for b in &self.buildings {
+            let r = b.rect(cell);
+            let name = format!("the {} at {}, {}", b.kind.label().to_lowercase(), b.x, b.y);
+            // Inside one storey, off its wall, and off the face of the next.
+            let Some(storey) = rects.iter().rposition(|s| s.grown(-3).holds(&r)) else {
+                return Some(format!("{name} stands on no storey"));
+            };
+            if rects.get(storey + 1).is_some_and(|next| next.grown(1).meets(&r)) || taken.iter().any(|t| t.meets(&r)) {
+                return Some(format!("{name} stands in the way of something else"));
+            }
+            taken.push(r);
+        }
         None
     }
 }
@@ -184,6 +278,14 @@ impl Rect {
     }
     fn holds(&self, o: &Rect) -> bool {
         o.x0 >= self.x0 && o.y0 >= self.y0 && o.x1 <= self.x1 && o.y1 <= self.y1
+    }
+    fn meets(&self, o: &Rect) -> bool {
+        self.x0 < o.x1 && o.x0 < self.x1 && self.y0 < o.y1 && o.y0 < self.y1
+    }
+    /// Metres between the edges of two of them.
+    pub fn gap(&self, o: &Rect) -> f32 {
+        let ((a0, a1), (b0, b1)) = (self.metres(), o.metres());
+        (b0 - a1).max(a0 - b1).max(Vec2::ZERO).length()
     }
     pub fn cells(self) -> impl Iterator<Item = (usize, usize)> {
         (self.y0..self.y1).flat_map(move |y| (self.x0..self.x1).map(move |x| (x, y)))
@@ -225,6 +327,7 @@ pub enum PieceKind {
     Tower,
     Keep,
     Barricade,
+    Building(Building),
 }
 
 impl PieceKind {
@@ -237,6 +340,7 @@ impl PieceKind {
             PieceKind::Tower => "Tower",
             PieceKind::Keep => "Keep",
             PieceKind::Barricade => "Barricade",
+            PieceKind::Building(b) => b.label(),
         }
     }
     /// What it takes to bring it down.
@@ -248,11 +352,23 @@ impl PieceKind {
             PieceKind::Tower => 1000.0,
             PieceKind::Keep => 8000.0,
             PieceKind::Barricade => 260.0,
+            PieceKind::Building(b) => b.make().strength,
         }
     }
     /// Whether anything on it burns: of a wall, the parapet.
     pub fn burns(self) -> bool {
         self != PieceKind::Corner
+    }
+    /// How easily it catches fire, beside a tower.
+    pub fn catches(self) -> f32 {
+        self.building().map_or(1.0, |b| b.make().catches)
+    }
+    pub fn building(self) -> Option<Building> {
+        if let PieceKind::Building(b) = self {
+            Some(b)
+        } else {
+            None
+        }
     }
     /// Seconds in which it burns down once all of it is alight.
     pub fn burning_time(self) -> f32 {
@@ -260,6 +376,7 @@ impl PieceKind {
             PieceKind::Gate => 110.0,
             PieceKind::Tower => 150.0,
             PieceKind::Keep => 300.0,
+            PieceKind::Building(b) => b.make().burns,
             _ => 70.0,
         }
     }
@@ -283,6 +400,12 @@ pub struct Piece {
     /// How much of it is alight, 0..1, and how much has burnt.
     pub fire: f32,
     pub burnt: f32,
+    /// How hot its ruin still is, 1 when it has just burnt down.
+    pub embers: f32,
+    /// It gives way: the tick at which it has come down.
+    pub lands_at: Option<u64>,
+    /// Its own garrison set it on fire, and lets it burn.
+    pub given_up: bool,
     /// Whose gate it is. Others pass once it is broken or open.
     pub holder: u8,
     /// The tick until which it stands open for its holder's men.
@@ -291,14 +414,52 @@ pub struct Piece {
     pub taken: f32,
 }
 
+/// Ticks between the moment at which something so high starts to fall and the one
+/// at which it has come down. As long as `debris.rs` takes to show it.
+pub fn falls_for(high: f32) -> u64 {
+    ((0.35 + (high / 3.04).sqrt()) / crate::DT) as u64
+}
+
 impl Piece {
+    pub(super) fn new(kind: PieceKind, tier: u8, facing: Facing, cells: Rect, wall: f32, holder: u8) -> Piece {
+        let max_hp = kind.strength(wall);
+        Piece {
+            kind,
+            tier,
+            facing,
+            cells,
+            wall,
+            hp: max_hp,
+            max_hp,
+            parapet: f32::from(matches!(kind, PieceKind::Wall | PieceKind::Flank)),
+            fire: 0.0,
+            burnt: 0.0,
+            embers: 0.0,
+            lands_at: None,
+            given_up: false,
+            holder,
+            open_until: 0,
+            taken: 0.0,
+        }
+    }
+    pub fn building(&self) -> Option<Building> {
+        self.kind.building()
+    }
     /// It has neither been shot to pieces nor burnt down.
     pub fn stands(&self) -> bool {
         self.hp > 0.0 && (self.burnt < 1.0 || matches!(self.kind, PieceKind::Wall | PieceKind::Flank | PieceKind::Corner))
     }
+    /// Whether it still holds together at this tick, though it may be giving way.
+    pub fn holds(&self, high: f32, tick: u64) -> bool {
+        self.stands() || self.lands_at.is_some_and(|t| t > tick + falls_for(high))
+    }
     /// Too hot to go near, let alone through.
     pub fn ablaze(&self) -> bool {
         self.fire > 0.3 && self.stands() && matches!(self.kind, PieceKind::Gate | PieceKind::Tower | PieceKind::Barricade)
+    }
+    /// A ruin too hot to step into.
+    pub fn glows(&self) -> bool {
+        self.embers > 0.4
     }
     pub fn alight(&self) -> bool {
         self.fire > 0.0
@@ -362,6 +523,10 @@ pub struct Castle {
     pub area: Rect,
     /// Counts up whenever ways open or close.
     pub version: u32,
+    /// Fire has shut or opened ways since `version` last counted up.
+    pub(crate) ways_changed: bool,
+    /// Heat and smoke of what burns.
+    pub air: Air,
     pub(super) cols: usize,
     great: bool,
     /// Per cell of the map: the piece there, or behind whose parapet it lies.
@@ -386,6 +551,17 @@ impl Castle {
         self.pieces.iter().find(|p| p.kind == PieceKind::Keep).expect("a castle has a keep")
     }
     /// Five storeys rather than three.
+    /// How high a piece stands above its storey.
+    pub fn height_of(&self, p: &Piece) -> f32 {
+        match p.kind {
+            PieceKind::Keep => KEEP_HEIGHTS[usize::from(self.keep_is_great())],
+            PieceKind::Tower => 10.0,
+            PieceKind::Gate => 9.0,
+            PieceKind::Building(b) => b.make().high,
+            _ => PARAPET_HEIGHT,
+        }
+    }
+
     pub fn keep_is_great(&self) -> bool {
         self.great
     }
@@ -462,6 +638,13 @@ impl Castle {
             for v in [p.hp.min(1e9), p.parapet, p.fire, p.burnt, p.taken, p.holder as f32] {
                 write(v);
             }
+            // Not in older replays.
+            if p.embers > 0.0 || p.given_up {
+                write(p.embers + f32::from(p.given_up) * 2.0);
+            }
+            if let Some(t) = p.lands_at {
+                write(t as f32);
+            }
         }
         write(self.ladders.len() as f32);
     }
@@ -487,12 +670,17 @@ pub enum Step {
 impl Terrain {
     pub fn step_onto(&self, cx: usize, cy: usize, w: Walker) -> Step {
         let open = |yes: bool| if yes { Step::Open } else { Step::Shut };
+        // Neither horses nor powder go near a fire.
+        if !w.foot && self.castle.as_ref().is_some_and(|c| c.air.heat_cell(cx, cy) > TOO_HOT) {
+            return Step::Shut;
+        }
         match self.work_cell(cx, cy) {
             Work::House | Work::Keep => Step::Shut,
             Work::Palisade | Work::Tower => {
                 let ablaze = self.castle.as_ref().is_some_and(|c| c.piece_at(cx, cy).is_some_and(|p| c.pieces[p as usize].ablaze()));
                 open(!ablaze && (w.foot || self.work_cell(cx, cy) == Work::Tower))
             }
+            Work::Ruin => open(!self.castle.as_ref().is_some_and(|c| c.piece_at(cx, cy).is_some_and(|p| c.pieces[p as usize].glows()))),
             Work::Face if w.foot => Step::Climb,
             Work::Face => Step::Shut,
             Work::Gate => {
@@ -603,6 +791,7 @@ impl Terrain {
                 PieceKind::Keep => Work::Keep,
                 PieceKind::Flank | PieceKind::Corner => self.works[i],
                 PieceKind::Tower | PieceKind::Barricade => Work::Bailey,
+                PieceKind::Building(_) => Work::Ruin,
             };
         }
         let cells = p.cells;
@@ -661,25 +850,10 @@ pub(super) fn lay_out(def: &CastleDef, cols: usize, rows: usize, cell: f32, grou
             level[i] = if inner.has(x, y) { tier + 1 } else { tier };
         }
         let mut add = |kind: PieceKind, facing: Facing, cells: Rect, piece: &mut Vec<u16>| {
-            let max_hp = kind.strength(t.wall);
             for (x, y) in cells.cells() {
                 piece[y * cols + x] = pieces.len() as u16;
             }
-            pieces.push(Piece {
-                kind,
-                tier,
-                facing,
-                cells,
-                wall: t.wall,
-                hp: max_hp,
-                max_hp,
-                parapet: f32::from(matches!(kind, PieceKind::Wall | PieceKind::Flank)),
-                fire: 0.0,
-                burnt: 0.0,
-                holder: side,
-                open_until: 0,
-                taken: 0.0,
-            });
+            pieces.push(Piece::new(kind, tier, facing, cells, t.wall, side));
         };
         for facing in Facing::ALL {
             let along_x = facing.is_along_x();
@@ -804,32 +978,40 @@ pub(super) fn lay_out(def: &CastleDef, cols: usize, rows: usize, cell: f32, grou
                     continue;
                 }
                 let tier = level[y0 * cols + x0].saturating_sub(1);
-                let max_hp = PieceKind::Barricade.strength(0.0);
                 for &(x, y) in part {
                     piece[y * cols + x] = pieces.len() as u16;
                     work[y * cols + x] = Work::Palisade;
                 }
-                pieces.push(Piece {
-                    kind: PieceKind::Barricade,
-                    tier,
-                    facing,
-                    cells: Rect { x0, y0, x1: x1 + 1, y1: y1 + 1 },
-                    wall: 0.0,
-                    hp: max_hp,
-                    max_hp,
-                    parapet: 0.0,
-                    fire: 0.0,
-                    burnt: 0.0,
-                    holder: side,
-                    open_until: 0,
-                    taken: 0.0,
-                });
+                pieces.push(Piece::new(PieceKind::Barricade, tier, facing, Rect { x0, y0, x1: x1 + 1, y1: y1 + 1 }, 0.0, side));
             }
         }
+    }
+    // Last, so that the numbers of all other pieces don't depend on them.
+    for b in &def.buildings {
+        let (cells, kind) = (b.rect(cell), PieceKind::Building(b.kind));
+        let tier = level[cells.y0 * cols + cells.x0].saturating_sub(1);
+        for (x, y) in cells.cells() {
+            piece[y * cols + x] = pieces.len() as u16;
+            work[y * cols + x] = Work::House;
+        }
+        pieces.push(Piece::new(kind, tier, b.facing, cells, 0.0, side));
     }
     let around = outer.grown((ramp + REACH) as isize);
     let area = Rect { x1: around.x1.min(cols), y1: around.y1.min(rows), ..around };
     let works = work.into_iter().enumerate().filter(|(_, w)| *w != Work::None).collect();
-    let castle = Castle { side, storeys, pieces, ladders: Vec::new(), area, version: 0, cols, great: def.keep.storeys > 3, piece, level };
+    let castle = Castle {
+        side,
+        storeys,
+        pieces,
+        ladders: Vec::new(),
+        area,
+        version: 0,
+        ways_changed: false,
+        air: Air::default(),
+        cols,
+        great: def.keep.storeys > 3,
+        piece,
+        level,
+    };
     Layout { castle, ground, heights, works }
 }

@@ -1,5 +1,5 @@
 //! Castles: their ground, getting into them and holding them.
-use sim_core::mapgen::{CastleDef, Facing, GateDef, KeepDef, Tier};
+use sim_core::mapgen::{Building, BuildingDef, CastleDef, Facing, GateDef, KeepDef, Tier};
 use sim_core::*;
 
 /// Two storeys on a bare field, `wall` metres high each.
@@ -22,8 +22,20 @@ fn castle(wall: f32) -> MapDef {
         ],
         keep: KeepDef { x: 402.0, y: 630.0, storeys: 3 },
         barricades: vec![vec![(384.0, 550.0), (416.0, 550.0)]],
+        buildings: vec![],
     });
     m
+}
+
+/// The same with buildings in it: what, its middle, and where its door looks.
+fn town(buildings: &[(Building, f32, f32, Facing)]) -> MapDef {
+    let mut m = castle(4.0);
+    m.castle.as_mut().unwrap().buildings = buildings.iter().map(|&(kind, x, y, facing)| BuildingDef { kind, x, y, facing }).collect();
+    m
+}
+
+fn built(b: &Battle, kind: Building) -> u16 {
+    state(b).pieces.iter().position(|p| p.building() == Some(kind)).unwrap() as u16
 }
 
 fn siege(map: MapDef, ours: &[&str], theirs: &[&str], weather: Weather) -> Battle {
@@ -268,6 +280,59 @@ fn fire_takes_a_tower_unless_it_rains_or_somebody_puts_it_out() {
     };
     assert!(burns(Weather::Clear, false, 1));
     assert!(!burns(Weather::Rain, true, 1));
+}
+
+#[test]
+fn buildings_stand_in_the_way_of_men_and_sight() {
+    let map = town(&[(Building::Hall, 342.0, 600.0, Facing::West)]);
+    assert_eq!(map.castle.as_ref().unwrap().problem(map.width, map.depth, map.cell), None);
+    let mut b = siege(map, &["katana_samurai"], &["yari_ashigaru"], Weather::Clear);
+    out_of_the_way(&mut b, 1);
+    let hall = state(&b).pieces[built(&b, Building::Hall) as usize].clone();
+    let (south, north) = (Vec2::new(342.0, 575.0), Vec2::new(342.0, 630.0));
+    let eye = |p: Vec2| p.extend(b.terrain.height_at(p) + 1.7);
+    assert!(!b.terrain.line_of_sight(eye(south), eye(north)));
+    assert!(b.terrain.line_of_sight(eye(south + Vec2::X * 12.0), eye(north + Vec2::X * 12.0)));
+    put(&mut b, 0, south, Vec2::Y);
+    b.issue(0, Command::Move { unit: 0, dest: north, facing: Some(Vec2::Y), files: Some(8), run: false }).unwrap();
+    for _ in 0..40 {
+        b.run_ticks(20);
+        all_well(&b);
+        assert!(men(&b, 0).all(|s| hall.cells.distance(s.pos) > 0.0));
+    }
+    let there = men(&b, 0).filter(|s| s.pos.y > 618.0).count();
+    assert!(there > 70, "{there} got round it");
+}
+
+#[test]
+fn a_building_needs_room() {
+    let wrong = |at: &[(Building, f32, f32, Facing)]| {
+        let m = town(at);
+        m.castle.as_ref().unwrap().problem(m.width, m.depth, m.cell)
+    };
+    assert_eq!(wrong(&[(Building::Stable, 344.0, 600.0, Facing::West), (Building::Powder, 344.0, 620.0, Facing::West)]), None);
+    // On the wall, across the foot of the inner one, outside, and on top of another.
+    assert!(wrong(&[(Building::Stable, 326.0, 600.0, Facing::West)]).is_some());
+    assert!(wrong(&[(Building::Stable, 360.0, 600.0, Facing::West)]).is_some());
+    assert!(wrong(&[(Building::Stable, 200.0, 200.0, Facing::West)]).is_some());
+    assert!(wrong(&[(Building::Hall, 342.0, 600.0, Facing::West), (Building::Powder, 344.0, 604.0, Facing::West)]).is_some());
+}
+
+#[test]
+fn guns_bring_a_building_down_and_its_ruin_can_be_crossed() {
+    let mut b = siege(town(&[(Building::Barracks, 348.0, 540.0, Facing::South)]), &["ozutsu"], &["yari_ashigaru"], Weather::Clear);
+    out_of_the_way(&mut b, 1);
+    let house = built(&b, Building::Barracks);
+    let at = state(&b).pieces[house as usize].centre();
+    put(&mut b, 0, Vec2::new(348.0, 330.0), Vec2::Y);
+    b.issue(0, Command::Assault { unit: 0, piece: house, run: false }).unwrap();
+    while b.terrain.work_at(at) == Work::House {
+        assert!(b.tick < 20 * 600, "{:?}", state(&b).pieces[house as usize]);
+        b.run_ticks(20);
+    }
+    println!("shot down after {} s", b.tick / 20);
+    assert!(b.terrain.work_at(at) == Work::Ruin && b.terrain.passable(at));
+    assert!(b.terrain.speed_factor(at, false) < 0.6);
 }
 
 #[test]

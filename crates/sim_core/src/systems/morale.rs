@@ -127,6 +127,15 @@ impl Battle {
             if fire > 0.5 {
                 mods.push(("Under missile fire", -fire));
             }
+            if u.scorched > 0.03 {
+                // Horses fear it more than men.
+                let horse = def.class.is_cavalry();
+                let fear = u.scorched * if horse { 110.0 } else { 45.0 };
+                mods.push((if horse { "Horses shy at the fire" } else { "Close to a fire" }, -fear.min(14.0)));
+            }
+            if u.choked > 0.15 {
+                mods.push(("Choking in the smoke", -6.0 * u.choked));
+            }
             if u.fatigue > 0.9 {
                 mods.push(("Exhausted", -14.0));
             } else if u.fatigue > 0.7 {

@@ -1,6 +1,6 @@
 //! Player input shared by both views: selection, orders, hotkeys.
 use crate::camera::{commanding, MainCam};
-use crate::feedback::{BuildingFell, CommandFeedback, FenceBroken};
+use crate::feedback::{CommandFeedback, FenceBroken};
 use crate::session::*;
 use crate::state::*;
 use bevy::prelude::*;
@@ -67,7 +67,6 @@ impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<CommandFeedback>()
             .add_message::<FenceBroken>()
-            .add_message::<BuildingFell>()
             .init_resource::<CursorWorld>()
             .init_resource::<DragState>()
             .init_resource::<ScriptCursor>()
@@ -114,12 +113,18 @@ fn enemy_at(session: &BattleSession, clock: &SimClock, units: &[UnitId], p: Vec2
 
 /// What a click on a piece of the castle tells each unit to do. An enemy's is
 /// attacked, by those who can; side by side, if it is a wall they are to climb.
-/// One's own is manned. None for a plain march.
-fn castle_orders(session: &BattleSession, units: &[UnitId], piece: u16, run: bool) -> Option<Vec<Command>> {
+/// One's own is manned, or if it is a building burnt when asked for. None for a
+/// plain march.
+fn castle_orders(session: &BattleSession, units: &[UnitId], piece: u16, run: bool, burn: bool) -> Option<Vec<Command>> {
     let b = &session.battle;
     let castle = b.terrain.castle.as_ref()?;
     let p = &castle.pieces[piece as usize];
     let near = |at: Vec2| at.distance(p.centre());
+    if burn && castle.side == session.player && p.building().is_some() {
+        let able: Vec<Command> =
+            units.iter().filter(|&&u| b.can_assault(u, piece)).map(|&unit| Command::Assault { unit, piece, run }).collect();
+        return (!able.is_empty()).then_some(able);
+    }
     if castle.side == session.player && (p.kind != PieceKind::Gate || p.holder == session.player) {
         // The middle of each stretch, the nearest first.
         let mut posts: Vec<Post> = castle.posts().into_iter().filter(|q| q.tier == p.tier).collect();
@@ -408,7 +413,7 @@ fn mouse_orders(
                         session.issue_all(ordered.iter().map(|&unit| when(Command::Attack { unit, target, run })), done)
                     }
                     None if let Some(orders) =
-                        piece_under(&session.battle, world).and_then(|p| castle_orders(&session, &ordered, p, run)) =>
+                        piece_under(&session.battle, world).and_then(|p| castle_orders(&session, &ordered, p, run, shift)) =>
                     {
                         let own = matches!(orders.first(), Some(Command::Move { .. }));
                         let done = if own { CommandFeedback::Move } else { CommandFeedback::Attack };
