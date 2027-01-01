@@ -15,7 +15,7 @@ import bevy_pbr::render::{
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
 };
 import package::surf::surf;
-import package::waves::{Waves, swell};
+import package::waves::{Waves, swell, swell_far};
 
 @if(PREPASS_PIPELINE)
 @group(0) @binding(1) var<uniform> globals: Globals;
@@ -127,13 +127,13 @@ fn vertex(packed: Vertex) -> VertexOutput {
     let v = decompress_vertex(packed, i);
     var p = mesh_functions::mesh_position_local_to_world(mesh_functions::get_world_from_local(i), vec4(v.position, 1.0));
     // Where the vertices lie too far apart for waves, only the light shows them.
-    let near = 1.0 - smoothstep(300.0, 900.0, length(v.position.xz));
+    let off = max(abs(v.position.x), abs(v.position.z));
     let depth = depth_at(p.xz, chart_at(p.xz).x);
-    var height = swell(sea.waves, p.xz, depth, globals.time).x;
+    var height = swell_far(sea.waves, p.xz, depth, globals.time, off);
     if depth < SURF_DEPTH {
-        height += surf_at(p.xz, depth).x;
+        height += surf_at(p.xz, depth).x * smoothstep(900.0, 300.0, off);
     }
-    p.y = height * near;
+    p.y = height;
     var out: VertexOutput;
     out.world_position = p;
     out.position = position_world_to_clip(p.xyz);
