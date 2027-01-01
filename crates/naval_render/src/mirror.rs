@@ -1,7 +1,8 @@
-//! What the water mirrors besides the sky: ships and their fires. A second
+//! What the water mirrors besides the sky: ships, their fires and the land. A second
 //! camera, as far below the surface as the first is above it, draws them to a
 //! small picture that the sea's shader looks up. It sees only its own layer:
-//! the simplest model of each ship, without crews, lamps or shadows.
+//! the simplest model of each ship, without crews, lamps or shadows, and a coast
+//! without single trees.
 use crate::sea::{SeaMaterial, Surface};
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::Hdr;
@@ -14,7 +15,9 @@ use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::NoIndirectDrawing;
 use game_core::camera::MainCam;
 use game_render::stage::View3d;
-use game_render::tuning::RenderTuning;
+use game_render::tuning::{Reflections, RenderTuning};
+use naval_core::{TimeOfDay, Weather};
+use naval_session::NavalSession;
 
 /// The layer of what only the mirror sees.
 const LAYER: usize = 1;
@@ -43,7 +46,7 @@ pub struct Mirror {
 /// Adds or removes it, as the player chose, and fits its picture to the view.
 pub fn set_up(
     mut commands: Commands,
-    tuning: Res<RenderTuning>,
+    (tuning, session): (Res<RenderTuning>, Res<NavalSession>),
     main: Single<&Camera, With<MainCam>>,
     mirror: Query<(Entity, &Mirror)>,
     sea: Single<&MeshMaterial3d<SeaMaterial>, With<Surface>>,
@@ -53,13 +56,19 @@ pub fn set_up(
     let Some(full) = main.physical_target_size() else { return };
     let size = (full / COARSE).max(UVec2::ONE);
     let old = mirror.single().ok();
-    if tuning.reflections == old.is_some_and(|(_, m)| m.size == size) || (!tuning.reflections && old.is_none()) {
+    let setup = &session.battle.setup;
+    let wanted = match tuning.reflections {
+        Reflections::Never => false,
+        Reflections::Fair => setup.time_of_day != TimeOfDay::Night && setup.weather == Weather::Clear,
+        Reflections::Always => true,
+    };
+    if wanted == old.is_some_and(|(_, m)| m.size == size) || (!wanted && old.is_none()) {
         return;
     }
     if let Some((e, _)) = old {
         commands.entity(e).despawn();
     }
-    let picture = tuning.reflections.then(|| images.add(Image::new_target_texture(size.x, size.y, TextureFormat::Rgba16Float, None)));
+    let picture = wanted.then(|| images.add(Image::new_target_texture(size.x, size.y, TextureFormat::Rgba16Float, None)));
     if let Some(mut m) = materials.get_mut(&sea.0) {
         m.extension.reflect(picture.clone());
     }

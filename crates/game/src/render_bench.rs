@@ -20,7 +20,7 @@ use game_core::args::CliArgs;
 use game_core::graphics::Graphics;
 use game_core::session::{BattleSession, SimClock};
 use game_core::state::AppState;
-use game_render::tuning::{AntiAlias, LodCounts, LodPlan, RenderTuning, Soldiers, SOLDIER_LODS};
+use game_render::tuning::{AntiAlias, LodCounts, LodPlan, Reflections, RenderTuning, Soldiers, SOLDIER_LODS};
 use naval_session::NavalSession;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
@@ -150,7 +150,8 @@ fn cases(which: &str) -> Vec<Case> {
         ],
         "sea" => vec![
             ("as shipped", base()),
-            ("with reflections", RenderTuning { reflections: true, ..base() }),
+            ("no reflections", RenderTuning { reflections: Reflections::Never, ..base() }),
+            ("reflections, always", RenderTuning { reflections: Reflections::Always, ..base() }),
             ("crews not updated", RenderTuning { soldiers: Soldiers::Frozen, ..base() }),
             ("crews hidden", RenderTuning { soldiers: Soldiers::Hidden, ..base() }),
             ("no shadows", RenderTuning { shadow_distance: 0.0, ..base() }),

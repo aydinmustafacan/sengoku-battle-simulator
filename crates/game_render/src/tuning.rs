@@ -38,8 +38,16 @@ pub struct RenderTuning {
     pub resolution: Resolution,
     pub bloom: bool,
     pub occlusion: bool,
-    /// The sea mirrors ships, not only the sky.
-    pub reflections: bool,
+    /// When the sea mirrors ships and land, not only the sky.
+    pub reflections: Reflections,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Debug)]
+pub enum Reflections {
+    Never,
+    /// Only in clear weather and not at night. Else frames take longer anyway.
+    Fair,
+    Always,
 }
 
 impl Default for RenderTuning {
@@ -82,8 +90,13 @@ impl RenderTuning {
             resolution: chosen.resolution,
             bloom: chosen.bloom,
             occlusion: chosen.occlusion,
-            // Up to 2 ms a frame, which the default preset can't spare in rain.
-            reflections: full && chosen.detail != Detail::Low,
+            // They take up to 2 ms a frame, which the default preset can't
+            // always spare.
+            reflections: match chosen.detail {
+                Detail::Low => Reflections::Never,
+                _ if full => Reflections::Always,
+                _ => Reflections::Fair,
+            },
         }
     }
 }

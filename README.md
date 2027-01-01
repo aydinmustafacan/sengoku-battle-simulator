@@ -279,7 +279,7 @@ cargo run --release -p game -- --quick --melee --budget 30000 --3d --spectate --
 # Armies of only some kinds of unit, here cavalry that walks into the fight:
 cargo run --release -p game -- --quick --melee --walk --army yari_cavalry,bow_cavalry --3d --spectate --unit cavalry --dist 9
 # Whether 8,000 soldiers still draw within 16.6 ms a frame at 3200x1800, the window on a Retina screen (meant for
-# an M1 Pro; a few minutes for seventeen viewpoints on land and four at sea). PERF_SIZE=1920x1080 for another size:
+# an M1 Pro; a few minutes for seventeen viewpoints on land and six at sea). PERF_SIZE=1920x1080 for another size:
 tools/perf.sh
 # Pictures from fixed places, to compare two builds: on land and at sea.
 tools/views.sh target/views
@@ -314,8 +314,8 @@ windows are always drawn in full. `--graphics` takes a preset or words such as
 kept in `saves/graphics.txt`. `tools/perf.sh presets` and `tools/perf.sh
 effects` measure them.
 
-At sea, High and Ultra also mirror the ships and their fires in the water: that takes
-every pixel and at least medium detail. 40 ships with 1,760 fighting men take about 13 ms a frame at the same size on Medium.
+At sea, High and Ultra also mirror ships, their fires and the land in the water. Medium does
+so only in clear weather by day and at dusk: at other times a frame would take too long. 40 ships with 1,760 fighting men take about 13 ms a frame at the same size on Medium.
 
 Every map has a **season**; a quick battle can choose another one in the menu, or
 with `--season spring|summer|autumn|winter`. It changes trees, ground, fields and
