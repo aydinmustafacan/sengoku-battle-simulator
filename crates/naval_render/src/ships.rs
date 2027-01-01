@@ -158,11 +158,10 @@ pub fn hurt(s: &Ship) -> f32 {
     1.0 - (s.hull / s.hull_max).clamp(0.0, 1.0)
 }
 
-/// How the swell lifts and tilts a ship: height, pitch (bow up) and roll (to
+/// How the swell and the surf lift and tilt a ship: height, pitch (bow up) and roll (to
 /// port, seen from behind). Great ships feel only the long waves.
-fn ride(waves: &Waves, scene: &Scene, deck: &DeckPlan, at: Vec2, facing: Vec2, time: f32) -> Vec3 {
-    let depth = |p: Vec2| scene.relief.as_ref().map_or(20.0, |r| -r.height(p));
-    let height = |p: Vec2| waves.height(p, depth(p), time);
+fn ride(scene: &Scene, deck: &DeckPlan, at: Vec2, facing: Vec2, time: f32) -> Vec3 {
+    let height = |p: Vec2| scene.water(p, time);
     let (long, wide) = (deck.length * 0.36, deck.beam * 0.42);
     let right = right_of(facing);
     let [bow, stern] = [1.0, -1.0].map(|k| height(at + facing * k * long));
@@ -182,7 +181,9 @@ pub fn sync_ships(
     cam: Single<&GlobalTransform, With<MainCam>>,
     mut q: Query<(&mut Afloat, &mut Transform, &mut Visibility, &mut Mesh3d, &mut MeshTag)>,
 ) {
-    let Some(waves) = &scene.waves else { return };
+    if scene.waves.is_none() {
+        return;
+    }
     let b = &session.battle;
     let (now, dt) = (time.elapsed_secs_wrapped(), time.delta_secs());
     let pace = if clock.paused { 0.0 } else { clock.speed };
@@ -194,7 +195,7 @@ pub fn sync_ships(
         vis.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
         decks.shown[i] = shown;
         let (at, facing) = session.ship_pose(a.ship, &clock);
-        let mut lie = ride(waves, &scene, deck, at, facing, now);
+        let mut lie = ride(&scene, deck, at, facing, now);
         // She leans out of a turn, settles as she fills, and lists to one side.
         let hurt = hurt(s);
         let side = if hash01(a.ship, 91) < 0.5 { -1.0 } else { 1.0 };
@@ -225,7 +226,7 @@ pub fn sync_ships(
             // What floats comes up again after a while.
             a.under += dt * pace;
             let up = (a.under / WRECK_RISES_S).min(1.0);
-            lie = ride(waves, &scene, deck, at, facing, now);
+            lie = ride(&scene, deck, at, facing, now);
             lie.x -= 2.5 * (1.0 - up) * (1.0 - up);
         }
         let turn = heading(facing) * Quat::from_rotation_x(lie.y) * Quat::from_rotation_z(lie.z);

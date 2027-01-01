@@ -342,7 +342,7 @@ pub fn cut(
 pub fn level(scene: &Scene, at: Vec3, time: f32) -> f32 {
     let p = Vec2::new(at.x, -at.z);
     let ground = scene.relief.as_ref().map_or(-20.0, |r| r.height(p));
-    scene.waves.as_ref().map_or(0.0, |w| w.height(p, -ground, time)).max(ground)
+    scene.water(p, time).max(ground)
 }
 
 /// A plank or a shield on its way, or afloat.
