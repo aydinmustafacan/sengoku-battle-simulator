@@ -815,6 +815,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Good enough at any pose: dents have no direction of their own.
     pbr.N = normalize(pbr.N - bend);
     pbr.diffuse_occlusion *= shade_from(pbr.N);
+    if hair {
+        // A horse's belly and legs see its own shade and that of the others, not
+        // the sky. Armour is dark enough without this.
+        pbr.diffuse_occlusion *= mix(0.40, 0.90, smoothstep(-0.7, 0.6, pbr.N.y));
+    }
 
     var out: FragmentOutput;
     // Most of the light on him is the sun's.
