@@ -354,6 +354,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let wake = known * smoothstep(0.62, 1.05, churned * 1.05 + (lace * 0.7 + (small.z - 0.5) * 0.35 * near) - 0.05) * smoothstep(0.02, 0.2, churned);
     let froth = known * churned * (0.10 + 0.22 * smoothstep(0.35, 0.7, lace));
     let foam = clamp(horses * 0.7 * (1.0 - 0.75 * known * smoothstep(CAPS_SEEN, CAPS_CLEAR, distance(eye, in.world_position.xyz))) + streaks + breaker * 0.85 + wake * 0.9 + froth + lap * 0.62, 0.0, 1.0);
+    // Thick foam is a heap of bubbles, with hollows that are less white.
+    let heaped = FOAM_WHITE * mix(1.0, 0.62 + 0.38 * smoothstep(0.30, 0.66, small.z * 0.6 + large.z * 0.4), near * 0.5 + middle * 0.5);
     // Under foam the ripples are gone, and a wake smooths them out for long.
     slope *= 1.0 - 0.55 * clamp(wake + breaker + known * churned * 1.2, 0.0, 1.0);
     // The waves that ships send out. From far off they are too fine to draw.
@@ -398,7 +400,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     var pbr = pbr_input_from_standard_material(in, is_front);
     pbr.N = normalize(vec3(-slope.x, 1.0, -slope.y));
-    pbr.material.base_color = vec4(mix(color * (1.0 - 0.6 * shaded), FOAM_WHITE, foam), 1.0);
+    pbr.material.base_color = vec4(mix(color * (1.0 - 0.6 * shaded), heaped, foam), 1.0);
     // What is too small to see still scatters the light.
     let blur = mix(0.36, 0.13, near) + 0.10 * hard + 0.07 * (gust - 0.5) + 0.42 * sea.tide.y;
     pbr.material.perceptual_roughness = mix(blur, 0.85, foam);
@@ -436,7 +438,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var seen = mix(lit.rgb, above, shine);
     // White foam shows the colour of the light: it must be that of the sky which
     // the water around it mirrors. At dusk the atmosphere's own is far bluer.
-    seen += FOAM_WHITE * foam * FOAM_SKYLIGHT * mix(sea.skies[0].rgb, sea.skies[1].rgb, 0.6);
+    seen += heaped * foam * FOAM_SKYLIGHT * mix(sea.skies[0].rgb, sea.skies[1].rgb, 0.6);
     // Fires and lanterns draw streaks on the waves.
     let lights = select(0, i32(sea.tide.z), in.uv.x > 0.0);
     for (var i = 0; i < lights; i++) {
