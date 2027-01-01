@@ -78,8 +78,7 @@ pub(crate) enum House {
 
 /// The shape of `Plant::House` for a building in this state.
 fn house_shape(kind: Building, state: House) -> usize {
-    let kind = if kind == Building::Powder { Building::Storehouse } else { kind };
-    kind as usize + 4 * [0, 1, 1, 1, 2, 2][state as usize]
+    kind as usize + Building::ALL.len() * state as usize
 }
 
 /// How hot what smoulders is, as far as it can be seen.
@@ -163,6 +162,8 @@ impl Look {
 
     fn gatehouse(self) -> usize {
         match (self.stands, self.open, self.burnt > 0) {
+            // Nothing is left of its leaves that could stand open.
+            (true, _, _) if self.burnt > 1 => 7,
             (_, true, true) => 6,
             (_, false, true) => 5,
             (false, _, false) => 4,
@@ -183,10 +184,12 @@ impl Look {
 
     fn tower(self) -> usize {
         match (self.burnt, self.shot) {
+            (0, _) if !self.stands => 5,
             _ if !self.stands => 1,
             (0, 0) => 0,
             (0, _) => 2,
-            _ => 3,
+            (1, _) => 3,
+            _ => 4,
         }
     }
 
@@ -268,8 +271,12 @@ fn parts(c: &Castle, i: u16, tick: u64, cell: f32, scars: &Scars) -> Vec<Growth>
         PieceKind::Tower => add(Plant::Tower, look.tower(), p.centre(), quarter),
         PieceKind::Keep => {
             let great = usize::from(c.keep_is_great());
-            let (plant, worn) = if look.stands { (Plant::Tenshu, look.shot.max(look.burnt)) } else { (Plant::TenshuRuin, 0) };
-            add(plant, great + 2 * worn as usize, p.centre(), front)
+            let (plant, worn) = match (look.stands, look.burnt) {
+                (true, 0) => (Plant::Tenshu, look.shot as usize),
+                (true, burnt) => (Plant::Tenshu, 2 + burnt as usize),
+                (false, burnt) => (Plant::TenshuRuin, usize::from(burnt == 0)),
+            };
+            add(plant, great + 2 * worn, p.centre(), front)
         }
         PieceKind::Barricade => {
             let hacked = if look.stands { 2 * usize::from(look.shot > 0) } else { 1 };
@@ -293,13 +300,14 @@ pub(crate) fn hot_tint(burnt: f32, heat: f32) -> MeshTag {
     MeshTag::new(byte(heat) | byte(burnt) << 24)
 }
 
-fn blackened(p: &Piece, down: bool, plant: Plant, (flames, smoke): (f32, f32)) -> MeshTag {
+fn blackened(p: &Piece, look: Look, plant: Plant, (flames, smoke): (f32, f32)) -> MeshTag {
     // On a wall only the parapet burns.
     let stones = matches!(plant, Plant::StoneWall | Plant::Rubble);
     let much = if stones { 0.35 } else { 1.0 };
     let heat = if stones { 0.0 } else { flames.max(KEEP_WARM * smoke) };
-    // The burnt models are painted black already.
-    hot_tint(much * if down { 0.45 } else { (p.burnt * 0.95 * 64.0).round() / 64.0 }, (heat * 32.0).round() / 32.0)
+    // Those of bare frames and burnt ruins are painted black already.
+    let painted = look.burnt > 1 || p.burnt >= 1.0;
+    hot_tint(much * if painted { 0.30 } else { (p.burnt * 0.95 * 64.0).round() / 64.0 }, (heat * 32.0).round() / 32.0)
 }
 
 /// A building that is about to go leans and sinks a little, and shudders once it
@@ -398,7 +406,7 @@ pub(crate) fn build(
         if shown.get(i) != Some(&all[i]) {
             commands.entity(e).despawn();
         } else if (p.burnt > 0.0 || p.lands_at.is_some()) && planted.plant != Plant::Ramp {
-            tag.set_if_neq(blackened(p, all[i].is_down(p.kind) || p.burnt >= 1.0 && !all[i].stands, planted.plant, ashes.of(c, i)));
+            tag.set_if_neq(blackened(p, all[i], planted.plant, ashes.of(c, i)));
             if (p.burnt > LEANS || p.lands_at.is_some())
                 && matches!(planted.plant, Plant::Tower | Plant::Gatehouse | Plant::Tenshu | Plant::House)
             {
@@ -422,11 +430,7 @@ pub(crate) fn build(
             commands.spawn((
                 Mesh3d(models.mesh(&planted)),
                 MeshMaterial3d(material.clone()),
-                if p.burnt > 0.0 && g.plant != Plant::Ramp {
-                    blackened(p, !all[i].stands && p.burnt >= 1.0, g.plant, ashes.of(c, i))
-                } else {
-                    plain_tag(g.seed)
-                },
+                if p.burnt > 0.0 && g.plant != Plant::Ramp { blackened(p, all[i], g.plant, ashes.of(c, i)) } else { plain_tag(g.seed) },
                 stand(c, i as u16, &g),
                 planted,
                 Part(i as u16),
