@@ -185,7 +185,7 @@ def lames(w, h):
     p.color *= (1 - cords + cords * weave)[..., None]
     # Faded and frayed cords, no two alike.
     p.shade(1 - cords * (0.34 * p.noise(2, 14, 17) + 0.16 * p.noise(30, 60, 18)))
-    p.lay(0.30 * cords * smooth(0.5, 0.8, p.noise(8, 14, 19)), DUST, 0.95, 0.0, 0.2)
+    p.lay(0.16 * cords * smooth(0.5, 0.8, p.noise(8, 14, 19)), DUST, 0.95, 0.0, 0.2)
     edge = 1 - smooth(0.05, 0.10, p.v)
     p.lay(edge, (0.45, 0.33, 0.14), 0.5, 0.4)
     bared(p, edge, 20, 0.6)
@@ -384,11 +384,11 @@ def lacing(p, rows, cols, share):
     p.shade((0.62 + 0.38 * smooth(0, 0.25, f)) * (0.86 + 0.14 * np.cos(cord * 2 * np.pi) * on))
     # Sun, sweat and use: some cords pale, some dark, dust between the rows.
     p.shade(1 - on * (0.30 * p.noise(rows * 2, cols // 2, 84) + 0.18 * p.noise(rows * 9, cols, 85)))
-    p.lay(on * 0.32 * smooth(0.50, 0.85, p.noise(rows * 2, 9, 86) * 0.6 + p.noise(rows * 7, 40, 87) * 0.4), DUST, 0.95, 0.0, 0.25)
+    p.lay(on * 0.16 * smooth(0.50, 0.85, p.noise(rows * 2, 9, 86) * 0.6 + p.noise(rows * 7, 40, 87) * 0.4), DUST, 0.95, 0.0, 0.25)
     bared(p, (1 - on) * smooth(0.16, 0.02, f), 88, 0.6)
     # The knots that show between two rows.
-    knots = smooth(0.20, 0.12, np.abs(f - 0.12)) * smooth(0.25, 0.15, np.abs((p.u * cols / 6) % 1 - 0.5) * 2)
-    p.lay(knots * 0.8, (0.80, 0.76, 0.66), 0.8, 0.0, 0.0)
+    knots = smooth(0.15, 0.08, np.abs(f - 0.12)) * smooth(0.14, 0.08, np.abs((p.u * cols / 10) % 1 - 0.5) * 2)
+    p.lay(knots * 0.55, (0.72, 0.66, 0.54), 0.85, 0.0, 0.0)
     return p
 
 
