@@ -116,33 +116,53 @@ def hair(m):
                 # Shorter at both ends, and ragged.
                 deep = long * (0.45 + 0.55 * math.sin(math.pi * min(t * 1.1 + 0.05, 1))) * (1 + 0.22 * math.sin(t * 61) * q)
                 p = crest(t) + vec(s * (0.004 + 0.075 * q), -0.05 * q, 0.004 - deep * q)
-                row.append(outside(p, m.pick(0.004, 0.014) + 0.003 * math.sin(q * math.pi)) if r else p)
+                # Over the crest the two sides meet, clear of the skin.
+                row.append(outside(p, m.pick(0.004, 0.014) + 0.003 * math.sin(q * math.pi)) if r else outside(crest(t) + X * s * 0.001, m.pick(0.007, 0.014)) * (0, 1, 1))
             grid.append(row)
         start = len(m.points)
         m.sheet(grid if s > 0 else [row[::-1] for row in grid], "mane", on("h_neck"), thickness=0.003)
         for i in range(start, len(m.points)):
             m.skins[i] = horse_body.skin(np.array(m.points[i]))
             m.normals[i] = unit(vec(s, 0, 0.45))
-    # The mane falls to the right in overlapping locks, some to the other side.
-    count = m.pick(150, 24)
+    # The mane falls to the right in tufts, some to the other side. The locks of
+    # a tuft are as long as each other, more or less, bend alike and come
+    # together towards the tip.
     bold = m.pick(1.18, 2.0)
-    for k in range(count):
-        t = (k + rng.uniform(-0.4, 0.4)) / count
-        root = crest(np.clip(t, 0, 0.93))
-        s = 1 if rng.random() < 0.80 else -1
-        long = (0.155 + 0.075 * math.sin(math.pi * min(t * 1.15, 1))) * rng.uniform(0.70, 1.45) * (0.6 if s < 0 else 1)
-        skin = horse_body.skin(root)
-        line = [root - Z * 0.012 - X * s * 0.006]
-        for q in m.pick((0.10, 0.40, 0.72, 1.0), (0.25, 1.0)):
-            p = root + vec(s * (0.030 + 0.075 * q), -0.10 * q * long / 0.2 + 0.012 * math.sin(k * 2.4 + q * 3), 0.024 * (q < 0.2) - long * q)
-            line.append(outside(p, 0.006 + 0.012 * q + rng.uniform(0, 0.007)))
-        lock(m, line, 0.0100 * bold * rng.uniform(0.6, 1.3), 0.0030, vec(s, 0, 0.35), skin, rng.uniform(0, 0.75), "mane")
+    ends = np.cumsum(rng.uniform(0.5, 1.6, m.pick(25, 8)))
+    ends = np.concatenate([[0], ends / ends[-1]])
+    each = m.pick(6, 3)
+    for k, (a, b) in enumerate(zip(ends, ends[1:])):
+        mid, half = (a + b) / 2, (b - a) / 2
+        s = 1 if k % 5 != 3 else -1
+        long = (0.165 + 0.080 * math.sin(math.pi * min(mid * 1.15, 1))) * rng.uniform(0.75, 1.30) * (0.55 if s < 0 else 1)
+        back, curl, close = rng.uniform(0.02, 0.20), rng.uniform(-0.022, 0.022), rng.uniform(0.45, 0.85)
+        for i in range(each):
+            c = (2 * i + 1) / each - 1 + rng.uniform(-0.15, 0.15)
+            root = crest(np.clip(mid + c * half * 1.15, 0, 0.95))
+            heart = crest(np.clip(mid, 0, 0.95))
+            own = long * rng.uniform(0.82, 1.08) * (1 - 0.18 * abs(c))
+            # From the far side of the crest, over it and down.
+            line = [outside(root - X * s * 0.014, 0.006)]
+            over = rng.uniform(0.07, 0.19)
+            for q in m.pick((over, 0.27 + over, 0.70, 1.0), (0.22, 1.0)):
+                top = root + (heart - root) * close * q
+                p = top + vec(s * (0.026 + 0.075 * q), -back * own * q / 0.2 * 0.5 + curl * math.sin(q * 3.0), 0.030 * (q < 0.2) - own * q)
+                # The middle of a tuft stands out from its sides.
+                line.append(outside(p, 0.006 + 0.010 * q + 0.008 * (1 - c * c) * q + rng.uniform(0, 0.003)))
+            # Round like the tuft, so that light picks it out as one.
+            face = unit(vec(s, 0.75 * c, 0.35))
+            lock(m, line, 0.0105 * bold * rng.uniform(0.7, 1.35), 0.0034, face, horse_body.skin(root), rng.uniform(0, 0.75), "mane")
     # The forelock hangs between the eyes.
     for k in range(m.pick(20, 4)):
-        a = rng.uniform(-1, 1)
-        line = [at(-0.035, 0.050, a * 0.012)] + [at(q * rng.uniform(0.85, 1.1), 0.075 - q * 0.10, a * (0.014 + q * 0.16)) for q in m.pick((0.03, 0.09, 0.17), (0.08, 0.17))]
-        line = [line[0]] + [p if i == 0 else outside(p, 0.007) for i, p in enumerate(line[1:])]
-        lock(m, line, 0.0095 * bold, 0.003, BROW, on("h_head"), rng.uniform(0, 0.75), "mane")
+        tuft = (k % 3 - 1) * 0.62
+        a = tuft + rng.uniform(-0.33, 0.33)
+        end = (0.20, 0.235, 0.18)[k % 3] * rng.uniform(0.88, 1.08)
+        line = [at(-0.035, 0.050, a * 0.014)]
+        for f in m.pick((0.16, 0.50, 1.0), (0.45, 1.0)):
+            q = f * end
+            line.append(at(q, 0.075 - q * 0.10, (a + (tuft - a) * 0.7 * f) * (0.016 + q * 0.17)))
+        line = line[:2] + [outside(p, 0.007 + 0.004 * rng.random()) for p in line[2:]]
+        lock(m, line, 0.0105 * bold, 0.003, BROW, on("h_head"), rng.uniform(0, 0.75), "mane")
     # The tail: from the dock down to the hocks.
     dock = vec(0, -0.800, 1.235)
     for k in range(m.pick(90, 18)):

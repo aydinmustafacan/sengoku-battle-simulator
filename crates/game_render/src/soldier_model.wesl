@@ -697,7 +697,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // No two bays are quite the same.
         let own = (0.86 + 0.28 * f32(roll(man, 14u)) / 63.0);
         if in.color.g < 0.75 {
-            color = coat.mane * paint.rgb * 2.4;
+            // Darker at the roots, where little light gets in between the locks.
+            color = coat.mane * paint.rgb * 2.4 * mix(0.45, 1.10, smoothstep(0.05, 0.75, in.color.a));
         } else {
             // See `paint` in horse_body.py for what the texture holds.
             let light = pow(paint.g / 0.46, coat.contrast);
@@ -807,7 +808,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // Most of what hair throws back has been through it and has its colour.
         // White light all over would make a brown horse look chalky.
         let hue = color / max(max(color.r, color.g), max(color.b, 0.001));
-        pbr.material.reflectance = 0.5 * sqrt(0.65 * mix(vec3(1.0), hue, 0.55));
+        // The long hair of mane and tail least of all: black would be grey.
+        let shine = select(0.65, 0.12, in.color.g < 0.75);
+        pbr.material.reflectance = 0.5 * sqrt(shine * mix(vec3(1.0), hue, 0.55));
         pbr.material.perceptual_roughness -= 0.08 * (1.0 - dirt);
     }
     // His neighbours stand in the light of his legs.
@@ -852,7 +855,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let view_z = dot(vec4(view.view_from_world[0].z, view.view_from_world[1].z, view.view_from_world[2].z, view.view_from_world[3].z), in.world_position);
             let shadow = fetch_directional_shadow(0u, in.world_position, in.world_normal, view_z, in.position.xy);
             // White hair is bright enough as it is.
-            gleam = (min(color, vec3(0.30)) * 0.90 + 0.006) * light.color.rgb * view.exposure * band * shadow * open * (1.0 - dirt) * (1.0 + wet) * sun;
+            gleam = (min(color, vec3(0.30)) * 0.90 + 0.006) * select(1.0, 0.35, in.color.g < 0.75) * light.color.rgb * view.exposure * band * shadow * open * (1.0 - dirt) * (1.0 + wet) * sun;
         }
     }
     out.color = main_pass_post_lighting_processing(pbr, vec4(lit.rgb * sun + sky + glow + gleam, lit.a));
