@@ -1,6 +1,7 @@
 //! Ships in the scene: how they ride the swell, heel, burn and go down.
 use crate::lanterns;
 use crate::scene::Scene;
+use crate::sea::Wash;
 use crate::ship_model::{bounds, in_the_water, mast_only, paint_of, Look, ShipMaterial, ShipModels, LEVELS, STANDARD, WRECK};
 use crate::waves::Waves;
 use crate::{heading, mirror, world};
@@ -59,7 +60,7 @@ pub fn spawn_ships(
     commands: &mut Commands,
     b: &NavalBattle,
     models: &ShipModels,
-    waves: &Waves,
+    sea: (&Waves, &Wash),
     light: [Vec4; 3],
     materials: &mut Assets<ShipMaterial>,
     decks: &mut Decks,
@@ -74,7 +75,7 @@ pub fn spawn_ships(
     for s in &b.ships {
         let model = ShipModels::model(&b.def_of(s.id).id);
         let deck = b.deck_of(s.id);
-        let whole = models.material(paint_of(s.id, s.flagship), clans, wet, wind, waves, deck, lit, light);
+        let whole = models.material(paint_of(s.id, s.flagship), clans, wet, wind, sea, deck, lit, light);
         let mast = materials.add(mast_only(&whole));
         let image = materials.add(in_the_water(&whole));
         let material = materials.add(whole);

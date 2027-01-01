@@ -14,7 +14,7 @@ import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
 };
-import package::surf::surf;
+import package::surf::{SURF_DEPTH, shore_at, surf_on};
 import package::waves::{Waves, swell, swell_far};
 
 @if(PREPASS_PIPELINE)
@@ -60,10 +60,6 @@ struct Sea {
 /// Depth again, finer.
 @group(constants::MATERIAL_BIND_GROUP) @binding(108) var shore: texture_2d<f32>;
 
-/// The first texel of `shore` lies so much further in than that of the chart,
-/// whose texels are larger. As in sea.rs.
-const SHORE_INSET = 3.0;
-
 // As in foam.rs.
 const FOAM_SPAN = 819.2;
 const FOAM_LEVEL = 128.0 / 255.0;
@@ -86,17 +82,12 @@ fn depth_at(p: vec2<f32>, coarse: f32) -> f32 {
     if coarse > 3.5 || coarse < -3.5 {
         return coarse;
     }
-    return textureSampleLevel(shore, chart_sampler, (p - sea.chart.xy - SHORE_INSET) / (sea.chart.zw - 2.0 * SHORE_INSET), 0.0).r;
+    return shore_at(shore, chart_sampler, sea.chart, p);
 }
-
-/// Waves beyond this many metres of water are the open sea's alone.
-const SURF_DEPTH = 9.0;
 
 /// The surf at a place: height, slope in x and z, and its foam.
 fn surf_at(p: vec2<f32>, depth: f32) -> vec4<f32> {
-    let there = textureSampleLevel(surf_map, chart_sampler, (p - sea.chart.xy) / sea.chart.zw, 0.0);
-    let since = globals.time - dot(p, sea.surf.xy) - there.x;
-    return surf(p, depth, since, sea.surf.z, sea.surf.w * there.y, there.zw);
+    return surf_on(surf_map, chart_sampler, sea.chart, sea.surf, p, depth, globals.time);
 }
 
 /// 1 where the water may mirror a fire or lantern, 0 where it can't: asked at

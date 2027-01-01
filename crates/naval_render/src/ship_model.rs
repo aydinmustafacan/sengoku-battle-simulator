@@ -1,6 +1,7 @@
 //! Ships made in Blender; see `tools/blender/ships.py`. Everything about one
 //! that changes, from the stroke of her oars to the shields shot off her sides,
 //! travels in her [`MeshTag`]; what doesn't is in her material.
+use crate::sea::Wash;
 use crate::waves::{Waves, COUNT};
 use bevy::asset::{embedded_asset, LoadState};
 use bevy::gltf::GltfAssetLabel;
@@ -38,6 +39,12 @@ pub struct ShipExt {
     color: Handle<Image>,
     #[texture(103, dimension = "2d_array")]
     surface: Handle<Image>,
+    /// When waves get to a place, and how deep the water is: as the sea has them.
+    #[texture(104)]
+    #[sampler(105)]
+    surf_map: Handle<Image>,
+    #[texture(106)]
+    shore: Handle<Image>,
 }
 
 #[derive(ShaderType, Clone, Debug)]
@@ -53,6 +60,9 @@ struct ShipParams {
     lanterns: [Vec4; LANTERNS],
     /// The swell that washes her sides.
     waves: [Vec4; COUNT],
+    /// And the surf, see `Wash`.
+    chart: Vec4,
+    surf: Vec4,
     /// For her mirror image, which is lit without lamps or shadows: the light
     /// in the sun, in the shade, and where it comes from.
     light: [Vec4; 3],
@@ -167,7 +177,7 @@ impl ShipModels {
         clans: [LinearRgba; 2],
         wetness: f32,
         wind: f32,
-        waves: &Waves,
+        (waves, wash): (&Waves, &Wash),
         deck: &DeckPlan,
         lit: f32,
         light: [Vec4; 3],
@@ -185,10 +195,14 @@ impl ShipModels {
                     paint,
                     lanterns,
                     waves: waves.0,
+                    chart: wash.chart,
+                    surf: wash.surf,
                     light,
                 },
                 color: self.color.clone(),
                 surface: self.surface.clone(),
+                surf_map: wash.map.clone(),
+                shore: wash.shore.clone(),
             },
         }
     }
