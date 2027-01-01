@@ -4,6 +4,7 @@ use super::fire::{bearable, notices};
 use crate::army::*;
 use crate::battle::Battle;
 use crate::math::*;
+use crate::orders::Gait;
 use crate::world::{find_path, Flow, Step, Terrain, Walker, Work};
 use crate::DT;
 use rayon::prelude::*;
@@ -83,7 +84,7 @@ impl Battle {
     pub(crate) fn update_soldier_motion(&mut self) {
         let soldiers = &self.soldiers;
         let units = &self.units;
-        let defs = &self.defs.defs;
+        let (defs, rules) = (&self.defs.defs, &self.defs.rules);
         let terrain = &self.terrain;
         let grid = &self.grid;
         let tick = self.tick;
@@ -105,8 +106,7 @@ impl Battle {
                 let cav = def.class.is_cavalry();
                 let routing = u.is_routing();
                 let walker = Walker { side: s.side, foot: def.on_foot() };
-                let run = u.run || routing;
-                let unit_speed = base_speed(def, run, u.fatigue);
+                let unit_speed = u.speed_now(rules, def);
                 let mut desired = s.pos;
                 let mut max_speed = unit_speed;
                 let mut face_to: Option<Vec2> = None;
@@ -115,7 +115,7 @@ impl Battle {
                 if routing {
                     let off = s.loose_offset * (def.spacing_x * 4.0);
                     desired = u.path.first().copied().unwrap_or(u.anchor) + off;
-                    max_speed = base_speed(def, true, u.fatigue);
+                    max_speed = unit_speed;
                 } else if let Some(t) = s.target {
                     let ts = &soldiers[t as usize];
                     let tdef = &defs[units[ts.unit as usize].def];
@@ -127,8 +127,11 @@ impl Battle {
                     let holds = !u.engage && terrain.between(s.pos, ts.pos, Work::Palisade);
                     desired = if holds { s.pos } else { ts.pos - n * contact };
                     face_to = Some(n);
-                    max_speed =
-                        if d > 3.0 { base_speed(def, true, u.fatigue).min(def.walk_speed * 2.5).max(unit_speed) } else { def.walk_speed };
+                    max_speed = if d > 3.0 {
+                        base_speed(rules, def, Gait::Gallop, u.fatigue).min(def.walk_speed * 2.5).max(unit_speed)
+                    } else {
+                        def.walk_speed
+                    };
                 } else if u.engage {
                     if let Order::Attack { target, .. } = u.order {
                         desired = units[target as usize].centroid;
@@ -151,7 +154,11 @@ impl Battle {
                         desired = *next.unwrap_or(&u.detour[0]);
                     }
                     if slot_err > 1.5 {
-                        let catch_up = if u.run && can_run(u.fatigue) { def.run_speed } else { (def.walk_speed * 1.8).min(def.run_speed) };
+                        let catch_up = match u.gait {
+                            Gait::Trot | Gait::Canter => def.speed_at(u.gait.faster()),
+                            Gait::Gallop if can_run(u.fatigue) => def.run_speed,
+                            _ => (def.walk_speed * 1.8).min(def.run_speed),
+                        };
                         max_speed = (unit_speed * 1.6).min(catch_up).max(unit_speed);
                     }
                 }
@@ -192,7 +199,7 @@ impl Battle {
                     if !bearable(if notices(i) { terrain.dread_at(s.pos) } else { terrain.heat_at(s.pos) }) {
                         // Away from it first, whatever he was told.
                         desired = s.pos + terrain.away_from_heat(s.pos) * 6.0;
-                        max_speed = base_speed(def, true, u.fatigue);
+                        max_speed = base_speed(rules, def, Gait::Gallop, u.fatigue);
                     } else if !routing && !bearable(terrain.dread_at(desired)) {
                         // His place is too hot: he stays as near to it as he can.
                         desired = terrain.cool_place(desired);

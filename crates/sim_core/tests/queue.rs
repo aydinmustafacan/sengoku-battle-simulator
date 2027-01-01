@@ -51,7 +51,7 @@ fn a_unit_goes_from_point_to_point() {
     assert_eq!(dests(&b), [A, B, C], "shown before the next tick, as when paused");
     b.step();
     assert_eq!(dests(&b), [A, B, C]);
-    assert_eq!(b.units[0].pace(), Pace::Walking);
+    assert_eq!(b.pace(0), Pace::Walking);
     let mut nearest = [f32::MAX; 3];
     for _ in 0..20 * 300 {
         b.step();
@@ -61,7 +61,7 @@ fn a_unit_goes_from_point_to_point() {
     }
     assert!(nearest.iter().all(|&d| d < 1.0), "{nearest:?}");
     let u = &b.units[0];
-    assert!(u.order == Order::Idle && u.queue.is_empty() && u.anchor.distance(C) < 1.0 && u.pace() == Pace::Standing);
+    assert!(u.order == Order::Idle && u.queue.is_empty() && u.anchor.distance(C) < 1.0 && b.pace(0) == Pace::Standing);
 
     let r = Replay::from_battle(&b, BUILTIN_UNITS);
     let (mut again, mut player) = ReplayPlayer::start(&Replay::from_ron(&r.to_ron()).unwrap()).unwrap();
@@ -95,7 +95,7 @@ fn a_queued_attack_follows_a_move_and_running_applies_to_all() {
     b.issue(0, Command::SetRun { unit: 0, run: true }).unwrap();
     b.step();
     assert!(matches!(b.units[0].order, Order::Move { run: true, .. }));
-    assert_eq!(b.units[0].pace(), Pace::Running);
+    assert_eq!(b.pace(0), Pace::Running);
     for _ in 0..20 * 60 {
         if !matches!(b.units[0].order, Order::Move { .. }) {
             break;

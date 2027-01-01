@@ -40,7 +40,8 @@ pub struct DragState {
     pub last_right_click: f64,
     pub last_right_pos: Vec2,
     pub line_drag_used: bool,
-    pub run_toggle: bool,
+    /// The gait of the orders to come; men on foot only walk and run.
+    pub gait: Gait,
 }
 
 /// When an input script is running it owns the cursor: the renderers use
@@ -115,14 +116,15 @@ fn enemy_at(session: &BattleSession, clock: &SimClock, units: &[UnitId], p: Vec2
 /// attacked, by those who can; side by side, if it is a wall they are to climb.
 /// One's own is manned, or if it is a building burnt when asked for. None for a
 /// plain march.
-fn castle_orders(session: &BattleSession, units: &[UnitId], piece: u16, run: bool, burn: bool) -> Option<Vec<Command>> {
+fn castle_orders(session: &BattleSession, units: &[UnitId], piece: u16, gait: Gait, burn: bool) -> Option<Vec<Command>> {
     let b = &session.battle;
     let castle = b.terrain.castle.as_ref()?;
     let p = &castle.pieces[piece as usize];
     let near = |at: Vec2| at.distance(p.centre());
+    let run = false; // `at` says how fast
     if burn && castle.side == session.player && p.building().is_some() {
         let able: Vec<Command> =
-            units.iter().filter(|&&u| b.can_assault(u, piece)).map(|&unit| Command::Assault { unit, piece, run }).collect();
+            units.iter().filter(|&&u| b.can_assault(u, piece)).map(|&unit| Command::Assault { unit, piece, run }.at(gait)).collect();
         return (!able.is_empty()).then_some(able);
     }
     if castle.side == session.player && (p.kind != PieceKind::Gate || p.holder == session.player) {
@@ -134,7 +136,7 @@ fn castle_orders(session: &BattleSession, units: &[UnitId], piece: u16, run: boo
         }
         let orders = units.iter().zip(posts).map(|(&unit, post)| {
             let (dest, facing, files) = b.at_post(unit, &post);
-            Command::Move { unit, dest, facing: Some(facing), files: Some(files), run }
+            Command::Move { unit, dest, facing: Some(facing), files: Some(files), run }.at(gait)
         });
         return Some(orders.collect());
     }
@@ -161,7 +163,7 @@ fn castle_orders(session: &BattleSession, units: &[UnitId], piece: u16, run: boo
             }
             _ => piece,
         };
-        Command::Assault { unit, piece, run }
+        Command::Assault { unit, piece, run }.at(gait)
     });
     Some(orders.collect())
 }
@@ -394,8 +396,16 @@ fn mouse_orders(
             let double = now - drag.last_right_click < 0.35 && drag.last_right_pos.distance(screen) < 12.0;
             drag.last_right_click = now;
             drag.last_right_pos = screen;
-            let run = double || drag.run_toggle || keys.pressed(KeyCode::AltLeft);
-            let when = |cmd| if queued { Command::Queue(Box::new(cmd)) } else { cmd };
+            let gait = if double || keys.pressed(KeyCode::AltLeft) { Gait::Gallop } else { drag.gait };
+            let run = gait == Gait::Gallop;
+            let when = |cmd: Command| {
+                let cmd = cmd.at(gait);
+                if queued {
+                    Command::Queue(Box::new(cmd))
+                } else {
+                    cmd
+                }
+            };
             let move_to = |p: Placement, files| when(Command::Move { unit: p.unit, dest: p.dest, facing: Some(p.facing), files, run });
             let answer = if !drag.preview.is_empty() {
                 drag.line_drag_used = true;
@@ -413,9 +423,9 @@ fn mouse_orders(
                         session.issue_all(ordered.iter().map(|&unit| when(Command::Attack { unit, target, run })), done)
                     }
                     None if let Some(orders) =
-                        piece_under(&session.battle, world).and_then(|p| castle_orders(&session, &ordered, p, run, shift)) =>
+                        piece_under(&session.battle, world).and_then(|p| castle_orders(&session, &ordered, p, gait, shift)) =>
                     {
-                        let own = matches!(orders.first(), Some(Command::Move { .. }));
+                        let own = matches!(orders.first().map(Command::order), Some(Command::Move { .. }));
                         let done = if own { CommandFeedback::Move } else { CommandFeedback::Attack };
                         session.issue_all(orders.into_iter().map(when), done)
                     }
@@ -429,6 +439,15 @@ fn mouse_orders(
             drag.right_start = None;
             drag.preview.clear();
         }
+    }
+}
+
+/// What a gait's key does: the second time it is back to a walk.
+fn toggled(now: Gait, key: Gait) -> Gait {
+    if now == key {
+        Gait::Walk
+    } else {
+        key
     }
 }
 
@@ -477,9 +496,19 @@ fn hotkeys(
         feedback.write_batch(session.issue_all(sel.iter().map(|&unit| Command::Halt { unit }), CommandFeedback::Halt));
     }
     if keys.just_pressed(KeyCode::KeyR) {
-        drag.run_toggle = !drag.run_toggle;
-        let run = drag.run_toggle;
+        drag.gait = toggled(drag.gait, Gait::Gallop);
+        let run = drag.gait == Gait::Gallop;
         feedback.write_batch(session.issue_all(sel.iter().map(|&unit| Command::SetRun { unit, run }), CommandFeedback::StanceChanged));
+    }
+    for (key, gait) in [(KeyCode::KeyT, Gait::Trot), (KeyCode::KeyC, Gait::Canter)] {
+        let horses: Vec<UnitId> = sel.iter().copied().filter(|&u| session.battle.def_of(u).class.is_cavalry()).collect();
+        // Men on foot can't, and go on as they were.
+        if keys.just_pressed(key) && (!horses.is_empty() || sel.is_empty()) {
+            drag.gait = toggled(drag.gait, gait);
+            let gait = drag.gait;
+            let orders = horses.into_iter().map(|unit| Command::SetGait { unit, gait });
+            feedback.write_batch(session.issue_all(orders, CommandFeedback::StanceChanged));
+        }
     }
     if keys.just_pressed(KeyCode::KeyF) {
         let orders: Vec<Command> =

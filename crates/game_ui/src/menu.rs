@@ -246,7 +246,7 @@ fn menu_ui(
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
             ui.label(egui::RichText::new(
                 "Controls: left-click/drag select | right-click move, on enemy attack (double-click = run) | right-drag form a line | \
-                 WASD/arrows pan, wheel zoom, Q/E rotate (3D), middle-drag | hold Space to see orders | Ctrl+right-click queue an order | B pause | +/- speed | Tab 2D/3D | H halt | R run | F fire at will | G rally | Ctrl+0-9 groups",
+                 WASD/arrows pan, wheel zoom, Q/E rotate (3D), middle-drag | hold Space to see orders | Ctrl+right-click queue an order | B pause | +/- speed | Tab 2D/3D | H halt | R run | T trot, C canter (horses) | F fire at will | G rally | Ctrl+0-9 groups",
             ).small());
         });
     });

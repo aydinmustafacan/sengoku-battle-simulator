@@ -21,6 +21,13 @@
         fire_light: 1.0,
         // Of those right beside a building that falls, its share dies.
         collapse: 0.6,
+        // Horses: m/s gained each second, and how much each second at a gait tires
+        // them (below 0 it rests them). docs/adr/0015-horses-have-four-gaits.md.
+        horse_gathers: 3.0,
+        horse_walk: -0.001,
+        horse_trot: 0.0012,
+        horse_canter: 0.003,
+        horse_gallop: 0.009,
     ),
     units: [
         (
@@ -327,6 +334,8 @@
             bonus_vs_cavalry: 8.0,
             mass: 450.0,
             walk_speed: 2.5,
+            trot_speed: 4.5,
+            canter_speed: 7.2,
             run_speed: 11.0,
             stamina: 0.9,
             morale: 50.0,
@@ -353,6 +362,8 @@
             charge_bonus: 34.0,
             mass: 450.0,
             walk_speed: 2.5,
+            trot_speed: 4.5,
+            canter_speed: 7.2,
             run_speed: 10.5,
             stamina: 0.9,
             morale: 55.0,
@@ -379,6 +390,8 @@
             charge_bonus: 15.0,
             mass: 400.0,
             walk_speed: 2.5,
+            trot_speed: 4.5,
+            canter_speed: 7.2,
             run_speed: 12.0,
             stamina: 0.9,
             morale: 45.0,
@@ -415,6 +428,8 @@
             bonus_vs_cavalry: 8.0,
             mass: 450.0,
             walk_speed: 2.5,
+            trot_speed: 4.5,
+            canter_speed: 7.2,
             run_speed: 10.5,
             morale: 75.0,
             spacing_x: 2.0,

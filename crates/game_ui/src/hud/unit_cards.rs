@@ -8,13 +8,17 @@ use game_core::feedback::CommandFeedback;
 use game_core::session::{BattleSession, Selection};
 use game_core::state::morale_color;
 use game_core::symbols::Symbol;
-use sim_core::{Pace, Unit, UnitId};
+use sim_core::{Battle, Pace, UnitId};
 
 /// What the unit's feet are doing, brighter the faster they go.
-fn pace_label(u: &Unit) -> (&'static str, egui::Color32) {
-    match u.pace() {
+fn pace_label(b: &Battle, unit: UnitId) -> (&'static str, egui::Color32) {
+    let u = &b.units[unit as usize];
+    match b.pace(unit) {
         _ if u.is_routing() => ("Fleeing", egui::Color32::from_rgb(255, 140, 120)),
+        Pace::Running if b.def_of(unit).class.is_cavalry() => ("Galloping", egui::Color32::from_rgb(255, 180, 80)),
         Pace::Running => ("Running", egui::Color32::from_rgb(255, 180, 80)),
+        Pace::Cantering => ("Cantering", egui::Color32::from_rgb(240, 210, 110)),
+        Pace::Trotting => ("Trotting", egui::Color32::from_rgb(210, 225, 135)),
         Pace::Walking => ("Walking", egui::Color32::from_rgb(170, 230, 170)),
         Pace::Standing if u.in_melee => ("Fighting", PARCHMENT),
         Pace::Standing => ("Standing", egui::Color32::GRAY),
@@ -84,7 +88,7 @@ pub(super) fn show(
                                         return;
                                     }
                                     ui.add(small(u.morale_state.label().into()));
-                                    let (pace, color) = pace_label(u);
+                                    let (pace, color) = pace_label(&session.battle, id);
                                     ui.add(egui::Label::new(egui::RichText::new(pace).small().color(color)).truncate());
                                     let ammo = def.missile.as_ref().map(|m| {
                                         let total = (m.ammo * u.initial).max(1);

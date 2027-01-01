@@ -82,7 +82,7 @@ export default function CombatPage() {
           <Prose>
             <p>
               A man who has run for a second strikes with his charge bonus on top of his attack. It fades over four seconds,
-              during which his blows also do 25% more damage. For riders the bonus counts {RULES.cavalry_charge} times.
+              during which his blows also do 25% more damage. Horses at a trot or a canter have no such force: sent to attack, they break into a gallop for the last 60 m. For riders the bonus counts {RULES.cavalry_charge} times.
             </p>
             <p>
               A heavy, fast charger throws his target back and stuns him. A stunned man can't strike back. Riders throw men

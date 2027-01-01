@@ -12,7 +12,7 @@ import { Panel } from '../../components/Panel';
 import { labFight } from '../../data/reports';
 import { duration, percent, range, round, share } from '../../format';
 import { BRACE_LIMIT, fatigueCombat, fatigueRate, fatigueSpeed, RUN_LIMIT, TERRAIN, WEATHER, type Activity } from '../../game/mechanics';
-import { isCavalry, UNITS, unitById } from '../../game/units';
+import { isCavalry, RULES, UNITS, unitById } from '../../game/units';
 
 const LEVELS = range(0, 1, 0.02);
 const effects = [
@@ -43,20 +43,24 @@ const LIMITS = [
   { at: RUN_LIMIT, what: 'Too tired to run' },
 ];
 
-const ACTIVITIES: Record<Activity, string> = { march: 'Marching', run: 'Running', fight: 'Fighting hand to hand', rest: 'Standing still' };
+const ACTIVITIES: Record<Activity, string> = { march: 'Marching', trot: 'Trotting', canter: 'Cantering', run: 'Running', fight: 'Fighting hand to hand', rest: 'Standing still' };
 
 function Calculator() {
   const [unitId, setUnit] = useState('yari_ashigaru');
-  const [activity, setActivity] = useState<Activity>('run');
+  const [chosen, setActivity] = useState<Activity>('run');
   const [ground, setGround] = useState('Grass');
   const [weather, setWeather] = useState('Clear');
   const [rise, setRise] = useState(0);
 
   const unit = unitById(unitId);
-  const moves = activity === 'march' || activity === 'run';
+  const horse = isCavalry(unit);
+  const activities = (Object.entries(ACTIVITIES) as [Activity, string][]).filter(([a]) => horse || (a !== 'trot' && a !== 'canter'));
+  // Whoever turns from horses to men on foot can no longer trot.
+  const activity = activities.some(([a]) => a === chosen) ? chosen : 'march';
+  const moves = activity !== 'rest' && activity !== 'fight';
   const rate = fatigueRate({
     activity,
-    cavalry: isCavalry(unit),
+    cavalry: horse,
     stamina: unit.stamina,
     terrainFactor: TERRAIN.find((t) => t.id === ground)!.fatigue,
     weatherFactor: WEATHER.find((w) => w.name === weather)!.fatigue,
@@ -70,11 +74,11 @@ function Calculator() {
   );
 
   return (
-    <Panel title="How long can they keep it up?" note="For a unit that starts fresh. The ground, the weather and a slope change how fast it tires, never how fast it rests.">
+    <Panel title="How long can they keep it up?" note="For a unit that starts fresh. The ground, the weather and a slope change how fast it tires, never how fast it rests standing.">
       <Columns min={300}>
         <Box sx={{ display: 'grid', gap: 2, alignContent: 'start' }}>
           {select('Unit', unitId, setUnit, UNITS.map((u) => [u.id, u.name]))}
-          {select('Doing what', activity, setActivity, Object.entries(ACTIVITIES) as [Activity, string][])}
+          {select('Doing what', activity, setActivity, activities)}
           {select('Ground', ground, setGround, TERRAIN.filter((t) => t.foot > 0).map((t) => [t.id, t.name]))}
           {select('Weather', weather, setWeather, WEATHER.map((w) => [w.name, w.name]))}
           <div>
@@ -85,7 +89,7 @@ function Calculator() {
         <Box aria-live="polite">
           {rate < 0 ? (
             <Typography>
-              Standing still, a spent unit is fresh again after <strong>{duration(1 / -rate)}</strong>, and fit enough to run after {duration((1 - RUN_LIMIT) / -rate)}.
+              {activity === 'rest' ? 'Standing still' : 'At a walk'}, a spent unit is fresh again after <strong>{duration(1 / -rate)}</strong>, and fit enough to run after {duration((1 - RUN_LIMIT) / -rate)}.
             </Typography>
           ) : (
             <DataTable
@@ -125,6 +129,7 @@ export default function FatiguePage() {
       <Section title="In practice" intro={
         <ul>
           <li>Walk up to the enemy and charge only the last stretch. After {round((0.4 / 0.008) * unitById('yari_ashigaru').run_speed)} m of running, a levy has used up the 40% that costs it nothing.</li>
+          <li>Horses get their breath back at a walk and tire little at a trot. Bring them up that way, canter round the flank, and keep the gallop for the charge: it tires them {round(RULES.horse_gallop / RULES.horse_canter)} times as fast as a canter.</li>
           <li>Let a unit stand for a minute or two before it fights again.</li>
           <li>Fighting in a ford or a paddy tires men 80% faster. Make the enemy cross it.</li>
           <li>Keep out of the smoke of a burning castle: in the thick of it even men who stand still grow tired.</li>

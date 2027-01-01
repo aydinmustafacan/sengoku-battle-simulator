@@ -72,8 +72,26 @@ pub(super) fn show(ctx: &egui::Context, session: &mut BattleSession, selection: 
                     if ui.tbutton("Halt (H)").clicked() {
                         answer = session.issue_all(sel.iter().map(|&unit| Command::Halt { unit }), CommandFeedback::Halt);
                     }
-                    if ui.tbutton(if u.run { "Walk (R)" } else { "Run (R)" }).clicked() {
-                        let orders = sel.iter().map(|&unit| Command::SetRun { unit, run: !u.run });
+                    let horse = def.class.is_cavalry();
+                    if horse {
+                        for (gait, label, walk) in [(Gait::Trot, "Trot (T)", "Walk (T)"), (Gait::Canter, "Canter (C)", "Walk (C)")] {
+                            let on = u.gait == gait;
+                            if ui.tbutton(if on { walk } else { label }).clicked() {
+                                let gait = if on { Gait::Walk } else { gait };
+                                // Not those on foot, who would be told to walk.
+                                let orders: Vec<_> = sel
+                                    .iter()
+                                    .filter(|&&unit| session.battle.def_of(unit).class.is_cavalry())
+                                    .map(|&unit| Command::SetGait { unit, gait })
+                                    .collect();
+                                answer = session.issue_all(orders, CommandFeedback::StanceChanged);
+                            }
+                        }
+                    }
+                    let runs = u.gait == Gait::Gallop;
+                    let run = if horse { "Gallop (R)" } else { "Run (R)" };
+                    if ui.tbutton(if runs { "Walk (R)" } else { run }).clicked() {
+                        let orders = sel.iter().map(|&unit| Command::SetRun { unit, run: !runs });
                         answer = session.issue_all(orders, CommandFeedback::StanceChanged);
                     }
                     if def.missile.is_some() && ui.tbutton(if u.fire_at_will { "Hold fire (F)" } else { "Fire at will (F)" }).clicked() {
@@ -129,13 +147,14 @@ fn order_label(b: &Battle, u: &Unit) -> String {
                 "Holding".into()
             }
         }
-        Order::Move { run, .. } => {
-            if *run {
-                "Running".into()
-            } else {
-                "Marching".into()
-            }
+        Order::Move { .. } => match u.gait {
+            Gait::Walk => "Marching",
+            Gait::Trot => "Trotting",
+            Gait::Canter => "Cantering",
+            Gait::Gallop if b.def_of(u.id).class.is_cavalry() => "Galloping",
+            Gait::Gallop => "Running",
         }
+        .into(),
         Order::Attack { target, run } => format!("{} {}", if *run { "Charging" } else { "Attacking" }, b.units[*target as usize].name),
         Order::Assault { piece, .. } => {
             let kind = b.terrain.castle.as_ref().map(|c| c.pieces[*piece as usize].kind);

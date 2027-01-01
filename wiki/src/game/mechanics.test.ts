@@ -113,7 +113,8 @@ describe('the wiki agrees with the Rust source', () => {
       '1.0 - 0.3 * ((f - 0.4).max(0.0) / 0.6)',
       'f < 0.92',
       'def.walk_speed * 1.6',
-      'if u.in_melee { 0.005 } else if running { if def.class.is_cavalry() { 0.006 } else { 0.008 } } else if moving { 0.0012 } else { -0.006 }',
+      'if u.in_melee { 0.005 } else if !moving { -0.006 } else if def.class.is_cavalry() { rules.horse_tires(',
+      'else if u.gait_now() == Gait::Gallop { 0.008 } else { 0.0012 }',
       'if rise > 0.02 { rate += rise * 0.012; }',
       'fatigue_factor() * weather / def.stamina',
     ]);
@@ -223,5 +224,8 @@ describe('formulas', () => {
     const s = { cavalry: false, stamina: 1, terrainFactor: 1.8, weatherFactor: 1.2, rise: 0.2 };
     expect(m.fatigueRate({ ...s, activity: 'rest' })).toBe(-0.006);
     expect(m.fatigueRate({ ...s, activity: 'march' })).toBeCloseTo((0.0012 + 0.0024) * 1.8 * 1.2);
+    // Horses get their breath back at a walk, on the flat.
+    expect(m.fatigueRate({ ...s, cavalry: true, rise: 0, activity: 'march' })).toBe(RULES.horse_walk);
+    expect(RULES.horse_walk).toBeLessThan(0);
   });
 });

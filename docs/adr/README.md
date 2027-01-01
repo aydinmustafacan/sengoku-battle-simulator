@@ -18,3 +18,4 @@ newer record, not rewritten.
 - [12. What sets a unit apart is a field in its definition](0012-traits-are-fields-of-a-unit.md)
 - [13. Ruin and fire in a castle are for the eye only](0013-ruin-and-fire-are-for-the-eye.md) (superseded by 14)
 - [14. Buildings and fire in a castle are part of the battle](0014-buildings-and-fire-are-part-of-the-battle.md)
+- [15. Horses have four gaits, and a charge needs the gallop](0015-horses-have-four-gaits.md)

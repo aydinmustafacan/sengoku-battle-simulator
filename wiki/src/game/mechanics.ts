@@ -99,7 +99,8 @@ export const fatigueCombat = (f: number): number => 1 - 0.3 * (Math.max(f - 0.4,
 export const RUN_LIMIT = 0.92;
 export const BRACE_LIMIT = 0.9;
 
-export type Activity = 'rest' | 'march' | 'run' | 'fight';
+/** Only horses trot and canter; their `run` is the gallop. */
+export type Activity = 'rest' | 'march' | 'trot' | 'canter' | 'run' | 'fight';
 
 export interface FatigueSituation {
   activity: Activity;
@@ -113,8 +114,11 @@ export interface FatigueSituation {
 
 /** Change of fatigue per second. */
 export function fatigueRate(s: FatigueSituation): number {
-  let rate = { fight: 0.005, run: s.cavalry ? 0.006 : 0.008, march: 0.0012, rest: -0.006 }[s.activity];
-  if ((s.activity === 'march' || s.activity === 'run') && s.rise > 0.02) rate += s.rise * 0.012;
+  const going = s.cavalry
+    ? { march: RULES.horse_walk, trot: RULES.horse_trot, canter: RULES.horse_canter, run: RULES.horse_gallop }
+    : { march: 0.0012, trot: 0.0012, canter: 0.0012, run: 0.008 };
+  let rate = { fight: 0.005, rest: -0.006, ...going }[s.activity];
+  if (s.activity in going && s.rise > 0.02) rate += s.rise * 0.012;
   return rate > 0 ? (rate * s.terrainFactor * s.weatherFactor) / s.stamina : rate;
 }
 

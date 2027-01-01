@@ -30,6 +30,7 @@ Requires Rust 1.97+ (uses Bevy 0.20).
 | Right-drag | Form a battle line: frontage and facing from the drag |
 | Right-click enemy | Attack; **double** right-click = run / charge |
 | H / R / F / G | Halt / toggle run / fire at will / general's rally |
+| T / C | Horses trot / canter; R is their gallop, and the same key again a walk |
 | Enter | Start the battle (deployment) |
 | Ctrl+1..9, 1..9, Ctrl+A | Set group, select group, select all |
 | WASD / arrows, wheel | Pan, zoom |

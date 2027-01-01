@@ -3,8 +3,13 @@ use super::fatigue::base_speed;
 use crate::army::*;
 use crate::battle::Battle;
 use crate::math::*;
+use crate::orders::Gait;
 use crate::world::{find_path, path_length, TerrainKind, Walker, Work};
 use crate::DT;
+
+/// Metres from the enemy at which horsemen who came at a trot or a canter break
+/// into a gallop, to be at full speed when they hit him.
+const CHARGE_HOME: f32 = 60.0;
 
 impl Battle {
     /// Compute a path for a fresh Move order and choose between marching
@@ -60,7 +65,7 @@ impl Battle {
         self.terrain.castle.is_none() || self.terrain.straight_way(from, to, self.walker(ui), false, self.tick) == to
     }
 
-    fn advance_anchor(&mut self, ui: usize, run: bool) -> bool {
+    fn advance_anchor(&mut self, ui: usize) -> bool {
         let def = &self.defs.defs[self.units[ui].def];
         let u = &self.units[ui];
         let Some(&wp) = u.path.first() else { return true };
@@ -78,7 +83,7 @@ impl Battle {
             Work::Palisade => self.terrain.speed_factor(u.anchor, cavalry),
             _ => kind.speed_factor(cavalry),
         };
-        let mut speed = base_speed(def, run, u.fatigue) * ground * self.terrain.slope_factor(u.anchor, dir);
+        let mut speed = u.speed_now(&self.defs.rules, def) * ground * self.terrain.slope_factor(u.anchor, dir);
         if u.cohesion_err > 2.5 {
             speed *= (2.5 / u.cohesion_err).clamp(0.25, 1.0);
         }
@@ -86,7 +91,7 @@ impl Battle {
             speed = speed.min(climbing);
         }
         let half_w = (u.files as f32 * def.spacing_x * 0.5).max(1.0);
-        let turn_rate = (base_speed(def, run, u.fatigue) * 1.3 / half_w).clamp(0.05, 1.5);
+        let turn_rate = (base_speed(&self.defs.rules, def, u.gait_now(), u.fatigue) * 1.3 / half_w).clamp(0.05, 1.5);
         let new_facing = rotate_toward(u.facing, dir, turn_rate * DT);
         let align = new_facing.dot(dir);
         if align < 0.8 {
@@ -120,6 +125,7 @@ impl Battle {
             let def_idx = self.units[ui].def;
             let class = self.defs.defs[def_idx].class;
             if self.units[ui].is_routing() {
+                self.gather_speed(ui);
                 self.update_flee(ui);
                 continue;
             }
@@ -134,17 +140,18 @@ impl Battle {
                 let u = &mut self.units[ui];
                 (u.path, u.path_version) = (path, version);
             }
+            self.gather_speed(ui);
             let order = self.units[ui].order.clone();
             match order {
-                Order::Assault { piece, run } => self.advance_assault(ui, piece, run),
+                Order::Assault { piece, .. } => self.advance_assault(ui, piece),
                 Order::Idle | Order::Flee => {
                     let u = &mut self.units[ui];
                     u.marching = false;
                     u.engage = false;
                 }
-                Order::Move { facing, run, .. } => {
+                Order::Move { facing, .. } => {
                     if self.units[ui].marching {
-                        if self.advance_anchor(ui, run) {
+                        if self.advance_anchor(ui) {
                             let u = &mut self.units[ui];
                             u.marching = false;
                             if !u.queue.is_empty() {
@@ -163,7 +170,7 @@ impl Battle {
                         }
                     }
                 }
-                Order::Attack { target, run } => {
+                Order::Attack { target, .. } => {
                     let t = &self.units[target as usize];
                     if t.alive == 0 || t.morale_state == MoraleState::Shattered && t.centroid.distance(self.units[ui].centroid) > 150.0 {
                         self.halt(ui);
@@ -187,6 +194,10 @@ impl Battle {
                     let gap = (u.centroid.distance(tpos) - t_radius - u.radius).max(0.0);
                     let def = &self.defs.defs[def_idx];
                     let has_ammo = def.missile.is_some() && self.unit_ammo(ui) > 0;
+                    if seen && !has_ammo && gap < CHARGE_HOME && matches!(u.gait, Gait::Trot | Gait::Canter) {
+                        self.set_gait(ui, Gait::Gallop);
+                    }
+                    let (u, def) = (&self.units[ui], &self.defs.defs[def_idx]);
                     if has_ammo {
                         let range = def.missile.as_ref().unwrap().range;
                         let d = u.centroid.distance(tpos);
@@ -199,7 +210,7 @@ impl Battle {
                             u.missile_target = Some(target);
                         } else {
                             let goal = tpos + safe_norm(u.centroid - tpos, u.facing) * range * 0.8;
-                            self.approach(ui, goal, run);
+                            self.approach(ui, goal);
                         }
                     } else if gap > 25.0
                         || !seen
@@ -207,7 +218,7 @@ impl Battle {
                         || !self.open_way(ui, u.centroid, tpos)
                     {
                         self.units[ui].engage = false;
-                        self.approach(ui, tpos, run);
+                        self.approach(ui, tpos);
                     } else {
                         let u = &mut self.units[ui];
                         u.engage = true;
@@ -231,7 +242,7 @@ impl Battle {
     }
 
     /// March toward a moving goal, re-pathing periodically.
-    pub(super) fn approach(&mut self, ui: usize, goal: Vec2, run: bool) {
+    pub(super) fn approach(&mut self, ui: usize, goal: Vec2) {
         let need = {
             let u = &self.units[ui];
             !u.marching || u.repath_timer <= 0.0 || u.path_goal.distance(goal) > 8.0
@@ -256,7 +267,7 @@ impl Battle {
             u.path_goal = goal;
             u.repath_timer = if self.terrain.castle.is_some() { 3.0 } else { 1.0 };
         }
-        if self.advance_anchor(ui, run) {
+        if self.advance_anchor(ui) {
             self.units[ui].marching = false;
         }
     }
@@ -294,7 +305,7 @@ impl Battle {
             u.repath_timer = 6.0;
             u.marching = true;
         }
-        self.advance_anchor(ui, true);
+        self.advance_anchor(ui);
         let u = &mut self.units[ui];
         u.engage = false;
         u.braced = false;

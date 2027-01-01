@@ -2,6 +2,7 @@
 use crate::army::*;
 use crate::battle::{Battle, BattleEvent};
 use crate::math::*;
+use crate::orders::Gait;
 use crate::systems::fatigue::fatigue_combat;
 use crate::world::Work;
 use crate::DT;
@@ -106,7 +107,11 @@ impl Battle {
             match self.soldiers[i].target {
                 None => {
                     let s = &mut self.soldiers[i];
-                    if speed > run_speed * 0.55 {
+                    // At a trot or a canter horses hold back: only a gallop has force.
+                    let gathers = !matches!(u.gait_now(), Gait::Trot | Gait::Canter);
+                    if !gathers {
+                        (s.run_time, s.charge_ready) = (0.0, false);
+                    } else if speed > run_speed * 0.55 {
                         s.run_time += DT;
                         if s.run_time > 1.0 {
                             s.charge_ready = true;
