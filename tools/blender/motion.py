@@ -1348,11 +1348,18 @@ def solve_man(kind, p):
         if s == "r" and p["blade"] > 0.5:
             shaft, grip = unit(p["blade_dir"]), 1.0
         palm = unit(want - shoulder) * 0.055
-        for _ in range(4):
+        # Where the wrist is depends on how the hand turns, and that on the wrist.
+        # It needn't settle, so the try that brings the palm closest counts.
+        best = None
+        for _ in range(16):
             wrist = want - palm * p["grip_" + s]
-            a, elbow, b, end = bend(shoulder, wrist, p["elbow_" + s], REST["fore_" + s] - REST["arm_" + s], REST["hand_" + s] - REST["fore_" + s])
+            a, elbow, b, end = bend(shoulder, wrist, p["elbow_" + s], REST["fore_" + s] - REST["arm_" + s], REST["hand_" + s] - REST["fore_" + s], -1)
             hand = grasp(b, shaft, grip)
-            palm = hand @ PALM
+            miss = np.linalg.norm(end + hand @ PALM * p["grip_" + s] - want)
+            if best is None or miss < best[0] - 1e-4:
+                best = (miss, elbow, a, b, end, hand)
+            palm = palm * 0.6 + hand @ PALM * 0.4
+        _, elbow, a, b, end, hand = best
         # Half of the turn of the hand happens in the forearm.
         bone = unit(end - elbow)
         b = rot(bone, 0.5 * twist(hand @ b.T, bone)) @ b
