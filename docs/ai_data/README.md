@@ -21,3 +21,4 @@ Commands are described in the main README.
 | balance/chosen_* | exam, duels, evaluation, anatomy, laboratory and forecasts by the chosen rules |
 | time_limit/ | 2026-12-27: `headless duel`, Hard against itself with 20 and with 30 minutes, and with 30 and equal armies |
 | siege/ | 2027-01-01: `headless siege --battles 100 --a hard --b hard`, before and after buildings and fire counted, and after with `AI_ABLATE=burning` |
+| gaits/ | 2027-01-02, today's rules: `headless duel --seeds 200 --seed 9001 --held-out --list` (100 seeds for Normal, 50 for Hard against Normal), `*` is the side with `--params` `gait_gain 1000`; `hard_on_v_v4` and `hard_off_v_v4`: `--b v4:hard --seeds 100 --list` without and with `AI_ABLATE=gaits`; `siege_*`: `headless siege --battles 50 --a hard --b hard` |

@@ -138,7 +138,7 @@ impl CombatRules {
     }
 
     /// How much a horse tires each second at a gait.
-    pub(crate) fn horse_tires(&self, gait: Gait) -> f32 {
+    pub fn horse_tires(&self, gait: Gait) -> f32 {
         match gait {
             Gait::Walk => self.horse_walk,
             Gait::Trot => self.horse_trot,

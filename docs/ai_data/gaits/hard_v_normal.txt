@@ -1,0 +1,117 @@
+seed 909001 shitara_plain   A=S A wins   928s lostA   7% lostB  57% 17c7bf93f9d2b22c North (Balanced) has been routed
+seed 909001 shitara_plain   A=N A wins  1800s lostA  73% lostB  66% 75a81b93c69cdb67 Time is up: North (Balanced) holds the field
+seed 909002 forest_hills    A=S A wins   690s lostA  32% lostB  84% e600f9cbca0f2347 North (Balanced) has been routed
+seed 909002 forest_hills    A=N B wins   840s lostA  84% lostB  31% 5e6e281f2e8dd4f3 North (Balanced) has been routed
+seed 909003 shitara_plain   A=S A wins  1218s lostA  23% lostB  58% ec00f3fc33fce714 North (Missile-heavy) has been routed
+seed 909003 shitara_plain   A=N A wins  1258s lostA  45% lostB  59% 6dba3affa3d17334 South (Balanced) has been routed
+seed 909004 forest_hills    A=S B wins  1210s lostA  28% lostB  41% 6b0a9f05d84ea55b South (Missile-heavy) has been routed
+seed 909004 forest_hills    A=N B wins  1337s lostA  84% lostB  47% 0c1e3405185fb28c North (Missile-heavy) has been routed
+seed 909005 shitara_plain   A=S A wins   808s lostA  70% lostB  57% a53a57a7c3aa1804 North (Missile-heavy) has been routed
+seed 909005 shitara_plain   A=N B wins  1151s lostA  84% lostB  27% f61ba24e0f32f63a North (Missile-heavy) has been routed
+seed 909006 forest_hills    A=S A wins  1384s lostA  38% lostB  73% 4f69575669919f13 North (Shock (samurai & horse)) has been routed
+seed 909006 forest_hills    A=N B wins  1621s lostA  88% lostB  61% 3238e2347624f5ed North (Shock (samurai & horse)) has lost 89% of its force and retreats
+seed 909007 shitara_plain   A=S A wins   900s lostA  12% lostB  70% b5494df2d4367ff8 North (Shock (samurai & horse)) has been routed
+seed 909007 shitara_plain   A=N B wins  1178s lostA  79% lostB  45% ff21375f06cc7920 North (Shock (samurai & horse)) has been routed
+seed 909008 forest_hills    A=S A wins   686s lostA  31% lostB  43% 4f50d650f221175f North (Shock (samurai & horse)) has been routed
+seed 909008 forest_hills    A=N B wins  1362s lostA  81% lostB  65% fa1f21c130ce9760 North (Shock (samurai & horse)) has been routed
+seed 909009 shitara_plain   A=S A wins   753s lostA  23% lostB  23% efea934f9ce92b21 North (Balanced) has been routed
+seed 909009 shitara_plain   A=N A wins  1080s lostA  50% lostB  32% 21b54b464c667884 South (Balanced) has been routed
+seed 909010 forest_hills    A=S A wins  1259s lostA  18% lostB  71% f456fd82f9566c20 North (Balanced) has been routed
+seed 909010 forest_hills    A=N A wins  1622s lostA  16% lostB  81% c7fc20d3a90f9753 South (Missile-heavy) has been routed
+seed 909011 shitara_plain   A=S B wins   526s lostA  45% lostB  21% 73e32c2c1e04edda South (Shock (samurai & horse)) has been routed
+seed 909011 shitara_plain   A=N B wins  1544s lostA  87% lostB  48% 193e9a1ce586a406 North (Balanced) has lost 89% of its force and retreats
+seed 909012 forest_hills    A=S A wins  1070s lostA  14% lostB  60% 7396d6aedfd55a67 North (Missile-heavy) has been routed
+seed 909012 forest_hills    A=N B wins  1146s lostA  79% lostB  28% 8c9e13aa20f12c5c North (Missile-heavy) has been routed
+seed 909013 shitara_plain   A=S A wins   719s lostA   8% lostB  56% 5571651614ecae3a North (Missile-heavy) has been routed
+seed 909013 shitara_plain   A=N A wins  1800s lostA  13% lostB  79% d5b30fba9ebaa2f9 Time is up: North (Missile-heavy) holds the field
+seed 909014 forest_hills    A=S B wins  1502s lostA  80% lostB  53% 6760a9bbd2ae7507 South (Shock (samurai & horse)) has been routed
+seed 909014 forest_hills    A=N B wins  1032s lostA  89% lostB  22% c5501ff31d4025a4 North (Missile-heavy) has been routed
+seed 909015 shitara_plain   A=S A wins   709s lostA  34% lostB  67% e7e464907d889a98 North (Shock (samurai & horse)) has been routed
+seed 909015 shitara_plain   A=N A wins  1800s lostA  60% lostB  85% e69bbec3f6b606bc Time is up: South (Balanced) has lost 88% of its force and retreats
+seed 909016 forest_hills    A=S A wins   933s lostA   6% lostB  65% 68705d00ab888513 North (Shock (samurai & horse)) has been routed
+seed 909016 forest_hills    A=N A wins  1353s lostA  68% lostB  41% 20dfe24dd108466d South (Missile-heavy) has been routed
+seed 909017 shitara_plain   A=S B wins  1226s lostA  83% lostB  71% 73167d6db95b4688 South (Shock (samurai & horse)) has been routed
+seed 909017 shitara_plain   A=N B wins  1393s lostA  86% lostB  69% 441567e400c3f250 North (Shock (samurai & horse)) has lost 88% of its force and retreats
+seed 909018 forest_hills    A=S A wins   783s lostA  21% lostB  34% fb33ddc7360df9e2 North (Balanced) has been routed
+seed 909018 forest_hills    A=N A wins   934s lostA  18% lostB  23% 9cea144c866400d9 South (Balanced) has been routed
+seed 909019 shitara_plain   A=S B wins   856s lostA  22% lostB  56% 44746df610060302 South (Missile-heavy) has been routed
+seed 909019 shitara_plain   A=N B wins  1796s lostA  39% lostB  67% ac85a80462e6e596 North (Balanced) has been routed
+seed 909020 forest_hills    A=S A wins   936s lostA  24% lostB  50% 14bfdb7658613fc0 North (Balanced) has been routed
+seed 909020 forest_hills    A=N B wins  1552s lostA  80% lostB  53% c61b5c8fc2e93c41 North (Balanced) has lost 82% of its force and retreats
+seed 909021 shitara_plain   A=S A wins   882s lostA  44% lostB  79% 9045bee486757d11 North (Missile-heavy) has been routed
+seed 909021 shitara_plain   A=N A wins   830s lostA  50% lostB  29% d11abd4e7d7b53c7 South (Balanced) has been routed
+seed 909022 forest_hills    A=S A wins  1083s lostA  14% lostB  76% cf7e9ec51c85013e North (Missile-heavy) has been routed
+seed 909022 forest_hills    A=N B wins  1580s lostA  82% lostB  61% 2d97dd6821256fea North (Missile-heavy) has been routed
+seed 909023 shitara_plain   A=S A wins  1388s lostA  41% lostB  83% 9003060066d12def North (Missile-heavy) has been routed
+seed 909023 shitara_plain   A=N B wins  1325s lostA  86% lostB  47% a26496aa247f8373 North (Missile-heavy) has been routed
+seed 909024 forest_hills    A=S A wins  1146s lostA  36% lostB  71% 8b1009d4415276a0 North (Shock (samurai & horse)) has been routed
+seed 909024 forest_hills    A=N B wins   952s lostA  67% lostB  24% 474c18212a659c79 North (Shock (samurai & horse)) has been routed
+seed 909025 shitara_plain   A=S A wins  1018s lostA  23% lostB  87% ed19cfdcc02338be North (Shock (samurai & horse)) has been routed
+seed 909025 shitara_plain   A=N B wins  1216s lostA  87% lostB  31% 40468b2d31d81ca2 North (Shock (samurai & horse)) has been routed
+seed 909026 forest_hills    A=S A wins  1074s lostA  40% lostB  77% b66b7823767bd283 North (Shock (samurai & horse)) has been routed
+seed 909026 forest_hills    A=N B wins  1022s lostA  63% lostB  35% e01c76cc612ea15b North (Shock (samurai & horse)) has been routed
+seed 909027 shitara_plain   A=S B wins  1225s lostA  46% lostB  81% 6ac69b771328bb41 South (Balanced) has been routed
+seed 909027 shitara_plain   A=N B wins  1800s lostA  87% lostB  43% 2f57143f47318289 Time is up: North (Balanced) has lost 87% of its force and retreats
+seed 909028 forest_hills    A=S A wins  1436s lostA   8% lostB  45% 912ef2ecaf844d1f North (Balanced) has been routed
+seed 909028 forest_hills    A=N A wins  1655s lostA  20% lostB  69% 9ec46288b96b9b57 South (Missile-heavy) has lost 87% of its force and retreats
+seed 909029 shitara_plain   A=S A wins   628s lostA  21% lostB  52% f5d87da1971406ba North (Balanced) has been routed
+seed 909029 shitara_plain   A=N B wins   879s lostA  86% lostB  17% f5fd9e6389d5d319 North (Balanced) has lost 88% of its force and retreats
+seed 909030 forest_hills    A=S B wins   908s lostA  31% lostB  25% f571e4bc96d120cd South (Balanced) has been routed
+seed 909030 forest_hills    A=N B wins   890s lostA  66% lostB  24% bf7f0ec3a8054eb5 North (Missile-heavy) has been routed
+seed 909031 shitara_plain   A=S A wins   602s lostA   9% lostB  42% e8daf742903082ce North (Missile-heavy) has been routed
+seed 909031 shitara_plain   A=N B wins  1330s lostA  85% lostB  54% b7148ce8bcdd9a8d North (Missile-heavy) has lost 85% of its force and retreats
+seed 909032 forest_hills    A=S A wins  1152s lostA  69% lostB  79% e9b01a190b2f7346 North (Missile-heavy) has lost 82% of its force and retreats
+seed 909032 forest_hills    A=N B wins   826s lostA  86% lostB  24% 951e6588862c6668 North (Missile-heavy) has been routed
+seed 909033 shitara_plain   A=S A wins   753s lostA  22% lostB  44% cb9372cd11851172 North (Shock (samurai & horse)) has been routed
+seed 909033 shitara_plain   A=N B wins   954s lostA  80% lostB  28% 92f96803298fa10e North (Shock (samurai & horse)) has been routed
+seed 909034 forest_hills    A=S A wins  1074s lostA  43% lostB  63% ccf4b76db6ae40a4 North (Shock (samurai & horse)) has been routed
+seed 909034 forest_hills    A=N B wins  1449s lostA  88% lostB  50% e094fc049223a933 North (Shock (samurai & horse)) has been routed
+seed 909035 shitara_plain   A=S B wins   718s lostA  52% lostB  53% 145b0328738f6bcc South (Shock (samurai & horse)) has been routed
+seed 909035 shitara_plain   A=N B wins  1143s lostA  80% lostB  39% 462df402c9ea22e7 North (Shock (samurai & horse)) has lost 81% of its force and retreats
+seed 909036 forest_hills    A=S A wins  1158s lostA  26% lostB  77% 8a0d87d47076aaa3 North (Balanced) has been routed
+seed 909036 forest_hills    A=N B wins  1338s lostA  82% lostB  16% 487dd508c632f39c North (Balanced) has lost 81% of its force and retreats
+seed 909037 shitara_plain   A=S A wins   718s lostA  28% lostB  57% 7d39078ceca9a8aa North (Balanced) has been routed
+seed 909037 shitara_plain   A=N B wins  1270s lostA  42% lostB  58% 20d6a7220bcb1ee7 North (Balanced) has been routed
+seed 909038 forest_hills    A=S A wins  1092s lostA  21% lostB  70% c492504afac73f10 North (Balanced) has been routed
+seed 909038 forest_hills    A=N B wins  1095s lostA  59% lostB  18% 7b7247032d16d2f8 North (Balanced) has been routed
+seed 909039 shitara_plain   A=S A wins   984s lostA  30% lostB  51% f8dc0d600ae10f3c North (Missile-heavy) has been routed
+seed 909039 shitara_plain   A=N B wins  1023s lostA  87% lostB  17% 334be5718d581e01 North (Missile-heavy) has lost 87% of its force and retreats
+seed 909040 forest_hills    A=S A wins   978s lostA  21% lostB  38% 8588f785b7961575 North (Missile-heavy) has been routed
+seed 909040 forest_hills    A=N A wins   978s lostA  35% lostB  21% 3a36ed7db9926b80 South (Missile-heavy) has been routed
+seed 909041 shitara_plain   A=S B wins   690s lostA  56% lostB  52% b9c671185fd66d61 South (Shock (samurai & horse)) has been routed
+seed 909041 shitara_plain   A=N B wins   850s lostA  87% lostB  24% 0499df606c49d384 North (Missile-heavy) has been routed
+seed 909042 forest_hills    A=S A wins   862s lostA  45% lostB  78% 97f9901fd64f0380 North (Shock (samurai & horse)) has been routed
+seed 909042 forest_hills    A=N A wins  1006s lostA  23% lostB  14% ebec132b34fa6e9c South (Balanced) has been routed
+seed 909043 shitara_plain   A=S A wins  1000s lostA  19% lostB  67% a00be4742baad14e North (Shock (samurai & horse)) has been routed
+seed 909043 shitara_plain   A=N A wins  1590s lostA  58% lostB  67% d571ef022a8dc397 South (Missile-heavy) has been routed
+seed 909044 forest_hills    A=S A wins   924s lostA  22% lostB  83% d50bc297f00bab32 North (Shock (samurai & horse)) has been routed
+seed 909044 forest_hills    A=N B wins   948s lostA  34% lostB  11% 4f65cb41719c53cb North (Shock (samurai & horse)) has been routed
+seed 909045 shitara_plain   A=S A wins   970s lostA  18% lostB  72% 86587c8774c68711 North (Balanced) has been routed
+seed 909045 shitara_plain   A=N B wins  1102s lostA  88% lostB  19% 2c4131af95bb2ab2 North (Balanced) has lost 89% of its force and retreats
+seed 909046 forest_hills    A=S A wins   936s lostA   6% lostB  37% 6ec03f61f1ead396 North (Balanced) has been routed
+seed 909046 forest_hills    A=N B wins  1112s lostA  88% lostB  41% fc9566b5ccb4e7c5 North (Balanced) has been routed
+seed 909047 shitara_plain   A=S A wins   710s lostA  53% lostB  54% cb48e2ad3d7decaf North (Balanced) has been routed
+seed 909047 shitara_plain   A=N B wins   776s lostA  68% lostB  17% c6b80ab8d0f7c091 North (Balanced) has been routed
+seed 909048 forest_hills    A=S B wins   952s lostA  33% lostB  41% 9c7bf5ed1a407b9a South (Balanced) has been routed
+seed 909048 forest_hills    A=N A wins  1800s lostA  38% lostB  77% 40323d1f82710b97 Time is up: North (Missile-heavy) holds the field
+seed 909049 shitara_plain   A=S A wins  1040s lostA   7% lostB  81% f4091fae6aa421c4 North (Missile-heavy) has been routed
+seed 909049 shitara_plain   A=N A wins  1010s lostA  23% lostB  34% 4971ddd7645c3794 South (Missile-heavy) has been routed
+seed 909050 forest_hills    A=S A wins  1149s lostA  68% lostB  83% d50d33a8bb6cb832 North (Missile-heavy) has been routed
+seed 909050 forest_hills    A=N B wins  1037s lostA  86% lostB  16% 812f0d1f0e49c370 North (Missile-heavy) has been routed
+hard vs normal: score 55.0% ± 9.5 (95% CI) | W 55 D 0 L 45 | 100 battles in 191s | avg 1107s, timeouts 5
+  losses: hard lost +1.8 ± 6.3 points less of its army
+  hard score as attacker 80.0%, as defender 30.0%
+  hard score by the plans it used:
+     77.3% of  44  Advance in line only
+     28.6% of  49  Hold the position
+    100.0% of   1  Hold the position > Hold the position > Hold the position
+    100.0% of   2  Refuse the left flank
+    100.0% of   1  Refuse the left flank > Refuse the left flank
+    100.0% of   3  Refuse the right flank
+     81.8% of  11  Breakthrough: done x4, took too long x3, waited in vain x7
+     52.9% of  70  Hammer and anvil: caught on the way x5, done x65, took too long x4, waited in vain x4
+      0.0% of   1  Refuse and counterattack: waited in vain x1
+  hard         infantry time in forest  4.6% | soldiers lost 48.9% | plans {"Advance in line": 74, "Hold the position": 52, "Refuse the left flank": 4, "Refuse the right flank": 3}
+  hard         horses on the move: walk 25% trot 35% canter 13% gallop 28% | 761 fights, begun 49% tired
+  normal       infantry time in forest  4.7% | soldiers lost 50.7% | plans {"Advance in line": 110, "Hold the position": 74}
+  normal       horses on the move: walk 27% trot 37% canter 13% gallop 23% | 596 fights, begun 56% tired

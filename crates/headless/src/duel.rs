@@ -175,6 +175,11 @@ pub struct SideStats {
     /// Share of non-cavalry unit-time spent with the unit centre in forest
     /// while not in melee (marching through woods).
     pub forest_time: f32,
+    /// How its horsemen got about while not fleeing: seconds of units at a walk, trot,
+    /// canter and gallop.
+    pub gaits: [f32; 4],
+    /// How tired horsemen were when they got into melee, added up, and how often they did.
+    pub horse_tired: (f32, u32),
     /// Share of the side's soldiers lost.
     pub losses: f32,
     pub plans: Vec<String>,
@@ -231,6 +236,9 @@ pub fn play_traced(setup: BattleSetup, defs: DefLibrary, south: &Spec, north: &S
     b.issue(0, Command::StartBattle).unwrap();
     let mut forest = [0u64; 2];
     let mut samples = [0u64; 2];
+    let mut gaits = [[0.0f32; 4]; 2];
+    let mut tired = [(0.0f32, 0u32); 2];
+    let mut fought = vec![false; b.units.len()];
     let mut plans: [Vec<String>; 2] = Default::default();
     while b.phase == Phase::Battle {
         for ai in ais.iter_mut() {
@@ -270,6 +278,22 @@ pub fn play_traced(setup: BattleSetup, defs: DefLibrary, south: &Spec, north: &S
             }
         }
         if b.tick.is_multiple_of(20) {
+            for u in b.units.iter().filter(|u| u.is_active() && b.def_of(u.id).class.is_cavalry()) {
+                let s = u.side as usize;
+                if u.in_melee && !fought[u.id as usize] {
+                    tired[s] = (tired[s].0 + u.fatigue, tired[s].1 + 1);
+                }
+                fought[u.id as usize] = u.in_melee;
+                let at = match b.pace(u.id) {
+                    _ if u.in_melee => continue,
+                    Pace::Standing => continue,
+                    Pace::Walking => 0,
+                    Pace::Trotting => 1,
+                    Pace::Cantering => 2,
+                    Pace::Running => 3,
+                };
+                gaits[s][at] += 20.0 / TICK_HZ as f32;
+            }
             for u in b.units.iter().filter(|u| u.is_active() && !u.in_melee) {
                 let class = b.defs.defs[u.def].class;
                 if class.is_cavalry() || class == UnitClass::General {
@@ -296,6 +320,8 @@ pub fn play_traced(setup: BattleSetup, defs: DefLibrary, south: &Spec, north: &S
             b.units.iter().filter(|u| u.side as usize == s).fold((0, 0), |(l, t), u| (l + u.initial - u.alive, t + u.initial));
         stats[s] = SideStats {
             forest_time: forest[s] as f32 / samples[s].max(1) as f32,
+            gaits: gaits[s],
+            horse_tired: tired[s],
             losses: lost as f32 / total.max(1) as f32,
             plans: std::mem::take(&mut plans[s]),
             manoeuvres: ais[s].manoeuvres(),
@@ -360,6 +386,9 @@ pub struct Summary {
     pub timeouts: u32,
     pub avg_duration: f32,
     pub forest: [f32; 2],
+    /// See `SideStats`, added up.
+    pub gaits: [[f32; 4]; 2],
+    pub horse_tired: [(f32, u32); 2],
     pub loss_rate: [f32; 2],
     pub plan_counts: [std::collections::BTreeMap<String, u32>; 2],
     /// A's score as the attacker and as the defender: (score sum, battles).
@@ -431,6 +460,8 @@ pub fn duel(
         timeouts: 0,
         avg_duration: 0.0,
         forest: [0.0; 2],
+        gaits: [[0.0; 4]; 2],
+        horse_tired: [(0.0, 0); 2],
         loss_rate: [0.0; 2],
         plan_counts: Default::default(),
         by_role: Default::default(),
@@ -498,6 +529,11 @@ pub fn duel(
         for who in 0..2 {
             let side = if who == 0 { a_side } else { 1 - a_side } as usize;
             s.forest[who] += r.stats[side].forest_time;
+            for (sum, x) in s.gaits[who].iter_mut().zip(r.stats[side].gaits) {
+                *sum += x;
+            }
+            s.horse_tired[who].0 += r.stats[side].horse_tired.0;
+            s.horse_tired[who].1 += r.stats[side].horse_tired.1;
             s.loss_rate[who] += r.stats[side].losses;
             for p in &r.stats[side].plans {
                 *s.plan_counts[who].entry(p.clone()).or_default() += 1;
@@ -547,9 +583,15 @@ mod tests {
         }
     }
 
-    /// Whether the generals of `new` give the same orders as those of `old`.
+    /// Whether the generals of `new` give the same orders as those of `old`, but
+    /// for the gaits that horses have learned since.
     fn same_orders(new: [&str; 2], old: [&str; 2]) {
-        let game = |who: [&str; 2]| Game::new(small_battle(), DefLibrary::builtin(), &Spec::parse(who[0]), &Spec::parse(who[1]));
+        let spec = |who: &str| {
+            let mut params = ai::AiParams::default();
+            params.set("gait_gain", 1000.0);
+            Spec { params: Some(params), ..Spec::parse(who) }
+        };
+        let game = |who: [&str; 2]| Game::new(small_battle(), DefLibrary::builtin(), &spec(who[0]), &spec(who[1]));
         let (mut game, before) = (game(new), game(old));
         assert_eq!(game.b.state_hash(), before.b.state_hash());
         // The old generals look on, and would give the same orders.

@@ -12,12 +12,14 @@
 //! - [`regroup`]: Hard's units that have fled go back together
 //! - [`pursuit`]: Hard's horsemen after the fleeing
 //! - [`targets`]: whom each of Hard's units charges
+//! - [`gait`]: how fast the horses go about it
 //! - [`siege`]: castles, in place of all the others
 //! - [`stance`]: what a learned judge makes of the situation
 //! - [`missile`], [`reserve`], [`cavalry`] (incl. horse archers), [`general_unit`]
 mod assault;
 mod cavalry;
 mod firepower;
+mod gait;
 mod general;
 mod general_unit;
 mod line;
@@ -306,7 +308,7 @@ impl AiCommander {
 
         if b.terrain.castle.is_some() {
             self.siege_layer(b, &view, &mut out);
-            return self.new_orders(b, out);
+            return self.new_orders(b, &view, out);
         }
         if b.tick >= self.next_general {
             self.next_general = b.tick + self.cfg.difficulty.think_interval() * 3;
@@ -332,11 +334,12 @@ impl AiCommander {
         self.pull_back(b, &view, &mut out);
         self.general_unit_layer(b, &view, &mut out);
 
-        self.new_orders(b, out)
+        self.new_orders(b, &view, out)
     }
 
-    /// Drops orders identical (or nearly) to what each unit is already doing.
-    fn new_orders(&mut self, b: &Battle, out: Vec<(UnitId, Command)>) -> Vec<Command> {
+    /// Drops orders identical (or nearly) to what each unit is already doing,
+    /// and gives horsemen their gait.
+    fn new_orders(&mut self, b: &Battle, view: &SideView, out: Vec<(UnitId, Command)>) -> Vec<Command> {
         let mut cmds = Vec::new();
         for (id, cmd) in out {
             let dup = match (self.last.get(&id), &cmd) {
@@ -352,9 +355,15 @@ impl AiCommander {
                 (Some(x), y) => x == y && !matches!(y, Command::Rally { .. }),
                 _ => false,
             };
+            let gait = self.gait_for(b, view, id, &cmd, dup);
             if !dup {
                 self.last.insert(id, cmd.clone());
-                cmds.push(cmd);
+                cmds.push(if let Some(gait) = gait { cmd.at(gait) } else { cmd });
+            } else if let Some(gait) = gait {
+                let u = &b.units[id as usize];
+                if gait != u.gait && matches!(u.order, Order::Move { .. } | Order::Attack { .. }) {
+                    cmds.push(Command::SetGait { unit: id, gait });
+                }
             }
         }
         cmds
