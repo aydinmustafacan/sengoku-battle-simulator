@@ -66,16 +66,24 @@ CLIPS = [
 ]
 # Riders neither climb nor haul, nor swim: what else their horses do takes
 # those places.
-MOUNTED_CLIPS = {"climb": ("trot", 28, True), "haul": ("canter", 28, True), "swim": ("graze", 48, True)}
+MOUNTED_CLIPS = {
+    "climb": ("trot", 28, True), "haul": ("canter", 28, True), "swim": ("graze", 48, True),
+    # Nor do they row, go overboard, limp or stand guard in more than one way.
+    "row": ("look_left", 48, False), "tumble": ("look_right", 48, False), "limp": ("shake", 40, False), "guard_b": ("droop", 40, True),
+}
 # What riders do instead of clips that only men on foot have.
-MOUNTED_SAME = {"trudge": "walk", "limp": "walk", "charge": "run", "stand_b": "stand", "guard_b": "guard", "attack_d": "attack", "hit_b": "hit", "hit_c": "hit", "rebound": "attack"}
+MOUNTED_SAME = {"charge": "run", "attack_d": "attack", "hit_b": "hit", "hit_c": "hit", "rebound": "attack"}
 # And the other way round.
 FOOT_SAME = {"death_tipped": "death_back", "death_toppled": "death_side"}
 ATTACKS = ("attack", "attack_b", "attack_c", "attack_d")
 DEATHS = ("death_back", "death_front", "death_side", "death_knees", "death_flung", "death_spin", "death_slump")
 # Metres covered by one turn of the clip.
 STRIDE = {"walk": 1.15, "run": 2.3, "rout": 2.3, "trudge": 0.98, "limp": 0.88, "charge": 2.45}
-HORSE_STRIDE = {"walk": 1.7, "trot": 2.5, "canter": 3.5, "run": 4.5, "rout": 4.5}
+HORSE_STRIDE = {"walk": 1.7, "trudge": 1.5, "trot": 2.75, "canter": 3.9, "run": 4.95, "rout": 4.95}
+# How far into their turn the canter and the gallop begin. A horse that changes
+# to one of them from a trot, or back, then has every hoof within a quarter turn
+# of where it was; otherwise one foreleg would have to pass the other.
+GAIT_SHIFT = 0.26
 
 
 def clips(kind):
@@ -894,14 +902,14 @@ def gait(p, t, clip):
     # `PUSHES` in soldier_model.rs knows when and where each hoof leaves the ground.
     if clip == "run":
         # Gallop: hind pair, fore pair, then all four in the air.
-        start, duty, lift, fold = {"bl": 0.0, "br": 0.12, "fl": 0.36, "fr": 0.50}, 0.19, (0.36, 0.24), 1.5
+        start, duty, lift, fold = {"bl": 0.0, "br": 0.12, "fl": 0.36, "fr": 0.50}, 0.17, (0.36, 0.24), 1.5
         beat = math.tau * (t - 0.06)
         p = add(p, h_at=(0, 0, -0.060 + 0.050 * math.cos(math.tau * (t - 0.84))), h_rot=(0.075 * math.sin(beat), 0, 0), h_neck=(0.42 + 0.13 * math.sin(beat + 0.5), 0, 0), h_head=(-0.28 - 0.08 * math.sin(beat + 0.5), 0, 0), h_tail=(1.10, 0, 0))
         p = add(swish(p, beat, up=0.20), h_tail2=(0, 0.06 * math.sin(beat - 1), 0), h_tail3=(0, 0.10 * math.sin(beat - 2), 0))
         a = HORSE_STRIDE["run"] * duty / 2
     elif clip == "canter":
         # Three beats: a hind hoof, a diagonal pair, the other fore, and a leap.
-        start, duty, lift, fold = {"bl": 0.0, "br": 0.25, "fl": 0.27, "fr": 0.50}, 0.24, (0.28, 0.19), 1.3
+        start, duty, lift, fold = {"bl": 0.0, "br": 0.25, "fl": 0.27, "fr": 0.50}, 0.215, (0.28, 0.19), 1.3
         beat = math.tau * (t - 0.30)
         p = add(p, h_at=(0, 0, -0.050 + 0.040 * math.cos(math.tau * (t - 0.87))), h_rot=(0.060 * math.sin(beat), 0, 0), h_neck=(0.20 + 0.10 * math.sin(beat), 0, 0), h_head=(-0.12 - 0.06 * math.sin(beat), 0, 0), h_tail=(0.72, 0, 0))
         p = add(swish(p, beat, up=0.17), h_tail2=(0, 0.06 * math.sin(beat - 1), 0), h_tail3=(0, 0.10 * math.sin(beat - 2), 0))
@@ -910,7 +918,7 @@ def gait(p, t, clip):
         # Two beats: the hooves go in diagonal pairs, with a spring between.
         start, duty, lift, fold = {"bl": 0.0, "fr": 0.01, "br": 0.5, "fl": 0.51}, 0.30, (0.22, 0.15), 1.2
         beat = math.tau * 2 * (t - 0.43)
-        p = add(p, h_at=(0, 0, -0.050 + 0.030 * math.cos(beat)), h_rot=(0, 0.012 * math.sin(beat / 2), 0), h_neck=(-0.02 + 0.025 * math.sin(beat), 0, 0), h_head=(0.02, 0, 0), h_tail=(0.38, 0, 0))
+        p = add(p, h_at=(0, 0, -0.050 + 0.030 * math.cos(beat)), h_rot=(0, 0.012 * math.sin(beat / 2), 0), h_neck=(0.0 + 0.030 * math.sin(beat), 0, 0), h_head=(0.0, 0, 0), h_tail=(0.38, 0, 0))
         p = swish(swish(p, beat, up=0.07), beat / 2, side=0.10)
         a = HORSE_STRIDE["trot"] * duty / 2
     else:
@@ -919,7 +927,11 @@ def gait(p, t, clip):
         beat = math.tau * 2 * t
         p = add(p, h_at=(0.010 * math.sin(beat / 2), 0, -0.028 + 0.010 * math.sin(beat)), h_rot=(0, 0.018 * math.sin(beat / 2), 0), h_neck=(0.10 + 0.05 * math.sin(beat + 0.8), 0, 0), h_head=(-0.05, 0, 0), h_tail=(0.14, 0, 0))
         p = swish(p, beat / 2, side=0.13)
-        a = HORSE_STRIDE["walk"] * duty / 2 * 0.80
+        a = HORSE_STRIDE[clip] * duty / 2 * 0.80
+        if clip == "trudge":
+            # Worn out: its head hangs and nods with every step, and it hardly lifts its feet.
+            lift = (0.08, 0.06)
+            p = add(p, h_at=(0, 0, -0.012), h_neck=(0.36 + 0.05 * math.sin(beat + 0.8), 0, 0), h_head=(-0.03 - 0.03 * math.sin(beat + 0.8), 0, 0), h_tail=(-0.08, 0, 0))
     for leg, at in start.items():
         rest = REST[f"h_{leg}3"]
         front = leg[0] == "f"
@@ -946,8 +958,6 @@ def paw(p, amounts):
 
 
 def riding(kind, clip, t):
-    if clip in ("row", "tumble"):
-        clip = "stand"  # No horse goes to sea.
     tau = math.tau * t
     rest, ready = lance(kind)
     if kind != "yumi":
@@ -973,6 +983,40 @@ def riding(kind, clip, t):
         flick = max(math.sin(tau - 0.6), 0) ** 3
         p = swish(p, 3 * tau, side=0.26 * flick)
         return add(swish(p, tau, side=0.07), h_neck=(0.06 + 0.05 * b, 0, 0.05 * s), h_head=(0.04 * s, 0, 0.05 * b), h_tail=(0.03 + 0.10 * flick, 0, 0))
+    if clip == "stand_b":
+        # It rests a hind leg on the tip of the hoof; the croup sinks to that side.
+        b, s = math.sin(tau), math.sin(tau + 1.2)
+        p = add(mount(rest), hip_rot=(0, -0.03, 0), chest_rot=(0.03 - 0.02 * b, 0.02, 0), head_rot=(0.03, 0, 0.16 * s), h_at=(0.025, -0.01, -0.022 + 0.003 * b), h_rot=(0, -0.035, 0.02),
+                h_neck=(0.24 + 0.03 * b, 0, -0.05 + 0.03 * s), h_head=(-0.06, 0.02 * s, 0), h_tail=(0.01, 0, 0), h_bl=(0.03, 0.13, 0.055), h_bl_toe=-0.85)
+        flick = max(math.sin(tau + 2.2), 0) ** 4
+        return swish(swish(p, 3 * tau, side=0.30 * flick), tau, side=0.06)
+    if clip == "droop":
+        # Spent, it stands with its head low and its flanks heaving.
+        b = math.sin(tau)
+        p = add(mount(rest), hip_rot=(0.07, 0, 0), chest_rot=(0.11 - 0.05 * b, 0, 0), head_rot=(0.06 + 0.02 * b, 0, 0), h_at=(0, 0.01, -0.030 + 0.006 * b), h_rot=(0.012 * b, 0, 0),
+                h_neck=(0.86 + 0.045 * b, 0, 0.04), h_head=(-0.26 - 0.03 * b, 0, 0), h_tail=(-0.04, 0, 0), h_fl=(0, 0.05, 0), h_fr=(0, -0.05, 0))
+        return swish(p, tau, side=0.05)
+    if clip in ("look_left", "look_right"):
+        # Something has caught its eye: up goes the head, the neck comes round,
+        # the head a moment ahead of it, and the rider looks the same way.
+        side = 1 if clip == "look_left" else -1
+        p = add(mount(rest), h_neck=(0.06, 0, 0), h_tail=(0.03, 0, 0))
+        up = add(p, h_neck=(-0.13, 0, 0.14 * side), h_head=(0.10, 0, 0.30 * side), head_rot=(0, 0, 0.15 * side))
+        round_ = add(p, h_at=(-0.012 * side, 0, 0), h_rot=(0, 0, 0.025 * side), h_neck=(-0.10, 0.03 * side, 0.50 * side), h_head=(0.09, 0.05 * side, 0.46 * side), h_tail=(0.10, 0.18 * side, 0), chest_rot=(0, 0, 0.12 * side), head_rot=(0, 0, 0.40 * side))
+        # It doesn't stand like a statue while it looks.
+        still = add(round_, h_neck=(0.035, 0, -0.07 * side), h_head=(-0.05, 0.05 * side, 0.06 * side), h_tail=(0, -0.30 * side, 0), head_rot=(0.02, 0, -0.14 * side))
+        back = add(p, h_neck=(0.05, 0, 0.10 * side), h_head=(-0.03, 0, 0.02 * side))
+        p = keys(t, (0, p), (0.12, up), (0.27, round_), (0.50, still), (0.70, round_), (0.90, back), (1, p))
+        foot = "fr" if side > 0 else "fl"
+        return paw(p, {foot: (0.07 * max(math.sin(math.pi * (t - 0.16) / 0.16), 0) * (0.16 < t < 0.32), 0.02)})
+    if clip == "shake":
+        # It lowers its neck and shakes head and mane, faster and then slower.
+        p = add(mount(rest), h_neck=(0.06, 0, 0), h_tail=(0.03, 0, 0))
+        much = smooth(min(max((t - 0.16) / 0.14, 0), 1)) * (1 - smooth(min(max((t - 0.52) / 0.22, 0), 1)))
+        low = smooth(min(t / 0.20, 1)) * (1 - smooth(min(max((t - 0.68) / 0.32, 0), 1)))
+        beat = math.tau * 6.5 * t
+        return add(p, h_neck=(0.34 * low, 0.16 * much * math.sin(beat), 0.05 * much * math.sin(beat + 0.6)), h_head=(-0.10 * low, 0.42 * much * math.sin(beat - 0.7), 0.06 * much * math.sin(beat)),
+                   h_rot=(0, 0.014 * much * math.sin(beat - 1.0), 0), h_tail=(0.06 * low, 0.12 * much * math.sin(beat / 2), 0), chest_rot=(-0.05 * low, 0.02 * much * math.sin(beat), 0), head_rot=(0.06 * low, 0, 0))
     if clip == "guard":
         # The horse dances on the spot.
         b, s = math.sin(tau), math.sin(tau + 1.3)
@@ -1002,12 +1046,15 @@ def riding(kind, clip, t):
         else:
             p = add(p, at=(0, 0.02, 0.20 + 0.28 * beat))
         return paw(p, {"fl": (0.12 * beat, 0.03), "fr": (0.12 * (1 - beat), 0.03)})
-    if clip in ("walk", "trot", "canter", "run", "rout"):
+    if clip in ("walk", "trudge", "trot", "canter", "run", "rout"):
         flight = clip == "rout"
         clip = "run" if flight else clip
         run = clip == "run"
+        if clip in ("run", "canter"):
+            t -= GAIT_SHIFT
         beat = math.tau * (t if run else 2 * t)
-        p = gait(mount(ready if clip in ("run", "canter") and kind != "yumi" else rest), t, clip)
+        # Lances come down for the gallop.
+        p = gait(mount(ready if run and kind != "yumi" else rest), t, clip)
         if run:
             # Up in the stirrups and bent forward; the seat evens out the rocking.
             p = add(p, hip=(0, 0.02, 0.05 + 0.02 * math.sin(beat)), hip_rot=(0.30 - 0.06 * math.sin(beat), 0, 0), chest_rot=(0.10, 0, 0), head_rot=(-0.34, 0, 0), at=(0, 0.13, -0.01), flag_rot=(-0.10 + 0.05 * math.sin(beat), 0, 0))

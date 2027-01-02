@@ -195,6 +195,11 @@ impl Clip {
     const TROT: Clip = Clip::Climb;
     const CANTER: Clip = Clip::Haul;
     const GRAZE: Clip = Clip::Swim;
+    /// Nor do they row, go overboard, limp or stand guard in more than one way.
+    const LOOK_LEFT: Clip = Clip::Row;
+    const LOOK_RIGHT: Clip = Clip::Tumble;
+    const SHAKE: Clip = Clip::Limp;
+    const DROOP: Clip = Clip::GuardB;
     /// From slow to fast.
     const GAITS: [Clip; 4] = [Clip::Walk, Clip::TROT, Clip::CANTER, Clip::Run];
 
@@ -203,6 +208,10 @@ impl Clip {
             Clip::TROT if mounted => return "trot",
             Clip::CANTER if mounted => return "canter",
             Clip::GRAZE if mounted => return "graze",
+            Clip::LOOK_LEFT if mounted => return "look_left",
+            Clip::LOOK_RIGHT if mounted => return "look_right",
+            Clip::SHAKE if mounted => return "shake",
+            Clip::DROOP if mounted => return "droop",
             _ => {}
         }
         [
@@ -256,6 +265,8 @@ impl Clip {
     fn own_time(self, mounted: bool) -> f32 {
         match self {
             Clip::GRAZE if mounted => 6.5,
+            Clip::LOOK_RIGHT if mounted => 0.0,
+            Clip::DROOP if mounted => 2.6,
             Clip::Stand => 4.2,
             Clip::StandB => 5.1,
             Clip::Guard => 2.3,
@@ -560,6 +571,11 @@ const SHIFT_EVERY: f32 = 21.0;
 /// A man standing about may shift his feet once in this many seconds.
 const FIDGET_EVERY: f32 = 13.0;
 const FIDGET_TIME: f32 = 3.4;
+/// Horses are more restless. Seconds they take to look aside, and to shake
+/// head and mane.
+const RESTLESS_EVERY: f32 = 9.0;
+const LOOK_TIME: f32 = 4.2;
+const SHAKE_TIME: f32 = 2.4;
 /// Metres of wall that a turn of the climb covers; see `climb` in motion.py.
 const CLIMB_STRIDE: f32 = 0.9;
 /// Seconds for one heave on a rope, the same as a blow of the ram takes.
@@ -569,9 +585,15 @@ const LANDS: f32 = 0.225;
 /// Stunned for longer than this, a man may have been knocked off his feet.
 const FLOORED: f32 = 0.75;
 
-/// Seconds a horse keeps to a gait before it changes to another. It gathers
-/// speed so fast that the gaits between would only flash by.
-const GAIT_HOLD: f32 = 0.45;
+/// Seconds a horse takes from one gait to the next, and keeps to it at least.
+/// It never changes again before the last change is done.
+const GAIT_FADE: f32 = 0.45;
+const GAIT_HOLD: f32 = 0.50;
+/// Speeds at which a horse's strides are as long as in its clips. Faster, it
+/// reaches out further, and slower, less far: by this power of the speed, and
+/// so little that no hoof is seen to slide.
+const AT_EASE: [f32; 4] = [2.5, 4.5, 7.2, 11.0];
+const REACH: f32 = 0.3;
 
 /// When each hoof of a horse pushes off in a turn of the trot, the canter and
 /// the gallop, and where: metres to the right and ahead. As in `gait` in
@@ -581,9 +603,9 @@ const PUSHES: [(Clip, [(f32, Vec2); 4]); 3] = {
         Vec2::new(x, y)
     }
     [
-        (Clip::TROT, [(0.30, at(-0.13, -0.96)), (0.31, at(0.13, 0.11)), (0.80, at(0.13, -0.96)), (0.81, at(-0.13, 0.11))]),
-        (Clip::CANTER, [(0.24, at(-0.12, -1.00)), (0.49, at(0.12, -1.00)), (0.51, at(-0.12, 0.06)), (0.74, at(0.12, 0.06))]),
-        (Clip::Run, [(0.19, at(-0.10, -1.01)), (0.31, at(0.10, -1.01)), (0.55, at(-0.10, 0.05)), (0.69, at(0.10, 0.05))]),
+        (Clip::TROT, [(0.30, at(-0.13, -0.99)), (0.31, at(0.13, 0.07)), (0.80, at(0.13, -0.99)), (0.81, at(-0.13, 0.07))]),
+        (Clip::CANTER, [(0.48, at(-0.12, -1.00)), (0.73, at(0.12, -1.00)), (0.75, at(-0.12, 0.06)), (0.98, at(0.12, 0.06))]),
+        (Clip::Run, [(0.44, at(-0.10, -1.00)), (0.55, at(0.10, -1.00)), (0.79, at(-0.10, 0.06)), (0.94, at(0.10, 0.06))]),
     ]
 };
 /// How far through any of its deaths a horse hits the ground.
@@ -620,11 +642,11 @@ impl Pace {
         of(Clip::GAITS, self.strides).or(of(Self::OTHERS, self.others)).unwrap_or(self.strides[0])
     }
 
-    /// Horses march at 2.5 m/s, where a man already runs. Tired ones trot or
-    /// canter when they are told to run.
+    /// Horses march at 2.5 m/s, where a man already runs. In the ranks they
+    /// canter at 6.7 m/s and gallop at 8.3, as they wait for each other.
     pub fn new(strides: [f32; 4], mounted: bool) -> Pace {
         // Men go straight from a walk to a run.
-        let changes = if mounted { [(3.0, 3.5), (5.5, 6.2), (8.0, 8.8)] } else { [(1.9, 2.4); 3] };
+        let changes = if mounted { [(3.0, 3.5), (5.5, 6.2), (7.4, 7.9)] } else { [(1.9, 2.4); 3] };
         let [walk, .., run] = strides;
         Pace { strides, changes, others: [walk, walk, run, run], mounted }
     }
@@ -632,6 +654,15 @@ impl Pace {
     /// The gait for a speed, coming from another.
     fn gait(&self, speed: f32, now: usize) -> usize {
         self.changes.iter().enumerate().filter(|(i, (down, up))| speed > if *i < now { *down } else { *up }).count()
+    }
+
+    /// How much longer a horse's strides are at this speed than in the clip.
+    fn reach(&self, gait: usize, speed: f32) -> f32 {
+        if self.mounted {
+            (speed / AT_EASE[gait]).powf(REACH).clamp(0.9, 1.1)
+        } else {
+            1.0
+        }
     }
 }
 
@@ -671,6 +702,9 @@ pub struct Doing {
     pub falling: Option<f32>,
     /// At a ram or the ropes of an engine.
     pub hauling: bool,
+    /// For a horse: where the nearest enemy is that it may look at, in radians
+    /// to the left of straight ahead.
+    pub notices: Option<f32>,
 }
 
 /// A blow in progress, as its victim sees it.
@@ -963,21 +997,23 @@ impl Motion {
         } else if self.speed > if d.fighting { 0.9 } else { 0.25 } {
             let now = self.gait_now();
             let gait = match now {
-                _ if d.routing => 3,
+                _ if d.routing && !pace.mounted => 3,
+                // A horse goes through every gait on its way, up and down.
                 Some(now) if pace.mounted && self.held < GAIT_HOLD => now,
+                Some(now) if pace.mounted => pace.gait(self.speed, now).clamp(now.saturating_sub(1), now + 1),
                 _ => pace.gait(self.speed, now.unwrap_or(0)),
             };
             // By the distance actually covered, so that feet don't slide.
             let clip = match gait {
-                _ if d.routing => Clip::Rout,
+                3 if d.routing => Clip::Rout,
+                0 if pace.mounted && self.weary(d.fatigue) => Clip::Trudge,
                 _ if pace.mounted => Clip::GAITS[gait],
                 0 if d.health > 0.0 && d.health < LAME => Clip::Limp,
-                // Not everyone at once.
-                0 if d.fatigue > WEARY + 0.3 * self.offset => Clip::Trudge,
+                0 if self.weary(d.fatigue) => Clip::Trudge,
                 3 if d.charging => Clip::Charge,
                 _ => Clip::GAITS[gait],
             };
-            self.phase = (self.phase + d.moved / pace.stride(clip)).fract();
+            self.phase = (self.phase + d.moved / (pace.stride(clip) * pace.reach(gait, self.speed))).fract();
             (clip, self.phase)
         } else if d.cheering {
             (Clip::Cheer, self.offset)
@@ -985,6 +1021,8 @@ impl Motion {
             (if self.other_way(d.now, 56) { Clip::GuardB } else { Clip::Guard }, self.offset)
         } else if d.reload > 0.0 && self.reload > 0.0 {
             (Clip::Reload, 1.0 - d.reload / self.reload)
+        } else if pace.mounted {
+            self.at_rest(&d)
         } else {
             self.idle(d.now).unwrap_or((if self.other_way(d.now, 57) { Clip::StandB } else { Clip::Stand }, self.offset))
         };
@@ -1024,6 +1062,8 @@ impl Motion {
     /// Which of [`Clip::GAITS`] he is in, or in a variant of.
     fn gait_now(&self) -> Option<usize> {
         let plain = match self.clip {
+            Clip::SHAKE if self.mounted => return None,
+            Clip::Rout if self.mounted => Clip::Run,
             Clip::Trudge | Clip::Limp => Clip::Walk,
             Clip::Charge => Clip::Run,
             c => c,
@@ -1036,6 +1076,51 @@ impl Motion {
     fn other_way(&self, now: f32, salt: u32) -> bool {
         let turn = (now / SHIFT_EVERY + self.offset) as u32;
         !self.mounted && hash01(self.idx.wrapping_add(turn * 7919), salt) < 0.42
+    }
+
+    /// Not everyone tires at once.
+    fn weary(&self, fatigue: f32) -> bool {
+        fatigue > WEARY + 0.3 * self.offset
+    }
+
+    /// What a horse does that stands still. A tired one hangs its head, and one
+    /// that has seen an enemy looks at him and keeps all its feet on the ground.
+    fn at_rest(&self, d: &Doing) -> (Clip, f32) {
+        let weary = self.weary(d.fatigue);
+        let turns = d.now / RESTLESS_EVERY + self.offset;
+        let roll = |salt| hash01(self.idx.wrapping_add((turns as u32).wrapping_mul(104_729)), salt);
+        let looks = [Clip::LOOK_LEFT, Clip::LOOK_RIGHT];
+        let fidget = match roll(53) {
+            r if r < 0.10 => Some((Clip::SHAKE, SHAKE_TIME)),
+            _ if weary => None,
+            r if r < 0.22 => Some((Clip::FidgetA, FIDGET_TIME)),
+            r if r < 0.30 => Some((Clip::FidgetB, FIDGET_TIME)),
+            // Once it has begun to look one way it goes on.
+            r if r < 0.62 && looks.contains(&self.clip) => Some((self.clip, LOOK_TIME)),
+            r if r < 0.62 => {
+                let aside = d.notices.filter(|to| to.abs() > 0.3 && roll(61) < 0.85);
+                let left = aside.map_or(roll(62) < 0.5, |to| to > 0.0);
+                Some((looks[!left as usize], LOOK_TIME))
+            }
+            _ => None,
+        };
+        let since = turns.fract() * RESTLESS_EVERY;
+        // One that has only just come to a halt doesn't begin in the middle.
+        if let Some((clip, takes)) = fidget.filter(|f| since < f.1 && (self.clip == f.0 || since < 0.5)) {
+            return (clip, since / takes);
+        }
+        let shift = (d.now / SHIFT_EVERY + self.offset) as u32;
+        let rests = d.notices.is_none() && hash01(self.idx.wrapping_add(shift.wrapping_mul(7919)), 57) < 0.45;
+        (
+            if weary {
+                Clip::DROOP
+            } else if rests {
+                Clip::StandB
+            } else {
+                Clip::Stand
+            },
+            self.offset,
+        )
     }
 
     /// Which stretch of `FIDGET_EVERY` seconds this is for him.
@@ -1087,10 +1172,22 @@ impl Motion {
     /// Whether he goes from one gait to another.
     fn strides(&self, from: Clip, to: Clip) -> bool {
         let gait = |c| {
-            matches!(c, Clip::Walk | Clip::Run | Clip::Rout | Clip::Trudge | Clip::Limp | Clip::Charge)
-                || self.mounted && matches!(c, Clip::TROT | Clip::CANTER)
+            matches!(c, Clip::Walk | Clip::Run | Clip::Rout | Clip::Trudge | Clip::Charge)
+                || if self.mounted { matches!(c, Clip::TROT | Clip::CANTER) } else { c == Clip::Limp }
         };
         gait(from) && gait(to)
+    }
+
+    /// Seconds he takes from one clip to another.
+    fn change(&self, from: Clip, to: Clip) -> f32 {
+        let still = |c| matches!(c, Clip::Stand | Clip::StandB | Clip::DROOP | Clip::SHAKE | Clip::LOOK_LEFT | Clip::LOOK_RIGHT);
+        match self.strides(from, to) {
+            true if self.mounted => GAIT_FADE,
+            true => 0.30,
+            // A horse takes its time to shift its weight.
+            false if self.mounted && still(from) && still(to) => 0.70,
+            false => fade_time(from, to),
+        }
     }
 
     fn enter(&mut self, clip: Clip, time: f32, dt: f32) {
@@ -1104,7 +1201,7 @@ impl Motion {
             }
             self.fade = 1.0;
             self.held = 0.0;
-            self.fade_time = if self.strides(self.clip, clip) { 0.30 } else { fade_time(self.clip, clip) };
+            self.fade_time = self.change(self.clip, clip);
             self.clip = clip;
         } else if self.strides(self.from.0, clip) {
             // Both strides go on together, or a foot would drag.
@@ -1184,11 +1281,13 @@ mod tests {
                 let mut m = Motion::new(7);
                 let mut last = Clip::Stand;
                 let mut since = f32::INFINITY;
-                for i in 0..240 {
-                    m.advance(going(if i < 120 { before } else { speed }), horse, DT);
+                for i in 0..360 {
+                    m.advance(going(if i < 180 { before } else { speed }), horse, DT);
                     since += DT;
                     if m.clip != last {
                         assert!(last == Clip::Stand || since > GAIT_HOLD - DT, "{last:?} for only {since} s");
+                        let step = |c| Clip::GAITS.iter().position(|&g| g == c).map_or(-1, |i| i as i32);
+                        assert!((step(last) - step(m.clip)).abs() == 1, "{last:?} to {:?}", m.clip);
                         (last, since) = (m.clip, 0.0);
                     }
                 }
@@ -1202,6 +1301,74 @@ mod tests {
         }
     }
 
+    /// In the ranks they wait for each other, so that none is at full speed.
+    #[test]
+    fn a_unit_shows_the_gait_it_was_told() {
+        let horse = Pace::new([1.7, 2.75, 3.9, 4.95], true);
+        for (speed, gait) in [(4.5, Clip::TROT), (6.7, Clip::CANTER), (7.2, Clip::CANTER), (8.3, Clip::Run)] {
+            for before in [2.5, 11.0] {
+                let mut m = Motion::new(7);
+                for speed in [before, speed] {
+                    for _ in 0..180 {
+                        m.advance(Doing { hp: 100.0, moved: speed * DT, speed, ..default() }, horse, DT);
+                    }
+                }
+                assert_eq!(m.clip, gait, "at {speed} m/s, before that at {before}");
+            }
+        }
+    }
+
+    #[test]
+    fn horses_flee_through_the_gaits() {
+        let horse = Pace::new([1.7, 2.75, 3.9, 4.95], true);
+        let mut m = Motion::new(7);
+        let mut seen = vec![];
+        for i in 0..300 {
+            let speed = (i as f32 * DT * 3.0).min(11.0);
+            m.advance(Doing { hp: 100.0, moved: speed * DT, speed, routing: true, ..default() }, horse, DT);
+            if seen.last() != Some(&m.clip) {
+                seen.push(m.clip);
+            }
+        }
+        assert_eq!(seen[seen.len() - 4..], [Clip::Walk, Clip::TROT, Clip::CANTER, Clip::Rout]);
+    }
+
+    /// Shares of 300 horses that stand for two minutes, and how many start
+    /// something in the same frame at most.
+    fn at_rest(d: Doing) -> (HashMap<u32, f32>, usize) {
+        let horse = Pace::new([1.7, 2.75, 3.9, 4.95], true);
+        let mut herd: Vec<_> = (0..300).map(Motion::new).collect();
+        let (mut share, mut most) = (HashMap::new(), 0);
+        for i in 0..7200 {
+            let before: Vec<_> = herd.iter().map(|m| m.clip).collect();
+            for m in &mut herd {
+                m.advance(Doing { hp: 100.0, health: 1.0, now: i as f32 * DT, ..d }, horse, DT);
+                *share.entry(m.clip as u32).or_default() += 1.0 / (7200.0 * 300.0);
+            }
+            if i > 0 {
+                most = most.max(herd.iter().zip(before).filter(|(m, b)| m.clip != *b).count());
+            }
+        }
+        (share, most)
+    }
+
+    #[test]
+    fn horses_at_rest_are_not_statues() {
+        let of = |share: &HashMap<u32, f32>, c: Clip| share.get(&(c as u32)).copied().unwrap_or(0.0);
+        let (calm, most) = at_rest(default());
+        for c in [Clip::Stand, Clip::StandB, Clip::FidgetA, Clip::FidgetB, Clip::SHAKE, Clip::LOOK_LEFT, Clip::LOOK_RIGHT] {
+            assert!(of(&calm, c) > 0.01, "{c:?}: {calm:?}");
+        }
+        assert!(of(&calm, Clip::Stand) + of(&calm, Clip::StandB) > 0.6, "but they mostly stand: {calm:?}");
+        assert!(most < 12, "{most} of 300 at once");
+        // With an enemy to the left.
+        let (alert, _) = at_rest(Doing { notices: Some(1.0), ..default() });
+        assert!(of(&alert, Clip::LOOK_LEFT) > 5.0 * of(&alert, Clip::LOOK_RIGHT), "{alert:?}");
+        assert_eq!(of(&alert, Clip::StandB), 0.0);
+        let (spent, _) = at_rest(Doing { fatigue: 1.0, ..default() });
+        assert!(of(&spent, Clip::DROOP) > 0.9, "{spent:?}");
+    }
+
     #[test]
     fn horses_walk_on_the_march() {
         let units = sim_core::DefLibrary::from_ron(include_str!("../../../assets/data/units.ron")).unwrap();
@@ -1210,7 +1377,7 @@ mod tests {
             let mut m = Motion::new(7);
             let going = |speed: f32| Doing { hp: 100.0, moved: speed * DT, speed, ..default() };
             for speed in [before, speed] {
-                for _ in 0..60 {
+                for _ in 0..180 {
                     m.advance(going(speed), horse, DT);
                 }
             }
@@ -1399,13 +1566,18 @@ mod tests {
         let mut m = Motion::new(7);
         keep(&mut m, Doing { fatigue: 1.0, ..going(1.4) }, 1.0);
         assert_eq!(clip(&keep(&mut m, Doing { fatigue: 1.0, ..going(2.2) }, 1.0)), Clip::Trudge, "within the gap");
-        // Horses have none of these.
+        // Horses neither limp nor shout.
         let horse = Pace::new([1.7, 2.5, 3.5, 4.5], true);
         let mut m = Motion::new(7);
-        for _ in 0..60 {
+        for _ in 0..180 {
             m.advance(Doing { health: 0.2, fatigue: 1.0, charging: true, ..going(11.0) }, horse, DT);
         }
         assert_eq!(m.clip, Clip::Run);
+        // But they hang their heads at a walk.
+        for _ in 0..180 {
+            m.advance(Doing { health: 0.2, fatigue: 1.0, ..going(2.5) }, horse, DT);
+        }
+        assert_eq!(m.clip, Clip::Trudge);
     }
 
     #[test]

@@ -498,6 +498,7 @@ fn sync_soldiers(
     scene.blows.follow(b);
     *odd = !*odd;
     note_cheers(&session, &mut scene.cheers);
+    let noticed: Vec<_> = b.units.iter().map(|u| noticed(&session, u)).collect();
     for (mut s3, mut tf, mut vis, mut mesh, mut tag) in &mut q {
         let s = &b.soldiers[s3.idx];
         if tuning.soldiers == Soldiers::Hidden || s.state == SoldierState::Escaped || (s.alive() && !session.unit_visible(s.unit)) {
@@ -573,6 +574,10 @@ fn sync_soldiers(
                     climbed: face.map(|f| f.1),
                     falling: falling.map(|(f, age)| age / f.time()),
                     hauling: hauling(b, u),
+                    notices: noticed[s.unit as usize].map(|at| {
+                        let to = rot.inverse() * Vec3::new(at.x - p.x, 0.0, p.y - at.y);
+                        (-to.x).atan2(-to.z)
+                    }),
                 };
                 let pace = paces[s3.figure as usize];
                 let s3 = &mut *s3;
@@ -762,6 +767,25 @@ const CHARGE_FROM: f32 = 45.0;
 fn charging(b: &Battle, u: &Unit) -> bool {
     let Order::Attack { target, run: true } = u.order else { return false };
     b.def_of(u.id).missile.is_none() && u.centroid.distance(b.units[target as usize].centroid) < CHARGE_FROM + u.radius
+}
+
+/// Metres at which horses take notice of an enemy.
+const NOTICE: f32 = 220.0;
+
+/// The enemy that a unit's horses look at. In the fog of war only the player's
+/// own horses have one, and only one he sees himself: how the others stand must
+/// not tell him what the enemy knows.
+fn noticed(session: &BattleSession, u: &Unit) -> Option<Vec2> {
+    let b = &session.battle;
+    if !b.def_of(u.id).class.is_cavalry() || session.fog_of_war && u.side != session.player {
+        return None;
+    }
+    let near = |o: &Unit| o.centroid.distance_squared(u.centroid);
+    b.units
+        .iter()
+        .filter(|o| o.side != u.side && o.alive > 0 && session.unit_visible(o.id) && near(o) < NOTICE * NOTICE)
+        .min_by(|x, y| near(x).total_cmp(&near(y)))
+        .map(|o| o.centroid)
 }
 
 /// How the ground rises to a man's right and ahead of him. Where it is steeper
@@ -1096,5 +1120,34 @@ mod tests {
                 assert!((slope.dot(Vec2::new(foot.x, -foot.z)) - ground).abs() < 0.01, "facing {facing}");
             }
         }
+    }
+
+    /// What a horse looks at must not tell the player what he can't see.
+    #[test]
+    fn horses_give_no_hidden_enemy_away() {
+        let army = |unit: &str| sim_core::ArmySetup { name: "Test".into(), color: [1.0; 3], units: vec![unit.into()], no_general: true };
+        let setup = sim_core::BattleSetup {
+            map: sim_core::MapDef::test_field(),
+            armies: [army("yari_cavalry"), army("yari_cavalry")],
+            seed: 1,
+            weather: sim_core::Weather::Clear,
+            time_of_day: sim_core::TimeOfDay::Day,
+            time_limit_s: 0.0,
+            attacker: None,
+        };
+        let battle = Battle::new(setup, sim_core::DefLibrary::builtin());
+        let mut session = BattleSession::new(battle, String::new(), String::new());
+        let at = session.battle.units[0].centroid + Vec2::new(0.0, 50.0);
+        session.battle.units[1].centroid = at;
+        let mut looks = |fog: bool, seen: bool| {
+            session.fog_of_war = fog;
+            // Each side sees the other, or neither does.
+            session.battle.visible[0][1] = seen;
+            session.battle.visible[1][0] = seen;
+            [0, 1].map(|u| noticed(&session, &session.battle.units[u]).is_some())
+        };
+        assert_eq!(looks(true, false), [false, false]);
+        assert_eq!(looks(true, true), [true, false], "nor that the enemy has seen him");
+        assert_eq!(looks(false, false), [true, true]);
     }
 }

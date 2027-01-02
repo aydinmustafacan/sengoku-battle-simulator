@@ -227,7 +227,10 @@ fn bounce(clip: u32, time: f32, horse: bool) -> vec2<f32> {
         much = 0.55;
     } else if horse && clip == CANTER {
         much = 0.80;
-    } else if !horse && (clip == TRUDGE || clip == LIMP) {
+    } else if horse && clip == LIMP {
+        // It shakes itself, as in `riding` in motion.py.
+        return vec2(0.9 * smoothstep(0.16, 0.30, time) * (1.0 - smoothstep(0.52, 0.74, time)), time * 6.5 * 6.2832);
+    } else if clip == TRUDGE || clip == LIMP {
         much = 0.16;
     } else if clip == RUN || clip == ROUT || clip == CHARGE {
         much = 1.0;
