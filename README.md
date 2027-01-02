@@ -161,7 +161,9 @@ The AI works in three layers, all issuing the same `Command`s a player uses:
 3. **Unit reflexes**: avoids braced spears, rests exhausted infantry instead
    of chasing routers into arrow fire, doesn't chase cavalry with foot
    soldiers, keeps formations out of woods, keeps retreats on the map, and
-   rallies with the general.
+   rallies with the general. On Normal and Hard horses choose their gait by
+   distance, urgency, strength and the enemies in sight: a walk or a trot to wait,
+   a canter round the flank, a gallop to charge, chase or get away.
 
 On Hard, a tactical layer uses forecasts of who will break and when: archers stop
 as soon as they are in range and share out their targets, the line stays out of

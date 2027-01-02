@@ -170,6 +170,13 @@ params! {
     /// The same for enemies locked in melee.
     cav_locked = 80.0, 0.0, 250.0;
 
+    // --- the horses' gaits (gait.rs)
+    /// How many seconds all the strength of a horse is worth.
+    horse_strength = 200.0, 0.0, 600.0;
+    /// Another gait must be worth this many seconds; at 1000 there is only the
+    /// walk and the gallop.
+    gait_gain = 2.0, 0.0, 1000.0;
+
     // --- Hard's charges (assault.rs)
     /// How good the forecast must be for an attacker who is still shooting it
     /// out: ln of our strength on arrival against theirs.

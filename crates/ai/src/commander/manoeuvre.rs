@@ -33,6 +33,8 @@ pub struct Manoeuvre {
     across: Option<f32>,
     /// Seconds the slowest unit needs to walk there.
     travel_s: f32,
+    /// Ticks by which they were there sooner: the line walks, so they wait longer.
+    early: u64,
 }
 
 impl Manoeuvre {
@@ -117,6 +119,7 @@ impl AiCommander {
             by: o.by,
             across: o.across,
             travel_s,
+            early: 0,
         };
         self.note(format!("[{:.0}s] {}", b.time_s(), m.label()));
         self.manoeuvre = Some(m);
@@ -238,6 +241,9 @@ impl AiCommander {
             Progress::Going => self.manoeuvre = Some(m),
             Progress::Failed(why) => self.end_manoeuvre(b, m, why),
             Progress::Done if m.at + 1 < m.steps.len() => {
+                if matches!(m.step(), Step::RideRound | Step::MarchRound) {
+                    m.early = ticks(m.travel_s).saturating_sub(b.tick - m.since);
+                }
                 m.at += 1;
                 m.since = b.tick;
                 self.note(format!("[{:.0}s] {}", b.time_s(), m.label()));
@@ -305,7 +311,7 @@ impl AiCommander {
                 if line_fights && step == Step::AwaitPin || come {
                     return Progress::Done;
                 }
-                if waited > ticks(self.p.await_s) {
+                if waited > ticks(self.p.await_s) + m.early {
                     return Progress::Failed("waited in vain");
                 }
                 for (i, u) in units.iter().enumerate() {

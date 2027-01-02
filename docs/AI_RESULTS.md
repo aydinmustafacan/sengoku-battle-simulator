@@ -33,6 +33,29 @@ cargo run --release -p headless -- exam --a hard --b v4:hard                    
 **Everything below was measured with a time limit of 20 minutes.** It is 30 since
 2026-12-27, which favours the attacker: [ADR 6](adr/0006-thirty-minutes.md).
 
+## Horses choose their gait (2027-01-02)
+
+How: [ADR 16](adr/0016-the-ai-chooses-a-gait-by-its-cost.md). By the rules of [ADR 15](adr/0015-horses-have-four-gaits.md),
+30 minutes, 10% more for the attacker. Raw data: [`ai_data/gaits/`](ai_data/gaits).
+**It makes the AI neither stronger nor weaker, as far as can be measured.** It is kept because horses then move as
+horses do, not for strength.
+
+| What | Result | Battles |
+|---|---|---|
+| Hard without it against Hard with it, held-out maps and seeds | 50.8% ± 3.6 | 400 |
+| Normal without it against Normal with it, held-out | 51.0% ± 6.0 | 200 |
+| Hard against `v4:hard`, with it and without (`AI_ABLATE=gaits`), same seeds | 50.5% and 51.5%: -1 (-7.5 to +5.5) | 200 each |
+| Sieges, Hard against Hard, the attacker's wins with it and without | 83 and 77 of 150 | 150 each |
+| Hard against Normal, both with it, held-out | 55.0% ± 9.5 | 100 |
+
+- **How the horses move** (Hard against Hard): a walk 24% of the time on the move, trot 37%, canter 13%, gallop 27%.
+  Without it 82, 2, 1 and 16%. They begin a fight as tired as before (44%).
+- **The exam doesn't change**: it has no horsemen.
+- **The first version lost its chance.** Horses who trotted round the flank were there long before the line and stopped
+  waiting before it came. Now they wait as much longer as they were early.
+- **How much strength is worth doesn't matter**: with 200, 400 and 600 s (`horse_strength`) Hard scored 53, 58 and 52%
+  against v4, and 57% without gaits, each ± 7 to 12 on the same 60 battles.
+
 ## Sieges with buildings and dangerous fire (2027-01-01)
 
 What changed and why: [ADR 14](adr/0014-buildings-and-fire-are-part-of-the-battle.md). Hard against Hard,

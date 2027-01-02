@@ -13,6 +13,7 @@ export default function AiPage() {
           <li><strong>The general</strong> scores every plan that is possible at the moment and follows the best one. The plan in progress gets a bonus, so that the army doesn't march to and fro.</li>
           <li><strong>The groups</strong> carry it out: the line keeps together, missile units find their places, cavalry works round the flanks and a reserve waits.</li>
           <li><strong>Each unit</strong> has reflexes: it avoids braced spears, rests when exhausted, stays out of woods and doesn't chase horsemen on foot.</li>
+          <li><strong>Horses</strong> save their strength on Normal and Hard: they walk or trot to where they wait, canter round the flank, and gallop to charge, to chase or to get away. Arrows and danger hurry them, tiredness slows them.</li>
         </Box>
       </Section>
 

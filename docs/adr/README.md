@@ -19,3 +19,4 @@ newer record, not rewritten.
 - [13. Ruin and fire in a castle are for the eye only](0013-ruin-and-fire-are-for-the-eye.md) (superseded by 14)
 - [14. Buildings and fire in a castle are part of the battle](0014-buildings-and-fire-are-part-of-the-battle.md)
 - [15. Horses have four gaits, and a charge needs the gallop](0015-horses-have-four-gaits.md)
+- [16. The AI weighs time against strength to choose a gait](0016-the-ai-chooses-a-gait-by-its-cost.md)

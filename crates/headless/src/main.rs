@@ -407,6 +407,13 @@ fn main() {
                     s.loss_rate[who] * 100.0,
                     s.plan_counts[who]
                 );
+                let [walk, trot, canter, gallop] = s.gaits[who].map(|x| x / s.gaits[who].iter().sum::<f32>().max(1.0) * 100.0);
+                let (tired, fights) = s.horse_tired[who];
+                println!(
+                    "  {:<12} horses on the move: walk {walk:.0}% trot {trot:.0}% canter {canter:.0}% gallop {gallop:.0}% | {fights} fights, begun {:.0}% tired",
+                    spec.label(),
+                    tired / fights.max(1) as f32 * 100.0
+                );
             }
         }
         "tune" => {
